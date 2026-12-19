@@ -54,7 +54,7 @@ ConstantBuffer<WaterSurfaceConstants> gMaterial : register(b0, space3);
 
 Texture2D g_SceneColor : register(t0, space3);
 Texture2D<float> g_SceneDepth : register(t4, space3);
-#ifdef _DX12_
+#if defined(_DX12_) || defined(__spirv__)
 // 거품 지속성 버퍼(R5c-1, waterFoamHistoryCS). r = 정지 좌표 텍셀의 마루 접힘 이력(진폭 배율 1 기준), g = 항적 덮임(R5c-3).
 Texture2D<float4> g_WaterFoamHistory : register(t15, space3);
 #endif
@@ -106,7 +106,7 @@ float PlungeRotatedFbm(float2 p, float t, out float outFine)
 // 버퍼가 없거나(DX12 외, 파도·항적 없음) 파도 시각이 버퍼와 다르면(CustomData.w 고정 시각) 0이다.
 float2 WaterFoamHistorySample(float2 restXZ, float waveTime)
 {
-#ifdef _DX12_
+#if defined(_DX12_) || defined(__spirv__)
     const float4 history = waterLighting.FoamHistory;
     if (history.z <= 0.0f || abs(waveTime - history.w) > 0.05f)
         return 0.0f.xx;

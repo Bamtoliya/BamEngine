@@ -2,6 +2,7 @@
 
 Texture3D<float> gPressureIn   : register(t0, space3);
 Texture3D<float> gDivergenceIn : register(t1, space3);
+[[vk::image_format("r16f")]]
 RWTexture3D<float> gPressureOut : register(u2, space3);
 
 float SamplePressureOpen(int3 coord)

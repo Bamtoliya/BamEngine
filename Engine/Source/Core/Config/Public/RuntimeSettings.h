@@ -24,7 +24,8 @@ namespace Engine
         QualityPreset = 1u << 5,
         Audio         = 1u << 6,
         Language      = 1u << 7,
-        All           = Resolution | Fullscreen | VSync | TargetFPS | RenderScale | QualityPreset | Audio | Language
+        Accessibility = 1u << 8,
+        All           = Resolution | Fullscreen | VSync | TargetFPS | RenderScale | QualityPreset | Audio | Language | Accessibility
     };
 
     ENABLE_BITMASK_OPERATORS(ERuntimeSettingField)
@@ -48,6 +49,8 @@ namespace Engine
         static constexpr std::int32_t MaxTargetFPS = 1000;
         static constexpr float MinRenderScale = 0.5f;
         static constexpr float MaxRenderScale = 2.0f;
+        static constexpr float MinAccessibilityTextScale = 0.75f;
+        static constexpr float MaxAccessibilityTextScale = 2.0f;
         static constexpr std::int32_t MinQualityPreset = static_cast<std::int32_t>(ERuntimeQualityPreset::Low);
         static constexpr std::int32_t MaxQualityPreset = static_cast<std::int32_t>(ERuntimeQualityPreset::Ultra);
 
@@ -95,6 +98,18 @@ namespace Engine
         PROPERTY(META("Optional", true))
         std::string Language = "English";
 
+        PROPERTY(META("Optional", true))
+        float AccessibilityTextScale = 1.0f;
+
+        PROPERTY(META("Optional", true))
+        bool AccessibilityHighContrast = false;
+
+        PROPERTY(META("Optional", true))
+        bool AccessibilityReducedMotion = false;
+
+        PROPERTY(META("Optional", true))
+        bool AccessibilitySubtitles = true;
+
         [[nodiscard]] static constexpr bool IsValidResolution(std::int32_t width, std::int32_t height) noexcept
         {
             return width >= MinResolutionWidth && width <= MaxResolutionWidth &&
@@ -126,6 +141,27 @@ namespace Engine
             return language == "English" || language == "Korean";
         }
 
+        [[nodiscard]] static bool IsValidAccessibilityTextScale(float scale) noexcept
+        {
+            return std::isfinite(scale) && scale >= MinAccessibilityTextScale && scale <= MaxAccessibilityTextScale;
+        }
+
+        [[nodiscard]] static float ClampAccessibilityTextScale(float scale) noexcept
+        {
+            if (!std::isfinite(scale))
+                return 1.0f;
+            if (scale < MinAccessibilityTextScale)
+                return MinAccessibilityTextScale;
+            if (scale > MaxAccessibilityTextScale)
+                return MaxAccessibilityTextScale;
+            return scale;
+        }
+
+        void ClampAccessibility() noexcept
+        {
+            AccessibilityTextScale = ClampAccessibilityTextScale(AccessibilityTextScale);
+        }
+
         [[nodiscard]] ERuntimeSettingField ValidateFields() const noexcept
         {
             ERuntimeSettingField invalid = ERuntimeSettingField::None;
@@ -142,6 +178,8 @@ namespace Engine
                 invalid |= ERuntimeSettingField::Audio;
             if (!IsValidLanguage(Language))
                 invalid |= ERuntimeSettingField::Language;
+            if (!IsValidAccessibilityTextScale(AccessibilityTextScale))
+                invalid |= ERuntimeSettingField::Accessibility;
             return invalid;
         }
 
@@ -170,6 +208,11 @@ namespace Engine
                 changed |= ERuntimeSettingField::Audio;
             if (Language != other.Language)
                 changed |= ERuntimeSettingField::Language;
+            if (AccessibilityTextScale != other.AccessibilityTextScale ||
+                AccessibilityHighContrast != other.AccessibilityHighContrast ||
+                AccessibilityReducedMotion != other.AccessibilityReducedMotion ||
+                AccessibilitySubtitles != other.AccessibilitySubtitles)
+                changed |= ERuntimeSettingField::Accessibility;
             return changed;
         }
 

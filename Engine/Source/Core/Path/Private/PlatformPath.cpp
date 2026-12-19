@@ -96,11 +96,6 @@ namespace Engine
             return true;
         }
 
-        bool EqualsIgnoreCase(std::string_view lhs, std::string_view rhs)
-        {
-            return lhs.size() == rhs.size() && StartsWithIgnoreCase(lhs, rhs);
-        }
-
         bool EqualsIgnoreCase(std::wstring_view lhs, std::wstring_view rhs)
         {
             return lhs.size() == rhs.size() && StartsWithIgnoreCase(lhs, rhs);
@@ -656,7 +651,7 @@ namespace Engine
         {
             for (auto& stack : s_ContentMounts)
             {
-                if (!EqualsIgnoreCase(stack.back().Mount.Name, mount.Name)) continue;
+                if (!EqualsIgnoreCaseAscii(stack.back().Mount.Name, mount.Name)) continue;
                 const auto previous = std::find_if(stack.begin(), stack.end(),
                     [owner](const auto& entry) { return entry.Owner == owner; });
                 if (previous != stack.end())
@@ -676,7 +671,7 @@ namespace Engine
         {
             for (auto& stack : s_ContentMounts)
             {
-                if (!name.empty() && !EqualsIgnoreCase(stack.back().Mount.Name, name)) continue;
+                if (!name.empty() && !EqualsIgnoreCaseAscii(stack.back().Mount.Name, name)) continue;
                 std::erase_if(stack, [owner](const auto& entry) { return entry.Owner == owner; });
             }
             std::erase_if(s_ContentMounts, [](const auto& stack) { return stack.empty(); });
@@ -751,7 +746,7 @@ namespace Engine
         for (const auto& stack : s_ContentMounts)
         {
             const auto& mount = stack.back().Mount;
-            if (EqualsIgnoreCase(mount.Name, name))
+            if (EqualsIgnoreCaseAscii(mount.Name, name))
                 return true;
         }
         return false;
@@ -785,7 +780,7 @@ namespace Engine
             for (const auto& stack : s_ContentMounts)
             {
                 const auto& mount = stack.back().Mount;
-                if (EqualsIgnoreCase(mount.Name, alias))
+                if (EqualsIgnoreCaseAscii(mount.Name, alias))
                 {
                     mountRoot = mount.RootPath;
                     break;
@@ -832,7 +827,7 @@ namespace Engine
         for (const auto& stack : s_ContentMounts)
         {
             const auto& mount = stack.back().Mount;
-            if (EqualsIgnoreCase(mount.Name, alias))
+            if (EqualsIgnoreCaseAscii(mount.Name, alias))
                 return mount.ReadOnly;
         }
         return false;

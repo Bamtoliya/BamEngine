@@ -119,6 +119,9 @@ private:
 	void VulkanBegin();
 	void VulkanEnd();
 	void ShutdownImGuiVulkan();
+	ImTextureID GetVulkanImGuiTextureID(Engine::RHITexture* texture);
+	void PruneVulkanImGuiTextures();
+	void ClearVulkanImGuiTextures();
 #pragma endregion
 
 #pragma region Metal
@@ -249,6 +252,16 @@ private:
 	uint32 m_ImGuiSrvDescriptorCursor = 0;
 	uint32 m_ImGuiSrvDescriptorCapacity = 1024;
 	bool m_ImGuiOwnsSrvHeap = false; // 공유 heap이면 false
+#pragma endregion
+#pragma region VulkanData
+	struct VulkanImGuiTextureEntry
+	{
+		void* ImageViewHandle = nullptr;
+		void* DescriptorSetHandle = nullptr;
+		uint64 LastUsedFrame = 0;
+	};
+	std::unordered_map<Engine::RHITexture*, VulkanImGuiTextureEntry> m_VulkanTextureCache;
+	uint64 m_VulkanFrameCounter = 0;
 #pragma endregion
 
 #pragma region ImGui

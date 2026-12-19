@@ -9,6 +9,7 @@
 #include "RLServer.h"
 #include "VectorizedRLEnvironment.h"
 #include "Logger.h"
+#include "Functions.h"
 
 #include <algorithm>
 #include <cctype>
@@ -33,17 +34,6 @@ namespace Engine
 
 	namespace
 	{
-		std::string ToUpperAscii(std::string_view text)
-		{
-			std::string result;
-			result.reserve(text.size());
-			for (char ch : text)
-			{
-				result.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(ch))));
-			}
-			return result;
-		}
-
 		void AppendFloatArray(std::ostringstream& ss, const std::vector<float>& values, int precision = 6)
 		{
 			ss << "[";

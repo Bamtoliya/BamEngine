@@ -1,6 +1,7 @@
 #include "Runtime/Private/ConsoleBindings.h"
 
 #include "ConsoleRegistry.h"
+#include "Functions.h"
 #include "IDComponent.h"
 #include "Logger.h"
 #include "NameComponent.h"
@@ -21,15 +22,6 @@ namespace Engine
 {
     namespace
     {
-        std::string ToLowerAscii(std::string_view text)
-        {
-            std::string out;
-            out.reserve(text.size());
-            for (const unsigned char ch : text)
-                out.push_back(static_cast<char>(std::tolower(ch)));
-            return out;
-        }
-
         bool TryParseLogLevel(std::string_view token, ELogLevel& outLevel)
         {
             const std::string lower = ToLowerAscii(token);

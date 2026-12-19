@@ -90,6 +90,10 @@ public:
     // 허브·스플래시처럼 설정 로드 전에 표시하는 화면이 저장된 언어를 쓰도록 EditorPreferences.json만 가볍게 읽는다.
     static ELocalizationLanguage PeekSavedLanguage();
 
+    // 스플래시·RHI 초기화 전 StartupProjectHub가 EditorPreferences.json을 읽고 저장하기 위한 경량 경로
+    bool LoadPreferencesForHub();
+    EEditorSettingsSaveStatus SavePreferencesFromHub(const EditorPreferences& preferences);
+
     bool LoadRecentProjects();
     bool SaveRecentProjects() const;
     void RecordRecentProject(const std::string& projectName, const std::filesystem::path& projectFileOrRoot);

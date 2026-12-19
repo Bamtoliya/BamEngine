@@ -130,29 +130,25 @@ void VulkanBuffer::Free()
 	if (m_RHI)
 	{
 		auto* vkRHI = static_cast<VulkanRHI*>(m_RHI);
+		vkRHI->InvalidateBufferBinding(this);
 		if (m_BindlessIndex != RHI::INVALID_BINDLESS_INDEX)
 		{
 			vkRHI->ReleaseBindlessBuffer(m_BindlessIndex);
 			m_BindlessIndex = RHI::INVALID_BINDLESS_INDEX;
 		}
-		VkDevice device = vkRHI->GetDevice();
-		if (device)
+		if (VkDevice device = vkRHI->GetDevice())
 		{
 			if (m_MappedData && m_Memory != VK_NULL_HANDLE)
 			{
 				vkUnmapMemory(device, m_Memory);
 				m_MappedData = nullptr;
 			}
-			if (m_Buffer != VK_NULL_HANDLE)
-			{
-				vkDestroyBuffer(device, m_Buffer, nullptr);
-				m_Buffer = VK_NULL_HANDLE;
-			}
-			if (m_Memory != VK_NULL_HANDLE)
-			{
-				vkFreeMemory(device, m_Memory, nullptr);
-				m_Memory = VK_NULL_HANDLE;
-			}
+		}
+		if (m_Buffer != VK_NULL_HANDLE || m_Memory != VK_NULL_HANDLE)
+		{
+			vkRHI->DeferDestroyBuffer(m_Buffer, m_Memory);
+			m_Buffer = VK_NULL_HANDLE;
+			m_Memory = VK_NULL_HANDLE;
 		}
 	}
 	RHIResource::Free();

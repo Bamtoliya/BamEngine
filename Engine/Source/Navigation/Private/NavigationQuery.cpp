@@ -6,6 +6,7 @@
 #include "Collider2DComponent.h"
 #include "ComponentEnable.h"
 #include "HierarchyComponent.h"
+#include "MathUtil.h"
 #include "PhysicsSystem.h"
 #include "RigidBodyComponent.h"
 #include "RigidBody2DComponent.h"
@@ -24,11 +25,6 @@ BEGIN(Engine)
 
 namespace NavQueryDetail
 {
-	bool IsFiniteVec3(const vec3& v)
-	{
-		return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-	}
-
 	mat4 GetEntityWorldMatrixOrIdentity(const entt::registry& world, entt::entity entity)
 	{
 		if (const auto* wt = world.try_get<WorldTransformComponent>(entity))
@@ -68,7 +64,7 @@ namespace NavQueryDetail
 	bool SetEntityWorldPosition(entt::registry& world, entt::entity entity, const vec3& position, const vec2* facingXZ = nullptr)
 	{
 		auto* transformPtr = world.try_get<TransformComponent>(entity);
-		if (!transformPtr || !IsFiniteVec3(position))
+		if (!transformPtr || !IsFinite(position))
 		{
 			return false;
 		}
@@ -507,7 +503,7 @@ NavigationSurfacePoint NavigationQuery::ProjectPoint(
 	const NavigationQueryOptions& options)
 {
 	NavigationSurfacePoint result;
-	if (!NavQueryDetail::IsFiniteVec3(worldPos) || !std::isfinite(options.maxSnapDistance) || options.maxSnapDistance < 0.0f)
+	if (!IsFinite(worldPos) || !std::isfinite(options.maxSnapDistance) || options.maxSnapDistance < 0.0f)
 	{
 		result.status = ENavigationQueryStatus::InvalidInput;
 		return result;
@@ -604,7 +600,7 @@ bool NavigationQuery::IsSegmentNavigable(
 	const vec3& endWorld,
 	const NavigationQueryOptions& options)
 {
-	if (!NavQueryDetail::IsFiniteVec3(startWorld) || !NavQueryDetail::IsFiniteVec3(endWorld))
+	if (!IsFinite(startWorld) || !IsFinite(endWorld))
 	{
 		return false;
 	}
@@ -656,7 +652,7 @@ NavigationPathResult NavigationQuery::FindPath(
 	const NavigationQueryOptions& options)
 {
 	NavigationPathResult result;
-	if (!NavQueryDetail::IsFiniteVec3(startWorld) || !NavQueryDetail::IsFiniteVec3(goalWorld))
+	if (!IsFinite(startWorld) || !IsFinite(goalWorld))
 	{
 		result.status = ENavigationQueryStatus::InvalidInput;
 		return result;
@@ -748,7 +744,7 @@ NavigationMoveIntent NavigationQuery::ComputePathFollowIntent(
 	bool is3D)
 {
 	NavigationMoveIntent intent;
-	if (!NavQueryDetail::IsFiniteVec3(currentPos) || !std::isfinite(moveSpeed) || moveSpeed <= 0.0f ||
+	if (!IsFinite(currentPos) || !std::isfinite(moveSpeed) || moveSpeed <= 0.0f ||
 		inOutWaypointIndex >= waypoints.size())
 	{
 		return intent;
@@ -796,7 +792,7 @@ NavigationMoveResult NavigationQuery::MoveEntityWithColliderSweep(
 {
 	NavigationMoveResult result;
 	auto& world = scene.GetRegistry();
-	if (!world.valid(entity) || !world.all_of<TransformComponent>(entity) || !NavQueryDetail::IsFiniteVec3(displacement))
+	if (!world.valid(entity) || !world.all_of<TransformComponent>(entity) || !IsFinite(displacement))
 	{
 		return result;
 	}

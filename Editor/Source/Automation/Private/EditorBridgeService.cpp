@@ -1,4 +1,5 @@
 #include "EditorBridgeService.h"
+#include "Functions.h"
 
 #include "Application.h"
 #include "AssetHotReloadManager.h"
@@ -80,16 +81,6 @@ namespace Editor
 #endif
         }
 
-        std::string ToLowerAscii(std::string_view input)
-        {
-            std::string out(input);
-            std::transform(out.begin(), out.end(), out.begin(), [](unsigned char ch)
-            {
-                return static_cast<char>(std::tolower(ch));
-            });
-            return out;
-        }
-
         const char* PlayStateToString(EPlayState state)
         {
             switch (state)
@@ -116,7 +107,7 @@ namespace Editor
 
         Engine::ELogLevel ParseLogLevel(std::string_view text)
         {
-            const std::string lower = ToLowerAscii(text);
+            const std::string lower = Engine::ToLowerAscii(text);
             if (lower == "trace") return Engine::ELogLevel::Trace;
             if (lower == "info") return Engine::ELogLevel::Info;
             if (lower == "warn" || lower == "warning") return Engine::ELogLevel::Warn;
@@ -230,7 +221,7 @@ namespace Editor
 
         std::optional<Engine::ETerrainBrushMode> ParseTerrainBrushMode(std::string_view modeText)
         {
-            const std::string lower = ToLowerAscii(modeText);
+            const std::string lower = Engine::ToLowerAscii(modeText);
             if (lower == "raise") return Engine::ETerrainBrushMode::Raise;
             if (lower == "lower") return Engine::ETerrainBrushMode::Lower;
             if (lower == "smooth") return Engine::ETerrainBrushMode::Smooth;
@@ -315,7 +306,7 @@ namespace Editor
 
         std::optional<EViewportChannelView> ParseChannelView(std::string_view text)
         {
-            const std::string lower = ToLowerAscii(text);
+            const std::string lower = Engine::ToLowerAscii(text);
             if (lower == "rgba") return EViewportChannelView::RGBA;
             if (lower == "rgb") return EViewportChannelView::RGB;
             if (lower == "r") return EViewportChannelView::R;
@@ -327,7 +318,7 @@ namespace Editor
 
         Engine::EMouseButton ParseMouseButton(std::string_view text)
         {
-            const std::string lower = ToLowerAscii(text);
+            const std::string lower = Engine::ToLowerAscii(text);
             if (lower == "left") return Engine::EMouseButton::Left;
             if (lower == "right") return Engine::EMouseButton::Right;
             if (lower == "middle") return Engine::EMouseButton::Middle;
@@ -994,21 +985,12 @@ namespace Editor
             return text;
         }
 
-        std::string_view TrimAscii(std::string_view text)
-        {
-            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())))
-                text.remove_prefix(1);
-            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())))
-                text.remove_suffix(1);
-            return text;
-        }
-
         bool ResolveAssetPathInsideAssets(std::string_view requestedPath, std::filesystem::path& outResolved)
         {
-            std::string_view trimmed = TrimAscii(requestedPath);
+            std::string_view trimmed = Engine::TrimAscii(requestedPath);
             if (trimmed.empty()) return false;
 
-            const std::string lower = ToLowerAscii(trimmed);
+            const std::string lower = Engine::ToLowerAscii(trimmed);
             constexpr std::string_view projectScheme = "project://";
             if (lower.starts_with(projectScheme))
             {
@@ -1034,7 +1016,7 @@ namespace Editor
 
         std::string ClassifyAssetKindFromFilename(std::string_view filenameUtf8)
         {
-            const std::string lower = ToLowerAscii(filenameUtf8);
+            const std::string lower = Engine::ToLowerAscii(filenameUtf8);
             if (lower.ends_with(".bammatinst.json") || lower.ends_with(".bammatinst")) return "material_instance";
             if (lower.ends_with(".bammat.json") || lower.ends_with(".bammat")) return "material";
             if (lower.ends_with(".bamshader.json") || lower.ends_with(".bamshader")) return "shader_asset";
@@ -1068,7 +1050,7 @@ namespace Editor
                 return false;
             }
 
-            const std::string extLower = ToLowerAscii(Engine::Unicode::WideToUtf8(targetPath.extension().wstring()));
+            const std::string extLower = Engine::ToLowerAscii(Engine::Unicode::WideToUtf8(targetPath.extension().wstring()));
             if (extLower == ".hlsl" || extLower == ".hlsli")
             {
                 HotReloadManager::Get().GetShaderReloader().RecompileFile(targetPath);
@@ -1421,7 +1403,7 @@ namespace Editor
         if (filterType || filterComponent)
         {
             const std::string target = filterComponent ? *filterComponent : *filterType;
-            const std::string targetLower = ToLowerAscii(target);
+            const std::string targetLower = Engine::ToLowerAscii(target);
             const auto& rootObj = schemaDoc.get_object();
             if (const BridgeJsonValue* typesVal = BridgeJson::Find(rootObj, "types"); typesVal && typesVal->is_array())
             {
@@ -1431,8 +1413,8 @@ namespace Editor
                     const auto& typeObj = typeItem.get_object();
                     const auto qName = BridgeJson::GetString(typeObj, "qualifiedName");
                     const auto sName = BridgeJson::GetString(typeObj, "name");
-                    if ((qName && ToLowerAscii(*qName) == targetLower) ||
-                        (sName && ToLowerAscii(*sName) == targetLower))
+                    if ((qName && Engine::ToLowerAscii(*qName) == targetLower) ||
+                        (sName && Engine::ToLowerAscii(*sName) == targetLower))
                     {
                         BridgeJsonObject out;
                         out["schemaPath"] = BridgeJson::String(Engine::Unicode::WideToUtf8(schemaPath.wstring()));
@@ -1446,7 +1428,7 @@ namespace Editor
 
         if (query && !query->empty())
         {
-            const std::string needle = ToLowerAscii(*query);
+            const std::string needle = Engine::ToLowerAscii(*query);
             BridgeJsonArray matches;
             const auto& rootObj = schemaDoc.get_object();
             if (const BridgeJsonValue* typesVal = BridgeJson::Find(rootObj, "types"); typesVal && typesVal->is_array())
@@ -1456,7 +1438,7 @@ namespace Editor
                     if (!typeItem.is_object()) continue;
                     const auto& typeObj = typeItem.get_object();
                     const auto qName = BridgeJson::GetString(typeObj, "qualifiedName");
-                    if (qName && ToLowerAscii(*qName).find(needle) != std::string::npos)
+                    if (qName && Engine::ToLowerAscii(*qName).find(needle) != std::string::npos)
                     {
                         matches.push_back(typeItem);
                     }
@@ -1516,9 +1498,9 @@ namespace Editor
         }
 
         const auto extensionFilter = BridgeJson::GetString(params, "extension");
-        const std::string extLower = extensionFilter ? ToLowerAscii(*extensionFilter) : "";
+        const std::string extLower = extensionFilter ? Engine::ToLowerAscii(*extensionFilter) : "";
         const auto query = BridgeJson::GetString(params, "query");
-        const std::string queryLower = query ? ToLowerAscii(*query) : "";
+        const std::string queryLower = query ? Engine::ToLowerAscii(*query) : "";
         std::size_t limit = 200;
         if (const auto reqLimit = BridgeJson::GetUint64(params, "limit"))
         {
@@ -1550,12 +1532,12 @@ namespace Editor
             const std::string relUtf8 = NormalizeSlashes(Engine::Unicode::WideToUtf8(rel.wstring()));
             if (!extLower.empty())
             {
-                const std::string relLower = ToLowerAscii(relUtf8);
+                const std::string relLower = Engine::ToLowerAscii(relUtf8);
                 if (!relLower.ends_with(extLower)) continue;
             }
             if (!queryLower.empty())
             {
-                if (ToLowerAscii(relUtf8).find(queryLower) == std::string::npos) continue;
+                if (Engine::ToLowerAscii(relUtf8).find(queryLower) == std::string::npos) continue;
             }
 
             if (items.size() >= limit)
@@ -1636,7 +1618,7 @@ namespace Editor
         std::filesystem::path targetPath = resolvedPath;
         const std::string filenameUtf8 = Engine::Unicode::WideToUtf8(resolvedPath.filename().wstring());
         constexpr std::string_view importSuffix = ".bamimport.json";
-        if (ToLowerAscii(filenameUtf8).ends_with(importSuffix))
+        if (Engine::ToLowerAscii(filenameUtf8).ends_with(importSuffix))
         {
             const std::string companionName = filenameUtf8.substr(0, filenameUtf8.size() - importSuffix.size());
             if (companionName.empty())
@@ -1683,7 +1665,7 @@ namespace Editor
         BridgeJsonArray diagnostics;
         bool valid = true;
 
-        if (ToLowerAscii(filenameUtf8).ends_with(".json"))
+        if (Engine::ToLowerAscii(filenameUtf8).ends_with(".json"))
         {
             if (!ReadAndValidateJsonFile(resolvedPath, valid))
                 return BridgeRpcResponse::Fail("ASSET_READ_FAILED", "Could not open asset file for validation.");
@@ -1723,8 +1705,8 @@ namespace Editor
             return BridgeRpcResponse::Fail("ASSET_NOT_FOUND", "Shader file does not exist: " + Engine::Unicode::WideToUtf8(resolvedPath.wstring()));
 
         const std::string resolvedUtf8 = Engine::Unicode::WideToUtf8(resolvedPath.wstring());
-        const std::string filenameLower = ToLowerAscii(Engine::Unicode::WideToUtf8(resolvedPath.filename().wstring()));
-        const std::string extLower = ToLowerAscii(Engine::Unicode::WideToUtf8(resolvedPath.extension().wstring()));
+        const std::string filenameLower = Engine::ToLowerAscii(Engine::Unicode::WideToUtf8(resolvedPath.filename().wstring()));
+        const std::string extLower = Engine::ToLowerAscii(Engine::Unicode::WideToUtf8(resolvedPath.extension().wstring()));
 
         if (extLower == ".hlsl" || extLower == ".hlsli")
         {
@@ -1752,7 +1734,7 @@ namespace Editor
                     continue;
 
                 BridgeJsonObject diag;
-                diag["severity"] = BridgeJson::String(ToLowerAscii(LogLevelToString(entry.Level)));
+                diag["severity"] = BridgeJson::String(Engine::ToLowerAscii(LogLevelToString(entry.Level)));
                 diag["message"] = BridgeJson::String(entry.Message);
                 diag["category"] = BridgeJson::String(entry.Category);
                 diagnostics.push_back(BridgeJson::Object(std::move(diag)));
@@ -1816,7 +1798,7 @@ namespace Editor
         const auto& registry = Engine::ReflectionRegistry::Get();
 
         const auto nameFilter = BridgeJson::GetString(params, "nameContains");
-        const std::string nameFilterLower = nameFilter ? ToLowerAscii(*nameFilter) : "";
+        const std::string nameFilterLower = nameFilter ? Engine::ToLowerAscii(*nameFilter) : "";
         const auto parentFilter = BridgeJson::GetUint64(params, "parentId");
 
         std::vector<const Engine::ComponentReflectionEntry*> sortedComponents;
@@ -1859,7 +1841,7 @@ namespace Editor
             }
 
             if (parentFilter.has_value() && parentId != *parentFilter) continue;
-            if (!nameFilterLower.empty() && ToLowerAscii(name).find(nameFilterLower) == std::string::npos) continue;
+            if (!nameFilterLower.empty() && Engine::ToLowerAscii(name).find(nameFilterLower) == std::string::npos) continue;
 
             BridgeJsonArray compNames;
             for (const auto* entry : sortedComponents)
@@ -2213,7 +2195,7 @@ namespace Editor
         std::filesystem::path scenePath;
         if (!ResolveProjectSafePath(root, relative, scenePath))
             return BridgeRpcResponse::Fail("PATH_OUTSIDE_PROJECT", "Scene path must stay inside the active project.");
-        if (!ToLowerAscii(Engine::Unicode::WideToUtf8(scenePath.filename().wstring())).ends_with(".bamscene.json"))
+        if (!Engine::ToLowerAscii(Engine::Unicode::WideToUtf8(scenePath.filename().wstring())).ends_with(".bamscene.json"))
             return BridgeRpcResponse::Fail("INVALID_VALUE", "Scene path must end with .bamscene.json.");
         std::error_code ec;
         if (!std::filesystem::is_regular_file(scenePath, ec))
@@ -2257,7 +2239,7 @@ namespace Editor
         if (!ResolveAssetPathInsideAssets(*requestedPath, resolvedPath))
             return BridgeRpcResponse::Fail("PATH_OUTSIDE_PROJECT", "Prefab path must stay inside the project Assets directory.");
 
-        if (!ToLowerAscii(Engine::Unicode::WideToUtf8(resolvedPath.filename().wstring())).ends_with(".bamprefab.json"))
+        if (!Engine::ToLowerAscii(Engine::Unicode::WideToUtf8(resolvedPath.filename().wstring())).ends_with(".bamprefab.json"))
             return BridgeRpcResponse::Fail("INVALID_VALUE", "Prefab path must end with .bamprefab.json.");
 
         Engine::Entity* entity = scene->FindEntityById(*entityId);
@@ -2479,7 +2461,7 @@ namespace Editor
         if (!actionOpt || actionOpt->empty())
             return BridgeRpcResponse::Fail("MISSING_FIELD", "editor.undo_redo requires string field 'action' ('undo' or 'redo').");
 
-        const std::string action = ToLowerAscii(*actionOpt);
+        const std::string action = Engine::ToLowerAscii(*actionOpt);
         if (action != "undo" && action != "redo")
             return BridgeRpcResponse::Fail("INVALID_VALUE", "editor.undo_redo 'action' must be 'undo' or 'redo'.");
 
@@ -2593,7 +2575,7 @@ namespace Editor
             const auto projOpt = BridgeJson::GetString(params, "projection");
             if (!projOpt)
                 return BridgeRpcResponse::Fail("INVALID_VALUE", "'projection' must be 'perspective' or 'orthographic'.");
-            const std::string lower = ToLowerAscii(*projOpt);
+            const std::string lower = Engine::ToLowerAscii(*projOpt);
             if (lower != "perspective" && lower != "orthographic")
                 return BridgeRpcResponse::Fail("INVALID_VALUE", "'projection' must be 'perspective' or 'orthographic'.");
             projection = lower;
@@ -2791,7 +2773,7 @@ namespace Editor
 
         std::optional<Engine::ERaytracedShadowMode> ParseRaytracedMode(std::string_view text)
         {
-            const std::string lower = ToLowerAscii(text);
+            const std::string lower = Engine::ToLowerAscii(text);
             if (lower == "inherit") return Engine::ERaytracedShadowMode::Inherit;
             if (lower == "on") return Engine::ERaytracedShadowMode::On;
             if (lower == "off") return Engine::ERaytracedShadowMode::Off;
@@ -2812,7 +2794,7 @@ namespace Editor
 
         std::optional<Engine::EAmbientOcclusionMode> ParseAmbientOcclusionMode(std::string_view text)
         {
-            const std::string lower = ToLowerAscii(text);
+            const std::string lower = Engine::ToLowerAscii(text);
             if (lower == "inherit") return Engine::EAmbientOcclusionMode::Inherit;
             if (lower == "off") return Engine::EAmbientOcclusionMode::Off;
             if (lower == "screenspace" || lower == "ssao" || lower == "gtao") return Engine::EAmbientOcclusionMode::ScreenSpace;
@@ -2834,7 +2816,7 @@ namespace Editor
 
         std::optional<Engine::EAntiAliasingMode> ParseAntiAliasingMode(std::string_view text)
         {
-            const std::string lower = ToLowerAscii(text);
+            const std::string lower = Engine::ToLowerAscii(text);
             if (lower == "inherit") return Engine::EAntiAliasingMode::Inherit;
             if (lower == "taa") return Engine::EAntiAliasingMode::TAA;
             if (lower == "off") return Engine::EAntiAliasingMode::Off;
@@ -2856,7 +2838,7 @@ namespace Editor
 
         std::optional<Engine::EUpscalerBackend> ParseUpscalerBackend(std::string_view text)
         {
-            const std::string lower = ToLowerAscii(text);
+            const std::string lower = Engine::ToLowerAscii(text);
             if (lower == "off") return Engine::EUpscalerBackend::Off;
             if (lower == "nativetsr" || lower == "tsr") return Engine::EUpscalerBackend::NativeTSR;
             if (lower == "fsr") return Engine::EUpscalerBackend::FSR;
@@ -2880,7 +2862,7 @@ namespace Editor
 
         std::optional<Engine::EUpscalingQuality> ParseUpscalingQuality(std::string_view text)
         {
-            const std::string lower = ToLowerAscii(text);
+            const std::string lower = Engine::ToLowerAscii(text);
             if (lower == "native") return Engine::EUpscalingQuality::Native;
             if (lower == "quality") return Engine::EUpscalingQuality::Quality;
             if (lower == "balanced") return Engine::EUpscalingQuality::Balanced;
@@ -3426,7 +3408,7 @@ namespace Editor
         if (!ImGuiManager::IsCreated())
             return BridgeRpcResponse::Fail("EDITOR_UI_UNAVAILABLE", "ImGuiManager is not initialized.");
 
-        const std::string view = ToLowerAscii(BridgeJson::GetString(params, "view").value_or("scene"));
+        const std::string view = Engine::ToLowerAscii(BridgeJson::GetString(params, "view").value_or("scene"));
         BaseViewportPanel* viewport = nullptr;
         if (view == "scene")
         {
@@ -3491,7 +3473,7 @@ namespace Editor
         if (!actionOpt || actionOpt->empty())
             return BridgeRpcResponse::Fail("MISSING_FIELD", "pie.control requires string field 'action' (play|stop|pause|resume|step).");
 
-        const std::string action = ToLowerAscii(*actionOpt);
+        const std::string action = Engine::ToLowerAscii(*actionOpt);
         auto& pie = PIEManager::Get();
 
         if (action == "play")
@@ -3887,7 +3869,7 @@ namespace Editor
         BridgeJsonObject result;
         result["ok"] = BridgeJson::Bool(true);
         result["entityId"] = BridgeJson::Uint(*entityId);
-        result["mode"] = BridgeJson::String(ToLowerAscii(*modeOpt));
+        result["mode"] = BridgeJson::String(Engine::ToLowerAscii(*modeOpt));
         result["applied"] = BridgeJson::Bool(applied);
         result["seamsSynced"] = BridgeJson::Uint(seamsSynced);
         result["canUndo"] = BridgeJson::Bool(history->CanUndo());

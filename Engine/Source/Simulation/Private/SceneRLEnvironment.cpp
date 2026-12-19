@@ -1,6 +1,7 @@
 #include "SceneRLEnvironment.h"
 
 #include "ColliderComponent.h"
+#include "MathUtil.h"
 #include "PhysicsSystem.h"
 #include "RigidBodyComponent.h"
 #include "SaveGameManager.h"
@@ -18,11 +19,6 @@ namespace Engine
 {
 	namespace
 	{
-		bool IsFiniteVec3(const vec3& v)
-		{
-			return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-		}
-
 		f32 SanitizeActionAxis(f32 value)
 		{
 			if (!std::isfinite(value)) return 0.0f;
@@ -254,7 +250,7 @@ namespace Engine
 		const f32 phase = m_ElapsedTime * m_Config.ObstaclePatrolSpeed;
 		const vec3 offset = axis * (m_Config.ObstaclePatrolRange * std::sin(phase));
 		const vec3 targetPos = m_Config.ObstaclePosition + offset;
-		if (!IsFiniteVec3(targetPos))
+		if (!IsFinite(targetPos))
 			return;
 
 		auto* tr = registry.try_get<TransformComponent>(m_ObstacleEntity);
@@ -330,7 +326,7 @@ namespace Engine
 
 		const vec3 pos = GetAgentPosition();
 		const vec3 vel = GetAgentVelocity();
-		const bool validState = IsFiniteVec3(pos) && IsFiniteVec3(vel);
+		const bool validState = IsFinite(pos) && IsFinite(vel);
 		const f32 currDistance = validState ? glm::length(m_TargetPosition - pos) : m_PreviousDistance;
 
 		// Dense distance-shaping reward + small step penalty
@@ -424,7 +420,7 @@ namespace Engine
 		const vec3 pos = GetAgentPosition();
 		const vec3 vel = GetAgentVelocity();
 		const vec3 rel = m_TargetPosition - pos;
-		const f32 dist = IsFiniteVec3(rel) ? glm::length(rel) : 0.0f;
+		const f32 dist = IsFinite(rel) ? glm::length(rel) : 0.0f;
 
 		auto sanitize = [](f32 v) -> f32 { return std::isfinite(v) ? v : 0.0f; };
 
@@ -500,7 +496,7 @@ namespace Engine
 
 	void SceneRLEnvironment::SetTargetPosition(const vec3& target)
 	{
-		if (!IsFiniteVec3(target)) return;
+		if (!IsFinite(target)) return;
 		m_TargetPosition = target;
 		m_PreviousDistance = glm::length(m_TargetPosition - GetAgentPosition());
 	}

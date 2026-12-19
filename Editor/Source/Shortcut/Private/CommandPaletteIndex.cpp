@@ -1,4 +1,5 @@
 #include "CommandPaletteIndex.h"
+#include "StringUtil.h"
 
 #include <algorithm>
 #include <cctype>
@@ -7,20 +8,6 @@ namespace Editor
 {
     namespace
     {
-        std::string ToLowerAscii(std::string_view input)
-        {
-            std::string out;
-            out.reserve(input.size());
-            for (const unsigned char ch : input)
-            {
-                if (ch >= 'A' && ch <= 'Z')
-                    out.push_back(static_cast<char>(ch - 'A' + 'a'));
-                else
-                    out.push_back(static_cast<char>(ch));
-            }
-            return out;
-        }
-
         bool IsWordSeparator(char ch) noexcept
         {
             return ch == ' ' || ch == '\t' || ch == '.' || ch == '_' || ch == '-' || ch == '/' || ch == ':' || ch == '(' || ch == ')';
@@ -38,7 +25,7 @@ namespace Editor
                 while (i < query.size() && !std::isspace(static_cast<unsigned char>(query[i])))
                     ++i;
                 if (i > start)
-                    tokens.push_back(ToLowerAscii(query.substr(start, i - start)));
+                    tokens.push_back(Engine::ToLowerAscii(query.substr(start, i - start)));
             }
             return tokens;
         }
@@ -136,10 +123,10 @@ namespace Editor
                 continue;
             }
 
-            const std::string lowerName = ToLowerAscii(entry.DisplayName);
-            const std::string lowerCategory = ToLowerAscii(entry.Category);
-            const std::string lowerId = ToLowerAscii(entry.Id);
-            const std::string lowerKeywords = ToLowerAscii(entry.Keywords);
+            const std::string lowerName = Engine::ToLowerAscii(entry.DisplayName);
+            const std::string lowerCategory = Engine::ToLowerAscii(entry.Category);
+            const std::string lowerId = Engine::ToLowerAscii(entry.Id);
+            const std::string lowerKeywords = Engine::ToLowerAscii(entry.Keywords);
 
             int totalScore = 0;
             bool allMatched = true;

@@ -1,8 +1,8 @@
 #include "TextureMapRole.h"
+#include "StringUtil.h"
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -57,10 +57,8 @@ namespace Editor
 		ETextureMapRole Classify(const std::filesystem::path& sourcePath, std::string* outPrefix)
 		{
 			// UTF-8로 다뤄 한글 등 비ASCII 이름도 접두어를 그대로 보존한다(소문자 변환은 ASCII만 바뀜).
-			const std::u8string stemU8 = sourcePath.stem().u8string();
-			const std::string original(stemU8.begin(), stemU8.end());
-			std::string stem = original;
-			std::transform(stem.begin(), stem.end(), stem.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			const std::string original = Engine::PathToUtf8(sourcePath.stem());
+			const std::string stem = Engine::ToLowerAscii(original);
 			if (outPrefix)
 				*outPrefix = original;
 
@@ -99,12 +97,6 @@ namespace Editor
 				return ETextureMapRole::Unknown;
 			}
 			return ETextureMapRole::Unknown;
-		}
-
-		std::string ToLower(std::string text)
-		{
-			std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return text;
 		}
 	}
 
@@ -145,8 +137,7 @@ namespace Editor
 
 	bool IsTextureMapFile(const std::filesystem::path& path)
 	{
-		const std::u8string raw = path.extension().u8string();
-		const std::string extension = ToLower(std::string(raw.begin(), raw.end()));
+		const std::string extension = Engine::ToLowerAscii(Engine::PathToUtf8(path.extension()));
 		return extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".tga" || extension == ".bmp" ||
 			extension == ".bamtex";
 	}
@@ -155,7 +146,7 @@ namespace Editor
 	{
 		std::sort(sources.begin(), sources.end());
 		sources.erase(std::unique(sources.begin(), sources.end()), sources.end());
-		const auto isBamtex = [](const std::filesystem::path& path) { return ToLower(path.extension().string()) == ".bamtex"; };
+		const auto isBamtex = [](const std::filesystem::path& path) { return Engine::ToLowerAscii(Engine::PathToUtf8(path.extension())) == ".bamtex"; };
 		std::vector<std::filesystem::path> imageStems; // 원본 이미지의 폴더/이름(확장자 제외)
 		for (const auto& path : sources)
 			if (!isBamtex(path))
@@ -178,8 +169,7 @@ namespace Editor
 				continue;
 			}
 
-			const std::u8string directory = source.parent_path().generic_u8string();
-			const std::string key = std::string(directory.begin(), directory.end()) + '|' + ToLower(prefix);
+			const std::string key = Engine::NormalizePath(Engine::PathToUtf8(source.parent_path())) + '|' + Engine::ToLowerAscii(prefix);
 			auto found = std::find(keys.begin(), keys.end(), key);
 			if (found == keys.end())
 			{

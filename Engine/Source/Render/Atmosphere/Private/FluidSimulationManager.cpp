@@ -2,6 +2,7 @@
 
 #include "ComponentEnable.h"
 #include "FlagComponent.h"
+#include "MathUtil.h"
 #include "PipelineManager.h"
 #include "PlatformPath.h"
 #include "RHI.h"
@@ -23,26 +24,6 @@ namespace Engine
     namespace
     {
         constexpr f32 MaxSimulationDt = 1.0f / 30.0f;
-
-        bool IsFiniteVec3(const vec3& v) noexcept
-        {
-            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-        }
-
-        // 월드 행렬에서 회전/축 기저만 정규화해 추출 (스케일 영향을 배제하고 순수 회전 역변환에 사용)
-        mat3 ExtractOrthonormalBasis(const mat4& worldMatrix) noexcept
-        {
-            vec3 axisX(worldMatrix[0]);
-            vec3 axisY(worldMatrix[1]);
-            vec3 axisZ(worldMatrix[2]);
-            const f32 lenX = glm::length(axisX);
-            const f32 lenY = glm::length(axisY);
-            const f32 lenZ = glm::length(axisZ);
-            axisX = (std::isfinite(lenX) && lenX > 1e-5f) ? (axisX / lenX) : vec3(1.0f, 0.0f, 0.0f);
-            axisY = (std::isfinite(lenY) && lenY > 1e-5f) ? (axisY / lenY) : vec3(0.0f, 1.0f, 0.0f);
-            axisZ = (std::isfinite(lenZ) && lenZ > 1e-5f) ? (axisZ / lenZ) : vec3(0.0f, 0.0f, 1.0f);
-            return mat3(axisX, axisY, axisZ);
-        }
 
         Shader* LoadFluidComputeShader(const wchar_t* key, const wchar_t* file)
         {
@@ -116,13 +97,13 @@ namespace Engine
         params.GridSizeZ = dim;
         params.DeltaTime = (std::isfinite(dt) && dt > 0.0f) ? std::clamp(dt, 0.0f, MaxSimulationDt) : 0.0f;
 
-        const vec3 safeHalfExtents = IsFiniteVec3(volume.BoundsHalfExtents)
+        const vec3 safeHalfExtents = IsFinite(volume.BoundsHalfExtents)
             ? glm::clamp(volume.BoundsHalfExtents, vec3(0.25f), vec3(100.0f))
             : vec3(4.0f);
         params.BoundsHalfExtents = safeHalfExtents;
         params.InjectionRate = std::isfinite(volume.InjectionRate) ? std::clamp(volume.InjectionRate, 0.0f, 20.0f) : 0.0f;
 
-        params.SourceOffset = IsFiniteVec3(volume.SourceOffset) ? volume.SourceOffset : vec3(0.0f, -2.5f, 0.0f);
+        params.SourceOffset = IsFinite(volume.SourceOffset) ? volume.SourceOffset : vec3(0.0f, -2.5f, 0.0f);
         params.SourceRadius = std::isfinite(volume.SourceRadius) ? std::clamp(volume.SourceRadius, 0.05f, 50.0f) : 1.0f;
 
         // 씬 바람 (+windDir.x, 0, +windDir.y) * speed * strength * WindInfluence -> 볼륨 로컬 좌표계
@@ -177,7 +158,7 @@ namespace Engine
         {
             if (count >= MAX_FLUID_INTERACTORS)
                 break;
-            if (!IsFiniteVec3(src.WorldPosition) || !std::isfinite(src.Radius) || src.Radius <= 0.0f ||
+            if (!IsFinite(src.WorldPosition) || !std::isfinite(src.Radius) || src.Radius <= 0.0f ||
                 !std::isfinite(src.Strength) || src.Strength <= 0.0f)
                 continue;
 
@@ -187,7 +168,7 @@ namespace Engine
             if (std::abs(localPos.x) > margin.x || std::abs(localPos.y) > margin.y || std::abs(localPos.z) > margin.z)
                 continue;
 
-            const vec3 safeVel = IsFiniteVec3(src.WorldVelocity) ? src.WorldVelocity : vec3(0.0f);
+            const vec3 safeVel = IsFinite(src.WorldVelocity) ? src.WorldVelocity : vec3(0.0f);
             vec3 localVel = mat3(worldToLocal) * safeVel;
             const f32 speed = glm::length(localVel);
             if (speed > 30.0f)
@@ -222,7 +203,7 @@ namespace Engine
         {
             if (!IsComponentEnabled(registry, entity, volume))
                 continue;
-            if (!IsFiniteVec3(volume.BoundsHalfExtents) ||
+            if (!IsFinite(volume.BoundsHalfExtents) ||
                 volume.BoundsHalfExtents.x <= 0.0f || volume.BoundsHalfExtents.y <= 0.0f || volume.BoundsHalfExtents.z <= 0.0f)
                 continue;
             if (!std::isfinite(volume.DensityScale) || volume.DensityScale <= 0.0f)
@@ -233,7 +214,7 @@ namespace Engine
                 continue;
 
             const vec3 center(transform.worldMatrix[3]);
-            if (!IsFiniteVec3(center))
+            if (!IsFinite(center))
                 continue;
 
             const vec3 diff = center - cameraPosition;
@@ -613,7 +594,7 @@ namespace Engine
                 continue;
 
             const vec3 worldPos(transform.worldMatrix[3]);
-            if (!IsFiniteVec3(worldPos))
+            if (!IsFinite(worldPos))
                 continue;
 
             vec3 velocity(0.0f);

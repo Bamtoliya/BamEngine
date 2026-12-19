@@ -51,8 +51,10 @@ Texture2D gPBR : register(t2, space3);
 Texture2D<float> gDepth : register(t4, space3);
 TextureCube gIrradianceMap : register(t10, space3);
 RaytracingAccelerationStructure gSceneTLAS : register(t13, space3);
+[[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gReflection : register(u2, space3);
 // 닿은 곳까지의 거리. 닿지 않았으면 REFLECTION_MISS_DISTANCE, 추적하지 않은 픽셀은 REFLECTION_NOT_TRACED
+[[vk::image_format("r16f")]]
 RWTexture2D<float> gHitDistance : register(u3, space3);
 ConstantBuffer<RaytracedReflectionParams> gParams : register(b1, space3);
 

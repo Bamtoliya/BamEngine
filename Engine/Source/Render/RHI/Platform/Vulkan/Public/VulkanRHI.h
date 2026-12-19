@@ -5,12 +5,15 @@
 #include "RHI.h"
 #include "VulkanTypes.h"
 #include <array>
+#include <unordered_map>
 #include <vector>
 
 BEGIN(Engine)
 
+enum class EVulkanImageDim : uint8;
 class VulkanAccelerationStructure;
 class VulkanBuffer;
+class VulkanPipeline;
 class VulkanSampler;
 class VulkanTexture;
 
@@ -107,7 +110,10 @@ public:
 	virtual EResult DrawInstanced(uint32 vertexCountPerInstance, uint32 instanceCount, uint32 startVertexLocation = 0, uint32 startInstanceLocation = 0) override;
 	virtual EResult DrawIndexedInstanced(uint32 indexCountPerInstance, uint32 instanceCount, uint32 startIndexLocation = 0, int32 baseVertexLocation = 0, uint32 startInstanceLocation = 0) override;
 	virtual EResult DrawTexture(RHITexture* texture) override;
+	virtual EResult BlitTexture(RHITexture* src, RHITexture* dst) override;
+	virtual EResult CopyTexture(RHITexture* src, RHITexture* dst) override;
 	virtual EResult ReadTexturePixel(RHITexture* texture, uint32 x, uint32 y, vec4& pixel) override;
+	virtual EResult ReadTexturePixels(RHITexture* texture, void* dstBuffer, uint32 dstBufferSize) override;
 	virtual EResult ResourceBarriers(const RHIResourceBarrier* barriers, uint32 count) override;
 	virtual EResult Dispatch(uint32 threadGroupCountX, uint32 threadGroupCountY, uint32 threadGroupCountZ) override;
 	virtual EResult ResourceBarrierUAV(RHIBuffer* buffer) override;
@@ -148,18 +154,43 @@ public:
 	VkPipelineLayout GetDefaultPipelineLayout() const { return m_DefaultPipelineLayout; }
 	VkPipelineLayout GetComputePipelineLayout() const { return m_ComputePipelineLayout; }
 	VkPipelineLayout GetRaytracingPipelineLayout() const { return m_RaytracingPipelineLayout; }
+	EResult GetOrCreatePipelineLayout(
+		const std::array<uint8, MATERIAL_SRV_COUNT>& set1ArrayCounts,
+		uint32 set3StorageBufferMask,
+		const std::array<uint8, PASS_SRV_COUNT>& set3ArrayCounts,
+		bool isCompute,
+		bool hasTlas,
+		VkDescriptorSetLayout& outSet1Layout,
+		VkDescriptorSetLayout& outSet3Layout,
+		VkPipelineLayout& outPipelineLayout);
 	VkCommandBuffer GetActiveCommandBuffer() const { return m_ActiveCommandBuffer; }
 	VkCommandPool GetImmediateCommandPool() const { return m_ImmediateCommandPool; }
+	VkFormat GetSwapchainFormat() const { return m_SwapchainFormat; }
+	uint32 GetSwapchainImageCount() const { return static_cast<uint32>(m_SwapchainTextures.size()); }
+	VkSampler GetDefaultImGuiSampler() const;
+	VkImageView GetTextureVkImageView(RHITexture* texture) const;
+	void TransitionTextureForShaderRead(RHITexture* texture);
+	EResult BeginImGuiBackbufferPass(vec4 clearColor);
+	void EndImGuiBackbufferPass();
 	bool IsFrameRecording() const { return m_FrameRecording; }
 	bool IsBindlessSupported() const { return m_BindlessSupported; }
 	bool IsRayQuerySupported() const { return m_RayQuerySupported; }
+	bool IsSamplerAnisotropySupported() const { return m_SamplerAnisotropySupported; }
+	float GetMaxSamplerAnisotropy() const { return m_MaxSamplerAnisotropy; }
 	uint64 GetMinAccelerationStructureScratchAlignment() const { return m_MinASScratchAlignment; }
 	const RaytracingFunctions& GetRaytracingFunctions() const { return m_RaytracingFn; }
 	uint32 RegisterBindlessTexture(VulkanTexture* texture);
 	void ReleaseBindlessTexture(uint32 index);
 	void ReleaseBindlessBuffer(uint32 index);
 	void DeferDestroyBuffer(VkBuffer buffer, VkDeviceMemory memory);
+	void DeferDestroyImage(VkImage image, VkDeviceMemory memory, std::vector<VkImageView> views);
+	void DeferDestroyPipeline(VkPipeline pipeline);
+	void DeferDestroySampler(VkSampler sampler);
+	void DeferDestroyShaderModule(VkShaderModule shaderModule);
 	void DeferDestroyAccelerationStructure(VkAccelerationStructureKHR handle, VkBuffer buffer, VkDeviceMemory memory);
+	void InvalidateTextureBinding(const RHITexture* texture);
+	void InvalidateBufferBinding(const RHIBuffer* buffer);
+	void InvalidateSamplerBinding(const RHISampler* sampler);
 	void SuspendDynamicRenderingForComputeOrRT();
 	bool FindMemoryType(uint32 typeFilter, VkMemoryPropertyFlags properties, uint32& outIndex) const;
 	EResult WaitForGPU();
@@ -170,11 +201,22 @@ private:
 		VkBuffer Buffer = VK_NULL_HANDLE;
 		VkDeviceMemory Memory = VK_NULL_HANDLE;
 	};
+	struct DeferredImageRelease
+	{
+		VkImage Image = VK_NULL_HANDLE;
+		VkDeviceMemory Memory = VK_NULL_HANDLE;
+		std::vector<VkImageView> Views;
+	};
 	struct DeferredASRelease
 	{
 		VkAccelerationStructureKHR Handle = VK_NULL_HANDLE;
 		VkBuffer Buffer = VK_NULL_HANDLE;
 		VkDeviceMemory Memory = VK_NULL_HANDLE;
+	};
+	struct Set3LayoutCacheEntry
+	{
+		VkDescriptorSetLayout Set3Layout = VK_NULL_HANDLE;
+		VkPipelineLayout PipelineLayout = VK_NULL_HANDLE;
 	};
 	struct FrameSync
 	{
@@ -184,11 +226,17 @@ private:
 		VkSemaphore ImageAvailable = VK_NULL_HANDLE;
 		VkFence InFlightFence = VK_NULL_HANDLE;
 		std::vector<DeferredBufferRelease> DeferredBuffers;
+		std::vector<DeferredImageRelease> DeferredImages;
+		std::vector<VkPipeline> DeferredPipelines;
+		std::vector<VkSampler> DeferredSamplers;
+		std::vector<VkShaderModule> DeferredShaderModules;
 		std::vector<DeferredASRelease> DeferredAS;
 		std::vector<uint32> DeferredFreeBindlessTextures;
 		std::vector<uint32> DeferredFreeBindlessBuffers;
 	};
 
+	uint32 GetDeferredReleaseFrameSlot() const;
+	VulkanTexture* GetFallbackTextureForDim(EVulkanImageDim dim) const;
 	void FlushDeferredReleases(FrameSync& frame);
 
 	EResult CreateInstance();
@@ -245,11 +293,16 @@ private:
 	VkPipelineLayout m_DefaultPipelineLayout = VK_NULL_HANDLE;
 	VkPipelineLayout m_ComputePipelineLayout = VK_NULL_HANDLE;
 	VkPipelineLayout m_RaytracingPipelineLayout = VK_NULL_HANDLE;
+	std::unordered_map<uint64, VkDescriptorSetLayout> m_Set1LayoutCache;
+	std::unordered_map<uint64, VkDescriptorSetLayout> m_Set3LayoutCache;
+	std::unordered_map<uint64, VkPipelineLayout> m_PipelineLayoutCache;
 
 	// 4d: Bindless (space4/space5) & RayQuery (VK_KHR_acceleration_structure + VK_KHR_ray_query)
 	bool m_BindlessSupported = false;
 	bool m_RayQuerySupported = false;
 	bool m_BufferDeviceAddressSupported = false;
+	bool m_SamplerAnisotropySupported = false;
+	float m_MaxSamplerAnisotropy = 1.0f;
 	bool m_ShuttingDown = false;
 	uint32 m_MaxBindlessTextures = 0u;
 	uint32 m_MaxBindlessBuffers = 0u;
@@ -262,6 +315,10 @@ private:
 
 	// 미바인딩 슬롯에 채워 넣는 기본 리소스(Vulkan Validation 안전 보장)
 	VulkanTexture* m_FallbackWhiteTexture = nullptr;
+	VulkanTexture* m_FallbackUint2DTexture = nullptr;
+	VulkanTexture* m_Fallback2DArrayTexture = nullptr;
+	VulkanTexture* m_Fallback3DTexture = nullptr;
+	VulkanTexture* m_FallbackCubeTexture = nullptr;
 	VulkanTexture* m_FallbackStorageTexture = nullptr;
 	VulkanBuffer* m_FallbackBuffer = nullptr;
 	VulkanSampler* m_FallbackSampler = nullptr;
@@ -278,7 +335,12 @@ private:
 	std::array<uint32, COMPUTE_UAV_TEXTURE_COUNT> m_ComputeStorageTextureMips{};
 	RHIAccelerationStructure* m_ComputeAccelerationStructure = nullptr;
 	uint32 m_ComputeAccelerationStructureSlot = UINT32_MAX;
+	VkPipelineLayout m_LastBoundGraphicsLayout = VK_NULL_HANDLE;
 	VkPipelineLayout m_LastBoundComputeLayout = VK_NULL_HANDLE;
+	VkDescriptorSetLayout m_LastBoundGraphicsSet1Layout = VK_NULL_HANDLE;
+	VkDescriptorSetLayout m_LastBoundComputeSet1Layout = VK_NULL_HANDLE;
+	const VulkanPipeline* m_LastGraphicsDescriptorPipeline = nullptr;
+	const VulkanPipeline* m_LastComputeDescriptorPipeline = nullptr;
 	bool m_BindlessGraphicsBound = false;
 	bool m_BindlessComputeBound = false;
 	uint32 m_DirtySetMask = 0xFu;

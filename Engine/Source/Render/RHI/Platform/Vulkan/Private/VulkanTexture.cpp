@@ -42,8 +42,14 @@ namespace
 			outStage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
 			outAccess = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
 			break;
+		case VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL:
+			outStage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT |
+				VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+			outAccess = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+			break;
 		case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL:
-			outStage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+			outStage = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+				VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
 			outAccess = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
 			break;
 		case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL:
@@ -191,50 +197,41 @@ void VulkanTexture::Free()
 	if (m_RHI)
 	{
 		auto* vkRHI = static_cast<VulkanRHI*>(m_RHI);
+		vkRHI->InvalidateTextureBinding(this);
 		if (m_BindlessIndex != RHI::INVALID_BINDLESS_INDEX)
 		{
 			vkRHI->ReleaseBindlessTexture(m_BindlessIndex);
 			m_BindlessIndex = RHI::INVALID_BINDLESS_INDEX;
 		}
-		VkDevice device = vkRHI->GetDevice();
-		if (device)
+
+		std::vector<VkImageView> viewsToDestroy;
+		viewsToDestroy.reserve(m_MipImageViews.size() + 1u);
+		for (VkImageView mipView : m_MipImageViews)
 		{
-			for (VkImageView mipView : m_MipImageViews)
-			{
-				if (mipView != VK_NULL_HANDLE)
-					vkDestroyImageView(device, mipView, nullptr);
-			}
-			m_MipImageViews.clear();
-			if (m_ImageView != VK_NULL_HANDLE)
-			{
-				vkDestroyImageView(device, m_ImageView, nullptr);
-				m_ImageView = VK_NULL_HANDLE;
-			}
-			if (m_IsOwned)
-			{
-				if (m_Image != VK_NULL_HANDLE)
-				{
-					vkDestroyImage(device, m_Image, nullptr);
-					m_Image = VK_NULL_HANDLE;
-				}
-				if (m_Memory != VK_NULL_HANDLE)
-				{
-					vkFreeMemory(device, m_Memory, nullptr);
-					m_Memory = VK_NULL_HANDLE;
-				}
-			}
-			else
-			{
-				m_Image = VK_NULL_HANDLE;
-			}
+			if (mipView != VK_NULL_HANDLE)
+				viewsToDestroy.push_back(mipView);
 		}
+		m_MipImageViews.clear();
+		if (m_ImageView != VK_NULL_HANDLE)
+		{
+			viewsToDestroy.push_back(m_ImageView);
+			m_ImageView = VK_NULL_HANDLE;
+		}
+
+		VkImage imageToDestroy = m_IsOwned ? m_Image : VK_NULL_HANDLE;
+		VkDeviceMemory memToDestroy = m_IsOwned ? m_Memory : VK_NULL_HANDLE;
+		m_Image = VK_NULL_HANDLE;
+		m_Memory = VK_NULL_HANDLE;
+
+		if (imageToDestroy != VK_NULL_HANDLE || memToDestroy != VK_NULL_HANDLE || !viewsToDestroy.empty())
+			vkRHI->DeferDestroyImage(imageToDestroy, memToDestroy, std::move(viewsToDestroy));
 	}
 	RHIResource::Free();
 }
 
 VkImageView VulkanTexture::GetMipImageView(uint32 mipLevel)
 {
-	if (mipLevel == 0u && m_MipLevels <= 1u)
+	if (mipLevel == 0u && m_MipLevels <= 1u && m_Dimension != ETextureDimension::TextureCube)
 		return m_ImageView;
 	if (!m_RHI || m_Image == VK_NULL_HANDLE || mipLevel >= m_MipLevels)
 		return VK_NULL_HANDLE;

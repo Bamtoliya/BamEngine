@@ -1,4 +1,5 @@
 #include "Engine_Includes.h"
+#include "MathUtil.h"
 #include "UIProjection.h"
 #include "CameraComponent.h"
 
@@ -10,29 +11,6 @@ namespace Engine
     {
         constexpr f32 kMinClipW = 1e-6f;
 
-        bool IsFiniteVec2(const glm::vec2& v) noexcept
-        {
-            return std::isfinite(v.x) && std::isfinite(v.y);
-        }
-
-        bool IsFiniteVec3(const glm::vec3& v) noexcept
-        {
-            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-        }
-
-        bool IsFiniteMat4(const glm::mat4& m) noexcept
-        {
-            for (int col = 0; col < 4; ++col)
-            {
-                for (int row = 0; row < 4; ++row)
-                {
-                    if (!std::isfinite(m[col][row]))
-                        return false;
-                }
-            }
-            return true;
-        }
-
         UIWorldToScreenResult ProjectClipSpace(
             const glm::vec4& clipPos,
             bool hasKnownViewZ,
@@ -40,7 +18,7 @@ namespace Engine
             const glm::vec2& viewportSize) noexcept
         {
             UIWorldToScreenResult result{};
-            if (!IsFiniteVec2(viewportSize) || viewportSize.x <= 0.0f || viewportSize.y <= 0.0f)
+            if (!IsFinite(viewportSize) || viewportSize.x <= 0.0f || viewportSize.y <= 0.0f)
                 return result;
 
             if (!std::isfinite(clipPos.x) || !std::isfinite(clipPos.y) ||
@@ -51,7 +29,7 @@ namespace Engine
                 return result;
 
             const glm::vec3 ndc = glm::vec3(clipPos) / clipPos.w;
-            if (!IsFiniteVec3(ndc))
+            if (!IsFinite(ndc))
                 return result;
 
             // BamEngine은 GLM_FORCE_LEFT_HANDED + GLM_FORCE_DEPTH_ZERO_TO_ONE을 사용하며
@@ -64,7 +42,7 @@ namespace Engine
                 (ndc.x * 0.5f + 0.5f) * viewportSize.x,
                 (0.5f - ndc.y * 0.5f) * viewportSize.y);
 
-            if (!IsFiniteVec2(screenPos))
+            if (!IsFinite(screenPos))
                 return result;
 
             result.screenPosition = screenPos;
@@ -84,8 +62,8 @@ namespace Engine
         const glm::mat4& viewProjMatrix,
         const glm::vec2& viewportSize) noexcept
     {
-        if (!UIProjectionDetail::IsFiniteVec3(worldPosition) ||
-            !UIProjectionDetail::IsFiniteMat4(viewProjMatrix))
+        if (!IsFinite(worldPosition) ||
+            !IsFinite(viewProjMatrix))
         {
             return {};
         }
@@ -100,9 +78,9 @@ namespace Engine
         const glm::mat4& projMatrix,
         const glm::vec2& viewportSize) noexcept
     {
-        if (!UIProjectionDetail::IsFiniteVec3(worldPosition) ||
-            !UIProjectionDetail::IsFiniteMat4(viewMatrix) ||
-            !UIProjectionDetail::IsFiniteMat4(projMatrix))
+        if (!IsFinite(worldPosition) ||
+            !IsFinite(viewMatrix) ||
+            !IsFinite(projMatrix))
         {
             return {};
         }
@@ -150,9 +128,9 @@ namespace Engine
         const glm::vec2& viewportSize,
         const glm::vec2& canvasSize) noexcept
     {
-        if (!UIProjectionDetail::IsFiniteVec2(screenPosition) ||
-            !UIProjectionDetail::IsFiniteVec2(viewportSize) ||
-            !UIProjectionDetail::IsFiniteVec2(canvasSize) ||
+        if (!IsFinite(screenPosition) ||
+            !IsFinite(viewportSize) ||
+            !IsFinite(canvasSize) ||
             viewportSize.x <= 0.0f || viewportSize.y <= 0.0f)
         {
             return glm::vec2(0.0f);

@@ -79,6 +79,10 @@ foreach(check_target IN ITEMS
     ResourceHandleCheck
     AssetIdCheck
     ConsoleRegistryCheck
+    GameplayTagCheck
+    CameraBlendCheck
+    AudioFeatureCheck
+    UIMvpFeaturesCheck
 )
     add_executable(${check_target} examples/${check_target}.cpp)
     target_link_libraries(${check_target} PRIVATE BamEngine)
@@ -93,7 +97,7 @@ foreach(check_target IN ITEMS
     endif()
 endforeach()
 
-set_target_properties(NativeScriptApiCheck RuntimeSystemManifestCheck ConsoleRegistryCheck PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+set_target_properties(NativeScriptApiCheck RuntimeSystemManifestCheck ConsoleRegistryCheck GameplayTagCheck PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
 if(BUILD_TESTING)
     set_tests_properties(RHIConformanceCheck PROPERTIES SKIP_RETURN_CODE 77)
     if(NOT EMSCRIPTEN)

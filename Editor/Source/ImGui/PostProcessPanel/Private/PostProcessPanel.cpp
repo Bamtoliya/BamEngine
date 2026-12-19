@@ -16,6 +16,7 @@
 #include "PostProcessComponent.h"
 #include "FileDialogs.h"
 #include "PlatformPath.h"
+#include "Functions.h"
 #include "NotificationManager.h"
 #include "ReflectionInspectorSupport.h"
 #include "ResourceManager.h"
@@ -274,8 +275,7 @@ void PostProcessPanel::RefreshPresetList()
 
 		if (isFile && iterator->path().extension() == ".json")
 		{
-			const auto name = iterator->path().stem().u8string();
-			presets.emplace_back(name.begin(), name.end());
+			presets.push_back(Engine::PathToUtf8(iterator->path().stem()));
 		}
 
 		iterator.increment(error);

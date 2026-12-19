@@ -1,4 +1,5 @@
 ﻿#include "AudioSystem.h"
+#include "AudioOcclusion.h"
 #include "Scene.h"
 #include "ComponentEnable.h"
 #include "AudioManager.h"
@@ -7,6 +8,20 @@
 #include "WorldTransformComponent.h"
 #include <fmod.hpp>
 #include <fmod_errors.h>
+#include <unordered_map>
+
+namespace Engine::AudioSystemDetail
+{
+	static f32 g_LastUpdateDt = 0.0f;
+	static std::unordered_map<uint64, AudioOcclusionState> g_OcclusionStates;
+
+	static uint64 MakeSourceKey(const entt::registry& registry, entt::entity entity) noexcept
+	{
+		const uint64 regHash = static_cast<uint64>(reinterpret_cast<uintptr_t>(&registry));
+		const uint64 entHash = static_cast<uint64>(entt::to_integral(entity));
+		return regHash ^ (entHash * 0x9e3779b97f4a7c15ULL);
+	}
+}
 
 EResult AudioSystem::Initialize(void* arg)
 {
@@ -27,10 +42,12 @@ AudioSystem* AudioSystem::Create(void* arg)
 
 void AudioSystem::Free()
 {
+	AudioSystemDetail::g_OcclusionStates.clear();
 }
 
 void AudioSystem::OnLateUpdate(entt::registry& globalRegistry, const vector<Scene*>& activeScenes, f32 dt)
 {
+	AudioSystemDetail::g_LastUpdateDt = dt;
 	FMOD::System* fmodSystem = AudioManager::Get().GetFMODSystem();
 	if (!fmodSystem) return;
 
@@ -102,15 +119,30 @@ void AudioSystem::UpdateSources(entt::registry& registry)
 	FMOD::System* fmodSystem = AudioManager::Get().GetFMODSystem();
 	if (!fmodSystem) return;
 
+	const AudioOcclusionRayCallback occlusionCallback = GetGlobalAudioOcclusionCallback();
+	const bool useOcclusion = static_cast<bool>(occlusionCallback);
+	AudioOcclusionEvaluator occlusionEvaluator;
+	if (useOcclusion)
+	{
+		occlusionEvaluator.SetConfig(GetGlobalAudioOcclusionConfig());
+		occlusionEvaluator.SetRayCallback(occlusionCallback);
+	}
+	else if (!AudioSystemDetail::g_OcclusionStates.empty())
+	{
+		AudioSystemDetail::g_OcclusionStates.clear();
+	}
+
 	auto view = registry.view<AudioSourceComponent>();
 	for (auto entity : view)
 	{
 		auto& source = view.get<AudioSourceComponent>(entity);
+		const uint64 sourceKey = AudioSystemDetail::MakeSourceKey(registry, entity);
 		if (!IsComponentEnabled<AudioSourceComponent>(registry, entity))
 		{
 			source.StopImmediate();
 			source.m_PauseRequested = false;
 			source.m_ResumeRequested = false;
+			AudioSystemDetail::g_OcclusionStates.erase(sourceKey);
 			continue;
 		}
 
@@ -225,7 +257,15 @@ void AudioSystem::UpdateSources(entt::registry& registry)
 					source.m_Channel->setChannelGroup(targetGroup);
 				}
 
-				source.m_Channel->setVolume(source.volume);
+				f32 effectiveVolume = source.volume;
+				if (source.is3D && useOcclusion)
+				{
+					auto& occState = AudioSystemDetail::g_OcclusionStates[sourceKey];
+					occlusionEvaluator.Evaluate(m_LastListenerPosition, pos, occState, AudioSystemDetail::g_LastUpdateDt);
+					effectiveVolume *= occState.volumeScale;
+				}
+
+				source.m_Channel->setVolume(effectiveVolume);
 				source.m_Channel->setPitch(source.pitch);
 				if (source.is3D)
 				{
@@ -237,6 +277,7 @@ void AudioSystem::UpdateSources(entt::registry& registry)
 			{
 				source.m_Channel = nullptr;
 				source.m_IsPlaying = false;
+				AudioSystemDetail::g_OcclusionStates.erase(sourceKey);
 			}
 		}
 	}

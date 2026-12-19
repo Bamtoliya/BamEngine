@@ -206,8 +206,7 @@ void ModuleBuildManager::StartWatching(const std::filesystem::path& sourceDir)
     StopWatching();
     m_FileWatcher = new efsw::FileWatcher();
     m_FileListener = new ModuleSourceFileListener(this);
-    const auto sourceUtf8 = sourceDir.u8string();
-    m_WatchID = m_FileWatcher->addWatch(std::string(sourceUtf8.begin(), sourceUtf8.end()), m_FileListener, true);
+    m_WatchID = m_FileWatcher->addWatch(Engine::PathToUtf8(sourceDir), m_FileListener, true);
     if (m_WatchID > 0)
     {
         m_FileWatcher->watch();

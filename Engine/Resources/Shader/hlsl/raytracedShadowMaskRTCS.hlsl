@@ -33,7 +33,9 @@ Texture2D gDiffuse : register(t0, space3);
 Texture2D gNormal : register(t1, space3);
 Texture2D<float> gDepth : register(t4, space3);
 RaytracingAccelerationStructure gSceneTLAS : register(t13, space3);
+[[vk::image_format("rgba8")]]
 RWTexture2D<float4> gShadowMask : register(u2, space3);
+[[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gPenumbra : register(u3, space3);
 ConstantBuffer<RaytracedShadowParams> gShadowParams : register(b1, space3);
 

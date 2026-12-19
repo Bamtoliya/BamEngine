@@ -4,7 +4,7 @@
 Texture3D<float4> baseShapeTex   : register(t0, space1);
 Texture2D<float4> weatherMapTex  : register(t1, space1);
 SamplerState      cloudSampler   : register(s0, space1);
-#ifdef _DX12_
+#if defined(_DX12_) || defined(__spirv__)
 Texture2D<float4> transmittanceLut      : register(t12, space3);
 Texture2D<float4> multipleScatteringLut : register(t13, space3);
 #ifndef BAM_ATMOSPHERE_COMPUTE
@@ -84,7 +84,7 @@ float3 SkyPathTransmittance(float rayleighDepth, float mieDepth)
 
 float3 ViewAndSunTransmittance(float3 rayStart, float radius, float3 sunDirection, float rayleighDepth, float mieDepth)
 {
-#ifdef _DX12_
+#if defined(_DX12_) || defined(__spirv__)
     [branch]
     if (sky.UseTransmittanceLut != 0u)
     {
@@ -123,7 +123,7 @@ float3 ViewAndSunTransmittance(float3 rayStart, float radius, float3 sunDirectio
     return SkyPathTransmittance(rayleighDepth, mieDepth);
 }
 
-#ifdef _DX12_
+#if defined(_DX12_) || defined(__spirv__)
 float3 SampleMultipleScattering(float sunZenithCosine, float height)
 {
     // Match the signed-square zenith coordinate and linear altitude of the CPU bake.
@@ -212,7 +212,7 @@ float3 AccumulateAtmosphere(float3 rayOrigin, float3 rayDir, float3 sunDir, floa
             float3 scattering = densityR * BETA_RAYLEIGH * phaseR + densityM * BETA_MIE * phaseM;
             inScatteredLight += scattering * transmittance * cloudSunTransmittance;
         }
-#ifdef _DX12_
+#if defined(_DX12_) || defined(__spirv__)
         [branch]
         if (sky.UseMultipleScatteringLut != 0u)
         {
@@ -235,14 +235,14 @@ float3 IntegrateAtmosphere(float3 rayOrigin, float3 rayDir, float3 sunDir, float
     return AccumulateAtmosphere(rayOrigin, rayDir, sunDir, tStart, tEnd, time, 64, opticalDepthRayleigh, opticalDepthMie);
 }
 
-#if defined(_DX12_) || defined(BAM_SKY_VIEW_BAKE)
+#if defined(_DX12_) || defined(__spirv__) || defined(BAM_SKY_VIEW_BAKE)
 float SkyViewHorizonAngle(float radius)
 {
     return -acos(saturate(PLANET_RADIUS / radius));
 }
 #endif
 
-#if defined(_DX12_) && !defined(BAM_ATMOSPHERE_COMPUTE)
+#if (defined(_DX12_) || defined(__spirv__)) && !defined(BAM_ATMOSPHERE_COMPUTE)
 float3 SampleSkyView(float3 rayDir, float3 sunDir, float3 rayOrigin, float radius)
 {
     const float3 up = rayOrigin / radius;
@@ -372,7 +372,7 @@ float3 EvaluateAtmosphereSky(float3 rayDir, float3 cameraPos, float time, float2
     float opticalDepthRayleigh = 0.0f;
     float opticalDepthMie = 0.0f;
     float3 inScatteredLight;
-#if defined(_DX12_) && !defined(BAM_ATMOSPHERE_COMPUTE)
+#if (defined(_DX12_) || defined(__spirv__)) && !defined(BAM_ATMOSPHERE_COMPUTE)
     // shortcut: cache the open sky only, extend the parameterization when ground rays need acceleration.
     const float radius = length(rayOrigin);
     [branch]
@@ -413,7 +413,7 @@ float3 EvaluateAtmosphereSky(float3 rayDir, float3 cameraPos, float time, float2
         color += nightWeight * EvaluateMoon(rayDir);
     color *= skyIntensity;
 
-#if defined(_DX12_) && !defined(BAM_ATMOSPHERE_COMPUTE)
+#if (defined(_DX12_) || defined(__spirv__)) && !defined(BAM_ATMOSPHERE_COMPUTE)
     [branch]
     if (sky.CloudTargetDivisor != 0u)
     {

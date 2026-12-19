@@ -20,6 +20,7 @@ Texture2D<float> CloudSunCache : register(t23, space3);
 
 Texture2D<float4> PrevCloudRadiance : register(t20, space3);
 Texture2D<float> PrevCloudDistance : register(t21, space3);
+[[vk::image_format("rgba16f")]]
 RWTexture2D<float4> CloudTraceOutput : register(u2, space3);
 RWTexture2D<float> CloudDistanceOutput : register(u3, space3);
 

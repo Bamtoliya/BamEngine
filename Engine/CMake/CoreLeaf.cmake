@@ -6,6 +6,7 @@ set(ENGINE_CORE_LEAF_SOURCES
     "${ENGINE_SOURCE_DIR}/Core/Console/Private/ConsoleRegistry.cpp"
     "${ENGINE_SOURCE_DIR}/Core/Diagnostics/Private/DebugDraw.cpp"
     "${ENGINE_SOURCE_DIR}/Core/Geometry/Private/FloatCurve.cpp"
+    "${ENGINE_SOURCE_DIR}/Core/Private/GameplayTag.cpp"
 )
 
 add_library(EngineCoreLeaf OBJECT ${ENGINE_CORE_LEAF_SOURCES})

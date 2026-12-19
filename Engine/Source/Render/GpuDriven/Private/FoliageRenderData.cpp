@@ -1,4 +1,5 @@
 ﻿#include "FoliageRenderData.h"
+#include "MathUtil.h"
 #include "Mesh.h"
 #include "MotionHistory.h"
 #include <cmath>
@@ -9,15 +10,8 @@ namespace
 {
 	bool IsFiniteAffineFoliageMatrix(const mat4& matrix)
 	{
-		for (int column = 0; column < 4; ++column)
-		{
-			for (int row = 0; row < 4; ++row)
-			{
-				if (!std::isfinite(matrix[column][row]))
-					return false;
-			}
-		}
-		return matrix[0][3] == 0.0f && matrix[1][3] == 0.0f &&
+		return IsFinite(matrix) &&
+			matrix[0][3] == 0.0f && matrix[1][3] == 0.0f &&
 			matrix[2][3] == 0.0f && matrix[3][3] == 1.0f;
 	}
 

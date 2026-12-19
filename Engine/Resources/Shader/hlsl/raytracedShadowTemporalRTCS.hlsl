@@ -11,8 +11,11 @@
 Texture2D gDiffuse : register(t0, space3);
 Texture2D gNormal : register(t1, space3);
 Texture2D<float> gDepth : register(t4, space3);
+[[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gAccumulated : register(u2, space3);
+[[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gPenumbraOut : register(u3, space3);
+[[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gGeometry : register(u4, space3);
 ConstantBuffer<RaytracedShadowDenoiseParams> gParams : register(b1, space3);
 

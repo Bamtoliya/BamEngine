@@ -2,6 +2,7 @@
 
 Texture3D<float4> gVelocityIn : register(t0, space3);
 Texture3D<float>  gPressureIn : register(t1, space3);
+[[vk::image_format("rgba16f")]]
 RWTexture3D<float4> gVelocityOut : register(u2, space3);
 
 float SamplePressureOpen(int3 coord)

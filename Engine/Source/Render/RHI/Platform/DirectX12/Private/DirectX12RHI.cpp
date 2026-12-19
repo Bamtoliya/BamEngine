@@ -3502,6 +3502,7 @@ void DirectX12RHI::InitializeCapabilities()
     m_Capabilities.SupportsStorageTextures = true;
     m_Capabilities.SupportsTextureReadback = true;
     m_Capabilities.SupportsAdvancedDeferredPasses = true;
+    m_Capabilities.SupportsExternalUpscaler = true;
     m_Capabilities.MaxComputeWorkGroupInvocations = 1024;
 
     // Mesh Shader 지원 여부

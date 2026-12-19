@@ -75,14 +75,6 @@ namespace Engine
             return hasNonSpace;
         }
 
-        std::string TrimWhitespace(std::string_view text)
-        {
-            const size_t first = text.find_first_not_of(" \t\r\n");
-            if (first == std::string_view::npos) return {};
-            const size_t last = text.find_last_not_of(" \t\r\n");
-            return std::string(text.substr(first, last - first + 1));
-        }
-
         std::string BuildDefaultModuleName(std::string_view projectName)
         {
             std::string sanitized;
@@ -380,9 +372,7 @@ namespace Engine
         const auto resolved = ResolveModules(projectRoot);
         for (const auto& mod : resolved)
         {
-            std::string lowerType = mod.Type;
-            std::transform(lowerType.begin(), lowerType.end(), lowerType.begin(),
-                [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            const std::string lowerType = ToLowerAscii(mod.Type);
             if (lowerType.empty() || lowerType == "runtime")
                 return mod;
         }
@@ -548,7 +538,7 @@ namespace Engine
             return false;
         }
 
-        const std::string trimmedName = ProjectDescriptorDetail::TrimWhitespace(projectName);
+        const std::string trimmedName = TrimAsciiCopy(projectName);
         if (!ProjectDescriptorDetail::IsValidProjectFileStem(trimmedName))
         {
             ProjectDescriptorDetail::SetError(outError, "Invalid project name.");

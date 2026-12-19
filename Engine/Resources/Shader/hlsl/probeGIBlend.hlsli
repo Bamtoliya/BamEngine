@@ -6,6 +6,7 @@
 #include "raytracing.hlsli"
 #include "probeGI.hlsli"
 
+[[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gAtlas : register(u2, space3);
 ConstantBuffer<ProbeGIUpdateParams> gParams : register(b1, space3);
 

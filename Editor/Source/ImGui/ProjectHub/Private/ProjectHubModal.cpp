@@ -1,4 +1,5 @@
 ﻿#include "ProjectHubModal.h"
+#include "Functions.h"
 #include "EditorUI.h"
 #include "FileDialogs.h"
 #include "EditorSettingsService.h"
@@ -25,17 +26,6 @@ namespace
 		const size_t copyLen = std::min(text.size(), bufferSize - 1);
 		std::memcpy(buffer, text.data(), copyLen);
 		buffer[copyLen] = '\0';
-	}
-
-	std::string TrimCopy(std::string_view input)
-	{
-		size_t first = 0;
-		while (first < input.size() && (input[first] == ' ' || input[first] == '\t' || input[first] == '\r' || input[first] == '\n'))
-			++first;
-		size_t last = input.size();
-		while (last > first && (input[last - 1] == ' ' || input[last - 1] == '\t' || input[last - 1] == '\r' || input[last - 1] == '\n'))
-			--last;
-		return std::string(input.substr(first, last - first));
 	}
 }
 
@@ -527,8 +517,8 @@ void ProjectHubModal::HandleSwitchResult(const ProjectSwitchResult& result)
 void ProjectHubModal::TryCreateProject()
 {
 	m_ErrorMessage.clear();
-	const std::string projectName = TrimCopy(m_ProjectNameBuffer);
-	const std::string targetFolderUtf8 = TrimCopy(m_TargetFolderBuffer);
+	const std::string projectName = Engine::TrimAsciiCopy(m_ProjectNameBuffer);
+	const std::string targetFolderUtf8 = Engine::TrimAsciiCopy(m_TargetFolderBuffer);
 
 	if (projectName.empty())
 	{

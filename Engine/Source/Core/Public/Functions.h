@@ -1,10 +1,8 @@
 ﻿#pragma once
 
+#include "MathUtil.h"
+#include "StringUtil.h"
 #include "Types.h"
-#include <algorithm>
-#include <cctype>
-#include <cwctype>
-#include <filesystem>
 #include <type_traits>
 
 namespace Engine
@@ -62,85 +60,6 @@ namespace Engine
 			T::Destroy();
 			Instance = nullptr;
 		}
-	}
-
-	inline std::filesystem::path Utf8ToPath(std::string_view utf8Str)
-	{
-		return std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(utf8Str.data()), utf8Str.size()));
-	}
-
-	inline wstring NormalizePath(wstring path)
-	{
-		std::replace(path.begin(), path.end(), L'\\', L'/');
-		return path;
-	}
-	inline string NormalizePath(string path)
-	{
-		std::replace(path.begin(), path.end(), '\\', '/');
-		return path;
-	}
-
-	inline string ToLowerStr(string str)
-	{
-		for (char& c : str) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-		return str;
-	}
-
-	inline wstring ToLowerWStr(wstring str)
-	{
-		for (wchar_t& c : str) c = static_cast<wchar_t>(std::towlower(c));
-		return str;
-	}
-
-	// FNV-1a 64-bit Hash Function for compile-time string hashing
-	consteval uint64 CompileTimeHash(std::string_view str) noexcept
-	{
-		uint64 hash = 14695981039346656037ull;
-		for (char c : str)
-		{
-			hash ^= static_cast<uint64>(c);
-			hash *= 1099511628211ull;
-		}
-		return hash;
-	}
-
-	consteval uint64 CompileTimeHash(std::wstring_view str) noexcept
-	{
-		uint64 hash = 14695981039346656037ull;
-		for (wchar_t c : str)
-		{
-			hash ^= static_cast<uint64>(c);
-			hash *= 1099511628211ull;
-		}
-		return hash;
-	}
-
-	constexpr uint64 RunTimeHash(std::string_view str) noexcept
-	{
-		uint64 hash = 14695981039346656037ull;
-		for (char c : str)
-		{
-			hash ^= static_cast<uint64>(c);
-			hash *= 1099511628211ull;
-		}
-		return hash;
-	}
-
-	constexpr uint64 RunTimeHash(std::wstring_view str) noexcept
-	{
-		uint64 hash = 14695981039346656037ull;
-		for (wchar_t c : str)
-		{
-			hash ^= static_cast<uint64>(c);
-			hash *= 1099511628211ull;
-		}
-		return hash;
-	}
-
-	template<glm::length_t L, typename T, glm::qualifier Q>
-	inline bool IsFinite(const glm::vec<L, T, Q>& v)
-	{
-		return !glm::any(glm::isnan(v)) && !glm::any(glm::isinf(v));
 	}
 }
 

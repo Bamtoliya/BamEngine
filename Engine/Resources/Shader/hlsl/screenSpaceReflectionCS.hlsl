@@ -10,6 +10,7 @@ Texture2D gDiffuse : register(t0, space3);
 Texture2D gNormal : register(t1, space3);
 Texture2D gPBR : register(t2, space3);
 Texture2D<float> gDepth : register(t4, space3);
+[[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gSsrOutput : register(u2, space3);
 
 struct SsrParams

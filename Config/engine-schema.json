@@ -20620,6 +20620,58 @@
           "metadata": {
             "Optional": true
           }
+        },
+        {
+          "name": "AccessibilityTextScale",
+          "qualifiedName": "Engine::RuntimeSettings::AccessibilityTextScale",
+          "access": "public",
+          "type": "float",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Optional": true
+          }
+        },
+        {
+          "name": "AccessibilityHighContrast",
+          "qualifiedName": "Engine::RuntimeSettings::AccessibilityHighContrast",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Optional": true
+          }
+        },
+        {
+          "name": "AccessibilityReducedMotion",
+          "qualifiedName": "Engine::RuntimeSettings::AccessibilityReducedMotion",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Optional": true
+          }
+        },
+        {
+          "name": "AccessibilitySubtitles",
+          "qualifiedName": "Engine::RuntimeSettings::AccessibilitySubtitles",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Optional": true
+          }
         }
       ],
       "functions": []

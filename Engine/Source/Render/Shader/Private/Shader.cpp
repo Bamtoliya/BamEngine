@@ -8,10 +8,96 @@
 #include "PipelineManager.h"
 #include "Unicode.h"
 #include "PlatformPath.h"
+#include "PakArchive.h"
 #include <archive/JsonArchive.h>
 #include <algorithm>
+#include <cwctype>
 #include <string_view>
 #include <utility>
+
+namespace
+{
+	std::wstring ToLowerWide(std::wstring_view value)
+	{
+		std::wstring out;
+		out.reserve(value.size());
+		for (wchar_t ch : value)
+			out.push_back(static_cast<wchar_t>(std::towlower(ch)));
+		return out;
+	}
+
+	// .../Shader/bin/dxil/Material/.../foo.cso 처럼 중첩된 하위 폴더가 있어도
+	// 원래 경로 구분자('/' 또는 '\')와 URI 접두사('Engine://')를 보존한 채
+	// 'dxil' 세그먼트를 'spirv'(또는 'spirv' -> 'wgsl')로 치환한다.
+	std::wstring ReplaceBinarySubdirSegment(
+		const std::wstring& sourcePath,
+		std::wstring_view fromSegment,
+		std::wstring_view toSegment,
+		std::wstring_view newExtension)
+	{
+		std::wstring result = sourcePath;
+		const std::wstring lower = ToLowerWide(result);
+
+		size_t segStart = 0;
+		const size_t schemePos = lower.find(L"://");
+		if (schemePos != std::wstring::npos)
+			segStart = schemePos + 3;
+
+		while (segStart < lower.size())
+		{
+			size_t sepPos = lower.find_first_of(L"/\\", segStart);
+			const size_t segEnd = (sepPos == std::wstring::npos) ? lower.size() : sepPos;
+			if (segEnd > segStart && sepPos != std::wstring::npos)
+			{
+				const std::wstring_view segment(lower.data() + segStart, segEnd - segStart);
+				if (segment == fromSegment)
+				{
+					result.replace(segStart, segEnd - segStart, toSegment);
+					break;
+				}
+			}
+			if (sepPos == std::wstring::npos)
+				break;
+			segStart = sepPos + 1;
+		}
+
+		const size_t lastSep = result.find_last_of(L"/\\");
+		const size_t dotPos = result.find_last_of(L'.');
+		if (dotPos != std::wstring::npos && (lastSep == std::wstring::npos || dotPos > lastSep))
+			result.replace(dotPos, result.size() - dotPos, newExtension);
+		else
+			result.append(newExtension);
+
+		return result;
+	}
+
+	bool IsMaterialGraphShaderPath(std::wstring_view path)
+	{
+		const std::wstring lower = ToLowerWide(path);
+		return lower.find(L"/material/") != std::wstring::npos ||
+			lower.find(L"\\material\\") != std::wstring::npos;
+	}
+
+	std::wstring ResolveBuiltInSpirvFallback(EShaderType shaderType, std::wstring_view pathOrKey)
+	{
+		const std::wstring lower = ToLowerWide(pathOrKey);
+		if (shaderType == EShaderType::Vertex)
+		{
+			if (lower.find(L"_p6_") != std::wstring::npos)
+				return L"Engine://Shader/bin/spirv/fullscreenQuadVS.spv";
+			return L"Engine://Shader/bin/spirv/gbufferVS.spv";
+		}
+		if (shaderType == EShaderType::Fragment)
+		{
+			if (lower.find(L"_p5_") != std::wstring::npos)
+				return L"Engine://Shader/bin/spirv/forwardTransparentPS.spv";
+			if (lower.find(L"_p6_") != std::wstring::npos)
+				return L"Engine://Shader/bin/spirv/postprocessPS.spv";
+			return L"Engine://Shader/bin/spirv/gbufferPS.spv";
+		}
+		return {};
+	}
+}
 
 #pragma region Constructor&Destructor
 EResult Shader::Initialize(void* arg)
@@ -271,12 +357,7 @@ const ShaderReflectionInfo& Shader::GetReflection() const
 	std::wstring spirvCandidate = m_SpirvPath;
 	if (spirvCandidate.empty() && !m_DxilPath.empty())
 	{
-		std::filesystem::path p(m_DxilPath);
-		const auto directory = p.parent_path();
-		if (directory.filename() == L"dxil")
-			p = directory.parent_path() / L"spirv" / p.filename();
-		p.replace_extension(L".spv");
-		spirvCandidate = p.wstring();
+		spirvCandidate = ReplaceBinarySubdirSegment(m_DxilPath, L"dxil", L"spirv", L".spv");
 	}
 
 	if (!spirvCandidate.empty())
@@ -299,6 +380,22 @@ RHIShaderDesc Shader::BuildRHIShaderDesc() const
 
 	const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : DefaultHostRHIType();
 	desc.filePath = SelectShaderBinaryPath(rhiType, m_DxilPath, m_SpirvPath, m_WgslPath);
+
+	// DX12 전용으로 저장된 Shader Graph 머티리얼(.cso만 존재하고 .spv 미생성)을 Vulkan에서 열 때
+	// 에셋 로드 전체 실패 및 Debug 중단 없이 기본 엔진 SPIR-V 셰이더로 안전 폴백한다.
+	if ((rhiType == ERHIType::Vulkan || rhiType == ERHIType::SDLGPU) &&
+		!desc.filePath.empty() &&
+		!PakMountManager::Get().ExistsOrOnDisk(desc.filePath) &&
+		(IsMaterialGraphShaderPath(desc.filePath) || IsMaterialGraphShaderPath(m_DxilPath)))
+	{
+		const std::wstring fallbackPath = ResolveBuiltInSpirvFallback(m_ShaderType, desc.filePath);
+		if (!fallbackPath.empty() && PakMountManager::Get().ExistsOrOnDisk(fallbackPath))
+		{
+			ENGINE_LOG_WARN("Shader: SPIR-V binary missing for material graph shader '{}'; falling back to built-in '{}'.",
+				Engine::Unicode::WideToUtf8(desc.filePath), Engine::Unicode::WideToUtf8(fallbackPath));
+			desc.filePath = fallbackPath;
+		}
+	}
 
 	desc.numSamplers = m_NumSamplers;
 	desc.numStorageTextures = m_NumStorageTextures;
@@ -352,12 +449,7 @@ void Shader::ResolveLegacyBinaryPaths()
 		m_SpirvPath = m_Path;
 	else if (m_SpirvPath.empty() && !m_DxilPath.empty())
 	{
-		std::filesystem::path spirvPath(m_DxilPath);
-		const auto directory = spirvPath.parent_path();
-		if (directory.filename() == L"dxil")
-			spirvPath = directory.parent_path() / L"spirv" / spirvPath.filename();
-		spirvPath.replace_extension(L".spv");
-		m_SpirvPath = spirvPath.wstring();
+		m_SpirvPath = ReplaceBinarySubdirSegment(m_DxilPath, L"dxil", L"spirv", L".spv");
 	}
 
 	if (m_WgslPath.empty())
@@ -368,12 +460,7 @@ void Shader::ResolveLegacyBinaryPaths()
 		}
 		else if (!m_SpirvPath.empty())
 		{
-			std::filesystem::path wgslPath(m_SpirvPath);
-			const auto directory = wgslPath.parent_path();
-			if (directory.filename() == L"spirv")
-				wgslPath = directory.parent_path() / L"wgsl" / wgslPath.filename();
-			wgslPath.replace_extension(L".wgsl");
-			m_WgslPath = wgslPath.wstring();
+			m_WgslPath = ReplaceBinarySubdirSegment(m_SpirvPath, L"spirv", L"wgsl", L".wgsl");
 		}
 	}
 }

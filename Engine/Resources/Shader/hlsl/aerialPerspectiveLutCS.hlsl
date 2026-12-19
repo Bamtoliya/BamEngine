@@ -8,6 +8,7 @@ cbuffer AerialParams : register(b0, space3)
     float3 CameraPosition;
     float Padding;
 };
+[[vk::image_format("rgba16f")]]
 RWTexture2D<float4> AerialOutput : register(u2, space3);
 
 [numthreads(8, 8, 1)]

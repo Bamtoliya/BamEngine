@@ -1,4 +1,5 @@
 #include "EditorBridgeProtocol.h"
+#include "Functions.h"
 
 #include <glaze/json.hpp>
 
@@ -25,24 +26,6 @@ namespace Editor
 {
     namespace
     {
-        std::string ToLowerAscii(std::string_view text)
-        {
-            std::string out;
-            out.reserve(text.size());
-            for (const unsigned char ch : text)
-                out.push_back(static_cast<char>(std::tolower(ch)));
-            return out;
-        }
-
-        std::string_view TrimAscii(std::string_view text)
-        {
-            while (!text.empty() && (text.front() == ' ' || text.front() == '\t' || text.front() == '\r' || text.front() == '\n'))
-                text.remove_prefix(1);
-            while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\r' || text.back() == '\n'))
-                text.remove_suffix(1);
-            return text;
-        }
-
         std::filesystem::path Utf8ToFsPath(std::string_view utf8)
         {
             const std::u8string u8(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size());
@@ -323,19 +306,19 @@ namespace Editor
             const std::size_t colon = line.find(':');
             if (colon != std::string_view::npos)
             {
-                const std::string key = ToLowerAscii(TrimAscii(line.substr(0, colon)));
+                const std::string key = Engine::ToLowerAscii(Engine::TrimAscii(line.substr(0, colon)));
                 if (key == "authorization")
                 {
-                    authHeaderValue = std::string(TrimAscii(line.substr(colon + 1)));
+                    authHeaderValue = Engine::TrimAsciiCopy(line.substr(colon + 1));
                 }
             }
             lineStart = lineEnd + 2;
         }
 
         std::string_view providedToken;
-        if (authHeaderValue.size() > 7 && ToLowerAscii(std::string_view(authHeaderValue).substr(0, 7)) == "bearer ")
+        if (authHeaderValue.size() > 7 && Engine::ToLowerAscii(std::string_view(authHeaderValue).substr(0, 7)) == "bearer ")
         {
-            providedToken = TrimAscii(std::string_view(authHeaderValue).substr(7));
+            providedToken = Engine::TrimAscii(std::string_view(authHeaderValue).substr(7));
         }
 
         if (!ValidateBridgeToken(expectedToken, providedToken))

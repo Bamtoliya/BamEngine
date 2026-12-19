@@ -1,4 +1,5 @@
 #include "ImGuiManager.h"
+#include "Functions.h"
 #include "Application.h"
 #include "AssetPathRelocation.h"
 #include "EditorDocumentManager.h"
@@ -56,14 +57,6 @@ bool ImGuiManager::CanRepairAssetReferenceSource(const std::filesystem::path& so
 
 namespace
 {
-	bool ContainsCaseInsensitive(std::string_view haystack, std::string_view needle)
-	{
-		if (needle.empty()) return false;
-		const auto it = std::search(haystack.begin(), haystack.end(), needle.begin(), needle.end(),
-			[](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); });
-		return it != haystack.end();
-	}
-
 	bool SceneReferencesAnyAsset(Engine::Scene* scene, const AssetPathRelocation& relocation)
 	{
 		if (!scene) return true;
@@ -76,10 +69,10 @@ namespace
 		for (const auto& change : relocation.Changes())
 		{
 			const std::string virtualUri = Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(change.Before));
-			if (ContainsCaseInsensitive(json, virtualUri))
+			if (!virtualUri.empty() && Engine::ContainsCaseInsensitiveAscii(json, virtualUri))
 				return true;
 			const std::string genericPath = change.Before.lexically_normal().generic_string();
-			if (ContainsCaseInsensitive(json, genericPath))
+			if (!genericPath.empty() && Engine::ContainsCaseInsensitiveAscii(json, genericPath))
 				return true;
 		}
 		return false;

@@ -2,6 +2,47 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-19] Core 공용 유틸리티 통합 리팩터링 (`MathUtil.h`, `Functions.h`, `Unicode` / `PathToUtf8`)
+
+- **신규 `Engine/Source/Core/Public/MathUtil.h` · `StringUtil.h` 및 `Functions.h` 보강 (`Core` Fan-Out 0 유지)**:
+  - `MathUtil.h`: `IsFinite` 오버로드(`f32`, `f64`, `glm::vec`, `quat`, `mat3`, `mat4`)와 `ExtractOrthonormalBasis(const mat4&)`를 정의했다.
+  - `StringUtil.h` (Header-Only STL 전용) & `Functions.h`: `#include "MathUtil.h"`, `#include "StringUtil.h"`로 기존 하위 호환을 유지하고, `PathToUtf8`, `ToLowerAscii`, `ToUpperAscii`, `TrimAscii`, `TrimAsciiCopy`, `EqualsIgnoreCaseAscii`, `ContainsCaseInsensitiveAscii`를 `StringUtil.h`로 분리·통합했다.
+  - `Engine/CMakeLists.txt`에 `BamCoreString`(`INTERFACE`, 외부 의존성 0) 및 `BamCoreMath`(`INTERFACE`, `glm::glm`) 타깃을 추가하고, `Editor/CMake/Checks.cmake`의 독립 경량 체크(`TextureMapRoleCheck`, `CommandPaletteCheck`)에 `BamCoreString`을 연결했다.
+- **호출부 일괄 통합 (총 44개 파일 정리, 동작 보존형)**:
+  - `MathUtil` 통합(13개 파일): `CameraBlend.cpp`, `CameraSystem.cpp`, `NavigationQuery.cpp`, `FluidSimulationManager.cpp`, `ParticleFluidSimulationManager.cpp`, `FoliageRenderData.cpp`, `LightSystem.cpp`, `SceneRLEnvironment.cpp`, `SplineCurve.cpp`, `UIClipLayout.cpp`, `UIProjection.cpp`, `TransformPropertyEditor.cpp`, `SplinePointEditor.cpp`의 로컬 `IsFinite*` 및 `ExtractOrthonormalBasis`를 `Engine::IsFinite`/`Engine::ExtractOrthonormalBasis`로 치환했다.
+  - `Functions.h` 문자열 유틸 통합(18개 파일): `ConsoleRegistry.cpp`, `PlatformPath.cpp`, `ProjectDescriptor.cpp`, `VulkanPipeline.cpp`, `Texture.cpp`, `ConsoleBindings.cpp`, `RLServer.cpp`, `StartupProjectHub.cpp`, `EditorBridgeProtocol.cpp`, `EditorBridgeService.cpp`, `ShaderHotReloadManager.cpp`, `ConsoleOverlay.cpp`, `ContentBrowserGridItem.cpp`, `GraphCanvas.cpp`, `ImGuiManagerAssets.cpp`, `ProjectHubModal.cpp`, `GameTemplateService.cpp`, `CommandPaletteIndex.cpp`의 로컬 ASCII 대소문자/트림/비교 헬퍼를 통합했다.
+  - `Unicode` & `PathToUtf8` 통합(13개 파일): `UITextRender.cpp`·`PluginSourceBuilder.h`의 `CP_UTF8` `MultiByteToWideChar`를 `Engine::Unicode::TryUtf8ToWide`로 전환하고, `DeferredProfilePasses.cpp`, `TextureMapRole.cpp`, `EditorSettingsService.cpp`, `ProjectSessionManager.cpp`, `EditorBridgeServer.cpp`, `Application.cpp`, `ModuleBuildManager.cpp`, `ReflectionPropertyDrawer.cpp`, `PostProcessPanel.cpp`, `ImGuiManager.cpp`, `PickerAssetCatalog.cpp`의 수동 `.u8string()` 및 로컬 `PathToUtf8*` 헬퍼를 `Engine::PathToUtf8`로 통합했다.
+- **의도적 제외**: `DataTable.cpp`(`EngineDataTable` `glm` 미링크), `ConPtyBackend.cpp`(`BamEngine` 미링크), `ClientBuildJob.cpp`(`CP_OEMCP` 폴백).
+- **검증 상태**: 사용자 `x64-ninja-debug` 빌드 완료 및 12개 CTest(`GameplayTagCheck`, `CameraBlendCheck`, `AudioFeatureCheck`, `UIMvpFeaturesCheck`, `TextureArrayBuilderCheck`, `TextureMapRoleCheck`, `ActionTimelinePlaybackCheck`, `NavigationAICheck`, `ConsoleRegistryCheck`, `EditorSettingsCheck`, `CommandPaletteCheck`, `GameTemplateCheck`) 전체 통과 보고.
+
+### [2026-12-19] P2 고효율 MVP 확장 Batch 1 (`FP-22`, `AF-37`, `AF-50/51/54`, `FP-33/AF-77/78/79/83`, `AF-48`)
+
+- **FP-22 계층형 GameplayTag (`Engine/Source/Core/Public|Private/GameplayTag.h/.cpp`, `TagComponent.h`, `NavigationSystem.cpp`, `GameplayCombatSystem.cpp`, `GameplayTagCheck.cpp`, `CoreLeaf.cmake`)**:
+  - `Core` Fan-Out 0(`EngineCoreLeaf` 단독 컴파일)으로 `GameplayTag`, `GameplayTagRegistry`(구분자 검증, 조상 체인 자동 등록, 순환/자기 참조 거부 rename redirect, 버전 카운터), `GameplayTagContainer`(owner token 기반 refcount), `GameplayTagQuery`(빈 `All`/`Any`/`None` 정책)를 구현했다.
+  - 기존 `TagComponent::tags`(`unordered_set<wstring>`)를 그대로 보존한 채 계층 매칭 `HasTag` 헬퍼를 추가하고 `NavigationSystem`·`GameplayCombatSystem`에 연결했다.
+- **AF-37 Camera Blend 공용화 (`Engine/Source/Camera/Public|Private/CameraBlend.h/.cpp`, `CameraSystem.h/.cpp`, `ActionTimelineCamera.cpp`, `CameraBlendCheck.cpp`)**:
+  - `ECameraBlendCurve`(5종), `CameraPose`, `EvaluateCameraBlendCurve`, `BlendCameraPose`, `CameraBlendController`(중단·재전환 시 직전 보간 포즈 승계, `Restore`, 삭제 엔티티 안전 폴백)를 구현하고 `ActionTimelineCamera`의 포즈/FOV 보간과 `CameraSystem::OnLateUpdate`에 연결했다.
+- **AF-50/51/54 AudioEvent · Ray 차폐 · Footstep 표면 매핑 (`Engine/Source/Audio/Public|Private/AudioEvent.h/.cpp`, `AudioOcclusion.h/.cpp`, `FootstepSurfaceMap.h/.cpp`, `AudioSystem.cpp`, `AudioFeatureCheck.cpp`)**:
+  - `AudioEventAsset`(가중치 변주, 반복 방지, 쿨다운, JSON 왕복), 콜백 기반 `AudioOcclusionEvaluator`(지수 스무딩 로우패스/볼륨 감쇠, Physics 순환 의존성 없음), `FootstepSurfaceMap`(표면 매핑, `Default` 폴백, Notify 필터링, 중복 방지)을 구현했다.
+- **FP-33 UI Data Binding(OneWay) + AF-77/78/79/83 UI MVP (`Engine/Source/UI/Public|Private/UIDataBinding.h/.cpp`, `UIVirtualizedList.h/.cpp`, `UITheme.h/.cpp`, `UIRichText.h/.cpp`, `RuntimeSettings.h`, `UIMvpFeaturesCheck.cpp`)**:
+  - Reflection/getter 기반 OneWay 바인딩(값 미변경 스킵·삭제 엔티티 자동 해제), 고정 슬롯 풀 기반 10K+ `UIVirtualizedList`, 우선순위/버전 기반 `UITheme`, 안전 폴백 `UIRichTextParser`, `RuntimeSettings` 접근성 4필드(`META("Optional", true)`)를 추가했다.
+- **AF-48 Texture2DArray 저작기 UI (`Editor/Source/AssetManager/Public|Private/TextureArrayBuilder.h/.cpp`, `TextureEditor.h/.cpp`, `Editor.TextureEditor.csv`, `TextureArrayBuilderCheck.cpp`)**:
+  - 안정 `SliceId` 보존·해상도/형식 검증·`.bamtexarray.json` 왕복을 담당하는 `TextureArrayBuilder`와 `TextureEditor` 내 `Texture2DArray 빌더` 탭 및 로캘 CSV 39행을 추가했다.
+- **검증 상태**:
+  - **검증 완료**: 사용자 `GenerateLocalization Engine Editor` + 12개 CTest(`GameplayTagCheck`, `CameraBlendCheck`, `AudioFeatureCheck`, `UIMvpFeaturesCheck`, `TextureArrayBuilderCheck`, `TextureMapRoleCheck`, `ActionTimelinePlaybackCheck`, `NavigationAICheck`, `ConsoleRegistryCheck`, `EditorSettingsCheck`, `CommandPaletteCheck`, `GameTemplateCheck`) 전체 통과 보고.
+  - **미검증**: 에디터 실환경 수동 UI 확인(`TextureEditor` `Texture2DArray 빌더` 탭 한/영 표시 등).
+
+### [2026-12-18] `StartupProjectHub` 시작 설정 탭 + `ImGuiManager` Vulkan 1.3 백엔드 연동 (A안 1~2단계)
+
+- **1단계 (`StartupProjectHub` 시작 설정 탭 및 `EditorPreferences` 영속화 — 검증 완료)**:
+  - `EditorSettings.h` · `EditorSettingsService.h/.cpp` · `EditorSettingsCheck.cpp`: `EditorPreferences`에 `PreferredRHI`, `StartupWindowWidth`, `StartupWindowHeight`, `StartupWindowMode` 및 `LoadPreferencesForHub()` / `SavePreferencesFromHub()`를 추가했다.
+  - `StartupProjectHub.h/.cpp` · `Editor.ProjectHub.csv` · `Main.cpp` · `Application.h/.cpp`: 기동 전 프로젝트 허브에 `[시작 설정]` 탭(RHI·창 해상도·창 모드·VSync·표시 언어·기본값 복원)과 우측 요약 배지를 추가하고, CLI `--rhi` 미지정 시 허브 선택 RHI와 창 크기/모드를 `InitializeWindow()`/`InitializeRuntime()`에 즉시 적용하도록 연결했다.
+  - **1단계 검증 완료**: 사용자 환경에서 `GenerateLocalization`·`Editor`·`EditorSettingsCheck` 빌드, `EditorSettingsCheck` CTest 통과 및 프로젝트 허브 `[시작 설정]` 탭 확인 완료.
+- **2단계 (`ImGuiManager` Vulkan 1.3 Dynamic Rendering 백엔드 연동 — 작성 완료 / 빌드·실행 대기)**:
+  - `VulkanRHI.h/.cpp`: `VK_KHR_dynamic_rendering` 장치 확장 선택 활성화(다중 뷰포트 로더 호환) 및 외부 DLL 안전 경계 헬퍼(`GetSwapchainFormat`, `GetSwapchainImageCount`, `GetDefaultImGuiSampler`, `GetTextureVkImageView`, `TransitionTextureForShaderRead`, `BeginImGuiBackbufferPass`, `EndImGuiBackbufferPass`)를 추가했다.
+  - `ImGuiManager.h/.cpp` · `ImGuiManagerVulkan.cpp` · `ProjectSessionManager.cpp`: `ImGui_ImplSDL3_InitForVulkan` + `ImGui_ImplVulkan_Init`(Vulkan 1.3 Dynamic Rendering, 메인/보조 뷰포트 영속 포맷 포인터, `VkDescriptorSet` 텍스처 캐시 및 4프레임 미사용 지연 해제, 프레임 내 `SHADER_READ_ONLY_OPTIMAL` 일괄 전환, 스왑체인 백버퍼 Dynamic Rendering 제출)과 프로젝트 전환 시 `VulkanRHI::WaitForGPU()`를 연결했다.
+  - **2단계 미검증(사용자 실행 대기)**: `GenerateLocalization` + `Engine`·`Editor` 빌드 및 프로젝트 허브에서 `Vulkan` 선택(또는 `Editor.exe --rhi vulkan`) 실기동·뷰포트·종료 확인.
+
 ### [2026-12-18] 트랙 3-C 순서 4d: `VulkanRHI` Descriptor Indexing(Bindless `space4`/`space5`) · `VK_KHR_ray_query`(BLAS/TLAS) · `RTCS` SPIR-V 지원
 
 - **Vulkan Bindless (`space4`/`space5`, `VulkanRHI.h/.cpp`, `VulkanTexture.h/.cpp`, `VulkanBuffer.h/.cpp`)**:

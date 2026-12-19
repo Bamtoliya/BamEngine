@@ -92,7 +92,7 @@ float OceanDepthWaveScale(float depth)
     return amplitudeSum > 0.0f ? saturate(0.39f * max(depth, 0.0f) / amplitudeSum) : 1.0f;
 }
 
-#ifdef _DX12_
+#if defined(_DX12_) || defined(__spirv__)
 // 물체 항적 높이장(B1, waterWakeCS). g = 높이(m), ba = 높이의 XZ 기울기. 물 VS(변위)와 PS(법선)가 읽는다.
 Texture2D<float4> g_WaterWake : register(t18, space3);
 #endif
@@ -101,7 +101,7 @@ Texture2D<float4> g_WaterWake : register(t18, space3);
 // 버퍼 가장자리는 시뮬레이션의 흡수 띠가 이미 0으로 줄여 둔다.
 float3 WaterWakeSample(float2 worldXZ)
 {
-#ifdef _DX12_
+#if defined(_DX12_) || defined(__spirv__)
     const float4 wake = waterLighting.WakeHeight;
     if (wake.z <= 0.0f)
         return 0.0f.xxx;

@@ -265,8 +265,7 @@ namespace Engine
             !RenderPassManager::IsCreated() || width == 0 || height == 0)
             return { {}, {}, "An active RHI, render managers and a valid viewport size are required." };
 
-        const auto u8View = std::filesystem::path(prefix).u8string();
-        m_ViewName.assign(reinterpret_cast<const char*>(u8View.data()), u8View.size());
+        m_ViewName = PathToUtf8(std::filesystem::path(prefix));
         if (m_ViewName.empty())
             m_ViewName = "DefaultView";
         m_Profile = profile;

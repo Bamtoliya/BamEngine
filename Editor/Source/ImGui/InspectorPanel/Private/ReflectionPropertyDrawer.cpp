@@ -267,8 +267,7 @@ namespace
 
     bool DrawInspectorPath(std::filesystem::path& value, bool readOnly = false)
     {
-        const auto u8 = value.u8string();
-        std::string text(u8.begin(), u8.end());
+        std::string text = Engine::PathToUtf8(value);
         if (!DrawInspectorText(text, readOnly)) return false;
         value = Engine::Utf8ToPath(text);
         return true;
@@ -860,10 +859,7 @@ namespace
 		if (const auto* text = value.Get<std::string>()) return *text;
 		if (const auto* text = value.Get<std::wstring>()) return Engine::Unicode::WideToUtf8(*text);
 		if (const auto* path = value.Get<std::filesystem::path>())
-		{
-			const auto u8 = path->u8string();
-			return std::string(u8.begin(), u8.end());
-		}
+			return Engine::PathToUtf8(*path);
 		if (const auto* number = value.Get<bool>()) return *number ? "true" : "false";
 		if (const auto* entity = value.Get<entt::entity>())
 			return *entity == entt::null ? "null" : std::to_string(entt::to_integral(*entity));

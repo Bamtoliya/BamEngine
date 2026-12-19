@@ -20,6 +20,7 @@ static const float ENVIRONMENT_MIP = 2.0f;
 TextureCube gIrradianceMap : register(t10, space3);
 TextureCube gPrefilteredEnvMap : register(t11, space3);
 RaytracingAccelerationStructure gSceneTLAS : register(t13, space3);
+[[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gRayData : register(u2, space3);
 ConstantBuffer<ProbeGIUpdateParams> gParams : register(b1, space3);
 

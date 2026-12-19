@@ -31,6 +31,7 @@
 #include <ctime>
 #include <fstream>
 #include "PlatformPath.h"
+#include "Functions.h"
 #include "InputActionSettings.h"
 #include "InputManager.h"
 #include "ReflectionRegistry.h"
@@ -90,12 +91,6 @@ namespace
             utcTm.tm_year + 1900, utcTm.tm_mon + 1, utcTm.tm_mday,
             utcTm.tm_hour, utcTm.tm_min, utcTm.tm_sec);
         return std::string(buffer);
-    }
-
-    std::string PathToUtf8(const std::filesystem::path& path)
-    {
-        const auto u8 = Engine::PlatformPath::Normalize(path).generic_u8string();
-        return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
     }
 
     // 실패하면 기존 기본값을 유지하고 해당 파일의 덮어쓰기를 금지한다.
@@ -330,6 +325,40 @@ bool EditorSettingsService::ReloadProjectSettings(const std::filesystem::path& p
     return projectSettingsOk;
 }
 
+bool EditorSettingsService::LoadPreferencesForHub()
+{
+    if (m_SettingsRegistry.FindType<EditorPreferences>() == nullptr)
+    {
+        reflection::RegistrationResult registration;
+        if (!reflection_generated::Register_BamEditorSettings(m_SettingsRegistry, registration))
+            return false;
+    }
+
+    std::unique_ptr<char, decltype(&SDL_free)> directory(
+        SDL_GetPrefPath("BamEngine", "Editor"), &SDL_free);
+    if (!directory)
+        return false;
+
+    m_EditorPreferencesPath = std::filesystem::u8path(directory.get()) / "EditorPreferences.json";
+    m_EditorPreferences = {};
+    m_CanSaveEditorPreferences = ReadEditorSettingsFile(
+        m_EditorPreferences, m_EditorPreferencesPath, m_SettingsRegistry,
+        [](const EditorPreferences& value) { return value.HasValidValues(); }, "EditorPreferences");
+    return true;
+}
+
+EEditorSettingsSaveStatus EditorSettingsService::SavePreferencesFromHub(const EditorPreferences& preferences)
+{
+    if (!preferences.HasValidValues())
+        return EEditorSettingsSaveStatus::Failed;
+
+    if (m_EditorPreferencesPath.empty())
+        LoadPreferencesForHub();
+
+    m_EditorPreferences = preferences;
+    return SavePreferences();
+}
+
 ELocalizationLanguage EditorSettingsService::PeekSavedLanguage()
 {
     // shortcut: 파일 텍스트에서 "Language" 값을 문자열로 찾는다. 스키마가 바뀌면 리플렉션 로더로 교체한다.
@@ -422,8 +451,8 @@ void EditorSettingsService::RecordRecentProject(const std::string& projectName, 
 
     RecentProjectEntry entry;
     entry.ProjectName = projectName.empty() ? projectRoot.filename().string() : projectName;
-    entry.ProjectFilePath = PathToUtf8(normalized);
-    entry.ProjectRoot = PathToUtf8(projectRoot);
+    entry.ProjectFilePath = Engine::NormalizePath(Engine::PathToUtf8(normalized));
+    entry.ProjectRoot = Engine::NormalizePath(Engine::PathToUtf8(projectRoot));
     entry.LastOpenedUtc = FormatUtcIso8601Now();
 
     m_RecentProjects.erase(
@@ -729,8 +758,7 @@ void EditorSettingsService::RememberEditedScene(const std::filesystem::path& pat
         *relative.begin() != std::filesystem::path("..");
 
     const auto stored = insideProject ? relative : absolute;
-    const auto utf8 = stored.generic_u8string();
-    m_EditorWorkspace.LastScenePath.assign(utf8.begin(), utf8.end());
+    m_EditorWorkspace.LastScenePath = Engine::NormalizePath(Engine::PathToUtf8(stored));
 
     if (m_EditorWorkspace.LastScenePath != previousLastScene)
         SaveWorkspace();

@@ -1,5 +1,6 @@
 #include "PickerAssetCatalog.h"
 #include "PlatformPath.h"
+#include "Functions.h"
 
 #include <algorithm>
 #include <atomic>
@@ -52,8 +53,7 @@ namespace Editor::Detail
 					if (!it->is_regular_file(statusError))
 						continue;
 
-					const auto utf8 = it->path().filename().u8string();
-					std::string filename(utf8.begin(), utf8.end());
+					std::string filename = Engine::PathToUtf8(it->path().filename());
 					std::string lowerFilename = filename;
 					std::ranges::transform(lowerFilename, lowerFilename.begin(),
 						[](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });

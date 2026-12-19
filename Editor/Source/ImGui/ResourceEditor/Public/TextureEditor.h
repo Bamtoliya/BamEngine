@@ -5,6 +5,7 @@
 #include "Texture.h"
 #include "TextureImporter.h"
 #include "TextureChannels.h"
+#include "TextureArrayBuilder.h"
 #include <array>
 #include <future>
 #include <memory>
@@ -16,7 +17,14 @@ class TextureEditor final : public ResourceEditorInterface
 public:
 	bool PrepareAssetPathRelocation(AssetPathRelocation& relocation) override;
 	std::vector<std::filesystem::path> GetRetainedResourcePaths() const override;
-	TextureEditor() { m_Name = L"Texture Editor"; m_DisplayNameKey = "ResourceEditor.TextureTitle"; ResetTextureChannels(); }
+	TextureEditor()
+	{
+		m_Name = L"Texture Editor";
+		m_DisplayNameKey = "ResourceEditor.TextureTitle";
+		ResetTextureChannels();
+		m_ArrayManifest.TargetWidth = 256;
+		m_ArrayManifest.TargetHeight = 256;
+	}
 	virtual ~TextureEditor() override;
 public:
 	virtual bool IsSupported(const std::filesystem::path& assetPath) const override;
@@ -46,6 +54,10 @@ private:
 	std::filesystem::path GetChannelSplitSourcePath() const;
 	void DrawChannelExportConfirmation();
 	void StartChannelExport();
+	void DrawTextureArrayBuilder();
+	void RefreshTextureArrayDiagnostics();
+	void OpenTextureArrayManifest(const std::filesystem::path& path);
+	void SaveTextureArrayManifest();
 
 	struct ChannelInput
 	{
@@ -96,6 +108,10 @@ private:
 	ETextureCompressionMode m_ChannelCompressionMode = ETextureCompressionMode::GpuBC7;
 	bool m_ShowChannelExportConfirmation = false;
 	std::filesystem::path m_ChannelExportPath;
+	TextureArrayManifest m_ArrayManifest{};
+	std::filesystem::path m_ArrayManifestPath;
+	std::vector<TextureArrayDiagnostic> m_ArrayDiagnostics;
+	bool m_ArrayDiagnosticsDirty = true;
 
 	// 비동기 열기 상태
 	enum class EAsyncStage

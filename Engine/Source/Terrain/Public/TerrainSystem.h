@@ -48,7 +48,7 @@ private:
 	// True when synchronous loads changed the model state and every requested model source was prepared.
 	bool RebuildFoliageDrawSources(TerrainComponent& terrain, const mat4& world, bool forceRebuildAll = true);
 	bool BuildFoliageDrawSourcesForInstances(TerrainComponent& terrain, const mat4& world,
-		std::span<const TerrainFoliageInstance> instances, std::size_t pickingIndexBase,
+		std::span<const TerrainFoliageInstance> instances, std::size_t pickingIndexBase, std::size_t totalTileInstanceCount,
 		std::vector<std::shared_ptr<FoliageDrawSource>>& outSources, bool& outLoadedPending);
 	Mesh* EnsureFoliageCardMesh(ETerrainFoliageCardPreset preset);
 	void PollAsyncTileLoad(uint64 tileKey, TerrainComponent& terrain);

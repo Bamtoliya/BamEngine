@@ -8,6 +8,7 @@
 #include "PakArchive.h"
 #include "PakArchive.h"
 #include "PlatformPath.h"
+#include "Functions.h"
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 #define STB_IMAGE_RESIZE_IMPLEMENTATION
@@ -30,14 +31,6 @@ ETextureFormat ToTextureFormat(uint32 channels, bool sRGB)
 	case 4: return sRGB ? ETextureFormat::B8G8R8A8_UNORM_SRGB : ETextureFormat::R8G8B8A8_UNORM;
 	default: return ETextureFormat::UNKNOWN;
 	}
-}
-
-std::string ToLowerAsciiExtension(const std::filesystem::path& path)
-{
-	std::string ext = path.extension().string();
-	for (char& ch : ext)
-		ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-	return ext;
 }
 
 uint32 ComputeHDRCubemapFaceSize(uint32 srcWidth, uint32 srcHeight)
@@ -189,7 +182,7 @@ EResult Texture::Initialize(void* arg)
 	if (buffer.empty() || buffer.size() > static_cast<size_t>((std::numeric_limits<int>::max)()))
 		return EResult::InvalidArgument;
 
-	const std::string ext = ToLowerAsciiExtension(fullPath);
+	const std::string ext = Engine::ToLowerAscii(fullPath.extension().string());
 	if (ext == ".dds" || (buffer.size() >= 4 && std::memcmp(buffer.data(), "DDS ", 4) == 0))
 		return InitializeFromDDSMemory(buffer);
 
@@ -823,7 +816,7 @@ EResult Texture::Reload(const std::filesystem::path& filePath)
 	if (!file.read(reinterpret_cast<char*>(buffer.data()), size))
 		return EResult::Fail;
 
-	const std::string ext = ToLowerAsciiExtension(targetPath);
+	const std::string ext = Engine::ToLowerAscii(targetPath.extension().string());
 	const bool isDDS = (ext == ".dds" || (buffer.size() >= 4 && std::memcmp(buffer.data(), "DDS ", 4) == 0));
 	const bool isBamtex = (ext == ".bamtex" || ext == ".beve");
 	const bool isHDR = (ext == ".hdr" || stbi_is_hdr_from_memory(buffer.data(), static_cast<int>(buffer.size())) != 0);

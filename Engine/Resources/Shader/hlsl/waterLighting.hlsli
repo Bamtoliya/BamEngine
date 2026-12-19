@@ -32,7 +32,7 @@ struct WaterLightingData
     float4 WakeHeight;      // 물체 항적 높이장(B1, t18): xy 버퍼 최소 월드 XZ(m), z 한 변 길이(m, 0이면 없음), w 예약
 };
 ConstantBuffer<WaterLightingData> waterLighting : register(b1, space3);
-#ifdef _DX12_
+#if defined(_DX12_) || defined(__spirv__)
 TextureCube<float4> waterPrefiltered : register(t11, space3);
 Texture2D<float4> waterSkyViewLut : register(t14, space3);
 #endif
@@ -192,7 +192,7 @@ float3 ApplyWaterCaustics(float3 backgroundColor, float4 bottom, float waterHeig
 
 float3 SampleWaterSky(float3 reflectionDir, float roughness, float3 legacyZenith)
 {
-#ifdef _DX12_
+#if defined(_DX12_) || defined(__spirv__)
     if (waterLighting.HasPrefilteredMap != 0u)
     {
         uint prefW = 0u, prefH = 0u, prefMips = 1u;
@@ -214,7 +214,7 @@ float3 SampleWaterSky(float3 reflectionDir, float roughness, float3 legacyZenith
 // shortcut: 위 방향을 (0, 1, 0)으로 둔다(카메라가 원점에서 수 km 안이면 차이 1e-3 rad 미만), 더 멀어지면 카메라 위치를 넘긴다.
 float3 SampleWaterSurfaceSky(float3 dir, float roughness, float3 legacyZenith)
 {
-#ifdef _DX12_
+#if defined(_DX12_) || defined(__spirv__)
     if (waterLighting.HasPrefilteredMap == 0u && waterLighting.SkyViewSun.w > 0.5f)
     {
         const float pi = 3.14159265f;

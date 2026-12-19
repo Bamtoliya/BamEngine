@@ -40,6 +40,7 @@ namespace Engine
         bool SupportsStorageTextures = false;         // Compute UAV 쓰기 텍스처(BindComputeStorageTexture)
         bool SupportsTextureReadback = false;         // ReadTexturePixel / ReadTexturePixels CPU 리드백
         bool SupportsAdvancedDeferredPasses = false;  // space0~3 다중 패스 바인딩(데칼·OIT·TAA·대기·IBL·수면)
+        bool SupportsExternalUpscaler = false;        // DX12 전용 외부 업스케일러 SDK(FSR/DLSS) 연동 가능 여부
         uint32 MaxComputeWorkGroupInvocations = 0;
         uint32 RaytracingTier = 0;                // 10 = Tier 1.0, 11 = Tier 1.1, 0 = 미지원
         uint32 HighestShaderModel = 0;            // 0x65 = Shader Model 6.5, 0 = 조회 실패

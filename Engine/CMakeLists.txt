@@ -13,6 +13,14 @@ include(Dependencies)
 set(ENGINE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Source")
 set(ENGINE_PCH_HEADER "${ENGINE_SOURCE_DIR}/Core/Public/Engine_Includes.h")
 
+# Header-only Core utility interface targets for lightweight standalone targets
+add_library(BamCoreString INTERFACE)
+target_include_directories(BamCoreString INTERFACE "${ENGINE_SOURCE_DIR}/Core/Public")
+
+add_library(BamCoreMath INTERFACE)
+target_include_directories(BamCoreMath INTERFACE "${ENGINE_SOURCE_DIR}/Core/Public")
+target_link_libraries(BamCoreMath INTERFACE glm::glm)
+
 # 모든 파일 스캔 (GLOB_RECURSE)
 file(GLOB_RECURSE ENGINE_HEADERS CONFIGURE_DEPENDS "${ENGINE_SOURCE_DIR}/*.h")
 file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS "${ENGINE_SOURCE_DIR}/*.cpp")

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Unicode.h"
 #include <atomic>
 #include <chrono>
 #include <fstream>
@@ -168,13 +169,9 @@ namespace Editor
         static std::wstring Utf8ToWide(std::string_view str)
         {
 #if defined(_WIN32)
-            if (str.empty())
+            std::wstring out;
+            if (str.empty() || !Engine::Unicode::TryUtf8ToWide(str, out))
                 return {};
-            const int len = MultiByteToWideChar(CP_UTF8, 0, str.data(), static_cast<int>(str.size()), nullptr, 0);
-            if (len <= 0)
-                return {};
-            std::wstring out(static_cast<std::size_t>(len), L'\0');
-            MultiByteToWideChar(CP_UTF8, 0, str.data(), static_cast<int>(str.size()), out.data(), len);
             return out;
 #else
             return {};

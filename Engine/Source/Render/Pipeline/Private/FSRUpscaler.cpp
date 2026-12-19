@@ -43,7 +43,8 @@ namespace Engine
     bool FSRUpscaler::Initialize(RHI& rhi, std::uint32_t maxDisplayWidth, std::uint32_t maxDisplayHeight)
     {
         Shutdown();
-        if (maxDisplayWidth == 0 || maxDisplayHeight == 0 || !rhi.GetCapabilities().SupportsCompute)
+        if (maxDisplayWidth == 0 || maxDisplayHeight == 0 ||
+            !rhi.GetCapabilities().SupportsCompute || !rhi.GetCapabilities().SupportsExternalUpscaler)
             return false;
 
 #if defined(BAMENGINE_WITH_FSR) && BAMENGINE_WITH_FSR

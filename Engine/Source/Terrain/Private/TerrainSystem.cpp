@@ -744,7 +744,7 @@ Mesh* TerrainSystem::EnsureFoliageCardMesh(ETerrainFoliageCardPreset preset)
 }
 
 bool TerrainSystem::BuildFoliageDrawSourcesForInstances(TerrainComponent& terrain, const mat4& world,
-	std::span<const TerrainFoliageInstance> instances, std::size_t pickingIndexBase,
+	std::span<const TerrainFoliageInstance> instances, std::size_t pickingIndexBase, std::size_t totalTileInstanceCount,
 	std::vector<std::shared_ptr<FoliageDrawSource>>& outSources, bool& outLoadedPending)
 {
 	outSources.clear();
@@ -780,9 +780,9 @@ bool TerrainSystem::BuildFoliageDrawSourcesForInstances(TerrainComponent& terrai
 	}
 	std::optional<std::array<vec3, TerrainComponent::MaxLayers>> grassLayerColors;
 	uint32 motionBase = 0u;
-	const std::size_t instanceCount = instances.size();
+	const std::size_t instanceCount = (std::max)(totalTileInstanceCount, pickingIndexBase + instances.size());
 	const bool motionIdsValid = instanceCount <= FoliageMaxExactInstanceCount &&
-		TryGetFoliageMotionBase(static_cast<uint32>(pickingIndexBase), static_cast<uint32>(instanceCount), motionBase);
+		TryGetFoliageMotionBase(0u, static_cast<uint32>(instanceCount), motionBase);
 	if (!motionIdsValid && instanceCount != 0u)
 		ENGINE_LOG_WARN("Foliage instance count {} exceeds the motion ID capacity; motion tracking is disabled.", instanceCount);
 
@@ -1096,7 +1096,7 @@ bool TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 	{
 		bool loadedPending = false;
 		const bool ok = BuildFoliageDrawSourcesForInstances(terrain, world, terrain.FoliageInstances, 0u,
-			terrain.FoliageDrawSources, loadedPending);
+			terrain.FoliageInstances.size(), terrain.FoliageDrawSources, loadedPending);
 		return loadedPending && ok;
 	}
 	if (terrain.FoliageCellDrawSources.size() != cellCount || terrain.FoliageCellDrawBuilt.size() != cellCount)
@@ -1107,6 +1107,10 @@ bool TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 	}
 	if (forceRebuildAll)
 		std::fill(terrain.FoliageCellDrawBuilt.begin(), terrain.FoliageCellDrawBuilt.end(), 0u);
+
+	std::size_t totalCellInstances = 0u;
+	for (const auto& cell : terrain.FoliageCellInstances)
+		totalCellInstances += cell.size();
 
 	bool anyLoadedPending = false;
 	bool allReady = true;
@@ -1119,7 +1123,7 @@ bool TerrainSystem::RebuildFoliageDrawSources(TerrainComponent& terrain, const m
 			if (terrain.FoliageCellDrawBuilt[c] == 0u)
 			{
 				const bool cellReady = BuildFoliageDrawSourcesForInstances(terrain, world, cellInstances, pickingOffset,
-					terrain.FoliageCellDrawSources[c], anyLoadedPending);
+					totalCellInstances, terrain.FoliageCellDrawSources[c], anyLoadedPending);
 				allReady &= cellReady;
 				if (cellReady)
 					terrain.FoliageCellDrawBuilt[c] = 1u;

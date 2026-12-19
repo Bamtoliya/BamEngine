@@ -1,6 +1,7 @@
 #include "fluidSimulation.hlsli"
 
 Texture3D<float4> gVelocityIn : register(t0, space3);
+[[vk::image_format("r16f")]]
 RWTexture3D<float> gDivergenceOut : register(u2, space3);
 
 [numthreads(8, 8, 8)]

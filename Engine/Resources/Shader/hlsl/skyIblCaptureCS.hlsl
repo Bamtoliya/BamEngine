@@ -9,6 +9,7 @@ cbuffer CaptureParams : register(b0, space3)
     float CaptureTime;
     uint2 Padding;
 };
+[[vk::image_format("rgba16f")]]
 RWTexture2DArray<float4> CaptureCube : register(u2, space3);
 
 [numthreads(8, 8, 1)]

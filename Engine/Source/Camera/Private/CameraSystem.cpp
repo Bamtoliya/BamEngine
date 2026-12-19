@@ -4,10 +4,14 @@
 #include "ComponentEnable.h"
 #include "CameraComponent.h"
 #include "Camera2DRoomComponent.h"
+#include "FlagComponent.h"
+#include "MathUtil.h"
 #include "PixelPerfectCameraComponent.h"
 #include "WorldTransformComponent.h"
 
 #include <glm/ext/matrix_clip_space.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <algorithm>
 #include <cmath>
 
@@ -36,21 +40,7 @@ namespace
 		);
 	}
 
-	bool IsFiniteCameraMatrix(const glm::mat4& matrix)
-	{
-		for (int column = 0; column < 4; ++column)
-		{
-			for (int row = 0; row < 4; ++row)
-			{
-				if (!std::isfinite(matrix[column][row]))
-					return false;
-			}
-		}
-
-		return true;
-	}
-
-	bool IsValidCameraProjection(const Engine::CameraComponent& camera, Engine::f32 orthographicSize)
+	bool IsValidCameraProjection(const Engine::CameraComponent& camera, Engine::f32 orthographicSize, Engine::f32 fov)
 	{
 		if (!std::isfinite(camera.AspectRatio) || camera.AspectRatio <= 0.f)
 			return false;
@@ -64,8 +54,7 @@ namespace
 		switch (camera.CameraType)
 		{
 		case Engine::ECameraType::Perspective:
-			return camera.NearPlane > 0.f && std::isfinite(camera.FOV) &&
-				camera.FOV > 0.f && camera.FOV < 180.f;
+			return camera.NearPlane > 0.f && std::isfinite(fov) && fov > 0.f && fov < 180.f;
 
 		case Engine::ECameraType::Orthographic:
 			return std::isfinite(orthographicSize) && orthographicSize > 0.f;
@@ -73,6 +62,21 @@ namespace
 		default:
 			return false;
 		}
+	}
+
+	entt::entity FindMainCameraEntity(const entt::registry& registry)
+	{
+		for (const auto entity : registry.view<const Engine::CameraComponent>())
+		{
+			if (!Engine::IsComponentEnabled<Engine::CameraComponent>(registry, entity))
+				continue;
+			if (const auto* flag = registry.try_get<Engine::FlagComponent>(entity);
+				flag && Engine::HasFlag(flag->effectiveFlags, Engine::EEntityFlag::Dead))
+				continue;
+			if (registry.get<const Engine::CameraComponent>(entity).IsMainCamera)
+				return entity;
+		}
+		return entt::null;
 	}
 }
 
@@ -101,6 +105,60 @@ void CameraSystem::Free()
 
 void CameraSystem::OnLateUpdate(entt::registry& globalRegistry, const vector<Scene*>& activeScenes, f32 dt)
 {
+	m_ActiveBlendRegistry = nullptr;
+	m_ActiveBlendMainCamera = entt::null;
+	m_HasActiveBlendPose = false;
+
+	if (m_BlendController.IsOverriding())
+	{
+		entt::registry* blendRegistry = nullptr;
+		entt::entity mainCam = entt::null;
+		const entt::entity targetEntity = m_BlendController.GetTargetEntity();
+
+		for (Scene* scene : activeScenes)
+		{
+			if (scene == nullptr) continue;
+			auto& reg = scene->GetRegistry();
+			const entt::entity candidateMain = FindMainCameraEntity(reg);
+			if (candidateMain == entt::null) continue;
+			if (blendRegistry == nullptr)
+			{
+				blendRegistry = &reg;
+				mainCam = candidateMain;
+			}
+			if (targetEntity != entt::null && reg.valid(targetEntity))
+			{
+				blendRegistry = &reg;
+				mainCam = candidateMain;
+				break;
+			}
+		}
+
+		if (blendRegistry == nullptr)
+		{
+			const entt::entity candidateMain = FindMainCameraEntity(globalRegistry);
+			if (candidateMain != entt::null)
+			{
+				blendRegistry = &globalRegistry;
+				mainCam = candidateMain;
+			}
+		}
+
+		if (blendRegistry != nullptr && mainCam != entt::null)
+		{
+			CameraPose mainPose{};
+			if (TryExtractCameraPose(*blendRegistry, mainCam, mainPose))
+			{
+				m_HasActiveBlendPose = m_BlendController.Step(*blendRegistry, dt, mainPose, m_ActiveBlendPose);
+				if (m_HasActiveBlendPose)
+				{
+					m_ActiveBlendRegistry = blendRegistry;
+					m_ActiveBlendMainCamera = mainCam;
+				}
+			}
+		}
+	}
+
 	UpdateCameras(globalRegistry, m_LastViewportWidth, m_LastViewportHeight);
 
 	for (Scene* scene : activeScenes)
@@ -108,6 +166,10 @@ void CameraSystem::OnLateUpdate(entt::registry& globalRegistry, const vector<Sce
 		if (scene != nullptr)
 			UpdateCameras(scene->GetRegistry(), m_LastViewportWidth, m_LastViewportHeight);
 	}
+
+	m_ActiveBlendRegistry = nullptr;
+	m_ActiveBlendMainCamera = entt::null;
+	m_HasActiveBlendPose = false;
 }
 
 void CameraSystem::UpdateCameras(entt::registry& registry, uint32 viewportWidth, uint32 viewportHeight)
@@ -176,21 +238,31 @@ bool CameraSystem::UpdateCamera(entt::registry& registry, entt::entity entity, u
 		orthographicSize = static_cast<f32>(resolvedVpH) / (pixelPerfect->assetsPPU * static_cast<f32>(calculatedZoom));
 	}
 
+	const bool applyBlend = m_HasActiveBlendPose && (m_ActiveBlendRegistry == &registry) &&
+		(m_ActiveBlendMainCamera == entity);
+	const f32 effectiveFOV = applyBlend ? m_ActiveBlendPose.fovY : camera.FOV;
+
 	const auto* worldTransform = registry.try_get<WorldTransformComponent>(entity);
-	if (!worldTransform || !IsValidCameraProjection(camera, orthographicSize))
+	if (!worldTransform || !IsValidCameraProjection(camera, orthographicSize, effectiveFOV))
 		return false;
 
-	const mat4& worldMatrix = worldTransform->worldMatrix;
-	if (!IsFiniteCameraMatrix(worldMatrix))
+	mat4 baseWorld = worldTransform->worldMatrix;
+	if (applyBlend)
+	{
+		baseWorld = glm::translate(mat4(1.0f), m_ActiveBlendPose.position) *
+			glm::mat4_cast(glm::normalize(m_ActiveBlendPose.rotation));
+	}
+
+	if (!IsFinite(baseWorld))
 		return false;
 
-	const f32 determinant = glm::determinant(worldMatrix);
+	const f32 determinant = glm::determinant(baseWorld);
 	if (!std::isfinite(determinant) || determinant == 0.f)
 		return false;
 
 	CameraBuffer result{};
-	mat4 finalWorld = worldMatrix;
-	vec3 camPos = vec3(worldMatrix[3]);
+	mat4 finalWorld = baseWorld;
+	vec3 camPos = vec3(baseWorld[3]);
 
 	// Combat CameraShake 런타임 오프셋 적용
 	if (CombatEffectService::IsCameraShakeActive())
@@ -277,7 +349,7 @@ bool CameraSystem::UpdateCamera(entt::registry& registry, entt::entity entity, u
 	if (camera.CameraType == ECameraType::Perspective)
 	{
 		result.projMatrix = glm::perspectiveLH_ZO(
-			glm::radians(camera.FOV), camera.AspectRatio, camera.NearPlane, camera.FarPlane);
+			glm::radians(effectiveFOV), camera.AspectRatio, camera.NearPlane, camera.FarPlane);
 	}
 	else
 	{
@@ -304,9 +376,9 @@ bool CameraSystem::UpdateCamera(entt::registry& registry, entt::entity entity, u
 	result.viewProjMatrix = result.projMatrix * result.viewMatrix;
 	result.invViewProjMatrix = result.invViewMatrix * result.invProjMatrix;
 
-	if (!IsFiniteCameraMatrix(result.viewMatrix) || !IsFiniteCameraMatrix(result.projMatrix) ||
-		!IsFiniteCameraMatrix(result.invProjMatrix) || !IsFiniteCameraMatrix(result.viewProjMatrix) ||
-		!IsFiniteCameraMatrix(result.invViewProjMatrix))
+	if (!IsFinite(result.viewMatrix) || !IsFinite(result.projMatrix) ||
+		!IsFinite(result.invProjMatrix) || !IsFinite(result.viewProjMatrix) ||
+		!IsFinite(result.invViewProjMatrix))
 		return false;
 
 	camera.m_ViewMatrix = result.viewMatrix;

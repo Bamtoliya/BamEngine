@@ -58,6 +58,7 @@
 #include "BuiltInPrimitiveMeshes.h"
 #include "GameViewportPanel.h"
 #include "PlatformPath.h"
+#include "Functions.h"
 #include "EditorSplashScreen.h"
 #include "StartupProjectHub.h"
 #include <chrono>
@@ -69,6 +70,7 @@ EResult Application::Initialize(void* arg)
 {
     if (!arg) return EResult::InvalidArgument;
     CAST_DESC;
+    m_HasCliRHIOverride = desc->HasCliRHIOverride;
     m_RequestedRHI = (desc->RequestedRHI != ERHIType::Unknown) ? desc->RequestedRHI : DefaultHostRHIType();
 
     SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
@@ -204,12 +206,22 @@ void Application::SelectStartupProject(std::filesystem::path& selectedProjectFil
     if (!m_SDLInitialized)
         return; // InitializeWindow에서 SDL 초기화를 다시 시도한다.
 
-    const auto hubResult = StartupProjectHub::Run();
+    StartupProjectHubOptions hubOptions{};
+    hubOptions.HasCliRHIOverride = m_HasCliRHIOverride;
+    hubOptions.CliRHI = m_RequestedRHI;
+
+    const auto hubResult = StartupProjectHub::Run(hubOptions);
     if (hubResult.Cancelled)
     {
         m_ExitBeforeLaunch = true;
         return;
     }
+
+    if (!m_HasCliRHIOverride && hubResult.SelectedRHI != ERHIType::Unknown)
+        m_RequestedRHI = hubResult.SelectedRHI;
+    m_StartupWindowWidth = hubResult.StartupWindowWidth;
+    m_StartupWindowHeight = hubResult.StartupWindowHeight;
+    m_StartupWindowMode = hubResult.StartupWindowMode;
 
     auto selectedRoot = hubResult.SelectedProjectFileOrRoot;
     if (selectedRoot.empty())
@@ -436,18 +448,48 @@ EResult Application::InitializeWindow(const ApplicationCreateInfo& createInfo)
         return EResult::Fail;
 
     const auto& workspace = settings.GetWorkspace();
+    const auto& prefs = settings.GetPreferences();
+    std::int32_t winWidth = workspace.WindowWidth;
+    std::int32_t winHeight = workspace.WindowHeight;
+    bool winFullscreen = workspace.WindowFullscreen;
+    bool winMaximized = workspace.WindowMaximized;
+
+    const std::int32_t overrideW = (m_StartupWindowWidth >= 320) ? m_StartupWindowWidth : prefs.StartupWindowWidth;
+    const std::int32_t overrideH = (m_StartupWindowHeight >= 240) ? m_StartupWindowHeight : prefs.StartupWindowHeight;
+    if (overrideW >= 320 && overrideH >= 240)
+    {
+        winWidth = overrideW;
+        winHeight = overrideH;
+    }
+
+    const std::int32_t overrideMode = (m_StartupWindowMode != 0) ? m_StartupWindowMode : prefs.StartupWindowMode;
+    if (overrideMode == 1)
+    {
+        winFullscreen = false;
+        winMaximized = false;
+    }
+    else if (overrideMode == 2)
+    {
+        winFullscreen = false;
+        winMaximized = true;
+    }
+    else if (overrideMode == 3)
+    {
+        winFullscreen = true;
+        winMaximized = false;
+    }
 #pragma endregion
 
     SDL_WindowFlags windowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_BORDERLESS |
         SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN;
 
-    if (workspace.WindowFullscreen)
+    if (winFullscreen)
         windowFlags |= SDL_WINDOW_FULLSCREEN;
-    else if (workspace.WindowMaximized)
+    else if (winMaximized)
         windowFlags |= SDL_WINDOW_MAXIMIZED;
 
     m_Window = SDL_CreateWindow(
-        createInfo.AppName, workspace.WindowWidth, workspace.WindowHeight, windowFlags);
+        createInfo.AppName, winWidth, winHeight, windowFlags);
 
     if (!m_Window)
     {
@@ -511,8 +553,8 @@ EResult Application::InitializeWindow(const ApplicationCreateInfo& createInfo)
             return SDL_HITTEST_NORMAL;
             }, nullptr);
 
-        const auto iconPath = Engine::PlatformPath::ResolveUri("Icon.bmp").u8string();
-        SDL_Surface* iconSurface = SDL_LoadBMP(reinterpret_cast<const char*>(iconPath.c_str()));
+        const auto iconPath = Engine::PathToUtf8(Engine::PlatformPath::ResolveUri("Icon.bmp"));
+        SDL_Surface* iconSurface = SDL_LoadBMP(iconPath.c_str());
 
         if (iconSurface)
         {

@@ -3,6 +3,7 @@
 #include "ComponentEnable.h"
 #include "LightComponent.h"
 #include "LightSourceSize.h"
+#include "MathUtil.h"
 #include "SceneEnvironment.h"
 #include "SkyAtmosphereComponent.h"
 #include "WorldTransformComponent.h"
@@ -14,35 +15,16 @@
 
 namespace
 {
-	bool IsFiniteLightVector(const glm::vec3& value)
-	{
-		return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-	}
-
-	bool IsFiniteLightMatrix(const glm::mat4& matrix)
-	{
-		for (int column = 0; column < 4; ++column)
-		{
-			for (int row = 0; row < 4; ++row)
-			{
-				if (!std::isfinite(matrix[column][row]))
-					return false;
-			}
-		}
-
-		return true;
-	}
-
 	bool IsValidLightSettings(const Engine::LightComponent& light)
 	{
 		if (static_cast<Engine::uint32>(light.LightType) > static_cast<Engine::uint32>(Engine::ELightType::Sky))
 			return false;
 
-		if (!IsFiniteLightVector(light.Color) || !std::isfinite(light.Intensity))
+		if (!Engine::IsFinite(light.Color) || !std::isfinite(light.Intensity))
 			return false;
 
 		if (light.LightType == Engine::ELightType::Sky)
-			return IsFiniteLightVector(light.GroundColor) && std::isfinite(light.IndirectIntensity);
+			return Engine::IsFinite(light.GroundColor) && std::isfinite(light.IndirectIntensity);
 
 		if (static_cast<Engine::uint32>(light.AttenuationMode) >
 			static_cast<Engine::uint32>(Engine::EAttenuationMode::Disabled))
@@ -50,7 +32,7 @@ namespace
 			return false;
 		}
 
-		if (!std::isfinite(light.Range) || !IsFiniteLightVector(light.AttenuationCoefficients))
+		if (!std::isfinite(light.Range) || !Engine::IsFinite(light.AttenuationCoefficients))
 			return false;
 
 		if (light.LightType == Engine::ELightType::Spot)
@@ -136,7 +118,7 @@ void LightSystem::UpdateLights(entt::registry& registry)
 
 		const auto* transform = registry.try_get<WorldTransformComponent>(entity);
 
-		if (transform == nullptr || !IsFiniteLightMatrix(transform->worldMatrix) || !IsValidLightSettings(light))
+		if (transform == nullptr || !IsFinite(transform->worldMatrix) || !IsValidLightSettings(light))
 			continue;
 
 		const vec3 position(transform->worldMatrix[3]);
@@ -257,7 +239,7 @@ void LightSystem::UpdateLights(entt::registry& registry)
 			const mat4 spotProj = glm::perspectiveLH_ZO(fov, 1.0f, nearZ, farZ);
 			const mat4 spotViewProj = spotProj * spotView;
 
-			if (IsFiniteLightMatrix(spotViewProj))
+			if (IsFinite(spotViewProj))
 			{
 				CameraBuffer camBuf{};
 				camBuf.viewMatrix = spotView;
@@ -303,7 +285,7 @@ void LightSystem::UpdateLights(entt::registry& registry)
 				const mat4 pointView = glm::lookAtLH(position, position + cubeDirections[f], cubeUps[f]);
 				const mat4 pointViewProj = pointProj * pointView;
 
-				if (!IsFiniteLightMatrix(pointViewProj))
+				if (!IsFinite(pointViewProj))
 				{
 					allFacesValid = false;
 					break;

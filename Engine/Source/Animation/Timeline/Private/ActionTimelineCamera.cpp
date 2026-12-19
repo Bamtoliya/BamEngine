@@ -1,5 +1,6 @@
 #include "ActionTimelineCamera.h"
 #include "ActionTimelineComponent.h"
+#include "CameraBlend.h"
 #include "CameraComponent.h"
 #include "ComponentEnable.h"
 #include "FlagComponent.h"
@@ -249,6 +250,23 @@ namespace
 		outSaved = state;
 		return true;
 	}
+
+	Engine::CameraPose BlendFromTimelineState(const Engine::TimelineCameraBlendState& state,
+		const Engine::CameraPose& targetPose, float startTime, float currentTime, float blendInDuration)
+	{
+		if (!state.hasStartPose)
+			return targetPose;
+
+		float alpha = 1.0f;
+		if (blendInDuration > 1.0e-6f)
+		{
+			alpha = Engine::EvaluateCameraBlendCurve(Engine::ECameraBlendCurve::Linear,
+				(currentTime - startTime) / blendInDuration);
+		}
+
+		const Engine::CameraPose startPose{ state.startPosition, state.startRotation, state.startFOV };
+		return Engine::BlendCameraPose(startPose, targetPose, alpha);
+	}
 }
 
 namespace Engine::TimelineCamera
@@ -369,21 +387,14 @@ namespace Engine::TimelineCamera
 					const quat targetRot = glm::normalize(baseRot * QuaternionFromEulerDegrees(cut.LocalEulerRotationOffset));
 					const float targetFOV = (cut.TargetFOV > 0.0f) ? cut.TargetFOV : savedTarget.savedFOV;
 
-					float alpha = 1.0f;
-					if (cut.BlendInDuration > 1.0e-6f && timeline.activeCameraCutBlend.hasStartPose)
-						alpha = std::clamp((timeline.currentTime - cut.StartTime) / cut.BlendInDuration, 0.0f, 1.0f);
+					const CameraPose targetPose{ targetPos, targetRot, targetFOV };
+					const CameraPose finalPose = BlendFromTimelineState(timeline.activeCameraCutBlend,
+						targetPose, cut.StartTime, timeline.currentTime, cut.BlendInDuration);
 
-					const vec3 finalPos = timeline.activeCameraCutBlend.hasStartPose
-						? glm::mix(timeline.activeCameraCutBlend.startPosition, targetPos, alpha) : targetPos;
-					const quat finalRot = timeline.activeCameraCutBlend.hasStartPose
-						? glm::normalize(glm::slerp(timeline.activeCameraCutBlend.startRotation, targetRot, alpha)) : targetRot;
-					const float finalFOV = timeline.activeCameraCutBlend.hasStartPose
-						? glm::mix(timeline.activeCameraCutBlend.startFOV, targetFOV, alpha) : targetFOV;
-
-					ApplyCameraWorldPose(world, targetCam, finalPos, finalRot);
+					ApplyCameraWorldPose(world, targetCam, finalPose.position, finalPose.rotation);
 					if (auto* targetCamComp = world.try_get<CameraComponent>(targetCam))
 					{
-						targetCamComp->FOV = finalFOV;
+						targetCamComp->FOV = finalPose.fovY;
 						targetCamComp->InvalidateCache();
 					}
 				}
@@ -485,21 +496,14 @@ namespace Engine::TimelineCamera
 						const float baseFOV = camComp ? camComp->FOV : savedCam.savedFOV;
 						const float targetFOV = (sec.TargetFOV > 0.0f) ? sec.TargetFOV : baseFOV;
 
-						float alpha = 1.0f;
-						if (sec.BlendInDuration > 1.0e-6f && timeline.activeCameraSplineBlend.hasStartPose)
-							alpha = std::clamp((timeline.currentTime - sec.StartTime) / sec.BlendInDuration, 0.0f, 1.0f);
+						const CameraPose targetPose{ targetPos, targetRot, targetFOV };
+						const CameraPose finalPose = BlendFromTimelineState(timeline.activeCameraSplineBlend,
+							targetPose, sec.StartTime, timeline.currentTime, sec.BlendInDuration);
 
-						const vec3 finalPos = timeline.activeCameraSplineBlend.hasStartPose
-							? glm::mix(timeline.activeCameraSplineBlend.startPosition, targetPos, alpha) : targetPos;
-						const quat finalRot = timeline.activeCameraSplineBlend.hasStartPose
-							? glm::normalize(glm::slerp(timeline.activeCameraSplineBlend.startRotation, targetRot, alpha)) : targetRot;
-						const float finalFOV = timeline.activeCameraSplineBlend.hasStartPose
-							? glm::mix(timeline.activeCameraSplineBlend.startFOV, targetFOV, alpha) : targetFOV;
-
-						ApplyCameraWorldPose(world, camEntity, finalPos, finalRot);
+						ApplyCameraWorldPose(world, camEntity, finalPose.position, finalPose.rotation);
 						if (camComp)
 						{
-							camComp->FOV = finalFOV;
+							camComp->FOV = finalPose.fovY;
 							camComp->InvalidateCache();
 						}
 					}
@@ -534,7 +538,8 @@ namespace Engine::TimelineCamera
 					{
 						TimelineCameraSavedState savedShotCam{};
 						(void)SaveCameraStateIfNeeded(world, timeline, camEntity, savedShotCam);
-						cam.FOV = glm::mix(cam.FOV, camShot.TargetFOV, std::clamp(dt * 8.0f, 0.0f, 1.0f));
+						const float shotAlpha = EvaluateCameraBlendCurve(ECameraBlendCurve::Linear, dt * 8.0f);
+						cam.FOV = glm::mix(cam.FOV, camShot.TargetFOV, shotAlpha);
 						cam.InvalidateCache();
 					}
 				}

@@ -13,8 +13,10 @@
 #include "AssetOutputRedirect.h"
 #include "AssetPathRelocation.h"
 #include "AssetWorkerHost.h"
+#include "FileDialogs.h"
 #include <IconsFontAwesome7.h>
 #include <algorithm>
+#include <cstring>
 #include <utility>
 #include <Windows.h>
 
@@ -117,10 +119,16 @@ bool TextureEditor::PrepareAssetPathRelocation(AssetPathRelocation& relocation)
 	if (m_ChannelMode == 1 && m_UseCurrentSplitSource)
 		affectsChannelInput |= relocation.Affects(m_TargetResourcePath);
 	if (affectsChannelInput && m_ChannelJob.valid()) return false;
+	bool affectsArrayPaths = relocation.Affects(m_ArrayManifestPath);
+	for (const auto& slice : m_ArrayManifest.Slices)
+		affectsArrayPaths |= relocation.Affects(slice.SourcePath);
 	if (!PrepareTargetPathRelocation(relocation)) return false;
 	relocation.Add(m_ChannelSplitPath);
 	for (auto& input : m_ChannelInputs) relocation.Add(input.Path);
+	relocation.Add(m_ArrayManifestPath);
+	for (auto& slice : m_ArrayManifest.Slices) relocation.Add(slice.SourcePath);
 	if (affectsChannelInput) relocation.AfterCommit([this] { InvalidateChannelPreview(); });
+	if (affectsArrayPaths) relocation.AfterCommit([this] { m_ArrayDiagnosticsDirty = true; });
 	return true;
 }
 
@@ -298,6 +306,11 @@ void TextureEditor::DrawCustomContent()
 	if (ImGui::BeginTabItem(LOCAL_LABEL("TextureEditor.ChannelTools").c_str()))
 	{
 		DrawTextureChannels();
+		ImGui::EndTabItem();
+	}
+	if (ImGui::BeginTabItem(LOCAL_LABEL("TextureEditor.ArrayBuilderTab").c_str()))
+	{
+		DrawTextureArrayBuilder();
 		ImGui::EndTabItem();
 	}
 	ImGui::EndTabBar();
@@ -578,5 +591,328 @@ void TextureEditor::StartTextureConversion()
 					LOCAL_FMT("TextureEditor.SpriteGenerationSucceeded", Engine::Unicode::WideToUtf8(sprite.filename().wstring())), ELogLevel::Info);
 		}
 	});
+}
+
+namespace
+{
+	std::string FormatTextureArrayDiagnostic(const TextureArrayDiagnostic& diag)
+	{
+		const std::string sliceLabel = diag.SliceIndex >= 0
+			? "#" + std::to_string(diag.SliceIndex) + " (ID " + std::to_string(diag.SliceId) + ")"
+			: LOCAL("TextureEditor.ArrayManifestScope");
+		switch (diag.Code)
+		{
+		case ETextureArrayDiagnosticCode::EmptySlices:
+			return LOCAL("TextureEditor.ArrayDiagEmptySlices");
+		case ETextureArrayDiagnosticCode::InvalidTargetSize:
+			return LOCAL("TextureEditor.ArrayDiagInvalidTargetSize");
+		case ETextureArrayDiagnosticCode::EmptyPath:
+			return LOCAL_FMT("TextureEditor.ArrayDiagEmptyPath", sliceLabel);
+		case ETextureArrayDiagnosticCode::MissingFile:
+			return LOCAL_FMT("TextureEditor.ArrayDiagMissingFile", sliceLabel);
+		case ETextureArrayDiagnosticCode::UnsupportedFormat:
+			return LOCAL_FMT("TextureEditor.ArrayDiagUnsupportedFormat", sliceLabel);
+		case ETextureArrayDiagnosticCode::UnreadableDimensions:
+			return LOCAL_FMT("TextureEditor.ArrayDiagUnreadableDimensions", sliceLabel);
+		case ETextureArrayDiagnosticCode::SizeMismatch:
+			return LOCAL_FMT("TextureEditor.ArrayDiagSizeMismatch", sliceLabel, diag.ActualWidth, diag.ActualHeight);
+		case ETextureArrayDiagnosticCode::WillResize:
+			return LOCAL_FMT("TextureEditor.ArrayDiagWillResize", sliceLabel, diag.ActualWidth, diag.ActualHeight);
+		case ETextureArrayDiagnosticCode::DuplicateSliceId:
+			return LOCAL_FMT("TextureEditor.ArrayDiagDuplicateSliceId", sliceLabel, diag.SliceId);
+		}
+		return diag.Message;
+	}
+
+	std::filesystem::path EnsureTextureArrayManifestExtension(std::filesystem::path path)
+	{
+		if (TextureArrayBuilder::IsManifestPath(path)) return path;
+		const auto ext = Engine::ToLowerStr(Engine::Unicode::WideToUtf8(path.extension().wstring()));
+		if (ext == ".json")
+			path.replace_extension(L".bamtexarray.json");
+		else
+			path += L".bamtexarray.json";
+		return path;
+	}
+}
+
+void TextureEditor::RefreshTextureArrayDiagnostics()
+{
+	m_ArrayDiagnostics = TextureArrayBuilder::Validate(m_ArrayManifest);
+	m_ArrayDiagnosticsDirty = false;
+}
+
+void TextureEditor::OpenTextureArrayManifest(const std::filesystem::path& path)
+{
+	TextureArrayManifest loaded;
+	const auto result = TextureArrayBuilder::LoadManifest(path, loaded);
+	if (!result)
+	{
+		BAM_LOG(Error, "Editor", "Asset", "Failed to load Texture2DArray manifest: {}, {}",
+			Engine::Unicode::WideToUtf8(path.wstring()), result.Error);
+		NotificationManager::Get().AddNotification(GetDisplayName(),
+			LOCAL_FMT("TextureEditor.ArrayLoadFailed", Engine::Unicode::WideToUtf8(path.filename().wstring())), ELogLevel::Error);
+		return;
+	}
+	m_ArrayManifest = std::move(loaded);
+	m_ArrayManifestPath = path;
+	m_ArrayDiagnosticsDirty = true;
+	RefreshTextureArrayDiagnostics();
+	NotificationManager::Get().AddNotification(GetDisplayName(),
+		LOCAL_FMT("TextureEditor.ArrayLoadSucceeded", Engine::Unicode::WideToUtf8(path.filename().wstring())), ELogLevel::Info);
+}
+
+void TextureEditor::SaveTextureArrayManifest()
+{
+	std::wstring selected;
+	const std::wstring defaultName = m_ArrayManifestPath.empty()
+		? L"TextureArray.bamtexarray.json" : m_ArrayManifestPath.filename().wstring();
+	const std::vector<FileDialogFilter> filters{
+		{ Engine::Unicode::Utf8ToWide(LOCAL("TextureEditor.ArrayManifestFilter")), L"*.bamtexarray.json" }
+	};
+	if (!FileDialogs::SaveFileDialog(selected, filters, defaultName, L"json", EFileDialogContext::General))
+		return;
+	const auto outputPath = EnsureTextureArrayManifestExtension(selected);
+	const auto result = TextureArrayBuilder::SaveManifest(outputPath, m_ArrayManifest);
+	if (!result)
+	{
+		BAM_LOG(Error, "Editor", "Asset", "Failed to save Texture2DArray manifest: {}, {}",
+			Engine::Unicode::WideToUtf8(outputPath.wstring()), result.Error);
+		NotificationManager::Get().AddNotification(GetDisplayName(),
+			LOCAL_FMT("TextureEditor.ArraySaveFailed", Engine::Unicode::WideToUtf8(outputPath.filename().wstring())), ELogLevel::Error);
+		return;
+	}
+	m_ArrayManifestPath = outputPath;
+	NotificationManager::Get().AddNotification(GetDisplayName(),
+		LOCAL_FMT("TextureEditor.ArraySaveSucceeded", Engine::Unicode::WideToUtf8(outputPath.filename().wstring())), ELogLevel::Info);
+}
+
+void TextureEditor::DrawTextureArrayBuilder()
+{
+	if (m_ArrayDiagnosticsDirty)
+		RefreshTextureArrayDiagnostics();
+
+	EditorUI::TextWrappedDisabled(LOCAL_CSTR("TextureEditor.ArrayBuilderHelp"));
+
+	EditorUI::TextButtonOptions addOpt;
+	addOpt.Icon = ICON_FA_PLUS;
+	if (EditorUI::TextButton("##ArrayAddSlice", "TextureEditor.ArrayAddSlice", addOpt))
+	{
+		std::wstring selected;
+		const std::vector<FileDialogFilter> filters{
+			{ Engine::Unicode::Utf8ToWide(LOCAL("FileDialog.ImageFiles")), L"*.png;*.jpg;*.jpeg;*.bmp;*.tga" }
+		};
+		if (FileDialogs::OpenFileDialog(selected, filters, L"", EFileDialogContext::ResourceOpen))
+		{
+			TextureArrayBuilder::AddSlice(m_ArrayManifest, selected);
+			m_ArrayDiagnosticsDirty = true;
+		}
+	}
+
+	const bool canAddCurrent = !m_TargetResourcePath.empty() &&
+		TextureArrayBuilder::IsSupportedSourceExtension(m_TargetResourcePath);
+	EditorUI::TextButtonOptions addCurrentOpt;
+	addCurrentOpt.Icon = ICON_FA_PLUS;
+	addCurrentOpt.SameLine = true;
+	addCurrentOpt.Enabled = canAddCurrent;
+	if (EditorUI::TextButton("##ArrayAddCurrent", "TextureEditor.ArrayAddCurrent", addCurrentOpt))
+	{
+		TextureArrayBuilder::AddSlice(m_ArrayManifest, m_TargetResourcePath);
+		m_ArrayDiagnosticsDirty = true;
+	}
+
+	EditorUI::TextButtonOptions loadOpt;
+	loadOpt.Icon = ICON_FA_FOLDER_OPEN;
+	loadOpt.SameLine = true;
+	if (EditorUI::TextButton("##ArrayLoadManifest", "TextureEditor.ArrayLoadManifest", loadOpt))
+	{
+		std::wstring selected;
+		const std::vector<FileDialogFilter> filters{
+			{ Engine::Unicode::Utf8ToWide(LOCAL("TextureEditor.ArrayManifestFilter")), L"*.bamtexarray.json" }
+		};
+		if (FileDialogs::OpenFileDialog(selected, filters, L"", EFileDialogContext::ResourceOpen))
+			OpenTextureArrayManifest(selected);
+	}
+
+	EditorUI::TextButtonOptions saveOpt;
+	saveOpt.Icon = ICON_FA_FLOPPY_DISK;
+	saveOpt.SameLine = true;
+	saveOpt.Style = EditorUI::EButtonStyle::Primary;
+	if (EditorUI::TextButton("##ArraySaveManifest", "TextureEditor.ArraySaveManifest", saveOpt))
+		SaveTextureArrayManifest();
+
+	EditorUI::TextButtonOptions validateOpt;
+	validateOpt.Icon = ICON_FA_CHECK;
+	validateOpt.SameLine = true;
+	if (EditorUI::TextButton("##ArrayValidate", "TextureEditor.ArrayValidate", validateOpt))
+		m_ArrayDiagnosticsDirty = true;
+
+	EditorUI::TextButtonOptions clearOpt;
+	clearOpt.Icon = ICON_FA_TRASH;
+	clearOpt.SameLine = true;
+	clearOpt.Style = EditorUI::EButtonStyle::Danger;
+	clearOpt.Enabled = !m_ArrayManifest.Slices.empty();
+	if (EditorUI::TextButton("##ArrayClearSlices", "TextureEditor.ArrayClearSlices", clearOpt))
+	{
+		m_ArrayManifest.Slices.clear();
+		m_ArrayDiagnosticsDirty = true;
+	}
+
+	ImGui::Separator();
+
+	if (EditorUI::BeginPropertyTable("TextureArraySettings", EditorUI::InspectorPropertyTableStyle()))
+	{
+		if (!m_ArrayManifestPath.empty())
+		{
+			EditorUI::PropertyRow("TextureEditor.ArrayManifestPath");
+			const auto manifestText = Engine::Unicode::WideToUtf8(m_ArrayManifestPath.wstring());
+			EditorUI::TextEllipsis(manifestText.c_str());
+		}
+
+		EditorUI::PropertyRow("TextureEditor.ArrayTargetWidth");
+		int targetWidth = static_cast<int>(m_ArrayManifest.TargetWidth);
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (ImGui::InputInt("##ArrayTargetWidth", &targetWidth, 16, 64))
+		{
+			m_ArrayManifest.TargetWidth = static_cast<uint32_t>((std::max)(0, targetWidth));
+			m_ArrayDiagnosticsDirty = true;
+		}
+
+		EditorUI::PropertyRow("TextureEditor.ArrayTargetHeight");
+		int targetHeight = static_cast<int>(m_ArrayManifest.TargetHeight);
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (ImGui::InputInt("##ArrayTargetHeight", &targetHeight, 16, 64))
+		{
+			m_ArrayManifest.TargetHeight = static_cast<uint32_t>((std::max)(0, targetHeight));
+			m_ArrayDiagnosticsDirty = true;
+		}
+
+		EditorUI::PropertyRow("TextureEditor.ArrayColorSpace");
+		const char* colorSpaceItems[] = { "sRGB", "Linear" };
+		int colorSpaceIndex = m_ArrayManifest.ColorSpace == ETextureArrayColorSpace::Linear ? 1 : 0;
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (ImGui::Combo("##ArrayColorSpace", &colorSpaceIndex, colorSpaceItems, IM_ARRAYSIZE(colorSpaceItems)))
+		{
+			m_ArrayManifest.ColorSpace = colorSpaceIndex == 1 ? ETextureArrayColorSpace::Linear : ETextureArrayColorSpace::SRGB;
+			m_ArrayDiagnosticsDirty = true;
+		}
+
+		EditorUI::PropertyRow("TextureEditor.ArrayResizePolicy");
+		const std::string policyLabels[] = {
+			LOCAL("TextureEditor.ArrayPolicyValidate"),
+			LOCAL("TextureEditor.ArrayPolicyResize")
+		};
+		const char* policyItems[] = { policyLabels[0].c_str(), policyLabels[1].c_str() };
+		int policyIndex = m_ArrayManifest.ResizePolicy == ETextureArrayResizePolicy::ResizeToTarget ? 1 : 0;
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (ImGui::Combo("##ArrayResizePolicy", &policyIndex, policyItems, IM_ARRAYSIZE(policyItems)))
+		{
+			m_ArrayManifest.ResizePolicy = policyIndex == 1
+				? ETextureArrayResizePolicy::ResizeToTarget : ETextureArrayResizePolicy::ValidateMatch;
+			m_ArrayDiagnosticsDirty = true;
+		}
+
+		EditorUI::EndPropertyTable();
+	}
+
+	ImGui::Separator();
+	ImGui::TextUnformatted(LOCAL_CSTR("TextureEditor.ArraySlicesHeader"));
+
+	if (m_ArrayManifest.Slices.empty())
+	{
+		EditorUI::EmptyState("TextureEditor.ArrayEmptySlices");
+	}
+	else if (EditorUI::BeginSettingsTable("TextureArraySlices", 5,
+		ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp))
+	{
+		ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 2.5f);
+		ImGui::TableSetupColumn(LOCAL_CSTR("TextureEditor.ArraySliceId"), ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 4.5f);
+		ImGui::TableSetupColumn(LOCAL_CSTR("TextureEditor.ArraySliceName"), ImGuiTableColumnFlags_WidthStretch, 0.35f);
+		ImGui::TableSetupColumn(LOCAL_CSTR("EditorCommon.Path"), ImGuiTableColumnFlags_WidthStretch, 0.65f);
+		ImGui::TableSetupColumn(LOCAL_CSTR("TextureEditor.ArrayActions"), ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6.5f);
+		ImGui::TableHeadersRow();
+
+		size_t moveFrom = m_ArrayManifest.Slices.size();
+		size_t moveTo = m_ArrayManifest.Slices.size();
+		size_t removeIndex = m_ArrayManifest.Slices.size();
+		const size_t count = m_ArrayManifest.Slices.size();
+
+		for (size_t i = 0; i < count; ++i)
+		{
+			auto& slice = m_ArrayManifest.Slices[i];
+			const std::string rowId = std::to_string(slice.SliceId);
+			ImGui::PushID(rowId.c_str());
+			ImGui::TableNextRow();
+
+			ImGui::TableSetColumnIndex(0);
+			ImGui::Text("%zu", i);
+
+			ImGui::TableSetColumnIndex(1);
+			ImGui::Text("%llu", static_cast<unsigned long long>(slice.SliceId));
+
+			ImGui::TableSetColumnIndex(2);
+			char nameBuffer[256]{};
+			const size_t copyLen = (std::min)(slice.Name.size(), sizeof(nameBuffer) - 1);
+			std::memcpy(nameBuffer, slice.Name.data(), copyLen);
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::InputText("##SliceName", nameBuffer, sizeof(nameBuffer)))
+				slice.Name = nameBuffer;
+
+			ImGui::TableSetColumnIndex(3);
+			const auto pathText = Engine::Unicode::WideToUtf8(slice.SourcePath.wstring());
+			EditorUI::TextEllipsis(pathText.c_str());
+
+			ImGui::TableSetColumnIndex(4);
+			if (EditorUI::SmallIconButton("MoveUp", ICON_FA_ARROW_UP, "TextureEditor.ArrayMoveUp", i > 0))
+			{
+				moveFrom = i;
+				moveTo = i - 1;
+			}
+			ImGui::SameLine();
+			if (EditorUI::SmallIconButton("MoveDown", ICON_FA_ARROW_DOWN, "TextureEditor.ArrayMoveDown", i + 1 < count))
+			{
+				moveFrom = i;
+				moveTo = i + 1;
+			}
+			ImGui::SameLine();
+			if (EditorUI::SmallIconButton("RemoveSlice", ICON_FA_TRASH, "TextureEditor.ArrayRemoveSlice", true))
+				removeIndex = i;
+
+			ImGui::PopID();
+		}
+		EditorUI::EndSettingsTable();
+
+		if (removeIndex < count)
+		{
+			TextureArrayBuilder::RemoveSliceAt(m_ArrayManifest, removeIndex);
+			m_ArrayDiagnosticsDirty = true;
+		}
+		else if (moveFrom < count && moveTo < count)
+		{
+			TextureArrayBuilder::MoveSlice(m_ArrayManifest, moveFrom, moveTo);
+			m_ArrayDiagnosticsDirty = true;
+		}
+	}
+
+	ImGui::Separator();
+	ImGui::TextUnformatted(LOCAL_CSTR("TextureEditor.ArrayDiagnosticsHeader"));
+	if (m_ArrayDiagnostics.empty())
+	{
+		const std::string okText = std::string(ICON_FA_CIRCLE_CHECK " ") + LOCAL("TextureEditor.ArrayDiagnosticsOk");
+		EditorUI::TextWrappedColored(ImVec4(0.35f, 0.85f, 0.45f, 1.0f), okText.c_str());
+	}
+	else
+	{
+		for (const auto& diag : m_ArrayDiagnostics)
+		{
+			const bool isError = diag.Severity == ETextureArrayDiagnosticSeverity::Error;
+			const bool isWarning = diag.Severity == ETextureArrayDiagnosticSeverity::Warning;
+			const ImVec4 color = isError ? ImVec4(0.95f, 0.35f, 0.35f, 1.0f)
+				: isWarning ? ImVec4(0.95f, 0.75f, 0.25f, 1.0f) : ImVec4(0.65f, 0.80f, 0.95f, 1.0f);
+			const char* icon = isError ? ICON_FA_CIRCLE_XMARK : isWarning ? ICON_FA_TRIANGLE_EXCLAMATION : ICON_FA_CHECK;
+			const std::string line = std::string(icon) + " " + FormatTextureArrayDiagnostic(diag);
+			EditorUI::TextWrappedColored(color, line.c_str());
+		}
+	}
 }
 }

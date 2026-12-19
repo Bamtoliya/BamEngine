@@ -1,6 +1,7 @@
 ﻿#include "ProjectSessionManager.h"
 #include "GameTemplateService.h"
 #include "PlatformPath.h"
+#include "Functions.h"
 #include "ProjectStartupScene.h"
 #include "EditorSettingsService.h"
 #include "Application.h"
@@ -31,6 +32,9 @@
 #ifdef _WIN32
 #include "DirectX12RHI.h"
 #endif
+#if !defined(__EMSCRIPTEN__)
+#include "VulkanRHI.h"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -38,12 +42,6 @@
 
 namespace
 {
-    std::string PathToUtf8String(const std::filesystem::path& path)
-    {
-        const auto u8 = Engine::PlatformPath::Normalize(path).generic_u8string();
-        return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
-    }
-
     std::string FormatMountPathForDescriptor(const std::filesystem::path& projectRoot, const std::filesystem::path& folderPath)
     {
         const std::filesystem::path normalizedFolder = Engine::PlatformPath::Normalize(folderPath);
@@ -59,7 +57,7 @@ namespace
                     return relStr;
             }
         }
-        return PathToUtf8String(normalizedFolder);
+        return Engine::NormalizePath(Engine::PathToUtf8(normalizedFolder));
     }
 
     bool EqualsAsciiIgnoreCase(std::string_view lhs, std::string_view rhs)
@@ -329,7 +327,7 @@ ProjectSwitchResult ProjectSessionManager::SwitchProject(const std::filesystem::
     struct SwitchGuard { bool& Flag; ~SwitchGuard() { Flag = false; } } guard{ m_IsSwitching };
 
     BAM_LOG(Info, "Editor", "Project", "Switching active project to \"{}\" ({})",
-        candidateDescriptor.ProjectName, PathToUtf8String(newProjectRoot));
+        candidateDescriptor.ProjectName, Engine::NormalizePath(Engine::PathToUtf8(Engine::PlatformPath::Normalize(newProjectRoot))));
 
     // -------------------------------------------------------------------------
     // Step 2: Drain background work before closing the old project's documents.
@@ -629,6 +627,12 @@ void ProjectSessionManager::WaitForGPUIdle()
         if (auto* device = reinterpret_cast<SDL_GPUDevice*>(rhi->GetNativeRHI()))
             SDL_WaitForGPUIdle(device);
         break;
+#if !defined(__EMSCRIPTEN__)
+    case Engine::ERHIType::Vulkan:
+        if (auto* vkRhi = dynamic_cast<Engine::VulkanRHI*>(rhi))
+            (void)vkRhi->WaitForGPU();
+        break;
+#endif
     default:
         break;
     }
@@ -708,7 +712,7 @@ EProjectStartupScene ProjectSessionManager::LoadStartupSceneOrFallback(
         }
 
         BAM_LOG(Warn, "Editor", "Project", "Failed to load startup scene ({}); falling back to empty scene.",
-            PathToUtf8String(sceneToLoad));
+            Engine::NormalizePath(Engine::PathToUtf8(Engine::PlatformPath::Normalize(sceneToLoad))));
     }
 
     return FallbackToEmptyScene(!sceneToLoad.empty());

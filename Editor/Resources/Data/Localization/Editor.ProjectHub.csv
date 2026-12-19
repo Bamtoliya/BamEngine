@@ -51,3 +51,23 @@ ProjectHub,Category2D,2D,2D
 ProjectHub,TemplateDetails,Template Details,템플릿 정보
 ProjectHub,TemplateLicense,License,라이선스
 ProjectHub,TemplateStartupScene,Startup Scene,시작 씬
+ProjectHub,LaunchSettings,Launch Settings,시작 설정
+ProjectHub,GraphicsBackend,Graphics Backend (RHI),그래픽스 백엔드 (RHI)
+ProjectHub,RhiDirectX12,DirectX 12 (Recommended),DirectX 12 (권장)
+ProjectHub,RhiVulkan,Vulkan (Experimental),Vulkan (실험적)
+ProjectHub,RhiSDLGPU,SDL GPU (Maintenance),SDL GPU (유지보수)
+ProjectHub,RhiCliOverrideNotice,CLI --rhi option overrides the saved backend for this launch.,CLI --rhi 옵션이 이번 실행의 저장된 백엔드를 우선 덮어씁니다.
+ProjectHub,RhiVulkanNotice,"Vulkan Editor backend is experimental (some advanced deferred passes remain DX12-gated).","Vulkan 에디터 백엔드는 실험적 지원 상태입니다(일부 고급 Deferred 패스는 DX12 전용으로 제한됩니다)."
+ProjectHub,WindowResolution,Editor Window Resolution,에디터 창 해상도
+ProjectHub,ResAuto,Use Project Last Size (Auto),프로젝트 마지막 크기 사용 (자동)
+ProjectHub,ResAutoShort,Auto,자동
+ProjectHub,ResCustom,Custom,직접 입력
+ProjectHub,WindowMode,Window Mode,창 모드
+ProjectHub,WinModeAuto,Use Project Last State,프로젝트 마지막 상태 사용
+ProjectHub,WinModeWindowed,Windowed,창 모드
+ProjectHub,WinModeMaximized,Maximized,최대화
+ProjectHub,WinModeFullscreen,Fullscreen,전체화면
+ProjectHub,VSync,Enable VSync,수직 동기화 (VSync) 사용
+ProjectHub,Language,Display Language,표시 언어
+ProjectHub,ResetLaunchSettings,Reset to Defaults,기본값으로 복원
+ProjectHub,LaunchSettingsAutoSaved,Changes are saved automatically to EditorPreferences.json.,변경 사항은 EditorPreferences.json에 자동 저장됩니다.

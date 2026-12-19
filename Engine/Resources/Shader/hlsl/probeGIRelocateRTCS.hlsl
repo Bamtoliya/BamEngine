@@ -15,6 +15,7 @@ static const float MAX_PROBE_OFFSET_RATIO = 0.45f;
 // 추적 패스는 뒷면 거리를 -0.2배로 줄여 기록한다.
 static const float BACKFACE_DISTANCE_SCALE = 5.0f;
 
+[[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gProbeData : register(u2, space3);
 ConstantBuffer<ProbeGIUpdateParams> gParams : register(b1, space3);
 

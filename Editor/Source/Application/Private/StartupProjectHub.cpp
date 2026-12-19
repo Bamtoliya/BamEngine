@@ -31,17 +31,6 @@ namespace StartupProjectHubDetail
 		buffer[copyLen] = '\0';
 	}
 
-	std::string TrimCopy(std::string_view input)
-	{
-		size_t first = 0;
-		while (first < input.size() && (input[first] == ' ' || input[first] == '\t' || input[first] == '\r' || input[first] == '\n'))
-			++first;
-		size_t last = input.size();
-		while (last > first && (input[last - 1] == ' ' || input[last - 1] == '\t' || input[last - 1] == '\r' || input[last - 1] == '\n'))
-			--last;
-		return std::string(input.substr(first, last - first));
-	}
-
 	void ApplyHubDarkStyle()
 	{
 		ImGui::StyleColorsDark();
@@ -59,16 +48,130 @@ namespace StartupProjectHubDetail
 		style.Colors[ImGuiCol_ButtonHovered] = ImVec4(0.29f, 0.33f, 0.40f, 1.0f);
 		style.Colors[ImGuiCol_ButtonActive] = ImVec4(0.18f, 0.20f, 0.24f, 1.0f);
 	}
+
+	struct ResolutionPreset
+	{
+		std::int32_t Width;
+		std::int32_t Height;
+	};
+
+	constexpr ResolutionPreset kResolutionPresets[] = {
+		{ 1280, 720 },
+		{ 1600, 900 },
+		{ 1920, 1080 },
+		{ 2560, 1440 }
+	};
+
+	int RhiStringToIndex(const std::string& preferredRhi)
+	{
+		Engine::ERHIType parsed = Engine::DefaultHostRHIType();
+		if (!preferredRhi.empty())
+			Engine::ParseRHIType(preferredRhi, parsed);
+		switch (parsed)
+		{
+		case Engine::ERHIType::Vulkan: return 1;
+		case Engine::ERHIType::SDLGPU: return 2;
+		case Engine::ERHIType::DirectX12:
+		default: return 0;
+		}
+	}
+
+	Engine::ERHIType RhiIndexToType(int index)
+	{
+		switch (index)
+		{
+		case 1: return Engine::ERHIType::Vulkan;
+		case 2: return Engine::ERHIType::SDLGPU;
+		case 0:
+		default: return Engine::ERHIType::DirectX12;
+		}
+	}
+
+	const char* RhiIndexToConfigString(int index)
+	{
+		switch (index)
+		{
+		case 1: return "vulkan";
+		case 2: return "sdlgpu";
+		case 0:
+		default: return "dx12";
+		}
+	}
+
+	int DetectResolutionPresetIndex(std::int32_t width, std::int32_t height)
+	{
+		if (width <= 0 || height <= 0)
+			return 0; // Auto (Project Workspace)
+		for (int i = 0; i < static_cast<int>(std::size(kResolutionPresets)); ++i)
+		{
+			if (kResolutionPresets[i].Width == width && kResolutionPresets[i].Height == height)
+				return i + 1;
+		}
+		return static_cast<int>(std::size(kResolutionPresets)) + 1; // Custom
+	}
 }
 
-StartupProjectHubResult StartupProjectHub::Run()
+StartupProjectHubResult StartupProjectHub::Run(const StartupProjectHubOptions& options)
 {
 	StartupProjectHubResult result{};
 
 	if (!EditorSettingsService::IsCreated())
 		EditorSettingsService::Create();
 	if (EditorSettingsService::IsCreated())
+	{
+		EditorSettingsService::Get().LoadPreferencesForHub();
 		EditorSettingsService::Get().LoadRecentProjects();
+	}
+
+	EditorPreferences launchPrefs = EditorSettingsService::IsCreated()
+		? EditorSettingsService::Get().GetPreferences()
+		: EditorPreferences{};
+	int selectedRhiIndex = StartupProjectHubDetail::RhiStringToIndex(launchPrefs.PreferredRHI);
+	int selectedResPreset = StartupProjectHubDetail::DetectResolutionPresetIndex(launchPrefs.StartupWindowWidth, launchPrefs.StartupWindowHeight);
+	int customWidth = (launchPrefs.StartupWindowWidth >= 320) ? launchPrefs.StartupWindowWidth : 1920;
+	int customHeight = (launchPrefs.StartupWindowHeight >= 240) ? launchPrefs.StartupWindowHeight : 1080;
+	int selectedWindowMode = std::clamp(launchPrefs.StartupWindowMode, 0, 3);
+	bool vsyncEnabled = launchPrefs.VSync;
+	int selectedLanguage = (launchPrefs.Language == "English") ? 1 : 0;
+
+	auto resolveEffectiveRhi = [&]() -> Engine::ERHIType
+	{
+		if (options.HasCliRHIOverride && options.CliRHI != Engine::ERHIType::Unknown)
+			return options.CliRHI;
+		return StartupProjectHubDetail::RhiIndexToType(selectedRhiIndex);
+	};
+
+	auto syncAndSaveLaunchPrefs = [&]()
+	{
+		launchPrefs.PreferredRHI = StartupProjectHubDetail::RhiIndexToConfigString(selectedRhiIndex);
+		constexpr int kCustomPresetIndex = static_cast<int>(std::size(StartupProjectHubDetail::kResolutionPresets)) + 1;
+		if (selectedResPreset == 0)
+		{
+			launchPrefs.StartupWindowWidth = 0;
+			launchPrefs.StartupWindowHeight = 0;
+		}
+		else if (selectedResPreset > 0 && selectedResPreset < kCustomPresetIndex)
+		{
+			const auto& p = StartupProjectHubDetail::kResolutionPresets[selectedResPreset - 1];
+			launchPrefs.StartupWindowWidth = p.Width;
+			launchPrefs.StartupWindowHeight = p.Height;
+		}
+		else
+		{
+			customWidth = std::clamp(customWidth, 320, 16384);
+			customHeight = std::clamp(customHeight, 240, 16384);
+			launchPrefs.StartupWindowWidth = customWidth;
+			launchPrefs.StartupWindowHeight = customHeight;
+		}
+		launchPrefs.StartupWindowMode = std::clamp(selectedWindowMode, 0, 3);
+		launchPrefs.VSync = vsyncEnabled;
+		launchPrefs.Language = (selectedLanguage == 1) ? "English" : "Korean";
+
+		if (EditorSettingsService::IsCreated())
+			(void)EditorSettingsService::Get().SavePreferencesFromHub(launchPrefs);
+		if (LocalizationManager::IsCreated())
+			LocalizationManager::Get().SetCurrentLanguage(selectedLanguage == 1 ? ELocalizationLanguage::English : ELocalizationLanguage::Korean);
+	};
 
 	SDL_Window* window = SDL_CreateWindow("BamEngine - Project Hub", 960, 620, SDL_WINDOW_RESIZABLE);
 	if (!window)
@@ -153,9 +256,23 @@ StartupProjectHubResult StartupProjectHub::Run()
 
 		if (ImGui::Begin("StartupProjectHubRoot", nullptr, rootFlags))
 		{
+			const Engine::ERHIType effectiveRhi = resolveEffectiveRhi();
+			const std::string resLabel = (launchPrefs.StartupWindowWidth > 0 && launchPrefs.StartupWindowHeight > 0)
+				? fmt::format("{}x{}", launchPrefs.StartupWindowWidth, launchPrefs.StartupWindowHeight)
+				: LOCAL("ProjectHub.ResAutoShort");
+			const std::string summaryBadge = fmt::format("{} | {} | VSync {}",
+				Engine::RHITypeToString(effectiveRhi), resLabel, vsyncEnabled ? "ON" : "OFF");
+
 			ImGui::Text("BamEngine %s", LOCAL_CSTR("ProjectHub.Title"));
 			ImGui::SameLine();
 			ImGui::TextDisabled("  |  %s", LOCAL_CSTR("ProjectHub.Subtitle"));
+			const float badgeW = ImGui::CalcTextSize(summaryBadge.c_str()).x;
+			const float rightEdge = ImGui::GetContentRegionMax().x;
+			if (rightEdge - badgeW > ImGui::GetCursorPosX() + 16.0f)
+			{
+				ImGui::SameLine(rightEdge - badgeW);
+				ImGui::TextDisabled("%s", summaryBadge.c_str());
+			}
 			ImGui::Separator();
 
 			const float errorReserve = errorMessage.empty() ? 0.0f : ImGui::GetTextLineHeightWithSpacing();
@@ -355,6 +472,125 @@ StartupProjectHubResult StartupProjectHub::Run()
 						ImGui::EndTabItem();
 					}
 
+					if (ImGui::BeginTabItem(LOCAL_CSTR("ProjectHub.LaunchSettings")))
+					{
+						activeTab = 2;
+						ImGui::Spacing();
+						if (ImGui::BeginChild("StartupLaunchSettingsBody", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders))
+						{
+							bool changed = false;
+
+							// 1. 그래픽스 백엔드 (RHI)
+							ImGui::TextUnformatted(LOCAL_CSTR("ProjectHub.GraphicsBackend"));
+							const std::string rhiLabels[3] = {
+								LOCAL("ProjectHub.RhiDirectX12"),
+								LOCAL("ProjectHub.RhiVulkan"),
+								LOCAL("ProjectHub.RhiSDLGPU")
+							};
+							const char* rhiItems[3] = { rhiLabels[0].c_str(), rhiLabels[1].c_str(), rhiLabels[2].c_str() };
+							ImGui::SetNextItemWidth(320.0f);
+							if (ImGui::Combo("##StartupRhiBackend", &selectedRhiIndex, rhiItems, 3))
+								changed = true;
+
+							if (options.HasCliRHIOverride && options.CliRHI != Engine::ERHIType::Unknown)
+							{
+								ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.45f, 0.78f, 1.0f, 1.0f));
+								ImGui::TextWrapped("%s (%s)", LOCAL_CSTR("ProjectHub.RhiCliOverrideNotice"), Engine::RHITypeToString(options.CliRHI));
+								ImGui::PopStyleColor();
+							}
+							if (resolveEffectiveRhi() == Engine::ERHIType::Vulkan)
+							{
+								ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.78f, 0.35f, 1.0f));
+								ImGui::TextWrapped("%s", LOCAL_CSTR("ProjectHub.RhiVulkanNotice"));
+								ImGui::PopStyleColor();
+							}
+
+							ImGui::Spacing();
+							ImGui::Separator();
+							ImGui::Spacing();
+
+							// 2. 시작 창 해상도
+							ImGui::TextUnformatted(LOCAL_CSTR("ProjectHub.WindowResolution"));
+							const std::string resAutoLabel = LOCAL("ProjectHub.ResAuto");
+							const std::string resCustomLabel = LOCAL("ProjectHub.ResCustom");
+							const char* resItems[6] = {
+								resAutoLabel.c_str(),
+								"1280 x 720 (HD)",
+								"1600 x 900",
+								"1920 x 1080 (FHD)",
+								"2560 x 1440 (QHD)",
+								resCustomLabel.c_str()
+							};
+							ImGui::SetNextItemWidth(320.0f);
+							if (ImGui::Combo("##StartupWindowRes", &selectedResPreset, resItems, 6))
+								changed = true;
+
+							if (selectedResPreset == 5)
+							{
+								ImGui::SetNextItemWidth(150.0f);
+								if (ImGui::InputInt("##StartupCustomW", &customWidth, 16, 128))
+									changed = true;
+								ImGui::SameLine();
+								ImGui::TextUnformatted("x");
+								ImGui::SameLine();
+								ImGui::SetNextItemWidth(150.0f);
+								if (ImGui::InputInt("##StartupCustomH", &customHeight, 16, 128))
+									changed = true;
+							}
+
+							ImGui::Spacing();
+
+							// 3. 시작 창 모드
+							ImGui::TextUnformatted(LOCAL_CSTR("ProjectHub.WindowMode"));
+							const std::string modeLabels[4] = {
+								LOCAL("ProjectHub.WinModeAuto"),
+								LOCAL("ProjectHub.WinModeWindowed"),
+								LOCAL("ProjectHub.WinModeMaximized"),
+								LOCAL("ProjectHub.WinModeFullscreen")
+							};
+							const char* modeItems[4] = { modeLabels[0].c_str(), modeLabels[1].c_str(), modeLabels[2].c_str(), modeLabels[3].c_str() };
+							ImGui::SetNextItemWidth(320.0f);
+							if (ImGui::Combo("##StartupWindowMode", &selectedWindowMode, modeItems, 4))
+								changed = true;
+
+							ImGui::Spacing();
+
+							// 4. 수직 동기화 (VSync)
+							if (ImGui::Checkbox(LOCAL_CSTR("ProjectHub.VSync"), &vsyncEnabled))
+								changed = true;
+
+							ImGui::Spacing();
+							ImGui::Separator();
+							ImGui::Spacing();
+
+							// 5. 표시 언어
+							ImGui::TextUnformatted(LOCAL_CSTR("ProjectHub.Language"));
+							const char* langItems[2] = { "한국어 (Korean)", "English" };
+							ImGui::SetNextItemWidth(320.0f);
+							if (ImGui::Combo("##StartupLanguage", &selectedLanguage, langItems, 2))
+								changed = true;
+
+							ImGui::Spacing();
+							if (EditorUI::TextButton("StartupResetLaunchSettings", "ProjectHub.ResetLaunchSettings"))
+							{
+								selectedRhiIndex = StartupProjectHubDetail::RhiStringToIndex("");
+								selectedResPreset = 0;
+								customWidth = 1920;
+								customHeight = 1080;
+								selectedWindowMode = 0;
+								vsyncEnabled = true;
+								changed = true;
+							}
+							ImGui::SameLine();
+							ImGui::TextDisabled("%s", LOCAL_CSTR("ProjectHub.LaunchSettingsAutoSaved"));
+
+							if (changed)
+								syncAndSaveLaunchPrefs();
+						}
+						ImGui::EndChild();
+						ImGui::EndTabItem();
+					}
+
 					ImGui::EndTabBar();
 				}
 			}
@@ -390,8 +626,8 @@ StartupProjectHubResult StartupProjectHub::Run()
 				if (EditorUI::TextButton("StartupCreateAndOpen", "ProjectHub.CreateAndOpen", primaryOpt))
 				{
 					errorMessage.clear();
-					const std::string projectName = StartupProjectHubDetail::TrimCopy(projectNameBuffer);
-					const std::string targetFolderUtf8 = StartupProjectHubDetail::TrimCopy(targetFolderBuffer);
+					const std::string projectName = Engine::TrimAsciiCopy(projectNameBuffer);
+					const std::string targetFolderUtf8 = Engine::TrimAsciiCopy(targetFolderBuffer);
 					if (projectName.empty())
 					{
 						errorMessage = LOCAL("ProjectHub.InvalidProjectName");
@@ -449,6 +685,14 @@ StartupProjectHubResult StartupProjectHub::Run()
 	ImGui::SetCurrentContext(prevCtx);
 	SDL_DestroyRenderer(renderer);
 	SDL_DestroyWindow(window);
+
+	if (!result.Cancelled)
+	{
+		result.SelectedRHI = resolveEffectiveRhi();
+		result.StartupWindowWidth = launchPrefs.StartupWindowWidth;
+		result.StartupWindowHeight = launchPrefs.StartupWindowHeight;
+		result.StartupWindowMode = launchPrefs.StartupWindowMode;
+	}
 
 	return result;
 }

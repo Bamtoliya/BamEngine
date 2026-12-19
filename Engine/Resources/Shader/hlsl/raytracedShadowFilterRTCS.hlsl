@@ -8,6 +8,7 @@
 #include "worldPosition.hlsli"
 
 Texture2D<float> gDepth : register(t4, space3);
+[[vk::image_format("rgba8")]]
 RWTexture2D<float4> gFiltered : register(u2, space3);
 ConstantBuffer<RaytracedShadowDenoiseParams> gParams : register(b1, space3);
 

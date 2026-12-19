@@ -4,6 +4,7 @@
 #include "EditorAssetFactory.h"
 #include "AssetFileActions.h"
 #include "ContentBrowserGridItem.h"
+#include "Functions.h"
 #include "ContentBrowserDragPayload.h"
 #include "SelectionManager.h"
 #include "ModelImporter.h"
@@ -31,13 +32,6 @@
 
 namespace
 {
-	std::string ToLowerAscii(std::string_view str)
-	{
-		std::string out;
-		out.reserve(str.size());
-		for (char c : str) out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-		return out;
-	}
 	// 폴더나 원본 이미지·.bamtex가 하나라도 있으면 "텍스처로 머티리얼 만들기"를 보인다.
 	void DrawTextureMaterialMenuItem(Editor::ContentBrowserPanel& browser, const std::vector<std::filesystem::path>& paths, bool enabled)
 	{
@@ -57,7 +51,7 @@ namespace
 			std::error_code ec;
 			if (std::filesystem::is_directory(path, ec)) return true;
 			if (!Editor::IsTextureMapFile(path)) return false;
-			const std::string ext = ToLowerAscii(path.extension().string());
+			const std::string ext = Engine::ToLowerAscii(path.extension().string());
 			return ext != ".bamtex";
 		});
 		if (applicable && ImGui::MenuItem((ICON_FA_FILE_IMPORT " " + LOCAL_LABEL("ContentBrowser.ConvertTexturesToBamtex")).c_str(),
@@ -78,7 +72,7 @@ namespace
 	{
 		for (const auto& part : parentPath)
 		{
-			if (ToLowerAscii(part.string()) == targetLower) return true;
+			if (Engine::ToLowerAscii(part.string()) == targetLower) return true;
 		}
 		return false;
 	}
@@ -99,7 +93,7 @@ ContentBrowserGridItem::AssetVisualDesc ContentBrowserGridItem::DescribeAssetVis
 			desc.CleanName = rawFilename;
 			return desc;
 		}
-		const std::string lowerFilename = ToLowerAscii(rawFilename);
+		const std::string lowerFilename = Engine::ToLowerAscii(rawFilename);
 		const std::filesystem::path parentPath = path.parent_path();
 		struct CompoundRule
 		{
@@ -214,7 +208,7 @@ ContentBrowserGridItem::AssetVisualDesc ContentBrowserGridItem::DescribeAssetVis
 			}
 		}
 		// 단일 확장자 분류
-		std::string ext = ToLowerAscii(Engine::Unicode::WideToUtf8(path.extension().wstring()));
+		std::string ext = Engine::ToLowerAscii(Engine::Unicode::WideToUtf8(path.extension().wstring()));
 		desc.CleanName = Engine::Unicode::WideToUtf8(path.stem().wstring());
 		if (!ext.empty() && ext[0] == '.')
 		{
@@ -359,7 +353,7 @@ namespace
 {
 	Engine::EResourceType PeekResourceType(const std::filesystem::path& path)
 	{
-		std::string ext = ToLowerAscii(path.extension().string());
+		std::string ext = Engine::ToLowerAscii(path.extension().string());
 		Engine::ResourceBinaryHeader header;
 		archive::ArchiveResult res;
 		if (ext == ".json")
@@ -556,7 +550,7 @@ void ContentBrowserGridItem::DrawThumbnail(const std::filesystem::directory_entr
 		ImVec2 imgMax(cursorPos.x + thumbnailSize, cursorPos.y + thumbnailSize);
 
 		const auto& path = directoryEntry.path();
-		const std::string lowerFilename = ToLowerAscii(Engine::Unicode::WideToUtf8(path.filename().wstring()));
+		const std::string lowerFilename = Engine::ToLowerAscii(Engine::Unicode::WideToUtf8(path.filename().wstring()));
 		if (lowerFilename.ends_with(".bamsprite") || lowerFilename.ends_with(".bamsprite.json"))
 		{
 			auto& rm = Engine::ResourceManager::Get();
@@ -759,7 +753,7 @@ void ContentBrowserGridItem::ContextMenu(ContentBrowserPanel& browser, ImGuiSele
 				std::string rawFilename = Engine::Unicode::WideToUtf8(path.filename().wstring());
 				std::string stem = Engine::Unicode::WideToUtf8(path.stem().wstring());
 				std::string ext = Engine::Unicode::WideToUtf8(path.extension().wstring());
-				if (ToLowerAscii(rawFilename).ends_with(".bammat.json"))
+				if (Engine::ToLowerAscii(rawFilename).ends_with(".bammat.json"))
 				{
 					stem = rawFilename.substr(0, rawFilename.size() - 12);
 					ext = ".bammat.json";
@@ -792,7 +786,7 @@ void ContentBrowserGridItem::ContextMenu(ContentBrowserPanel& browser, ImGuiSele
 		}
 		if (!isDir)
 		{
-			std::string filename = ToLowerAscii(path.filename().string());
+			std::string filename = Engine::ToLowerAscii(path.filename().string());
 			Engine::EResourceType peekedType = Engine::EResourceType::Unknown;
 			if (filename.ends_with(".json") || filename.ends_with(".beve"))
 				peekedType = PeekResourceType(path);
@@ -840,7 +834,7 @@ void ContentBrowserGridItem::ContextMenu(ContentBrowserPanel& browser, ImGuiSele
 		// JSON <-> Binary 변환 메뉴 (Scene / Prefab / Graph 등 비-Resource 직렬화 포맷은 제외)
 		if (!isDir)
 		{
-			std::string filename = ToLowerAscii(path.filename().string());
+			std::string filename = Engine::ToLowerAscii(path.filename().string());
 			const bool isConvertibleJson = filename.ends_with(".bammat.json") || filename.ends_with(".bammatinst.json") ||
 				filename.ends_with(".bammesh.json") || filename.ends_with(".bammodel.json") ||
 				filename.ends_with(".bamsprite.json") || filename.ends_with(".bamanim.json") ||
@@ -1143,8 +1137,8 @@ void ContentBrowserGridItem::ContextMenu_Material(ContentBrowserPanel& browser, 
 
 void ContentBrowserGridItem::ContextMenu_Model(ContentBrowserPanel& browser, const std::filesystem::path& path)
 {
-	std::string filename = ToLowerAscii(path.filename().string());
-	std::string ext = ToLowerAscii(path.extension().string());
+	std::string filename = Engine::ToLowerAscii(path.filename().string());
+	std::string ext = Engine::ToLowerAscii(path.extension().string());
 	ImGui::Separator();
 	if (filename.ends_with(".bammesh") || filename.ends_with(".bammesh.json"))
 	{

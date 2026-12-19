@@ -6,6 +6,7 @@ Texture2D<uint>   gThicknessU32In : register(t2, space3);
 Texture2D<uint>   gFoamU32In      : register(t3, space3);
 Texture2D<float2> gAttrFloatIn    : register(t4, space3);
 RWTexture2D<float>  gDepthOut     : register(u2, space3);
+[[vk::image_format("rg16f")]]
 RWTexture2D<float2> gAttrOut      : register(u3, space3);
 
 float ReadInputDepth(int2 px)

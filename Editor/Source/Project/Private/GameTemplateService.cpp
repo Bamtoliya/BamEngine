@@ -1,4 +1,5 @@
 #include "GameTemplateService.h"
+#include "Functions.h"
 
 #include "ComponentPresetService.h"
 #include "Entity.h"
@@ -45,35 +46,15 @@ namespace Editor
             }
         };
 
-        std::string TrimWhitespace(std::string_view input)
-        {
-            std::size_t first = 0;
-            while (first < input.size() && std::isspace(static_cast<unsigned char>(input[first])))
-                ++first;
-            std::size_t last = input.size();
-            while (last > first && std::isspace(static_cast<unsigned char>(input[last - 1])))
-                --last;
-            return std::string(input.substr(first, last - first));
-        }
-
-        std::string ToUpperAscii(std::string_view input)
-        {
-            std::string out;
-            out.reserve(input.size());
-            for (const unsigned char ch : input)
-                out.push_back(static_cast<char>(std::toupper(ch)));
-            return out;
-        }
-
         bool IsReservedWindowsName(std::string_view name)
         {
-            std::string stem = TrimWhitespace(name);
+            std::string stem = Engine::TrimAsciiCopy(name);
             while (!stem.empty() && (stem.back() == '.' || stem.back() == ' '))
                 stem.pop_back();
             if (const std::size_t dot = stem.find('.'); dot != std::string::npos)
                 stem.resize(dot);
 
-            const std::string upper = ToUpperAscii(stem);
+            const std::string upper = Engine::ToUpperAscii(stem);
             static constexpr std::string_view kReserved[] = {
                 "CON", "PRN", "AUX", "NUL",
                 "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
@@ -629,7 +610,7 @@ namespace Editor
     GameTemplateCreateResult GameTemplateService::ValidateDestination(
         const std::filesystem::path& targetDirectory, std::string_view projectName, bool rejectExistingNonEmpty)
     {
-        const std::string trimmedName = TrimWhitespace(projectName);
+        const std::string trimmedName = Engine::TrimAsciiCopy(projectName);
         if (!IsValidProjectNameStem(trimmedName))
             return { EGameTemplateError::InvalidProjectName, "Project name contains invalid or reserved characters." };
 
@@ -699,7 +680,7 @@ namespace Editor
             return destValid;
         }
 
-        const std::string trimmedName = TrimWhitespace(options.ProjectName);
+        const std::string trimmedName = Engine::TrimAsciiCopy(options.ProjectName);
         const std::filesystem::path normTarget = Engine::PlatformPath::Normalize(options.TargetDirectory);
         const std::filesystem::path parentDir = normTarget.parent_path();
 

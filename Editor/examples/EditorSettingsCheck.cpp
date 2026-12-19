@@ -80,6 +80,10 @@ namespace
     bool SamePreferences(const Editor::EditorPreferences& left, const Editor::EditorPreferences& right)
     {
         return left.SchemaVersion == right.SchemaVersion && left.Language == right.Language &&
+            left.PreferredRHI == right.PreferredRHI &&
+            left.StartupWindowWidth == right.StartupWindowWidth &&
+            left.StartupWindowHeight == right.StartupWindowHeight &&
+            left.StartupWindowMode == right.StartupWindowMode &&
             left.UIScale == right.UIScale && left.TargetFPS == right.TargetFPS && left.VSync == right.VSync &&
             left.TemporalAAMode == right.TemporalAAMode;
     }
@@ -89,10 +93,27 @@ namespace
         const auto path = root / "nested" / "preferences.json";
         Editor::EditorPreferences expected;
         expected.Language = "English";
+        expected.PreferredRHI = "vulkan";
+        expected.StartupWindowWidth = 1920;
+        expected.StartupWindowHeight = 1080;
+        expected.StartupWindowMode = 2;
         expected.UIScale = 1.25f;
         expected.TargetFPS = 144;
         expected.VSync = false;
         expected.TemporalAAMode = static_cast<std::int32_t>(Engine::EAntiAliasingMode::FXAA);
+        Check(expected.HasValidValues(), "Valid startup launch preferences must pass validation.");
+
+        Editor::EditorPreferences invalidRhi = expected;
+        invalidRhi.PreferredRHI = "opengl";
+        Check(!invalidRhi.HasValidValues(), "Unsupported PreferredRHI must fail validation.");
+
+        Editor::EditorPreferences invalidWin = expected;
+        invalidWin.StartupWindowWidth = 100;
+        Check(!invalidWin.HasValidValues(), "Out-of-range StartupWindowWidth must fail validation.");
+
+        Editor::EditorPreferences invalidMode = expected;
+        invalidMode.StartupWindowMode = 9;
+        Check(!invalidMode.HasValidValues(), "Out-of-range StartupWindowMode must fail validation.");
 
         Check(static_cast<bool>(Engine::ConfigManager::Save(expected, path, registry)),
             "Preferences save failed.");

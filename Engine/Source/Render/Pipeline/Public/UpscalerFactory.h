@@ -19,9 +19,10 @@ namespace Engine
         UpscalerSupportInfo info{};
         info.NativeTSRSupported = true;
         const bool hasCompute = rhi && rhi->GetCapabilities().SupportsCompute;
-        info.FSRSupported = FSRUpscaler::IsSdkCompiledIn() && hasCompute;
+        const bool hasExternalSdk = hasCompute && rhi->GetCapabilities().SupportsExternalUpscaler;
+        info.FSRSupported = FSRUpscaler::IsSdkCompiledIn() && hasExternalSdk;
 #if defined(BAMENGINE_WITH_DLSS) && BAMENGINE_WITH_DLSS
-        info.DLSSSupported = hasCompute;
+        info.DLSSSupported = hasExternalSdk;
 #else
         info.DLSSSupported = false;
 #endif

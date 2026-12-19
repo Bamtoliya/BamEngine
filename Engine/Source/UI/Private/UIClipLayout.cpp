@@ -1,4 +1,5 @@
 #include "UIClipLayout.h"
+#include "MathUtil.h"
 #include "UIClipComponent.h"
 #include "UIEllipseMaskComponent.h"
 #include "UIScrollComponent.h"
@@ -75,11 +76,6 @@ namespace
             rhi->GetFormat() == header.format)) && texture.GetTempData().size() / 4 / header.height >= header.width;
     }
 
-    bool IsFinite(const glm::vec4& value)
-    {
-        return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z) && std::isfinite(value.w);
-    }
-
     std::optional<Engine::UIAlphaMaskRegion> ResolveAlphaMask(const Engine::UIAlphaMaskComponent& component, const glm::mat4& matrix)
     {
         Engine::UIAlphaMaskRegion region;
@@ -96,7 +92,7 @@ namespace
             region.texture = component.textureHandle;
         }
         const auto* texture = region.texture.Get();
-        if (!texture || !HasReadableAlpha(*texture) || !IsFinite(spritePixels)) return {};
+        if (!texture || !HasReadableAlpha(*texture) || !Engine::IsFinite(spritePixels)) return {};
         const auto& header = texture->GetCachedHeader();
         if (spritePixels.z != 0.0f || spritePixels.w != 0.0f)
         {
@@ -112,7 +108,7 @@ namespace
         const auto inverse = glm::inverse(matrix);
         region.xPlane = { inverse[0][0], inverse[1][0], inverse[3][0], 0.0f };
         region.yPlane = { inverse[0][1], inverse[1][1], inverse[3][1], 0.0f };
-        if (!IsFinite(region.xPlane) || !IsFinite(region.yPlane)) return {};
+        if (!Engine::IsFinite(region.xPlane) || !Engine::IsFinite(region.yPlane)) return {};
         return region;
     }
 

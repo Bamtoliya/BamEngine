@@ -3,6 +3,7 @@
 TextureCube<float4> SkyCube : register(t0, space1);
 TextureCube<float4> TargetCube : register(t1, space1);
 SamplerState SkySampler : register(s0, space1);
+[[vk::image_format("rgba16f")]]
 RWTexture2DArray<float4> OutputCube : register(u2, space3);
 
 cbuffer FilterParams : register(b0, space3)

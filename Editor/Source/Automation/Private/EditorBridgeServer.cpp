@@ -11,6 +11,7 @@
 #endif
 
 #include "EditorBridgeServer.h"
+#include "Functions.h"
 
 #include <chrono>
 #include <cstdio>
@@ -67,12 +68,6 @@ namespace Editor
                 utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday,
                 utc.tm_hour, utc.tm_min, utc.tm_sec);
             return std::string(buf);
-        }
-
-        std::string FsPathToUtf8(const std::filesystem::path& path)
-        {
-            const std::u8string u8 = path.u8string();
-            return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
         }
 
         std::uint32_t CurrentProcessId()
@@ -198,7 +193,7 @@ namespace Editor
         std::error_code ec;
         std::filesystem::create_directories(m_DiscoveryPath.parent_path(), ec);
         const std::string discoveryJson = BuildBridgeDiscoveryJson(
-            CurrentProcessId(), m_Port, m_Token, FsPathToUtf8(m_ProjectRoot), FormatUtcIso8601Now());
+            CurrentProcessId(), m_Port, m_Token, Engine::PathToUtf8(m_ProjectRoot), FormatUtcIso8601Now());
 
         const std::filesystem::path tmpPath = m_DiscoveryPath.wstring() + L".tmp";
         {

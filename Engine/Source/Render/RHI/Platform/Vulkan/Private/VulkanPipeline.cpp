@@ -4,8 +4,34 @@
 #include "VulkanRHI.h"
 #include "VulkanShader.h"
 #include "Logger.h"
+#include "Functions.h"
+#include <cctype>
+#include <unordered_set>
 
 BEGIN(Engine)
+
+namespace
+{
+	template<size_t N>
+	void MergeImageDims(std::array<EVulkanImageDim, N>& dst, const std::array<EVulkanImageDim, N>& src)
+	{
+		for (size_t i = 0; i < N; ++i)
+		{
+			if (src[i] != EVulkanImageDim::Unknown)
+				dst[i] = src[i];
+		}
+	}
+
+	template<size_t N>
+	void MergeArrayCounts(std::array<uint8, N>& dst, const std::array<uint8, N>& src)
+	{
+		for (size_t i = 0; i < N; ++i)
+		{
+			if (src[i] > dst[i])
+				dst[i] = src[i];
+		}
+	}
+}
 
 EResult VulkanPipeline::Initialize(const DESC& desc)
 {
@@ -32,11 +58,12 @@ void VulkanPipeline::DestroyPipeline()
 	{
 		auto* vkRHI = static_cast<VulkanRHI*>(m_RHI);
 		vkRHI->InvalidatePipelineBinding(this);
-		if (VkDevice device = vkRHI->GetDevice())
-			vkDestroyPipeline(device, m_Pipeline, nullptr);
+		vkRHI->DeferDestroyPipeline(m_Pipeline);
 		m_Pipeline = VK_NULL_HANDLE;
 	}
 	m_PipelineLayout = VK_NULL_HANDLE;
+	m_Set1Layout = VK_NULL_HANDLE;
+	m_Set3Layout = VK_NULL_HANDLE;
 }
 
 EResult VulkanPipeline::CreateComputePipeline()
@@ -63,10 +90,14 @@ EResult VulkanPipeline::CreateComputePipeline()
 	stage.pName = cs->GetEntryPoint().empty() ? "main" : cs->GetEntryPoint().c_str();
 
 	const bool usesRaytracing = cs->UsesAccelerationStructure();
-	VkPipelineLayout pipelineLayout = usesRaytracing
-		? vkRHI->GetRaytracingPipelineLayout()
-		: vkRHI->GetComputePipelineLayout();
-	if (pipelineLayout == VK_NULL_HANDLE)
+	const uint32 ssboMask = cs->GetSet3StorageBufferMask();
+	const auto& set1ArrayCounts = cs->GetSet1ArrayCounts();
+	const auto& set3ArrayCounts = cs->GetSet3ArrayCounts();
+	VkDescriptorSetLayout set1Layout = VK_NULL_HANDLE;
+	VkDescriptorSetLayout set3Layout = VK_NULL_HANDLE;
+	VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
+	if (IsFailure(vkRHI->GetOrCreatePipelineLayout(set1ArrayCounts, ssboMask, set3ArrayCounts, true, usesRaytracing,
+		set1Layout, set3Layout, pipelineLayout)) || pipelineLayout == VK_NULL_HANDLE)
 	{
 		ENGINE_LOG_ERROR("VulkanPipeline: required {} pipeline layout is unavailable on this device.",
 			usesRaytracing ? "raytracing compute" : "compute");
@@ -88,7 +119,14 @@ EResult VulkanPipeline::CreateComputePipeline()
 	DestroyPipeline();
 	m_Pipeline = newPipeline;
 	m_PipelineLayout = pipelineLayout;
+	m_Set1Layout = set1Layout;
+	m_Set3Layout = set3Layout;
+	m_Set3StorageBufferMask = ssboMask;
 	m_UsesRaytracingLayout = usesRaytracing;
+	m_Set1ImageDims = cs->GetSet1ImageDims();
+	m_Set3ImageDims = cs->GetSet3ImageDims();
+	m_Set1ArrayCounts = set1ArrayCounts;
+	m_Set3ArrayCounts = set3ArrayCounts;
 	return EResult::Success;
 }
 
@@ -105,48 +143,110 @@ EResult VulkanPipeline::CreateGraphicsPipeline()
 	if (!device)
 		return EResult::Fail;
 
-	if (!m_Desc.vertexShader || !m_Desc.pixelShader)
+	if (!m_Desc.vertexShader)
 	{
-		ENGINE_LOG_ERROR("VulkanPipeline: graphics pipeline requires both vertex and pixel shaders.");
+		ENGINE_LOG_ERROR("VulkanPipeline: graphics pipeline requires a valid vertexShader.");
 		return EResult::InvalidArgument;
 	}
 
 	auto* vs = static_cast<VulkanShader*>(m_Desc.vertexShader);
-	auto* ps = static_cast<VulkanShader*>(m_Desc.pixelShader);
-	if (vs->GetShaderModule() == VK_NULL_HANDLE || ps->GetShaderModule() == VK_NULL_HANDLE)
+	auto* ps = m_Desc.pixelShader ? static_cast<VulkanShader*>(m_Desc.pixelShader) : nullptr;
+	if (vs->GetShaderModule() == VK_NULL_HANDLE || (ps && ps->GetShaderModule() == VK_NULL_HANDLE))
 		return EResult::InvalidArgument;
 
 	VkPipelineShaderStageCreateInfo stages[2]{};
+	uint32 stageCount = 1u;
 	stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
 	stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
 	stages[0].module = vs->GetShaderModule();
 	stages[0].pName = vs->GetEntryPoint().empty() ? "main" : vs->GetEntryPoint().c_str();
 
-	stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-	stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-	stages[1].module = ps->GetShaderModule();
-	stages[1].pName = ps->GetEntryPoint().empty() ? "main" : ps->GetEntryPoint().c_str();
+	if (ps)
+	{
+		stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+		stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+		stages[1].module = ps->GetShaderModule();
+		stages[1].pName = ps->GetEntryPoint().empty() ? "main" : ps->GetEntryPoint().c_str();
+		stageCount = 2u;
+	}
 
 	std::vector<VkVertexInputBindingDescription> bindingDescs;
 	std::vector<VkVertexInputAttributeDescription> attrDescs;
-	bindingDescs.reserve(m_Desc.inputLayouts.size());
-	for (uint32 slot = 0; slot < static_cast<uint32>(m_Desc.inputLayouts.size()); ++slot)
-	{
-		const InputLayoutDesc& layout = m_Desc.inputLayouts[slot];
-		VkVertexInputBindingDescription binding{};
-		binding.binding = slot;
-		binding.stride = layout.stride;
-		binding.inputRate = ToVkVertexInputRate(layout.inputRate);
-		bindingDescs.push_back(binding);
+	const auto& reflectedInputs = vs->GetVertexInputs();
 
-		for (const auto& elem : layout.elements)
+	// 1) DXC SPIR-V 시맨틱(in.var.POSITION 등)이 있으면 시맨틱·인덱스 매칭으로 정확한 SPIR-V Location을 배정한다.
+	if (!reflectedInputs.empty())
+	{
+		std::unordered_set<uint32> usedLocations;
+		for (uint32 slot = 0; slot < static_cast<uint32>(m_Desc.inputLayouts.size()); ++slot)
 		{
-			VkVertexInputAttributeDescription attr{};
-			attr.location = elem.location;
-			attr.binding = slot;
-			attr.format = ToVkVertexFormat(elem.format);
-			attr.offset = elem.offset;
-			attrDescs.push_back(attr);
+			const InputLayoutDesc& layout = m_Desc.inputLayouts[slot];
+			bool slotUsed = false;
+			for (const auto& elem : layout.elements)
+			{
+				const std::string upperSem = ToUpperAscii(elem.semanticName);
+				for (const auto& inputSlot : reflectedInputs)
+				{
+					if (inputSlot.SemanticName == upperSem && inputSlot.SemanticIndex == elem.semanticIndex)
+					{
+						if (usedLocations.insert(inputSlot.Location).second)
+						{
+							VkVertexInputAttributeDescription attr{};
+							attr.location = inputSlot.Location;
+							attr.binding = slot;
+							attr.format = ToVkVertexFormat(elem.format);
+							attr.offset = elem.offset;
+							attrDescs.push_back(attr);
+							slotUsed = true;
+						}
+						break;
+					}
+				}
+			}
+			if (slotUsed)
+			{
+				VkVertexInputBindingDescription binding{};
+				binding.binding = slot;
+				binding.stride = layout.stride;
+				binding.inputRate = ToVkVertexInputRate(layout.inputRate);
+				bindingDescs.push_back(binding);
+			}
+		}
+	}
+
+	// 2) 시맨틱 이름이 없는 수동 SPIR-V/GLSL 셰이더 폴백: 중복 location 방지하며 순차 배정한다.
+	if (attrDescs.empty() && !m_Desc.inputLayouts.empty())
+	{
+		std::unordered_set<uint32> usedLocations;
+		uint32 nextSequentialLocation = 0u;
+		bindingDescs.reserve(m_Desc.inputLayouts.size());
+		for (uint32 slot = 0; slot < static_cast<uint32>(m_Desc.inputLayouts.size()); ++slot)
+		{
+			const InputLayoutDesc& layout = m_Desc.inputLayouts[slot];
+			if (layout.elements.empty())
+				continue;
+			VkVertexInputBindingDescription binding{};
+			binding.binding = slot;
+			binding.stride = layout.stride;
+			binding.inputRate = ToVkVertexInputRate(layout.inputRate);
+			bindingDescs.push_back(binding);
+
+			for (const auto& elem : layout.elements)
+			{
+				uint32 loc = elem.location;
+				if (!usedLocations.insert(loc).second)
+				{
+					while (!usedLocations.insert(nextSequentialLocation).second)
+						++nextSequentialLocation;
+					loc = nextSequentialLocation++;
+				}
+				VkVertexInputAttributeDescription attr{};
+				attr.location = loc;
+				attr.binding = slot;
+				attr.format = ToVkVertexFormat(elem.format);
+				attr.offset = elem.offset;
+				attrDescs.push_back(attr);
+			}
 		}
 	}
 
@@ -241,12 +341,28 @@ EResult VulkanPipeline::CreateGraphicsPipeline()
 			renderingInfo.stencilAttachmentFormat = depthFmt;
 	}
 
-	VkPipelineLayout pipelineLayout = vkRHI->GetDefaultPipelineLayout();
+	const uint32 ssboMask = vs->GetSet3StorageBufferMask() | (ps ? ps->GetSet3StorageBufferMask() : 0u);
+	std::array<uint8, VulkanShader::SET1_SRV_SLOTS> set1ArrayCounts = vs->GetSet1ArrayCounts();
+	std::array<uint8, VulkanShader::SET3_SRV_SLOTS> set3ArrayCounts = vs->GetSet3ArrayCounts();
+	if (ps)
+	{
+		MergeArrayCounts(set1ArrayCounts, ps->GetSet1ArrayCounts());
+		MergeArrayCounts(set3ArrayCounts, ps->GetSet3ArrayCounts());
+	}
+	VkDescriptorSetLayout set1Layout = VK_NULL_HANDLE;
+	VkDescriptorSetLayout set3Layout = VK_NULL_HANDLE;
+	VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
+	if (IsFailure(vkRHI->GetOrCreatePipelineLayout(set1ArrayCounts, ssboMask, set3ArrayCounts, false, false,
+		set1Layout, set3Layout, pipelineLayout)) || pipelineLayout == VK_NULL_HANDLE)
+	{
+		ENGINE_LOG_ERROR("VulkanPipeline: failed to resolve graphics pipeline layout (ssboMask=0x{:X}).", ssboMask);
+		return EResult::Fail;
+	}
 
 	VkGraphicsPipelineCreateInfo pipelineInfo{};
 	pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
 	pipelineInfo.pNext = &renderingInfo;
-	pipelineInfo.stageCount = 2;
+	pipelineInfo.stageCount = stageCount;
 	pipelineInfo.pStages = stages;
 	pipelineInfo.pVertexInputState = &vertexInput;
 	pipelineInfo.pInputAssemblyState = &inputAssembly;
@@ -267,10 +383,25 @@ EResult VulkanPipeline::CreateGraphicsPipeline()
 		return EResult::Fail;
 	}
 
+	std::array<EVulkanImageDim, VulkanShader::SET1_SRV_SLOTS> set1Dims = vs->GetSet1ImageDims();
+	std::array<EVulkanImageDim, VulkanShader::SET3_SRV_SLOTS> set3Dims = vs->GetSet3ImageDims();
+	if (ps)
+	{
+		MergeImageDims(set1Dims, ps->GetSet1ImageDims());
+		MergeImageDims(set3Dims, ps->GetSet3ImageDims());
+	}
+
 	DestroyPipeline();
 	m_Pipeline = newPipeline;
 	m_PipelineLayout = pipelineLayout;
+	m_Set1Layout = set1Layout;
+	m_Set3Layout = set3Layout;
+	m_Set3StorageBufferMask = ssboMask;
 	m_UsesRaytracingLayout = false;
+	m_Set1ImageDims = set1Dims;
+	m_Set3ImageDims = set3Dims;
+	m_Set1ArrayCounts = set1ArrayCounts;
+	m_Set3ArrayCounts = set3ArrayCounts;
 	return EResult::Success;
 }
 

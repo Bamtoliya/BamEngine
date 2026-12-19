@@ -18,6 +18,7 @@
 #include "UIDropdownComponent.h"
 #include "UIMultilineTextLayout.h"
 #include "ComponentEnable.h"
+#include "Unicode.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <atomic>
@@ -37,17 +38,14 @@ namespace
     Engine::ResourceHandle<Engine::Texture> CreateTextTexture(Engine::RHI& rhi, const std::string& text,
         const std::string& fontFamily, int fontPixels, const Engine::UITextBitmapStyle& style = {})
     {
-        const auto byteCount = static_cast<int>(text.size());
-        const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), byteCount, nullptr, 0);
-        if (length <= 0) return {};
-        std::wstring line(length, L'\0');
-        if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), byteCount, line.data(), length) != length)
-            return {};
+        std::wstring line;
+        if (!Engine::Unicode::TryUtf8ToWide(text, line) || line.empty()) return {};
+        const int length = static_cast<int>(line.size());
 
-        wchar_t family[LF_FACESIZE]{};
+        std::wstring family;
         const bool validFamily = !fontFamily.empty() &&
-            MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, fontFamily.c_str(), -1, family, LF_FACESIZE) > 0;
-        const auto* face = validFamily ? family : L"Malgun Gothic";
+            Engine::Unicode::TryUtf8ToWide(fontFamily, family) && family.size() < LF_FACESIZE;
+        const auto* face = validFamily ? family.c_str() : L"Malgun Gothic";
 
         // Destroy the DC before the selected font and bitmap.
         const auto deleteObject = [](auto* object) { DeleteObject(object); };
@@ -131,10 +129,10 @@ namespace
         static FontContext Create(const std::string& fontFamily, int fontPixels)
         {
             FontContext ctx;
-            wchar_t family[LF_FACESIZE]{};
+            std::wstring family;
             const bool validFamily = !fontFamily.empty() &&
-                MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, fontFamily.c_str(), -1, family, LF_FACESIZE) > 0;
-            const auto* face = validFamily ? family : L"Malgun Gothic";
+                Engine::Unicode::TryUtf8ToWide(fontFamily, family) && family.size() < LF_FACESIZE;
+            const auto* face = validFamily ? family.c_str() : L"Malgun Gothic";
 
             ctx.font.reset(CreateFontW(-fontPixels, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
                 CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, face));
@@ -149,14 +147,11 @@ namespace
         float Measure(std::string_view str, int fontPixels) const
         {
             if (str.empty()) return 0.0f;
-            const auto byteCount = static_cast<int>(str.size());
-            const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str.data(), byteCount, nullptr, 0);
-            if (length <= 0) return static_cast<float>(str.size()) * (static_cast<float>(fontPixels) * 0.5f);
-            std::wstring line(length, L'\0');
-            if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str.data(), byteCount, line.data(), length) != length)
+            std::wstring line;
+            if (!Engine::Unicode::TryUtf8ToWide(str, line) || line.empty())
                 return static_cast<float>(str.size()) * (static_cast<float>(fontPixels) * 0.5f);
             SIZE extent{};
-            if (dc && GetTextExtentPoint32W(dc.get(), line.data(), length, &extent))
+            if (dc && GetTextExtentPoint32W(dc.get(), line.data(), static_cast<int>(line.size()), &extent))
                 return static_cast<float>(extent.cx);
             return static_cast<float>(str.size()) * (static_cast<float>(fontPixels) * 0.5f);
         }

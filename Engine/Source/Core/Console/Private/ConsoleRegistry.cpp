@@ -1,4 +1,5 @@
 #include "ConsoleRegistry.h"
+#include "Functions.h"
 
 #include <algorithm>
 #include <cctype>
@@ -12,24 +13,6 @@ namespace Engine
 {
     namespace
     {
-        std::string ToLowerAscii(std::string_view text)
-        {
-            std::string out;
-            out.reserve(text.size());
-            for (const unsigned char ch : text)
-                out.push_back(static_cast<char>(std::tolower(ch)));
-            return out;
-        }
-
-        std::string_view TrimAscii(std::string_view text)
-        {
-            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())))
-                text.remove_prefix(1);
-            while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())))
-                text.remove_suffix(1);
-            return text;
-        }
-
         bool IsValidConsoleIdentifier(std::string_view name)
         {
             if (name.empty())

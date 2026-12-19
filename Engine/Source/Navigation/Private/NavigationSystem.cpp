@@ -821,7 +821,7 @@ void NavigationSystem::ProcessRegistry(entt::registry& world, f32 dt, const Scen
 			if (!perception.targetTag.empty())
 			{
 				const auto* tagComp = world.try_get<TagComponent>(candEntity);
-				if (!tagComp || !tagComp->tags.contains(targetTagW))
+				if (!tagComp || !tagComp->HasTag(targetTagW))
 				{
 					continue;
 				}

@@ -12,15 +12,9 @@
 
 namespace
 {
-	std::string ToLowerCopy(std::string value)
-	{
-		for (char& c : value) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
-		return value;
-	}
-
 	std::string NormalizePathKey(const std::filesystem::path& path)
 	{
-		return ToLowerCopy(path.lexically_normal().generic_string());
+		return Engine::ToLowerAscii(path.lexically_normal().generic_string());
 	}
 
 	std::vector<std::filesystem::path> ExtractIncludedFiles(const std::filesystem::path& shaderFile)
@@ -90,7 +84,7 @@ namespace
 			try
 			{
 				const auto fullPath = Engine::Utf8ToPath(dir) / Engine::Utf8ToPath(filename);
-				const std::string ext = ToLowerCopy(fullPath.extension().string());
+				const std::string ext = Engine::ToLowerAscii(fullPath.extension().string());
 				if (ext == ".hlsl" || ext == ".hlsli")
 				{
 					EDITOR_LOG_INFO("[Shader Hot Reload] Detected file change: {} (action: {})",
@@ -161,7 +155,7 @@ void ShaderHotReloadManager::CompileStaleProjectShaders()
 
 	for (const auto& entry : std::filesystem::recursive_directory_iterator(projectShaderDir, ec))
 	{
-		if (!entry.is_regular_file(ec) || ToLowerCopy(entry.path().extension().string()) != ".hlsl")
+		if (!entry.is_regular_file(ec) || Engine::ToLowerAscii(entry.path().extension().string()) != ".hlsl")
 			continue;
 
 		const EShaderType shaderType = Engine::ShaderCompiler::DeduceShaderTypeFromPath(entry.path());
@@ -174,7 +168,7 @@ void ShaderHotReloadManager::CompileStaleProjectShaders()
 		const Engine::ShaderCompileResult result = Engine::ShaderCompiler::Compile(entry.path(), shaderType, rhiType, "main", false);
 		if (!result.Success)
 			EDITOR_LOG_ERROR("[Shader Hot Reload] Failed to compile project shader '{}':\n{}", entry.path().filename().string(), result.ErrorMessage);
-		else if (ToLowerCopy(entry.path().stem().string()) == "projectlightingps")
+		else if (Engine::ToLowerAscii(entry.path().stem().string()) == "projectlightingps")
 			Engine::InvalidateLightingPixelShader(); // 뷰포트가 이 컴파일보다 먼저 조명 파이프라인을 만들었을 수 있다
 	}
 }
@@ -254,7 +248,7 @@ void ShaderHotReloadManager::Update()
 
 	for (const auto& file : readyFiles)
 	{
-		const std::string ext = ToLowerCopy(file.extension().string());
+		const std::string ext = Engine::ToLowerAscii(file.extension().string());
 
 		if (ext == ".hlsli")
 		{
@@ -276,7 +270,7 @@ void ShaderHotReloadManager::Update()
 
 			for (const auto& entry : std::filesystem::recursive_directory_iterator(watchDir, ec))
 			{
-				if (!entry.is_regular_file(ec) || ToLowerCopy(entry.path().extension().string()) != ".hlsl")
+				if (!entry.is_regular_file(ec) || Engine::ToLowerAscii(entry.path().extension().string()) != ".hlsl")
 					continue;
 
 				const std::string hlslKey = NormalizePathKey(entry.path());

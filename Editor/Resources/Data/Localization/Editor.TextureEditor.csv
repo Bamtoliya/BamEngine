@@ -86,3 +86,44 @@ TextureEditor,ChannelExportInputConflict,The output cannot replace a source imag
 TextureEditor,ChannelExportFailed,Channel output could not be saved. See the log.,채널 결과를 저장하지 못했습니다. 로그를 확인하세요.
 TextureEditor,ChannelCompressionFailed,PNG was saved but DDS and bamtex conversion failed. See the log.,PNG는 저장했지만 DDS와 bamtex 변환에 실패했습니다. 로그를 확인하세요.
 TextureEditor,ChannelExportSucceeded,Channel output saved: {},채널 결과 저장 완료: {}
+
+TextureEditor,ArrayBuilderTab,Texture2DArray builder,Texture2DArray 빌더
+TextureEditor,ArrayBuilderHelp,Author a .bamtexarray.json manifest with stable slice IDs. Slice order can change without reassigning IDs.,.bamtexarray.json 매니페스트를 안정 슬라이스 ID와 함께 저작합니다. 순서를 바꿔도 기존 ID는 유지됩니다.
+TextureEditor,ArrayAddSlice,Add slice,슬라이스 추가
+TextureEditor,ArrayAddCurrent,Add current,현재 텍스처 추가
+TextureEditor,ArrayLoadManifest,Load manifest,매니페스트 불러오기
+TextureEditor,ArraySaveManifest,Save manifest,매니페스트 저장
+TextureEditor,ArrayValidate,Validate,유효성 검사
+TextureEditor,ArrayClearSlices,Clear list,목록 비우기
+TextureEditor,ArrayManifestFilter,Texture2DArray Manifest,Texture2DArray 매니페스트
+TextureEditor,ArrayManifestPath,Manifest path,매니페스트 경로
+TextureEditor,ArrayTargetWidth,Target width,대상 너비
+TextureEditor,ArrayTargetHeight,Target height,대상 높이
+TextureEditor,ArrayColorSpace,Color space,색 공간
+TextureEditor,ArrayResizePolicy,Resize policy,리사이즈 정책
+TextureEditor,ArrayPolicyValidate,Validate exact match,해상도 일치 검증
+TextureEditor,ArrayPolicyResize,Resize to target,대상 크기로 리사이즈
+TextureEditor,ArraySlicesHeader,Slices,슬라이스 목록
+TextureEditor,ArrayEmptySlices,No slices added yet. Use Add slice to begin.,추가된 슬라이스가 없습니다. 슬라이스 추가 버튼으로 시작하세요.
+TextureEditor,ArraySliceId,Slice ID,슬라이스 ID
+TextureEditor,ArraySliceName,Name,이름
+TextureEditor,ArrayActions,Actions,작업
+TextureEditor,ArrayMoveUp,Move slice up,슬라이스 위로 이동
+TextureEditor,ArrayMoveDown,Move slice down,슬라이스 아래로 이동
+TextureEditor,ArrayRemoveSlice,Remove slice,슬라이스 제거
+TextureEditor,ArrayDiagnosticsHeader,Diagnostics,진단 결과
+TextureEditor,ArrayDiagnosticsOk,Manifest is valid.,매니페스트가 유효합니다.
+TextureEditor,ArrayManifestScope,Manifest,매니페스트
+TextureEditor,ArrayDiagEmptySlices,No slices are defined in the manifest.,매니페스트에 슬라이스가 없습니다.
+TextureEditor,ArrayDiagInvalidTargetSize,Target width and height must be greater than zero.,대상 너비와 높이는 0보다 커야 합니다.
+TextureEditor,ArrayDiagEmptyPath,{}: Source path is empty.,{}: 원본 경로가 비어 있습니다.
+TextureEditor,ArrayDiagMissingFile,{}: Source file does not exist.,{}: 원본 파일이 존재하지 않습니다.
+TextureEditor,ArrayDiagUnsupportedFormat,{}: Unsupported image format (PNG JPG BMP TGA only).,{}: 지원하지 않는 이미지 형식입니다(PNG JPG BMP TGA만 가능).
+TextureEditor,ArrayDiagUnreadableDimensions,{}: Failed to read image dimensions.,{}: 이미지 해상도를 읽지 못했습니다.
+TextureEditor,ArrayDiagSizeMismatch,{}: Size {}x{} does not match target resolution.,{}: 해상도 {}x{}가 대상 해상도와 일치하지 않습니다.
+TextureEditor,ArrayDiagWillResize,{}: Size {}x{} will be resized to target resolution.,{}: 해상도 {}x{}가 대상 크기로 리사이즈됩니다.
+TextureEditor,ArrayDiagDuplicateSliceId,{}: Missing or duplicated slice ID ({}).,{}: 슬라이스 ID가 없거나 중복되었습니다({}).
+TextureEditor,ArrayLoadFailed,Failed to load Texture2DArray manifest: {},Texture2DArray 매니페스트 불러오기 실패: {}
+TextureEditor,ArrayLoadSucceeded,Loaded Texture2DArray manifest: {},Texture2DArray 매니페스트 불러오기 완료: {}
+TextureEditor,ArraySaveFailed,Failed to save Texture2DArray manifest: {},Texture2DArray 매니페스트 저장 실패: {}
+TextureEditor,ArraySaveSucceeded,Saved Texture2DArray manifest: {},Texture2DArray 매니페스트 저장 완료: {}

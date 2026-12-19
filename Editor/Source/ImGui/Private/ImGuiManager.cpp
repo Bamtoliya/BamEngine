@@ -132,8 +132,8 @@ EResult ImGuiManager::Initialize(void* arg)
 		fontConfig.OversampleV = 1;
 		fontConfig.PixelSnapH = true;
 		// UTF-8 문자열로 변환하여 ImGui에 전달 (한글 경로 완벽 보장)
-		const auto utf8FontPath = fontPath.u8string();
-		io.Fonts->AddFontFromFileTTF(reinterpret_cast<const char*>(utf8FontPath.c_str()), fontSize, &fontConfig, ranges.Data);
+		const auto utf8FontPath = Engine::PathToUtf8(fontPath);
+		io.Fonts->AddFontFromFileTTF(utf8FontPath.c_str(), fontSize, &fontConfig, ranges.Data);
 	}
 	else
 	{
@@ -149,8 +149,8 @@ EResult ImGuiManager::Initialize(void* arg)
 			iconsConfig.PixelSnapH = true;
 			iconsConfig.GlyphMinAdvanceX = iconFontSize;
 			static const ImWchar icons_ranges[] = { ICON_MIN_FA, ICON_MAX_FA, 0 };
-			const auto utf8IconPath = filePath.u8string();
-			io.Fonts->AddFontFromFileTTF(reinterpret_cast<const char*>(utf8IconPath.c_str()), iconFontSize, &iconsConfig, icons_ranges);
+			const auto utf8IconPath = Engine::PathToUtf8(filePath);
+			io.Fonts->AddFontFromFileTTF(utf8IconPath.c_str(), iconFontSize, &iconsConfig, icons_ranges);
 		}
 		else
 		{
@@ -192,9 +192,9 @@ EResult ImGuiManager::Initialize(void* arg)
 			monoCfg.OversampleH = 1;
 			monoCfg.OversampleV = 1;
 			monoCfg.PixelSnapH = true;
-			const auto utf8MonoPath = monoPath.u8string();
+			const auto utf8MonoPath = Engine::PathToUtf8(monoPath);
 			m_MonospaceFont = io.Fonts->AddFontFromFileTTF(
-				reinterpret_cast<const char*>(utf8MonoPath.c_str()), monoSize, &monoCfg, monoRanges.Data);
+				utf8MonoPath.c_str(), monoSize, &monoCfg, monoRanges.Data);
 
 			const std::filesystem::path koreanFallback = sysFontDir / "malgun.ttf";
 			if (m_MonospaceFont && std::filesystem::exists(koreanFallback))
@@ -213,9 +213,9 @@ EResult ImGuiManager::Initialize(void* arg)
 				mergeCfg.OversampleH = 1;
 				mergeCfg.OversampleV = 1;
 				mergeCfg.PixelSnapH = true;
-				const auto utf8KorPath = koreanFallback.u8string();
+				const auto utf8KorPath = Engine::PathToUtf8(koreanFallback);
 				io.Fonts->AddFontFromFileTTF(
-					reinterpret_cast<const char*>(utf8KorPath.c_str()), monoSize, &mergeCfg, monoKoreanRanges.Data);
+					utf8KorPath.c_str(), monoSize, &mergeCfg, monoKoreanRanges.Data);
 			}
 		}
 	}
@@ -254,6 +254,8 @@ EResult ImGuiManager::InitializeImGui()
 		return InitializeImGuiSDLGPU3();
 	case ERHIType::DirectX12:
 		return InitializeImGuiDirectX12();
+	case ERHIType::Vulkan:
+		return InitializeImGuiVulkan();
 	default:
 		return EResult::Fail;
 	}
@@ -282,6 +284,9 @@ void ImGuiManager::Free()
 			break;
 		case ERHIType::DirectX12:
 			ShutdownImGuiDirectX12();
+			break;
+		case ERHIType::Vulkan:
+			ShutdownImGuiVulkan();
 			break;
 		default:
 			break;
@@ -379,6 +384,8 @@ void ImGuiManager::Begin()
 		DirectX12Begin();
 		break;
 	case Engine::ERHIType::Vulkan:
+		VulkanBegin();
+		break;
 	case Engine::ERHIType::Metal:
 	default:
 		break;
@@ -408,6 +415,8 @@ void ImGuiManager::End()
 		DirectX12End();
 		break;
 	case Engine::ERHIType::Vulkan:
+		VulkanEnd();
+		break;
 	case Engine::ERHIType::Metal:
 	default:
 		break;
@@ -624,6 +633,9 @@ ImTextureID ImGuiManager::GetImGuiTextureID(Engine::RHITexture* texture)
 		textureID = dxTexture->GetSRVGPUHandle().ptr;
 		break;
 	}
+	case ERHIType::Vulkan:
+		textureID = GetVulkanImGuiTextureID(texture);
+		break;
 	default:
 		break;
 	}

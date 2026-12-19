@@ -4,7 +4,9 @@ Texture3D<float4> gVelocityIn    : register(t0, space3);
 Texture3D<float2> gDensityTempIn : register(t1, space3);
 SamplerState      gLinearClamp   : register(s0, space1);
 
+[[vk::image_format("rgba16f")]]
 RWTexture3D<float4> gVelocityOut    : register(u2, space3);
+[[vk::image_format("rg16f")]]
 RWTexture3D<float2> gDensityTempOut : register(u3, space3);
 
 [numthreads(8, 8, 8)]

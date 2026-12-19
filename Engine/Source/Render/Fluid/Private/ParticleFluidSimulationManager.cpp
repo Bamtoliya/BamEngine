@@ -3,6 +3,7 @@
 #include "ColliderComponent.h"
 #include "ComponentEnable.h"
 #include "FlagComponent.h"
+#include "MathUtil.h"
 #include "PipelineManager.h"
 #include "PlatformPath.h"
 #include "RHI.h"
@@ -49,25 +50,6 @@ namespace Engine
             uint32 PassIndex = 0u;
         };
         static_assert(sizeof(SsfrParams) == 224, "SsfrParams must match pbfSsfr.hlsli (224 bytes)");
-
-        bool IsFiniteVec3(const vec3& v) noexcept
-        {
-            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-        }
-
-        mat3 ExtractOrthonormalBasis(const mat4& worldMatrix) noexcept
-        {
-            vec3 ax(worldMatrix[0]);
-            vec3 ay(worldMatrix[1]);
-            vec3 az(worldMatrix[2]);
-            const f32 lx = glm::length(ax);
-            const f32 ly = glm::length(ay);
-            const f32 lz = glm::length(az);
-            ax = (std::isfinite(lx) && lx > 1e-5f) ? (ax / lx) : vec3(1.0f, 0.0f, 0.0f);
-            ay = (std::isfinite(ly) && ly > 1e-5f) ? (ay / ly) : vec3(0.0f, 1.0f, 0.0f);
-            az = (std::isfinite(lz) && lz > 1e-5f) ? (az / lz) : vec3(0.0f, 0.0f, 1.0f);
-            return mat3(ax, ay, az);
-        }
 
         struct WhitewaterSimParams
         {
@@ -178,7 +160,7 @@ namespace Engine
         params.SpawnCount = std::min(spawnCount, maxParticles);
         params.DeltaTime = (std::isfinite(dt) && dt > 0.0f) ? std::clamp(dt, 0.0f, MaxPbfDt) : 0.0f;
 
-        const vec3 safeBounds = IsFiniteVec3(volume.BoundsHalfExtents)
+        const vec3 safeBounds = IsFinite(volume.BoundsHalfExtents)
             ? glm::clamp(volume.BoundsHalfExtents, vec3(0.5f), vec3(100.0f))
             : vec3(8.0f, 10.0f, 8.0f);
         params.BoundsHalfExtents = safeBounds;
@@ -189,14 +171,14 @@ namespace Engine
         params.KernelRadius = h;
         params.InvKernelRadius = 1.0f / h;
 
-        params.EmitterOffset = IsFiniteVec3(volume.EmitterOffset) ? volume.EmitterOffset : vec3(0.0f, 8.0f, 0.0f);
-        params.EmitterHalfExtents = IsFiniteVec3(volume.EmitterHalfExtents)
+        params.EmitterOffset = IsFinite(volume.EmitterOffset) ? volume.EmitterOffset : vec3(0.0f, 8.0f, 0.0f);
+        params.EmitterHalfExtents = IsFinite(volume.EmitterHalfExtents)
             ? glm::clamp(volume.EmitterHalfExtents, vec3(0.05f), vec3(50.0f))
             : vec3(2.5f, 0.4f, 0.6f);
 
         const f32 restDensity = std::isfinite(volume.RestDensity) ? std::clamp(volume.RestDensity, 100.0f, 5000.0f) : 1000.0f;
         params.RestDensity = restDensity;
-        params.InitialVelocity = IsFiniteVec3(volume.InitialVelocity) ? volume.InitialVelocity : vec3(0.0f, -2.0f, 2.0f);
+        params.InitialVelocity = IsFinite(volume.InitialVelocity) ? volume.InitialVelocity : vec3(0.0f, -2.0f, 2.0f);
         params.Viscosity = std::isfinite(volume.Viscosity) ? std::clamp(volume.Viscosity, 0.0f, 1.0f) : 0.04f;
         params.SurfaceTension = std::isfinite(volume.SurfaceTension) ? std::clamp(volume.SurfaceTension, 0.0f, 0.1f) : 0.002f;
 
@@ -218,7 +200,7 @@ namespace Engine
         params.LocalWindAccel = localWind;
 
         params.ElapsedTime = std::isfinite(elapsedTime) ? elapsedTime : 0.0f;
-        params.LiquidColor = IsFiniteVec3(volume.LiquidColor) ? glm::clamp(volume.LiquidColor, vec3(0.0f), vec3(1.0f)) : vec3(0.12f, 0.42f, 0.52f);
+        params.LiquidColor = IsFinite(volume.LiquidColor) ? glm::clamp(volume.LiquidColor, vec3(0.0f), vec3(1.0f)) : vec3(0.12f, 0.42f, 0.52f);
         params.EmitterShape = static_cast<uint32>(volume.EmitterShape);
         params.HashTableSize = PBF_HASH_TABLE_SIZE;
 
@@ -267,7 +249,7 @@ namespace Engine
         {
             if (!IsComponentEnabled(registry, entity, volume))
                 continue;
-            if (!IsFiniteVec3(volume.BoundsHalfExtents) ||
+            if (!IsFinite(volume.BoundsHalfExtents) ||
                 volume.BoundsHalfExtents.x <= 0.0f || volume.BoundsHalfExtents.y <= 0.0f || volume.BoundsHalfExtents.z <= 0.0f)
                 continue;
 
@@ -276,7 +258,7 @@ namespace Engine
                 continue;
 
             const vec3 center(transform.worldMatrix[3]);
-            if (!IsFiniteVec3(center))
+            if (!IsFinite(center))
                 continue;
 
             const vec3 diff = center - cameraPosition;
@@ -319,7 +301,7 @@ namespace Engine
         {
             if (count >= PBF_MAX_INTERACTORS)
                 break;
-            if (!IsFiniteVec3(src.WorldPosition) || !std::isfinite(src.Radius) || src.Radius <= 0.0f ||
+            if (!IsFinite(src.WorldPosition) || !std::isfinite(src.Radius) || src.Radius <= 0.0f ||
                 !std::isfinite(src.Strength) || src.Strength <= 0.0f)
                 continue;
 
@@ -329,7 +311,7 @@ namespace Engine
             if (std::abs(localPos.x) > margin.x || std::abs(localPos.y) > margin.y || std::abs(localPos.z) > margin.z)
                 continue;
 
-            const vec3 safeVel = IsFiniteVec3(src.WorldVelocity) ? src.WorldVelocity : vec3(0.0f);
+            const vec3 safeVel = IsFinite(src.WorldVelocity) ? src.WorldVelocity : vec3(0.0f);
             vec3 localVel = mat3(worldToLocal) * safeVel;
             const f32 speed = glm::length(localVel);
             if (speed > 30.0f)
@@ -373,9 +355,9 @@ namespace Engine
             if (!std::isfinite(sx) || !std::isfinite(sy) || !std::isfinite(sz) || sx <= 1e-4f || sy <= 1e-4f || sz <= 1e-4f)
                 continue;
 
-            const vec3 offset = IsFiniteVec3(collider.GetOffset()) ? collider.GetOffset() : vec3(0.0f);
+            const vec3 offset = IsFinite(collider.GetOffset()) ? collider.GetOffset() : vec3(0.0f);
             const vec3 worldCenter = vec3(world * vec4(offset, 1.0f));
-            if (!IsFiniteVec3(worldCenter))
+            if (!IsFinite(worldCenter))
                 continue;
 
             vec3 axisX = col0 / sx;
@@ -476,11 +458,11 @@ namespace Engine
         {
             if (src.Owner != entt::null && src.Owner == fluidEntity)
                 continue;
-            if (!IsFiniteVec3(src.WorldCenter) || !IsFiniteVec3(src.WorldExtents))
+            if (!IsFinite(src.WorldCenter) || !IsFinite(src.WorldExtents))
                 continue;
 
             const vec3 localCenter = vec3(worldToLocal * vec4(src.WorldCenter, 1.0f));
-            if (!IsFiniteVec3(localCenter))
+            if (!IsFinite(localCenter))
                 continue;
 
             vec3 axisX = linearW2L * src.WorldAxisX;
@@ -528,7 +510,7 @@ namespace Engine
             if (std::abs(localCenter.x) > margin.x || std::abs(localCenter.y) > margin.y || std::abs(localCenter.z) > margin.z)
                 continue;
 
-            const vec3 safeVel = IsFiniteVec3(src.WorldVelocity) ? src.WorldVelocity : vec3(0.0f);
+            const vec3 safeVel = IsFinite(src.WorldVelocity) ? src.WorldVelocity : vec3(0.0f);
             vec3 localVel = linearW2L * safeVel;
             const f32 speed = glm::length(localVel);
             if (speed > 30.0f)
@@ -1247,7 +1229,7 @@ namespace Engine
             if (!slot)
                 continue;
 
-            const vec3 safeBounds = IsFiniteVec3(volume->BoundsHalfExtents)
+            const vec3 safeBounds = IsFinite(volume->BoundsHalfExtents)
                 ? glm::clamp(volume->BoundsHalfExtents, vec3(0.5f), vec3(100.0f))
                 : vec3(8.0f, 10.0f, 8.0f);
             if (volume->EnableTerrainCollision)
@@ -1363,7 +1345,7 @@ namespace Engine
                 continue;
 
             const vec3 worldPos(transform.worldMatrix[3]);
-            if (!IsFiniteVec3(worldPos))
+            if (!IsFinite(worldPos))
                 continue;
 
             vec3 velocity(0.0f);

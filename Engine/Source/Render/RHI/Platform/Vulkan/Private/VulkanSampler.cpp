@@ -3,6 +3,7 @@
 #include "VulkanSampler.h"
 #include "VulkanRHI.h"
 #include "Logger.h"
+#include <algorithm>
 
 BEGIN(Engine)
 
@@ -16,9 +17,13 @@ EResult VulkanSampler::Initialize(const DESC& desc)
 	if (!device)
 		return EResult::Fail;
 
-	const bool useAnisotropy = (desc.MinFilter == ESamplerFilter::Anisotropic ||
+	const bool useAnisotropy = vkRHI->IsSamplerAnisotropySupported() &&
+		(desc.MinFilter == ESamplerFilter::Anisotropic ||
 		desc.MagFilter == ESamplerFilter::Anisotropic ||
 		desc.MipFilter == ESamplerFilter::Anisotropic) && desc.MaxAnisotropy > 1;
+	const f32 clampedAnisotropy = useAnisotropy
+		? (std::min)(static_cast<f32>(desc.MaxAnisotropy), vkRHI->GetMaxSamplerAnisotropy())
+		: 1.0f;
 
 	VkSamplerCreateInfo samplerInfo{};
 	samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -30,7 +35,7 @@ EResult VulkanSampler::Initialize(const DESC& desc)
 	samplerInfo.addressModeW = ToVkAddressMode(desc.AddressW);
 	samplerInfo.mipLodBias = desc.MipLODBias;
 	samplerInfo.anisotropyEnable = useAnisotropy ? VK_TRUE : VK_FALSE;
-	samplerInfo.maxAnisotropy = useAnisotropy ? static_cast<f32>(desc.MaxAnisotropy) : 1.0f;
+	samplerInfo.maxAnisotropy = clampedAnisotropy;
 	samplerInfo.compareEnable = VK_FALSE;
 	samplerInfo.compareOp = VK_COMPARE_OP_ALWAYS;
 	samplerInfo.minLod = 0.0f;
@@ -62,8 +67,8 @@ void VulkanSampler::Free()
 	if (m_Sampler != VK_NULL_HANDLE && m_RHI)
 	{
 		auto* vkRHI = static_cast<VulkanRHI*>(m_RHI);
-		if (VkDevice device = vkRHI->GetDevice())
-			vkDestroySampler(device, m_Sampler, nullptr);
+		vkRHI->InvalidateSamplerBinding(this);
+		vkRHI->DeferDestroySampler(m_Sampler);
 		m_Sampler = VK_NULL_HANDLE;
 	}
 	RHIResource::Free();

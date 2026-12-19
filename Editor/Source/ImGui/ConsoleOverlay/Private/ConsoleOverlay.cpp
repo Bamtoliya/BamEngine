@@ -1,4 +1,5 @@
 #include "ConsoleOverlay.h"
+#include "Functions.h"
 
 #include "EditorUI.h"
 #include "IconsFontAwesome7.h"
@@ -15,15 +16,6 @@ BEGIN(Editor)
 
 namespace
 {
-    std::string ToLowerAscii(std::string_view text)
-    {
-        std::string out;
-        out.reserve(text.size());
-        for (const unsigned char ch : text)
-            out.push_back(static_cast<char>(std::tolower(ch)));
-        return out;
-    }
-
     std::string ExtractLeadingToken(std::string_view text)
     {
         std::size_t i = 0;
@@ -61,7 +53,7 @@ void ConsoleOverlay::RegisterEditorConsoleBindings()
                 return Engine::ConsoleCommandResult::Fail(Engine::EConsoleResultCode::ExecutionFailed,
                     "ShortcutManager is not available.");
 
-            const std::string preset = ToLowerAscii(args[0]);
+            const std::string preset = Engine::ToLowerAscii(args[0]);
             std::string actionId;
             if (preset == "default") actionId = "Layout.Preset.Default";
             else if (preset == "2d_tilemap" || preset == "2d" || preset == "twod") actionId = "Layout.Preset.TwoD";

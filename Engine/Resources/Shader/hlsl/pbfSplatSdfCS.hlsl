@@ -2,6 +2,7 @@
 
 RWStructuredBuffer<GpuFluidParticleState> gParticles : register(u0, space3);
 RWByteAddressBuffer gHashGrid : register(u1, space3);
+[[vk::image_format("rg16f")]]
 RWTexture3D<float2> gSdfOut : register(u2, space3);
 
 static const uint PBF_SDF_DIM = 64u;

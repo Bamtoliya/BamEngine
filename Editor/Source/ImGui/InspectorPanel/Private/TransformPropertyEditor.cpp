@@ -1,4 +1,5 @@
 ﻿#include "TransformPropertyEditor.h"
+#include "MathUtil.h"
 #include "WorldComponents.h"
 #include "TransformSystem.h"
 #include "ReflectionRegistry.h"
@@ -46,18 +47,8 @@ namespace
 
     bool IsFiniteTransformEditorMatrix(const glm::dmat4& matrix)
     {
-        for (int column = 0; column < 4; ++column)
-        {
-            for (int row = 0; row < 4; ++row)
-            {
-                if (!std::isfinite(matrix[column][row]))
-                {
-                    return false;
-                }
-            }
-        }
-
-        return true;
+        return Engine::IsFinite(matrix[0]) && Engine::IsFinite(matrix[1]) &&
+            Engine::IsFinite(matrix[2]) && Engine::IsFinite(matrix[3]);
     }
 
     bool TransformEditorMatricesMatch(const glm::dmat4& left, const glm::dmat4& right)

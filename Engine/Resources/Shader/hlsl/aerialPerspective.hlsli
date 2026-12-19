@@ -20,7 +20,7 @@ struct AerialPerspectiveData
     float3 SunRadiance; float Padding;
 };
 
-#if defined(_DX12_) && !defined(BAM_AERIAL_BAKE)
+#if (defined(_DX12_) || defined(__spirv__)) && !defined(BAM_AERIAL_BAKE)
 Texture2D<float4> gAerialPerspective : register(t16, space3);
 
 void SampleAerialSlice(float2 texel, uint slice, SamplerState lutSampler, out float3 scatter, out float3 transmission)
@@ -35,7 +35,7 @@ void SampleAerialSlice(float2 texel, uint slice, SamplerState lutSampler, out fl
 float3 ApplyAerialPerspective(float3 color, float3 worldPosition, float3 cameraPosition, AerialPerspectiveData aerial,
     SamplerState lutSampler, float3 compositedRefraction, float surfaceWeight)
 {
-#if defined(_DX12_) && !defined(BAM_AERIAL_BAKE)
+#if (defined(_DX12_) || defined(__spirv__)) && !defined(BAM_AERIAL_BAKE)
     [branch]
     if (aerial.Enabled != 0u)
     {

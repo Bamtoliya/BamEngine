@@ -36,6 +36,17 @@ namespace Editor
         std::uint32_t SchemaVersion = CurrentSchemaVersion;
         PROPERTY(META("Optional", true))
         std::string Language = "Korean";
+        // "" = 호스트 기본값, "dx12" | "vulkan" | "sdlgpu"
+        PROPERTY(META("Optional", true))
+        std::string PreferredRHI;
+        // 0 = 프로젝트 Workspace 마지막 창 크기 사용, >0 = 시작 창 너비/높이 지정
+        PROPERTY(META("Optional", true))
+        std::int32_t StartupWindowWidth = 0;
+        PROPERTY(META("Optional", true))
+        std::int32_t StartupWindowHeight = 0;
+        // 0 = 프로젝트 Workspace 따름, 1 = 창 모드, 2 = 최대화, 3 = 전체화면
+        PROPERTY(META("Optional", true))
+        std::int32_t StartupWindowMode = 0;
         PROPERTY(META("Optional", true))
         float UIScale = 1.0f;
         PROPERTY(META("Optional", true))
@@ -115,7 +126,15 @@ namespace Editor
             if (!std::isfinite(PreviewAmbientIntensity) || PreviewAmbientIntensity < 0.0f ||
                 PreviewAmbientIntensity > MaxPreviewAmbientIntensity)
                 return false;
+            const bool validPreferredRhi =
+                PreferredRHI.empty() || PreferredRHI == "dx12" || PreferredRHI == "vulkan" || PreferredRHI == "sdlgpu";
+            const bool validStartupWindowSize =
+                (StartupWindowWidth == 0 && StartupWindowHeight == 0) ||
+                (StartupWindowWidth >= 320 && StartupWindowWidth <= 16384 &&
+                 StartupWindowHeight >= 240 && StartupWindowHeight <= 16384);
+            const bool validStartupWindowMode = StartupWindowMode >= 0 && StartupWindowMode <= 3;
             return SchemaVersion == CurrentSchemaVersion && (Language == "English" || Language == "Korean") &&
+                validPreferredRhi && validStartupWindowSize && validStartupWindowMode &&
                 std::isfinite(UIScale) && UIScale >= MinUIScale && UIScale <= MaxUIScale &&
                 TargetFPS >= 0 && TargetFPS <= MaxTargetFPS &&
                 (Theme.empty() || Theme == "Dark" || Theme == "Light" || Theme == "Classic" || Theme == "Custom") &&

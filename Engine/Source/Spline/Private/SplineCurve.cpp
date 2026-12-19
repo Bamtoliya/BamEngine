@@ -1,4 +1,5 @@
 ﻿#include "SplineCurve.h"
+#include "MathUtil.h"
 #include <glm/gtx/spline.hpp>
 #include <algorithm>
 #include <cmath>
@@ -6,16 +7,11 @@
 
 namespace
 {
-	bool IsFiniteSplinePoint(const Engine::vec3& value)
-	{
-		return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
-	}
-
 	bool IsRepresentableSplineValue(const glm::dvec3& value)
 	{
 		const double limit = static_cast<double>((std::numeric_limits<float>::max)());
 
-		return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z) &&
+		return Engine::IsFinite(value) &&
 			std::abs(value.x) <= limit && std::abs(value.y) <= limit && std::abs(value.z) <= limit;
 	}
 }
@@ -29,7 +25,7 @@ namespace Engine
 
 		for (const auto& point : points)
 		{
-			if (!IsFiniteSplinePoint(point))
+			if (!IsFinite(point))
 				return false;
 		}
 

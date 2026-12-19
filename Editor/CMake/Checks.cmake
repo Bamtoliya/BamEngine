@@ -311,6 +311,7 @@ endif()
 # TextureMapRoleCheck: 파일 이름 접미사 → 텍스처 역할 판정 검사
 add_executable(TextureMapRoleCheck examples/TextureMapRoleCheck.cpp Source/AssetManager/Importer/Private/TextureMapRole.cpp)
 target_include_directories(TextureMapRoleCheck PRIVATE "${EDITOR_SOURCE_DIR}/AssetManager/Importer/Public")
+target_link_libraries(TextureMapRoleCheck PRIVATE BamCoreString)
 set_target_properties(TextureMapRoleCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
 if(MSVC)
     target_compile_options(TextureMapRoleCheck PRIVATE /utf-8)
@@ -322,6 +323,7 @@ endif()
 # CommandPaletteCheck: FP-31 명령 팔레트 검색·랭킹·MRU·외부 명령 수명 검사
 add_executable(CommandPaletteCheck examples/CommandPaletteCheck.cpp Source/Shortcut/Private/CommandPaletteIndex.cpp)
 target_include_directories(CommandPaletteCheck PRIVATE "${EDITOR_SOURCE_DIR}/Shortcut/Public")
+target_link_libraries(CommandPaletteCheck PRIVATE BamCoreString)
 set_target_properties(CommandPaletteCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
 if(MSVC)
     target_compile_options(CommandPaletteCheck PRIVATE /utf-8)
@@ -428,4 +430,25 @@ if(WIN32)
         add_test(NAME ConPtySessionCheck COMMAND ConPtySessionCheck)
         set_tests_properties(ConPtySessionCheck PROPERTIES TIMEOUT 30)
     endif()
+endif()
+
+# TextureArrayBuilderCheck: AF-48 Texture2DArray 저작기 안정 ID·유효성 진단·매니페스트 JSON 왕복 검사
+add_executable(TextureArrayBuilderCheck
+    examples/TextureArrayBuilderCheck.cpp
+    Source/AssetManager/Private/TextureArrayBuilder.cpp
+)
+target_include_directories(TextureArrayBuilderCheck PRIVATE
+    "${EDITOR_SOURCE_DIR}/AssetManager/Public"
+    "${EDITOR_SOURCE_DIR}"
+    "${CMAKE_SOURCE_DIR}/ThirdParty"
+)
+target_link_libraries(TextureArrayBuilderCheck PRIVATE BamEngine)
+target_precompile_headers(TextureArrayBuilderCheck PRIVATE
+    "${CMAKE_SOURCE_DIR}/Engine/Source/Core/Public/Engine_Includes.h")
+set_target_properties(TextureArrayBuilderCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+if(MSVC)
+    target_compile_options(TextureArrayBuilderCheck PRIVATE /utf-8)
+endif()
+if(BUILD_TESTING)
+    add_test(NAME TextureArrayBuilderCheck COMMAND TextureArrayBuilderCheck)
 endif()

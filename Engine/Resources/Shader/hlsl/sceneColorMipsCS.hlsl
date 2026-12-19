@@ -3,9 +3,13 @@
 // 스레드 그룹 하나가 밉 0의 16×16 영역을 맡는다(밉 1 8×8, 밉 2 4×4, 밉 3 2×2).
 
 Texture2D<float4> gSource : register(t0, space3);
+[[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gMip0 : register(u2, space3);
+[[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gMip1 : register(u3, space3);
+[[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gMip2 : register(u4, space3);
+[[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gMip3 : register(u5, space3);
 
 groupshared float4 gTile[8][8];

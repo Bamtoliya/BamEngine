@@ -24,6 +24,7 @@ struct ApplicationCreateInfo
 	uint32 height = 720;
 	const char* AppName = "BamEngine Editor";
 	Engine::ERHIType RequestedRHI = Engine::DefaultHostRHIType();
+	bool HasCliRHIOverride = false;
 };
 
 class Application final : public Base
@@ -143,7 +144,11 @@ private:
 private:
 	bool m_InitializationCompleted = false;
 	bool m_ExitBeforeLaunch = false;
+	bool m_HasCliRHIOverride = false;
 	Engine::ERHIType m_RequestedRHI = Engine::DefaultHostRHIType();
+	std::int32_t m_StartupWindowWidth = 0;
+	std::int32_t m_StartupWindowHeight = 0;
+	std::int32_t m_StartupWindowMode = 0;
 #pragma endregion
 };
 

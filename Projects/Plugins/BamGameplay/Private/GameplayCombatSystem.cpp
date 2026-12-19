@@ -333,7 +333,7 @@ void GameplayCombatSystem::ProcessRegistryCombat(entt::registry& world, f32 dt, 
 				{
 					if (const auto* targetTag = world.try_get<TagComponent>(targetEntity))
 					{
-						if (targetTag->tags.contains(Engine::Unicode::Utf8ToWide(hitbox.teamTag)))
+						if (targetTag->HasTag(hitbox.teamTag))
 							friendly = true;
 					}
 				}
@@ -420,7 +420,7 @@ entt::entity GameplayCombatSystem::FindNearestInteractable(const Scene& scene, c
 			{
 				if (const auto* tagComp = world.try_get<TagComponent>(entity))
 				{
-					tagMatched = tagComp->tags.contains(Engine::Unicode::Utf8ToWide(std::string(requiredTag)));
+					tagMatched = tagComp->HasTag(requiredTag);
 				}
 			}
 			if (!tagMatched)
