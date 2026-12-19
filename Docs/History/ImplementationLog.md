@@ -2,6 +2,22 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-19] Vulkan 1.3 에디터 실험 도입 마무리 (시각 동등성 · Validation 오류 0건 · Dynamic UBO · Material Graph SPIR-V 동시 발행)
+
+- **Vulkan 검증 정리 및 런타임 안정화 (`VulkanRHI.h/.cpp`, `ImGuiManagerVulkan.cpp`)**:
+  - `VulkanRHI::BindSampler()`의 Compute/Graphics 분기를 DX12(`s0, space1` vs `s0, space3`)와 일치시켜 하늘·구름 교차 깜빡임을 해소했다.
+  - `VulkanRHI::RegisterBindlessTexture()` 및 `GetBindlessIndex(RHITexture*)`에서 깊이 포맷(`IsDepthVkFormat`)에 `VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL`을 일관 적용해 `EndRenderPass()`의 깊이 전환 레이아웃과 정합화했다.
+  - `ImGuiManager::GetVulkanImGuiTextureID()`에서 `Texture2D` + `Sampler` + 비정수 포맷만 등록하도록 가드해 3D 볼륨 텍스처의 `sampler2D sTexture` 뷰 타입 충돌 오류를 제거했다.
+- **Vulkan 핫패스 최적화 (`VulkanRHI.h/.cpp`)**:
+  - Set 0(`b0`), Set 2(`b0`), Set 3(`b0`, `b1`) CBV를 `VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC`(64KB 바인딩 범위 링 버퍼 패딩)으로 전환하고, 세트별 디스크립터 캐시(`m_CachedGraphicsSets`/`m_CachedComputeSets`), 오프셋 더티 마스크(`m_DirtyOffsetMask`/`m_DirtyComputeOffsetMask`), 샘플 텍스처 전환 플래그(`m_SampledTexturesDirty`), 인덱스 버퍼 중복 바인딩 캐시(`m_LastBoundIndexBuffer`)를 도입했다.
+- **Material Graph 셰이더 동시 발행 및 경로 처리 (`MaterialEditorShader.cpp`, `Shader.cpp`)**:
+  - `MaterialEditorShader`의 그래프 컴파일·발행 경로가 DXIL(`.cso`)과 SPIR-V(`.spv`) 동반 바이너리를 동일 파일명 스템으로 함께 생성·발행하도록 확장하고, `Shader.cpp`의 `ReplaceBinarySubdirSegment()`가 원본 구분자(`/`, `\`)와 `Engine://` URI 및 `spirv -> dxil` 역변환을 보존하도록 보완했다.
+  - 로컬 에셋 `Assets/Samples/ShaderGraphLab/Materials/E3_WeatherAndGlobalParam.bammat.json` 및 `E4_WorldStampSnow.bammat.json`의 불투명 머티리얼 `"m_DepthMode"`를 `0(None)` → `2(ReadWrite)`로 교정해 DX12/Vulkan 간 지형·지붕 정렬 순서 의존 시각 불일치를 해소했다(Git 추적 제외 `/Assets/*`).
+- **검증 상태 (실험 도입 마일스톤 마감)**:
+  - **검증 완료**: 사용자 `x64-ninja-debug` 빌드 및 `RHIConformanceCheck` / `RHIConformanceCheck_Vulkan` / `SceneArchiveCheck` 통과 보고. `Editor.exe` Vulkan 1.3 실기동(`NatureValley.bamscene.json`)에서 DX12와 화면 시각 동등성 확인 및 `[VulkanValidation] [ERROR]` **0건** 달성(`Logs/Editor.log` 확인; 단순 PS의 VS 미사용 출력 Location `5, 6, 9` 무해 `[WARN]` 3건만 잔존).
+  - **실측 기준선(RTX 4090, Debug `validation=on`)**: Vulkan 평균 **12.5 FPS** vs DX12 평균 **35.5 FPS**.
+  - **후속 과제(정식 승격·성능 최적화 트랙 분리)**: (1) `BAM_VK_VALIDATION=0` 및 Release 빌드 기준 DX12 vs Vulkan 프로파일링 및 최적화(`VkPipelineCache` 디스크 영속화·디스크립터/배리어 오버헤드 축소), (2) VS→PS 미사용 Location(`5, 6, 9`) SPIR-V 인터페이스 경고 정리, (3) 신규 불투명 머티리얼 생성 시 `MaterialDesc::DepthMode` 기본값 정책 검토.
+
 ### [2026-12-19] P2 고효율 MVP 확장 Batch 3 (`AF-02` 2D Lit Sprite / Normal Atlas / 2D 광원 & 차폐)
 
 - **`SpriteLighting2D` (`Engine/Source/Sprite/Public|Private/SpriteLighting2D.h/.cpp`, `SpriteLighting2DCheck.cpp`)**:

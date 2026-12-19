@@ -270,6 +270,7 @@ private:
 	VkQueue m_GraphicsQueue = VK_NULL_HANDLE;
 	uint32 m_GraphicsQueueFamilyIndex = UINT32_MAX;
 	uint32 m_MaxUniformBufferRange = 65536u;
+	uint32 m_DynamicUboBindRange = 65536u;
 
 	VkSwapchainKHR m_Swapchain = VK_NULL_HANDLE;
 	VkFormat m_SwapchainFormat = VK_FORMAT_B8G8R8A8_UNORM;
@@ -345,6 +346,15 @@ private:
 	bool m_BindlessComputeBound = false;
 	uint32 m_DirtySetMask = 0xFu;
 	uint32 m_DirtyComputeSetMask = 0xFu;
+	uint32 m_DirtyOffsetMask = 0xFu;
+	uint32 m_DirtyComputeOffsetMask = 0xFu;
+	std::array<VkDescriptorSet, DESCRIPTOR_SET_COUNT> m_CachedGraphicsSets{};
+	std::array<VkDescriptorSet, DESCRIPTOR_SET_COUNT> m_CachedComputeSets{};
+	std::array<const RHIBuffer*, MAX_CONSTANT_BUFFER_SLOTS> m_CachedGraphicsCbvBufs{};
+	std::array<const RHIBuffer*, MAX_CONSTANT_BUFFER_SLOTS> m_CachedComputeCbvBufs{};
+	bool m_SampledTexturesDirty = true;
+	VkBuffer m_LastBoundIndexBuffer = VK_NULL_HANDLE;
+	VkIndexType m_LastBoundIndexType = VK_INDEX_TYPE_UINT32;
 
 	bool m_FrameRecording = false;
 	bool m_DynamicRenderingActive = false;

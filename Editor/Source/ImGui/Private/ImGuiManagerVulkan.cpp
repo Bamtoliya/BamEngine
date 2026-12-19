@@ -122,7 +122,12 @@ void ImGuiManager::ShutdownImGuiVulkan()
 
 ImTextureID ImGuiManager::GetVulkanImGuiTextureID(Engine::RHITexture* texture)
 {
-	if (!texture || !m_RHI)
+	// ImGui 픽셀 셰이더는 float sampler2D(sTexture)만 지원하므로 2D 비정수 샘플러 텍스처만 등록한다.
+	if (!texture || !m_RHI || texture->GetDimension() != Engine::ETextureDimension::Texture2D ||
+		!Engine::HasFlag(texture->GetUsage(), Engine::ETextureUsage::Sampler))
+		return ImTextureID{};
+	const Engine::ETextureFormat fmt = texture->GetFormat();
+	if (fmt >= Engine::ETextureFormat::R8_UINT && fmt <= Engine::ETextureFormat::R32G32B32A32_INT)
 		return ImTextureID{};
 
 	auto* vkRHI = static_cast<Engine::VulkanRHI*>(m_RHI);

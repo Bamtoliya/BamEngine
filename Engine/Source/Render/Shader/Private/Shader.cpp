@@ -452,6 +452,11 @@ void Shader::ResolveLegacyBinaryPaths()
 		m_SpirvPath = ReplaceBinarySubdirSegment(m_DxilPath, L"dxil", L"spirv", L".spv");
 	}
 
+	if (m_DxilPath.empty() && !m_SpirvPath.empty())
+	{
+		m_DxilPath = ReplaceBinarySubdirSegment(m_SpirvPath, L"spirv", L"dxil", L".cso");
+	}
+
 	if (m_WgslPath.empty())
 	{
 		if (extension == L".wgsl")

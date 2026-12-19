@@ -335,6 +335,7 @@ EResult VulkanRHI::PickPhysicalDevice()
 	const uint32 minSsboAlign = static_cast<uint32>(props.limits.minStorageBufferOffsetAlignment);
 	m_ConstantBufferAlignment = (std::max)(256u, (std::max)(minUboAlign, minSsboAlign));
 	m_MaxUniformBufferRange = (props.limits.maxUniformBufferRange > 0) ? props.limits.maxUniformBufferRange : 65536u;
+	m_DynamicUboBindRange = (std::min)(65536u, m_MaxUniformBufferRange);
 
 	// 4d: Descriptor Indexing(Bindless) 및 VK_KHR_acceleration_structure / VK_KHR_ray_query 지원 조회
 	VkPhysicalDeviceVulkan12Features supported12{};
@@ -528,7 +529,7 @@ EResult VulkanRHI::CreateDescriptorSetLayouts()
 	{
 		VkDescriptorSetLayoutBinding b0{};
 		b0.binding = BINDING_SHIFT_CBV + 0u;
-		b0.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+		b0.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 		b0.descriptorCount = 1;
 		b0.stageFlags = allStages;
 
@@ -575,7 +576,7 @@ EResult VulkanRHI::CreateDescriptorSetLayouts()
 	{
 		VkDescriptorSetLayoutBinding bindings[2]{};
 		bindings[0].binding = BINDING_SHIFT_CBV + 0u;
-		bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+		bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 		bindings[0].descriptorCount = 1;
 		bindings[0].stageFlags = allStages;
 
@@ -600,7 +601,7 @@ EResult VulkanRHI::CreateDescriptorSetLayouts()
 		{
 			VkDescriptorSetLayoutBinding b{};
 			b.binding = BINDING_SHIFT_CBV + i;
-			b.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+			b.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 			b.descriptorCount = 1;
 			b.stageFlags = allStages;
 			bindings.push_back(b);
@@ -744,7 +745,7 @@ EResult VulkanRHI::CreateDescriptorSetLayouts()
 		{
 			VkDescriptorSetLayoutBinding b{};
 			b.binding = BINDING_SHIFT_CBV + i;
-			b.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+			b.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 			b.descriptorCount = 1;
 			b.stageFlags = allStages;
 			bindings.push_back(b);
@@ -999,7 +1000,7 @@ EResult VulkanRHI::GetOrCreatePipelineLayout(
 		{
 			VkDescriptorSetLayoutBinding b{};
 			b.binding = BINDING_SHIFT_CBV + i;
-			b.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+			b.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
 			b.descriptorCount = 1u;
 			b.stageFlags = allStages;
 			bindings.push_back(b);
@@ -1533,7 +1534,7 @@ EResult VulkanRHI::CreateFrameSyncObjects()
 	fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
 
 	std::vector<VkDescriptorPoolSize> poolSizes = {
-		{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4096u },
+		{ VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 4096u },
 		{ VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4096u },
 		{ VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 32768u },
 		{ VK_DESCRIPTOR_TYPE_SAMPLER, 16384u },
@@ -1898,6 +1899,14 @@ EResult VulkanRHI::BeginFrame()
 	m_BindlessComputeBound = false;
 	m_DirtySetMask = 0xFu;
 	m_DirtyComputeSetMask = 0xFu;
+	m_DirtyOffsetMask = 0xFu;
+	m_DirtyComputeOffsetMask = 0xFu;
+	m_CachedGraphicsSets.fill(VK_NULL_HANDLE);
+	m_CachedComputeSets.fill(VK_NULL_HANDLE);
+	m_CachedGraphicsCbvBufs.fill(nullptr);
+	m_CachedComputeCbvBufs.fill(nullptr);
+	m_SampledTexturesDirty = true;
+	m_LastBoundIndexBuffer = VK_NULL_HANDLE;
 	m_DynamicRenderingSuspended = false;
 	m_FrameRecording = true;
 	return EResult::Success;
@@ -1973,7 +1982,10 @@ RHIBuffer* VulkanRHI::CreateBuffer(void* data, uint32 size, uint32 stride, ERHIB
 {
 	RHIBufferDesc desc{};
 	desc.bufferType = type;
-	desc.size = size;
+	// 동적 CBV 링 버퍼는 끝 오프셋에서도 UNIFORM_BUFFER_DYNAMIC 범위(m_DynamicUboBindRange)가
+	// 버퍼 크기를 초과하지 않도록(VUID-vkCmdBindDescriptorSets-pDynamicOffsets-01971) 패딩을 확보한다.
+	desc.size = (type == ERHIBufferType::Upload && data == nullptr && size == DYNAMIC_CONSTANT_BUFFER_SIZE)
+		? (size + m_DynamicUboBindRange) : size;
 	desc.stride = stride;
 	desc.initialData = data;
 	return VulkanBuffer::Create(this, desc);
@@ -2261,6 +2273,7 @@ EResult VulkanRHI::BindTexture(RHITexture* texture, uint32 slot)
 		const uint32 bit = (slot < MAX_MATERIAL_TEXTURE_SLOTS) ? (1u << 1) : (1u << 3);
 		m_DirtySetMask |= bit;
 		m_DirtyComputeSetMask |= bit;
+		m_SampledTexturesDirty = true;
 	}
 	return res;
 }
@@ -2413,19 +2426,31 @@ EResult VulkanRHI::BindMaterialSampler(RHISampler* sampler, uint32 samplerRegist
 
 EResult VulkanRHI::BindConstantBuffer(RHIBuffer* buffer, uint32 slot)
 {
+	const RHIBuffer* prevBuf = (slot < MAX_CONSTANT_BUFFER_SLOTS) ? m_ConstantBuffers[slot].buffer : nullptr;
+	const bool prevDyn = (slot < MAX_CONSTANT_BUFFER_SLOTS) ? m_ConstantBuffers[slot].isDynamic : false;
 	const EResult res = RHI::BindConstantBuffer(buffer, slot);
 	if (IsFailure(res))
 		return res;
 
 	m_ConstantBufferSizes[slot] = buffer ? buffer->GetSize() : 0u;
 	const uint32 bit = (slot == 0u) ? (1u << 0) : ((slot == 1u) ? (1u << 2) : (1u << 3));
-	m_DirtySetMask |= bit;
-	m_DirtyComputeSetMask |= bit;
+	if (prevBuf != buffer || prevDyn)
+	{
+		m_DirtySetMask |= bit;
+		m_DirtyComputeSetMask |= bit;
+	}
+	else
+	{
+		m_DirtyOffsetMask |= bit;
+		m_DirtyComputeOffsetMask |= bit;
+	}
 	return EResult::Success;
 }
 
 EResult VulkanRHI::BindConstantBuffer(const void* data, uint32 size, uint32 slot)
 {
+	const RHIBuffer* prevBuf = (slot < MAX_CONSTANT_BUFFER_SLOTS) ? m_ConstantBuffers[slot].buffer : nullptr;
+	const bool prevDyn = (slot < MAX_CONSTANT_BUFFER_SLOTS) ? m_ConstantBuffers[slot].isDynamic : false;
 	const EResult res = RHI::BindConstantBuffer(data, size, slot);
 	if (IsFailure(res))
 		return res;
@@ -2433,8 +2458,16 @@ EResult VulkanRHI::BindConstantBuffer(const void* data, uint32 size, uint32 slot
 	const uint32 alignedSize = (size + (m_ConstantBufferAlignment - 1u)) & ~(m_ConstantBufferAlignment - 1u);
 	m_ConstantBufferSizes[slot] = alignedSize;
 	const uint32 bit = (slot == 0u) ? (1u << 0) : ((slot == 1u) ? (1u << 2) : (1u << 3));
-	m_DirtySetMask |= bit;
-	m_DirtyComputeSetMask |= bit;
+	if (prevBuf != m_ConstantBuffers[slot].buffer || !prevDyn)
+	{
+		m_DirtySetMask |= bit;
+		m_DirtyComputeSetMask |= bit;
+	}
+	else
+	{
+		m_DirtyOffsetMask |= bit;
+		m_DirtyComputeOffsetMask |= bit;
+	}
 	return EResult::Success;
 }
 
@@ -2536,12 +2569,12 @@ EResult VulkanRHI::ApplyGraphicsDescriptors()
 		m_BindlessGraphicsBound = false;
 		m_LastBoundGraphicsLayout = activeLayout;
 	}
-	if (m_DirtySetMask == 0u && (!m_BindlessSupported || m_BindlessGraphicsBound))
+	if (m_DirtySetMask == 0u && m_DirtyOffsetMask == 0u && (!m_BindlessSupported || m_BindlessGraphicsBound))
 		return EResult::Success;
 
 	FrameSync& frame = m_Frames[m_CurrentFrameSlot];
 
-	auto resolveCbvInfo = [this](uint32 slot) -> VkDescriptorBufferInfo
+	auto resolveCbvInfo = [this](uint32 slot, uint32& outDynamicOffset) -> VkDescriptorBufferInfo
 	{
 		VkDescriptorBufferInfo info{};
 		const ConstantBufferBinding& binding = m_ConstantBuffers[slot];
@@ -2549,15 +2582,26 @@ EResult VulkanRHI::ApplyGraphicsDescriptors()
 		{
 			auto* vkBuf = static_cast<VulkanBuffer*>(binding.buffer);
 			info.buffer = vkBuf->GetVkBuffer();
-			info.offset = binding.isDynamic ? binding.offset : 0u;
-			const uint32 sz = (m_ConstantBufferSizes[slot] > 0u) ? m_ConstantBufferSizes[slot] : vkBuf->GetSize();
-			const uint32 avail = (vkBuf->GetSize() > info.offset) ? static_cast<uint32>(vkBuf->GetSize() - info.offset) : 0u;
-			info.range = (std::min)((std::min)(sz, avail), m_MaxUniformBufferRange);
-			if (info.range > 0)
-				return info;
+			info.offset = 0u;
+			if (binding.isDynamic)
+			{
+				outDynamicOffset = binding.offset;
+				const uint32 avail = (vkBuf->GetSize() > binding.offset) ? static_cast<uint32>(vkBuf->GetSize() - binding.offset) : 0u;
+				info.range = (std::min)(m_DynamicUboBindRange, avail);
+				if (info.range > 0u)
+					return info;
+			}
+			else
+			{
+				outDynamicOffset = 0u;
+				info.range = (std::min)(vkBuf->GetSize(), m_MaxUniformBufferRange);
+				if (info.range > 0u)
+					return info;
+			}
 		}
+		outDynamicOffset = 0u;
 		info.buffer = m_FallbackBuffer->GetVkBuffer();
-		info.offset = 0;
+		info.offset = 0u;
 		info.range = m_FallbackBuffer->GetSize();
 		return info;
 	};
@@ -2624,28 +2668,40 @@ EResult VulkanRHI::ApplyGraphicsDescriptors()
 		return info;
 	};
 
-	// Set 0 (space0): Global CBV b0
-	if ((m_DirtySetMask & (1u << 0)) != 0u)
+	// Set 0 (space0): Global CBV b0 (Dynamic UBO)
 	{
-		VkDescriptorSet set0 = VK_NULL_HANDLE;
-		VkDescriptorSetAllocateInfo allocInfo{};
-		allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-		allocInfo.descriptorPool = frame.DescriptorPool;
-		allocInfo.descriptorSetCount = 1;
-		allocInfo.pSetLayouts = &m_DescriptorSetLayouts[0];
-		if (vkAllocateDescriptorSets(m_Device, &allocInfo, &set0) != VK_SUCCESS)
-			return EResult::OutOfMemory;
+		const RHIBuffer* curBuf0 = m_ConstantBuffers[0].buffer;
+		const bool needUpdate0 = ((m_DirtySetMask & (1u << 0)) != 0u) ||
+			m_CachedGraphicsSets[0] == VK_NULL_HANDLE || m_CachedGraphicsCbvBufs[0] != curBuf0;
+		if (needUpdate0 || ((m_DirtyOffsetMask & (1u << 0)) != 0u))
+		{
+			uint32 dynOffset0 = 0u;
+			VkDescriptorBufferInfo b0Info = resolveCbvInfo(0u, dynOffset0);
+			if (needUpdate0)
+			{
+				VkDescriptorSet set0 = VK_NULL_HANDLE;
+				VkDescriptorSetAllocateInfo allocInfo{};
+				allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+				allocInfo.descriptorPool = frame.DescriptorPool;
+				allocInfo.descriptorSetCount = 1;
+				allocInfo.pSetLayouts = &m_DescriptorSetLayouts[0];
+				if (vkAllocateDescriptorSets(m_Device, &allocInfo, &set0) != VK_SUCCESS)
+					return EResult::OutOfMemory;
 
-		VkDescriptorBufferInfo b0Info = resolveCbvInfo(0u);
-		VkWriteDescriptorSet write{};
-		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		write.dstSet = set0;
-		write.dstBinding = BINDING_SHIFT_CBV + 0u;
-		write.descriptorCount = 1;
-		write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-		write.pBufferInfo = &b0Info;
-		vkUpdateDescriptorSets(m_Device, 1, &write, 0, nullptr);
-		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, activeLayout, 0, 1, &set0, 0, nullptr);
+				VkWriteDescriptorSet write{};
+				write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+				write.dstSet = set0;
+				write.dstBinding = BINDING_SHIFT_CBV + 0u;
+				write.descriptorCount = 1;
+				write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+				write.pBufferInfo = &b0Info;
+				vkUpdateDescriptorSets(m_Device, 1, &write, 0, nullptr);
+				m_CachedGraphicsSets[0] = set0;
+				m_CachedGraphicsCbvBufs[0] = curBuf0;
+			}
+			vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, activeLayout,
+				0, 1, &m_CachedGraphicsSets[0], 1, &dynOffset0);
+		}
 	}
 
 	// Set 1 (space1): Material SRVs t0..t15 (배열 바인딩 포함) + Samplers s0..s7
@@ -2700,122 +2756,149 @@ EResult VulkanRHI::ApplyGraphicsDescriptors()
 		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, activeLayout, 1, 1, &set1, 0, nullptr);
 	}
 
-	// Set 2 (space2): Object CBV b0 + Instance SSBO t0
-	if ((m_DirtySetMask & (1u << 2)) != 0u)
+	// Set 2 (space2): Object CBV b0 (Dynamic UBO) + Instance SSBO t0
 	{
-		VkDescriptorSet set2 = VK_NULL_HANDLE;
-		VkDescriptorSetAllocateInfo allocInfo{};
-		allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-		allocInfo.descriptorPool = frame.DescriptorPool;
-		allocInfo.descriptorSetCount = 1;
-		allocInfo.pSetLayouts = &m_DescriptorSetLayouts[2];
-		if (vkAllocateDescriptorSets(m_Device, &allocInfo, &set2) != VK_SUCCESS)
-			return EResult::OutOfMemory;
+		const RHIBuffer* curBuf1 = m_ConstantBuffers[1].buffer;
+		const bool needUpdate2 = ((m_DirtySetMask & (1u << 2)) != 0u) ||
+			m_CachedGraphicsSets[2] == VK_NULL_HANDLE || m_CachedGraphicsCbvBufs[1] != curBuf1;
+		if (needUpdate2 || ((m_DirtyOffsetMask & (1u << 2)) != 0u))
+		{
+			uint32 dynOffset2 = 0u;
+			VkDescriptorBufferInfo b0Info = resolveCbvInfo(1u, dynOffset2);
+			if (needUpdate2)
+			{
+				VkDescriptorSet set2 = VK_NULL_HANDLE;
+				VkDescriptorSetAllocateInfo allocInfo{};
+				allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+				allocInfo.descriptorPool = frame.DescriptorPool;
+				allocInfo.descriptorSetCount = 1;
+				allocInfo.pSetLayouts = &m_DescriptorSetLayouts[2];
+				if (vkAllocateDescriptorSets(m_Device, &allocInfo, &set2) != VK_SUCCESS)
+					return EResult::OutOfMemory;
 
-		VkDescriptorBufferInfo b0Info = resolveCbvInfo(1u);
-		VkDescriptorBufferInfo instInfo = resolveStorageBufInfo(m_BoundInstanceBuffer, m_BoundInstanceOffset);
+				VkDescriptorBufferInfo instInfo = resolveStorageBufInfo(m_BoundInstanceBuffer, m_BoundInstanceOffset);
 
-		VkWriteDescriptorSet writes[2]{};
-		writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		writes[0].dstSet = set2;
-		writes[0].dstBinding = BINDING_SHIFT_CBV + 0u;
-		writes[0].descriptorCount = 1;
-		writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-		writes[0].pBufferInfo = &b0Info;
+				VkWriteDescriptorSet writes[2]{};
+				writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+				writes[0].dstSet = set2;
+				writes[0].dstBinding = BINDING_SHIFT_CBV + 0u;
+				writes[0].descriptorCount = 1;
+				writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+				writes[0].pBufferInfo = &b0Info;
 
-		writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		writes[1].dstSet = set2;
-		writes[1].dstBinding = BINDING_SHIFT_SRV + 0u;
-		writes[1].descriptorCount = 1;
-		writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-		writes[1].pBufferInfo = &instInfo;
+				writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+				writes[1].dstSet = set2;
+				writes[1].dstBinding = BINDING_SHIFT_SRV + 0u;
+				writes[1].descriptorCount = 1;
+				writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+				writes[1].pBufferInfo = &instInfo;
 
-		vkUpdateDescriptorSets(m_Device, 2, writes, 0, nullptr);
-		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, activeLayout, 2, 1, &set2, 0, nullptr);
+				vkUpdateDescriptorSets(m_Device, 2, writes, 0, nullptr);
+				m_CachedGraphicsSets[2] = set2;
+				m_CachedGraphicsCbvBufs[1] = curBuf1;
+			}
+			vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, activeLayout,
+				2, 1, &m_CachedGraphicsSets[2], 1, &dynOffset2);
+		}
 	}
 
-	// Set 3 (space3): Pass CBV b0/b1 + Pass SRVs t0..t23 (셰이더별 StorageBuffer 마스크 반영) + Pass Samplers s0..s7
-	if ((m_DirtySetMask & (1u << 3)) != 0u)
+	// Set 3 (space3): Pass CBV b0/b1 (Dynamic UBO) + Pass SRVs t0..t23 + Pass Samplers s0..s7
 	{
-		VkDescriptorSet set3 = VK_NULL_HANDLE;
-		VkDescriptorSetAllocateInfo allocInfo{};
-		allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-		allocInfo.descriptorPool = frame.DescriptorPool;
-		allocInfo.descriptorSetCount = 1;
-		allocInfo.pSetLayouts = &set3Layout;
-		if (vkAllocateDescriptorSets(m_Device, &allocInfo, &set3) != VK_SUCCESS)
-			return EResult::OutOfMemory;
-
-		VkDescriptorBufferInfo cbvInfos[2] = { resolveCbvInfo(2u), resolveCbvInfo(3u) };
-		std::array<VkDescriptorBufferInfo, PASS_SRV_COUNT> ssboInfos{};
-		std::array<VkDescriptorImageInfo, PASS_SRV_COUNT> imgInfos{};
-		std::array<VkDescriptorImageInfo, PASS_SAMPLER_COUNT> sampInfos{};
-		std::array<VkWriteDescriptorSet, 2u + PASS_SRV_COUNT + PASS_SAMPLER_COUNT> writes{};
-		uint32 writeCount = 0u;
-
-		for (uint32 i = 0; i < 2u; ++i)
+		const RHIBuffer* curBuf2 = m_ConstantBuffers[2].buffer;
+		const RHIBuffer* curBuf3 = m_ConstantBuffers[3].buffer;
+		const bool needUpdate3 = ((m_DirtySetMask & (1u << 3)) != 0u) ||
+			m_CachedGraphicsSets[3] == VK_NULL_HANDLE ||
+			m_CachedGraphicsCbvBufs[2] != curBuf2 || m_CachedGraphicsCbvBufs[3] != curBuf3;
+		if (needUpdate3 || ((m_DirtyOffsetMask & (1u << 3)) != 0u))
 		{
-			auto& w = writes[writeCount++];
-			w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-			w.dstSet = set3;
-			w.dstBinding = BINDING_SHIFT_CBV + i;
-			w.descriptorCount = 1;
-			w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-			w.pBufferInfo = &cbvInfos[i];
-		}
-		for (uint32 i = 0; i < PASS_SRV_COUNT; ++i)
-		{
-			if ((set3SsboMask & (1u << i)) == 0u)
+			uint32 dynOffsets3[2] = { 0u, 0u };
+			VkDescriptorBufferInfo cbvInfos[2] = { resolveCbvInfo(2u, dynOffsets3[0]), resolveCbvInfo(3u, dynOffsets3[1]) };
+			if (needUpdate3)
 			{
-				const uint32 texSlot = MAX_MATERIAL_TEXTURE_SLOTS + i;
-				RHITexture* tex = (texSlot < MAX_TEXTURE_SLOTS) ? m_CurrentTextures[texSlot] : nullptr;
-				const EVulkanImageDim expectedDim = activePipe ? activePipe->GetSet3ImageDim(i) : EVulkanImageDim::Unknown;
-				imgInfos[i] = resolveImageInfo(tex, expectedDim);
-			}
-		}
-		for (uint32 i = 0; i < PASS_SRV_COUNT; )
-		{
-			auto& w = writes[writeCount++];
-			w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-			w.dstSet = set3;
-			w.dstBinding = BINDING_SHIFT_SRV + i;
-			if ((set3SsboMask & (1u << i)) != 0u)
-			{
-				RHIBuffer* sb = nullptr;
-				if (i == 6u) sb = m_StorageBuffers[0];
-				else if (i == 8u) sb = m_StorageBuffers[1];
-				else if (i == 9u) sb = m_StorageBuffers[2];
-				ssboInfos[i] = resolveStorageBufInfo(sb, 0u);
-				w.descriptorCount = 1u;
-				w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-				w.pBufferInfo = &ssboInfos[i];
-				++i;
-			}
-			else
-			{
-				const uint32 arrCount = activePipe
-					? (std::max)(1u, (std::min)(static_cast<uint32>(activePipe->GetSet3ArrayCount(i)), PASS_SRV_COUNT - i))
-					: 1u;
-				w.descriptorCount = arrCount;
-				w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-				w.pImageInfo = &imgInfos[i];
-				i += arrCount;
-			}
-		}
-		for (uint32 i = 0; i < PASS_SAMPLER_COUNT; ++i)
-		{
-			sampInfos[i] = resolveSamplerInfo(m_PassSamplers[i]);
-			auto& w = writes[writeCount++];
-			w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-			w.dstSet = set3;
-			w.dstBinding = BINDING_SHIFT_SAMPLER + i;
-			w.descriptorCount = 1;
-			w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-			w.pImageInfo = &sampInfos[i];
-		}
+				VkDescriptorSet set3 = VK_NULL_HANDLE;
+				VkDescriptorSetAllocateInfo allocInfo{};
+				allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+				allocInfo.descriptorPool = frame.DescriptorPool;
+				allocInfo.descriptorSetCount = 1;
+				allocInfo.pSetLayouts = &set3Layout;
+				if (vkAllocateDescriptorSets(m_Device, &allocInfo, &set3) != VK_SUCCESS)
+					return EResult::OutOfMemory;
 
-		vkUpdateDescriptorSets(m_Device, writeCount, writes.data(), 0, nullptr);
-		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, activeLayout, 3, 1, &set3, 0, nullptr);
+				std::array<VkDescriptorBufferInfo, PASS_SRV_COUNT> ssboInfos{};
+				std::array<VkDescriptorImageInfo, PASS_SRV_COUNT> imgInfos{};
+				std::array<VkDescriptorImageInfo, PASS_SAMPLER_COUNT> sampInfos{};
+				std::array<VkWriteDescriptorSet, 2u + PASS_SRV_COUNT + PASS_SAMPLER_COUNT> writes{};
+				uint32 writeCount = 0u;
+
+				for (uint32 i = 0; i < 2u; ++i)
+				{
+					auto& w = writes[writeCount++];
+					w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+					w.dstSet = set3;
+					w.dstBinding = BINDING_SHIFT_CBV + i;
+					w.descriptorCount = 1;
+					w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+					w.pBufferInfo = &cbvInfos[i];
+				}
+				for (uint32 i = 0; i < PASS_SRV_COUNT; ++i)
+				{
+					if ((set3SsboMask & (1u << i)) == 0u)
+					{
+						const uint32 texSlot = MAX_MATERIAL_TEXTURE_SLOTS + i;
+						RHITexture* tex = (texSlot < MAX_TEXTURE_SLOTS) ? m_CurrentTextures[texSlot] : nullptr;
+						const EVulkanImageDim expectedDim = activePipe ? activePipe->GetSet3ImageDim(i) : EVulkanImageDim::Unknown;
+						imgInfos[i] = resolveImageInfo(tex, expectedDim);
+					}
+				}
+				for (uint32 i = 0; i < PASS_SRV_COUNT; )
+				{
+					auto& w = writes[writeCount++];
+					w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+					w.dstSet = set3;
+					w.dstBinding = BINDING_SHIFT_SRV + i;
+					if ((set3SsboMask & (1u << i)) != 0u)
+					{
+						RHIBuffer* sb = nullptr;
+						if (i == 6u) sb = m_StorageBuffers[0];
+						else if (i == 8u) sb = m_StorageBuffers[1];
+						else if (i == 9u) sb = m_StorageBuffers[2];
+						ssboInfos[i] = resolveStorageBufInfo(sb, 0u);
+						w.descriptorCount = 1u;
+						w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+						w.pBufferInfo = &ssboInfos[i];
+						++i;
+					}
+					else
+					{
+						const uint32 arrCount = activePipe
+							? (std::max)(1u, (std::min)(static_cast<uint32>(activePipe->GetSet3ArrayCount(i)), PASS_SRV_COUNT - i))
+							: 1u;
+						w.descriptorCount = arrCount;
+						w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+						w.pImageInfo = &imgInfos[i];
+						i += arrCount;
+					}
+				}
+				for (uint32 i = 0; i < PASS_SAMPLER_COUNT; ++i)
+				{
+					sampInfos[i] = resolveSamplerInfo(m_PassSamplers[i]);
+					auto& w = writes[writeCount++];
+					w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+					w.dstSet = set3;
+					w.dstBinding = BINDING_SHIFT_SAMPLER + i;
+					w.descriptorCount = 1;
+					w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+					w.pImageInfo = &sampInfos[i];
+				}
+
+				vkUpdateDescriptorSets(m_Device, writeCount, writes.data(), 0, nullptr);
+				m_CachedGraphicsSets[3] = set3;
+				m_CachedGraphicsCbvBufs[2] = curBuf2;
+				m_CachedGraphicsCbvBufs[3] = curBuf3;
+			}
+			vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, activeLayout,
+				3, 1, &m_CachedGraphicsSets[3], 2, dynOffsets3);
+		}
 	}
 
 	if (m_BindlessSupported && !m_BindlessGraphicsBound &&
@@ -2829,6 +2912,7 @@ EResult VulkanRHI::ApplyGraphicsDescriptors()
 
 	m_LastGraphicsDescriptorPipeline = activePipe;
 	m_DirtySetMask = 0u;
+	m_DirtyOffsetMask = 0u;
 	return EResult::Success;
 }
 
@@ -2869,12 +2953,12 @@ EResult VulkanRHI::ApplyComputeDescriptors()
 		m_BindlessComputeBound = false;
 		m_LastBoundComputeLayout = activeLayout;
 	}
-	if (m_DirtyComputeSetMask == 0u && (!m_BindlessSupported || m_BindlessComputeBound))
+	if (m_DirtyComputeSetMask == 0u && m_DirtyComputeOffsetMask == 0u && (!m_BindlessSupported || m_BindlessComputeBound))
 		return EResult::Success;
 
 	FrameSync& frame = m_Frames[m_CurrentFrameSlot];
 
-	auto resolveCbvInfo = [this](uint32 slot) -> VkDescriptorBufferInfo
+	auto resolveCbvInfo = [this](uint32 slot, uint32& outDynamicOffset) -> VkDescriptorBufferInfo
 	{
 		VkDescriptorBufferInfo info{};
 		const ConstantBufferBinding& binding = m_ConstantBuffers[slot];
@@ -2882,15 +2966,26 @@ EResult VulkanRHI::ApplyComputeDescriptors()
 		{
 			auto* vkBuf = static_cast<VulkanBuffer*>(binding.buffer);
 			info.buffer = vkBuf->GetVkBuffer();
-			info.offset = binding.isDynamic ? binding.offset : 0u;
-			const uint32 sz = (m_ConstantBufferSizes[slot] > 0u) ? m_ConstantBufferSizes[slot] : vkBuf->GetSize();
-			const uint32 avail = (vkBuf->GetSize() > info.offset) ? static_cast<uint32>(vkBuf->GetSize() - info.offset) : 0u;
-			info.range = (std::min)((std::min)(sz, avail), m_MaxUniformBufferRange);
-			if (info.range > 0)
-				return info;
+			info.offset = 0u;
+			if (binding.isDynamic)
+			{
+				outDynamicOffset = binding.offset;
+				const uint32 avail = (vkBuf->GetSize() > binding.offset) ? static_cast<uint32>(vkBuf->GetSize() - binding.offset) : 0u;
+				info.range = (std::min)(m_DynamicUboBindRange, avail);
+				if (info.range > 0u)
+					return info;
+			}
+			else
+			{
+				outDynamicOffset = 0u;
+				info.range = (std::min)(vkBuf->GetSize(), m_MaxUniformBufferRange);
+				if (info.range > 0u)
+					return info;
+			}
 		}
+		outDynamicOffset = 0u;
 		info.buffer = m_FallbackBuffer->GetVkBuffer();
-		info.offset = 0;
+		info.offset = 0u;
 		info.range = m_FallbackBuffer->GetSize();
 		return info;
 	};
@@ -2957,28 +3052,40 @@ EResult VulkanRHI::ApplyComputeDescriptors()
 		return info;
 	};
 
-	// Compute Set 0 (space0): Global CBV b0
-	if ((m_DirtyComputeSetMask & (1u << 0)) != 0u)
+	// Compute Set 0 (space0): Global CBV b0 (Dynamic UBO)
 	{
-		VkDescriptorSet set0 = VK_NULL_HANDLE;
-		VkDescriptorSetAllocateInfo allocInfo{};
-		allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-		allocInfo.descriptorPool = frame.DescriptorPool;
-		allocInfo.descriptorSetCount = 1;
-		allocInfo.pSetLayouts = &m_DescriptorSetLayouts[0];
-		if (vkAllocateDescriptorSets(m_Device, &allocInfo, &set0) != VK_SUCCESS)
-			return EResult::OutOfMemory;
+		const RHIBuffer* curBuf0 = m_ConstantBuffers[0].buffer;
+		const bool needUpdate0 = ((m_DirtyComputeSetMask & (1u << 0)) != 0u) ||
+			m_CachedComputeSets[0] == VK_NULL_HANDLE || m_CachedComputeCbvBufs[0] != curBuf0;
+		if (needUpdate0 || ((m_DirtyComputeOffsetMask & (1u << 0)) != 0u))
+		{
+			uint32 dynOffset0 = 0u;
+			VkDescriptorBufferInfo b0Info = resolveCbvInfo(0u, dynOffset0);
+			if (needUpdate0)
+			{
+				VkDescriptorSet set0 = VK_NULL_HANDLE;
+				VkDescriptorSetAllocateInfo allocInfo{};
+				allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+				allocInfo.descriptorPool = frame.DescriptorPool;
+				allocInfo.descriptorSetCount = 1;
+				allocInfo.pSetLayouts = &m_DescriptorSetLayouts[0];
+				if (vkAllocateDescriptorSets(m_Device, &allocInfo, &set0) != VK_SUCCESS)
+					return EResult::OutOfMemory;
 
-		VkDescriptorBufferInfo b0Info = resolveCbvInfo(0u);
-		VkWriteDescriptorSet write{};
-		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		write.dstSet = set0;
-		write.dstBinding = BINDING_SHIFT_CBV + 0u;
-		write.descriptorCount = 1;
-		write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-		write.pBufferInfo = &b0Info;
-		vkUpdateDescriptorSets(m_Device, 1, &write, 0, nullptr);
-		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, activeLayout, 0, 1, &set0, 0, nullptr);
+				VkWriteDescriptorSet write{};
+				write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+				write.dstSet = set0;
+				write.dstBinding = BINDING_SHIFT_CBV + 0u;
+				write.descriptorCount = 1;
+				write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+				write.pBufferInfo = &b0Info;
+				vkUpdateDescriptorSets(m_Device, 1, &write, 0, nullptr);
+				m_CachedComputeSets[0] = set0;
+				m_CachedComputeCbvBufs[0] = curBuf0;
+			}
+			vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, activeLayout,
+				0, 1, &m_CachedComputeSets[0], 1, &dynOffset0);
+		}
 	}
 
 	// Compute Set 1 (space1): Material SRVs (배열 바인딩 포함) + Samplers
@@ -3031,172 +3138,199 @@ EResult VulkanRHI::ApplyComputeDescriptors()
 		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, activeLayout, 1, 1, &set1, 0, nullptr);
 	}
 
-	// Compute Set 2 (space2): Object CBV + Instance SSBO
-	if ((m_DirtyComputeSetMask & (1u << 2)) != 0u)
+	// Compute Set 2 (space2): Object CBV (Dynamic UBO) + Instance SSBO
 	{
-		VkDescriptorSet set2 = VK_NULL_HANDLE;
-		VkDescriptorSetAllocateInfo allocInfo{};
-		allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-		allocInfo.descriptorPool = frame.DescriptorPool;
-		allocInfo.descriptorSetCount = 1;
-		allocInfo.pSetLayouts = &m_DescriptorSetLayouts[2];
-		if (vkAllocateDescriptorSets(m_Device, &allocInfo, &set2) != VK_SUCCESS)
-			return EResult::OutOfMemory;
+		const RHIBuffer* curBuf1 = m_ConstantBuffers[1].buffer;
+		const bool needUpdate2 = ((m_DirtyComputeSetMask & (1u << 2)) != 0u) ||
+			m_CachedComputeSets[2] == VK_NULL_HANDLE || m_CachedComputeCbvBufs[1] != curBuf1;
+		if (needUpdate2 || ((m_DirtyComputeOffsetMask & (1u << 2)) != 0u))
+		{
+			uint32 dynOffset2 = 0u;
+			VkDescriptorBufferInfo b0Info = resolveCbvInfo(1u, dynOffset2);
+			if (needUpdate2)
+			{
+				VkDescriptorSet set2 = VK_NULL_HANDLE;
+				VkDescriptorSetAllocateInfo allocInfo{};
+				allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+				allocInfo.descriptorPool = frame.DescriptorPool;
+				allocInfo.descriptorSetCount = 1;
+				allocInfo.pSetLayouts = &m_DescriptorSetLayouts[2];
+				if (vkAllocateDescriptorSets(m_Device, &allocInfo, &set2) != VK_SUCCESS)
+					return EResult::OutOfMemory;
 
-		VkDescriptorBufferInfo b0Info = resolveCbvInfo(1u);
-		VkDescriptorBufferInfo instInfo = resolveStorageBufInfo(m_BoundInstanceBuffer, m_BoundInstanceOffset);
-		VkWriteDescriptorSet writes[2]{};
-		writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		writes[0].dstSet = set2;
-		writes[0].dstBinding = BINDING_SHIFT_CBV + 0u;
-		writes[0].descriptorCount = 1;
-		writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-		writes[0].pBufferInfo = &b0Info;
+				VkDescriptorBufferInfo instInfo = resolveStorageBufInfo(m_BoundInstanceBuffer, m_BoundInstanceOffset);
+				VkWriteDescriptorSet writes[2]{};
+				writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+				writes[0].dstSet = set2;
+				writes[0].dstBinding = BINDING_SHIFT_CBV + 0u;
+				writes[0].descriptorCount = 1;
+				writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+				writes[0].pBufferInfo = &b0Info;
 
-		writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		writes[1].dstSet = set2;
-		writes[1].dstBinding = BINDING_SHIFT_SRV + 0u;
-		writes[1].descriptorCount = 1;
-		writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-		writes[1].pBufferInfo = &instInfo;
-		vkUpdateDescriptorSets(m_Device, 2, writes, 0, nullptr);
-		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, activeLayout, 2, 1, &set2, 0, nullptr);
+				writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+				writes[1].dstSet = set2;
+				writes[1].dstBinding = BINDING_SHIFT_SRV + 0u;
+				writes[1].descriptorCount = 1;
+				writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+				writes[1].pBufferInfo = &instInfo;
+				vkUpdateDescriptorSets(m_Device, 2, writes, 0, nullptr);
+				m_CachedComputeSets[2] = set2;
+				m_CachedComputeCbvBufs[1] = curBuf1;
+			}
+			vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, activeLayout,
+				2, 1, &m_CachedComputeSets[2], 1, &dynOffset2);
+		}
 	}
 
-	// Compute Set 3 (space3): b0-b1, t0-t23 (셰이더별 SSBO 마스크 + RT 파이프라인 t13=TLAS), s0-s7, u0-u1 (SSBO), u2-u5 (StorageImage)
-	if ((m_DirtyComputeSetMask & (1u << 3)) != 0u)
+	// Compute Set 3 (space3): b0-b1 (Dynamic UBO), t0-t23, s0-s7, u0-u1 (SSBO), u2-u5 (StorageImage)
 	{
-		VkDescriptorSet set3 = VK_NULL_HANDLE;
-		VkDescriptorSetAllocateInfo allocInfo{};
-		allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-		allocInfo.descriptorPool = frame.DescriptorPool;
-		allocInfo.descriptorSetCount = 1;
-		allocInfo.pSetLayouts = &set3Layout;
-		if (vkAllocateDescriptorSets(m_Device, &allocInfo, &set3) != VK_SUCCESS)
-			return EResult::OutOfMemory;
-
-		VkDescriptorBufferInfo cbvInfos[2] = { resolveCbvInfo(2u), resolveCbvInfo(3u) };
-		std::array<VkDescriptorBufferInfo, PASS_SRV_COUNT> ssboInfos{};
-		std::array<VkDescriptorImageInfo, PASS_SRV_COUNT> imgInfos{};
-		std::array<VkDescriptorImageInfo, PASS_SAMPLER_COUNT> sampInfos{};
-		std::array<VkDescriptorBufferInfo, COMPUTE_UAV_BUFFER_COUNT> uavBufInfos{};
-		std::array<VkDescriptorImageInfo, COMPUTE_UAV_TEXTURE_COUNT> uavImgInfos{};
-
-		VkAccelerationStructureKHR tlasHandle = m_FallbackTLAS ? m_FallbackTLAS->GetVkHandle() : VK_NULL_HANDLE;
-		if (useRaytracingLayout && m_ComputeAccelerationStructure &&
-			m_ComputeAccelerationStructureSlot == MAX_MATERIAL_TEXTURE_SLOTS + 13u)
+		const RHIBuffer* curBuf2 = m_ConstantBuffers[2].buffer;
+		const RHIBuffer* curBuf3 = m_ConstantBuffers[3].buffer;
+		const bool needUpdate3 = ((m_DirtyComputeSetMask & (1u << 3)) != 0u) ||
+			m_CachedComputeSets[3] == VK_NULL_HANDLE ||
+			m_CachedComputeCbvBufs[2] != curBuf2 || m_CachedComputeCbvBufs[3] != curBuf3;
+		if (needUpdate3 || ((m_DirtyComputeOffsetMask & (1u << 3)) != 0u))
 		{
-			auto* vkTlas = static_cast<VulkanAccelerationStructure*>(m_ComputeAccelerationStructure);
-			if (vkTlas->GetVkHandle() != VK_NULL_HANDLE)
-				tlasHandle = vkTlas->GetVkHandle();
-		}
-		VkWriteDescriptorSetAccelerationStructureKHR asWriteInfo{};
-		asWriteInfo.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
-		asWriteInfo.accelerationStructureCount = 1u;
-		asWriteInfo.pAccelerationStructures = &tlasHandle;
-
-		constexpr uint32 totalWrites = 2u + PASS_SRV_COUNT + PASS_SAMPLER_COUNT + COMPUTE_UAV_BUFFER_COUNT + COMPUTE_UAV_TEXTURE_COUNT;
-		std::array<VkWriteDescriptorSet, totalWrites> writes{};
-		uint32 idx = 0;
-
-		for (uint32 i = 0; i < 2u; ++i)
-		{
-			auto& w = writes[idx++];
-			w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-			w.dstSet = set3;
-			w.dstBinding = BINDING_SHIFT_CBV + i;
-			w.descriptorCount = 1;
-			w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-			w.pBufferInfo = &cbvInfos[i];
-		}
-		for (uint32 i = 0; i < PASS_SRV_COUNT; ++i)
-		{
-			if (!(useRaytracingLayout && i == 13u) && (set3SsboMask & (1u << i)) == 0u)
+			uint32 dynOffsets3[2] = { 0u, 0u };
+			VkDescriptorBufferInfo cbvInfos[2] = { resolveCbvInfo(2u, dynOffsets3[0]), resolveCbvInfo(3u, dynOffsets3[1]) };
+			if (needUpdate3)
 			{
-				const uint32 texSlot = MAX_MATERIAL_TEXTURE_SLOTS + i;
-				RHITexture* tex = (texSlot < MAX_TEXTURE_SLOTS) ? m_CurrentTextures[texSlot] : nullptr;
-				const EVulkanImageDim expectedDim = activePipe ? activePipe->GetSet3ImageDim(i) : EVulkanImageDim::Unknown;
-				imgInfos[i] = resolveImageInfo(tex, expectedDim);
-			}
-		}
-		for (uint32 i = 0; i < PASS_SRV_COUNT; )
-		{
-			auto& w = writes[idx++];
-			w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-			w.dstSet = set3;
-			w.dstBinding = BINDING_SHIFT_SRV + i;
-			if (useRaytracingLayout && i == 13u)
-			{
-				w.descriptorCount = 1u;
-				w.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
-				w.pNext = &asWriteInfo;
-				++i;
-			}
-			else if ((set3SsboMask & (1u << i)) != 0u)
-			{
-				RHIBuffer* sb = nullptr;
-				if (i == 6u) sb = m_StorageBuffers[0];
-				else if (i == 8u) sb = m_StorageBuffers[1];
-				else if (i == 9u) sb = m_StorageBuffers[2];
-				ssboInfos[i] = resolveStorageBufInfo(sb, 0u);
-				w.descriptorCount = 1u;
-				w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-				w.pBufferInfo = &ssboInfos[i];
-				++i;
-			}
-			else
-			{
-				const uint32 arrCount = activePipe
-					? (std::max)(1u, (std::min)(static_cast<uint32>(activePipe->GetSet3ArrayCount(i)), PASS_SRV_COUNT - i))
-					: 1u;
-				w.descriptorCount = arrCount;
-				w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
-				w.pImageInfo = &imgInfos[i];
-				i += arrCount;
-			}
-		}
-		for (uint32 i = 0; i < PASS_SAMPLER_COUNT; ++i)
-		{
-			sampInfos[i] = resolveSamplerInfo(m_PassSamplers[i]);
-			auto& w = writes[idx++];
-			w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-			w.dstSet = set3;
-			w.dstBinding = BINDING_SHIFT_SAMPLER + i;
-			w.descriptorCount = 1;
-			w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-			w.pImageInfo = &sampInfos[i];
-		}
-		for (uint32 i = 0; i < COMPUTE_UAV_BUFFER_COUNT; ++i)
-		{
-			uavBufInfos[i] = resolveStorageBufInfo(m_ComputeStorageBuffers[i], 0u);
-			auto& w = writes[idx++];
-			w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-			w.dstSet = set3;
-			w.dstBinding = BINDING_SHIFT_UAV + i;
-			w.descriptorCount = 1;
-			w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-			w.pBufferInfo = &uavBufInfos[i];
-		}
-		for (uint32 i = 0; i < COMPUTE_UAV_TEXTURE_COUNT; ++i)
-		{
-			auto* vkTex = static_cast<VulkanTexture*>(m_ComputeStorageTextures[i]);
-			VkImageView view = VK_NULL_HANDLE;
-			if (vkTex && vkTex->GetCurrentLayout() == VK_IMAGE_LAYOUT_GENERAL)
-				view = vkTex->GetMipImageView(m_ComputeStorageTextureMips[i]);
-			uavImgInfos[i].imageView = (view != VK_NULL_HANDLE) ? view : m_FallbackStorageTexture->GetVkImageView();
-			uavImgInfos[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+				VkDescriptorSet set3 = VK_NULL_HANDLE;
+				VkDescriptorSetAllocateInfo allocInfo{};
+				allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+				allocInfo.descriptorPool = frame.DescriptorPool;
+				allocInfo.descriptorSetCount = 1;
+				allocInfo.pSetLayouts = &set3Layout;
+				if (vkAllocateDescriptorSets(m_Device, &allocInfo, &set3) != VK_SUCCESS)
+					return EResult::OutOfMemory;
 
-			auto& w = writes[idx++];
-			w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-			w.dstSet = set3;
-			w.dstBinding = BINDING_SHIFT_UAV + 2u + i;
-			w.descriptorCount = 1;
-			w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-			w.pImageInfo = &uavImgInfos[i];
-		}
+				std::array<VkDescriptorBufferInfo, PASS_SRV_COUNT> ssboInfos{};
+				std::array<VkDescriptorImageInfo, PASS_SRV_COUNT> imgInfos{};
+				std::array<VkDescriptorImageInfo, PASS_SAMPLER_COUNT> sampInfos{};
+				std::array<VkDescriptorBufferInfo, COMPUTE_UAV_BUFFER_COUNT> uavBufInfos{};
+				std::array<VkDescriptorImageInfo, COMPUTE_UAV_TEXTURE_COUNT> uavImgInfos{};
 
-		vkUpdateDescriptorSets(m_Device, idx, writes.data(), 0, nullptr);
-		vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, activeLayout, 3, 1, &set3, 0, nullptr);
+				VkAccelerationStructureKHR tlasHandle = m_FallbackTLAS ? m_FallbackTLAS->GetVkHandle() : VK_NULL_HANDLE;
+				if (useRaytracingLayout && m_ComputeAccelerationStructure &&
+					m_ComputeAccelerationStructureSlot == MAX_MATERIAL_TEXTURE_SLOTS + 13u)
+				{
+					auto* vkTlas = static_cast<VulkanAccelerationStructure*>(m_ComputeAccelerationStructure);
+					if (vkTlas->GetVkHandle() != VK_NULL_HANDLE)
+						tlasHandle = vkTlas->GetVkHandle();
+				}
+				VkWriteDescriptorSetAccelerationStructureKHR asWriteInfo{};
+				asWriteInfo.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
+				asWriteInfo.accelerationStructureCount = 1u;
+				asWriteInfo.pAccelerationStructures = &tlasHandle;
+
+				constexpr uint32 totalWrites = 2u + PASS_SRV_COUNT + PASS_SAMPLER_COUNT + COMPUTE_UAV_BUFFER_COUNT + COMPUTE_UAV_TEXTURE_COUNT;
+				std::array<VkWriteDescriptorSet, totalWrites> writes{};
+				uint32 idx = 0;
+
+				for (uint32 i = 0; i < 2u; ++i)
+				{
+					auto& w = writes[idx++];
+					w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+					w.dstSet = set3;
+					w.dstBinding = BINDING_SHIFT_CBV + i;
+					w.descriptorCount = 1;
+					w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+					w.pBufferInfo = &cbvInfos[i];
+				}
+				for (uint32 i = 0; i < PASS_SRV_COUNT; ++i)
+				{
+					if (!(useRaytracingLayout && i == 13u) && (set3SsboMask & (1u << i)) == 0u)
+					{
+						const uint32 texSlot = MAX_MATERIAL_TEXTURE_SLOTS + i;
+						RHITexture* tex = (texSlot < MAX_TEXTURE_SLOTS) ? m_CurrentTextures[texSlot] : nullptr;
+						const EVulkanImageDim expectedDim = activePipe ? activePipe->GetSet3ImageDim(i) : EVulkanImageDim::Unknown;
+						imgInfos[i] = resolveImageInfo(tex, expectedDim);
+					}
+				}
+				for (uint32 i = 0; i < PASS_SRV_COUNT; )
+				{
+					auto& w = writes[idx++];
+					w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+					w.dstSet = set3;
+					w.dstBinding = BINDING_SHIFT_SRV + i;
+					if (useRaytracingLayout && i == 13u)
+					{
+						w.descriptorCount = 1u;
+						w.descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+						w.pNext = &asWriteInfo;
+						++i;
+					}
+					else if ((set3SsboMask & (1u << i)) != 0u)
+					{
+						RHIBuffer* sb = nullptr;
+						if (i == 6u) sb = m_StorageBuffers[0];
+						else if (i == 8u) sb = m_StorageBuffers[1];
+						else if (i == 9u) sb = m_StorageBuffers[2];
+						ssboInfos[i] = resolveStorageBufInfo(sb, 0u);
+						w.descriptorCount = 1u;
+						w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+						w.pBufferInfo = &ssboInfos[i];
+						++i;
+					}
+					else
+					{
+						const uint32 arrCount = activePipe
+							? (std::max)(1u, (std::min)(static_cast<uint32>(activePipe->GetSet3ArrayCount(i)), PASS_SRV_COUNT - i))
+							: 1u;
+						w.descriptorCount = arrCount;
+						w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+						w.pImageInfo = &imgInfos[i];
+						i += arrCount;
+					}
+				}
+				for (uint32 i = 0; i < PASS_SAMPLER_COUNT; ++i)
+				{
+					sampInfos[i] = resolveSamplerInfo(m_PassSamplers[i]);
+					auto& w = writes[idx++];
+					w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+					w.dstSet = set3;
+					w.dstBinding = BINDING_SHIFT_SAMPLER + i;
+					w.descriptorCount = 1;
+					w.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+					w.pImageInfo = &sampInfos[i];
+				}
+				for (uint32 i = 0; i < COMPUTE_UAV_BUFFER_COUNT; ++i)
+				{
+					uavBufInfos[i] = resolveStorageBufInfo(m_ComputeStorageBuffers[i], 0u);
+					auto& w = writes[idx++];
+					w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+					w.dstSet = set3;
+					w.dstBinding = BINDING_SHIFT_UAV + i;
+					w.descriptorCount = 1;
+					w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+					w.pBufferInfo = &uavBufInfos[i];
+				}
+				for (uint32 i = 0; i < COMPUTE_UAV_TEXTURE_COUNT; ++i)
+				{
+					auto* vkTex = static_cast<VulkanTexture*>(m_ComputeStorageTextures[i]);
+					VkImageView view = VK_NULL_HANDLE;
+					if (vkTex && vkTex->GetCurrentLayout() == VK_IMAGE_LAYOUT_GENERAL)
+						view = vkTex->GetMipImageView(m_ComputeStorageTextureMips[i]);
+					uavImgInfos[i].imageView = (view != VK_NULL_HANDLE) ? view : m_FallbackStorageTexture->GetVkImageView();
+					uavImgInfos[i].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+
+					auto& w = writes[idx++];
+					w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+					w.dstSet = set3;
+					w.dstBinding = BINDING_SHIFT_UAV + 2u + i;
+					w.descriptorCount = 1;
+					w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+					w.pImageInfo = &uavImgInfos[i];
+				}
+
+				vkUpdateDescriptorSets(m_Device, idx, writes.data(), 0, nullptr);
+				m_CachedComputeSets[3] = set3;
+				m_CachedComputeCbvBufs[2] = curBuf2;
+				m_CachedComputeCbvBufs[3] = curBuf3;
+			}
+			vkCmdBindDescriptorSets(m_ActiveCommandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, activeLayout,
+				3, 1, &m_CachedComputeSets[3], 2, dynOffsets3);
+		}
 	}
 
 	if (m_BindlessSupported && !m_BindlessComputeBound &&
@@ -3210,6 +3344,7 @@ EResult VulkanRHI::ApplyComputeDescriptors()
 
 	m_LastComputeDescriptorPipeline = activePipe;
 	m_DirtyComputeSetMask = 0u;
+	m_DirtyComputeOffsetMask = 0u;
 	return EResult::Success;
 }
 #pragma endregion
@@ -3226,7 +3361,7 @@ void VulkanRHI::SuspendDynamicRendering()
 
 void VulkanRHI::EnsureSampledTexturesReady()
 {
-	if (!m_ActiveCommandBuffer)
+	if (!m_ActiveCommandBuffer || !m_SampledTexturesDirty)
 		return;
 
 	bool needsTransition = false;
@@ -3252,7 +3387,10 @@ void VulkanRHI::EnsureSampledTexturesReady()
 	}
 
 	if (!needsTransition)
+	{
+		m_SampledTexturesDirty = false;
 		return;
+	}
 
 	if (m_DynamicRenderingActive)
 		SuspendDynamicRendering();
@@ -3283,6 +3421,7 @@ void VulkanRHI::EnsureSampledTexturesReady()
 			m_DirtySetMask |= bit;
 		}
 	}
+	m_SampledTexturesDirty = false;
 }
 
 void VulkanRHI::ResumeDynamicRendering()
@@ -3450,6 +3589,7 @@ EResult VulkanRHI::BeginRenderPass(RenderPass* renderPass)
 	vkCmdBeginRendering(m_ActiveCommandBuffer, &renderingInfo);
 	m_CurrentRenderPass = renderPass;
 	m_DynamicRenderingActive = true;
+	m_SampledTexturesDirty = true;
 
 	SetViewport(0, 0, passWidth, passHeight);
 	SetScissorRect(0u, 0u, passWidth, passHeight);
@@ -3616,8 +3756,14 @@ EResult VulkanRHI::DrawIndexed(uint32 count)
 		return EResult::Fail;
 	BindActiveVertexBuffers();
 	auto* vkIb = static_cast<VulkanBuffer*>(m_IndexBuffer);
+	const VkBuffer ibHandle = vkIb->GetVkBuffer();
 	const VkIndexType indexType = (vkIb->GetStride() == 2u) ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
-	vkCmdBindIndexBuffer(m_ActiveCommandBuffer, vkIb->GetVkBuffer(), 0, indexType);
+	if (m_LastBoundIndexBuffer != ibHandle || m_LastBoundIndexType != indexType)
+	{
+		vkCmdBindIndexBuffer(m_ActiveCommandBuffer, ibHandle, 0, indexType);
+		m_LastBoundIndexBuffer = ibHandle;
+		m_LastBoundIndexType = indexType;
+	}
 	vkCmdDrawIndexed(m_ActiveCommandBuffer, count, 1u, 0u, 0, 0u);
 	RecordIndexedDraw(count);
 	return EResult::Success;
@@ -3655,8 +3801,14 @@ EResult VulkanRHI::DrawIndexedInstanced(uint32 indexCountPerInstance, uint32 ins
 		return EResult::Fail;
 	BindActiveVertexBuffers();
 	auto* vkIb = static_cast<VulkanBuffer*>(m_IndexBuffer);
+	const VkBuffer ibHandle = vkIb->GetVkBuffer();
 	const VkIndexType indexType = (vkIb->GetStride() == 2u) ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
-	vkCmdBindIndexBuffer(m_ActiveCommandBuffer, vkIb->GetVkBuffer(), 0, indexType);
+	if (m_LastBoundIndexBuffer != ibHandle || m_LastBoundIndexType != indexType)
+	{
+		vkCmdBindIndexBuffer(m_ActiveCommandBuffer, ibHandle, 0, indexType);
+		m_LastBoundIndexBuffer = ibHandle;
+		m_LastBoundIndexType = indexType;
+	}
 	vkCmdDrawIndexed(m_ActiveCommandBuffer, indexCountPerInstance, instanceCount, startIndexLocation, baseVertexLocation, startInstanceLocation);
 	RecordIndexedDraw(indexCountPerInstance * instanceCount);
 	return EResult::Success;
@@ -3839,6 +3991,7 @@ EResult VulkanRHI::CopyTexture(RHITexture* src, RHITexture* dst)
 			m_DirtyComputeSetMask |= bit;
 		}
 	}
+	m_SampledTexturesDirty = true;
 	return EResult::Success;
 }
 
@@ -4140,6 +4293,7 @@ EResult VulkanRHI::ResourceBarriers(const RHIResourceBarrier* barriers, uint32 c
 		{
 			auto* vkTex = static_cast<VulkanTexture*>(req.texture);
 			vkTex->TransitionLayout(m_ActiveCommandBuffer, VulkanDetail::ToVkResourceLayout(req.targetState));
+			m_SampledTexturesDirty = true;
 			for (uint32 slot = 0u; slot < MAX_TEXTURE_SLOTS; ++slot)
 			{
 				if (m_CurrentTextures[slot] == req.texture)
@@ -4215,6 +4369,7 @@ EResult VulkanRHI::Dispatch(uint32 threadGroupCountX, uint32 threadGroupCountY, 
 	}
 	if (cleared)
 		m_DirtyComputeSetMask |= (1u << 3);
+	m_SampledTexturesDirty = true;
 
 	return applyResult;
 }
@@ -4601,6 +4756,7 @@ void VulkanRHI::InvalidateTextureBinding(const RHITexture* texture)
 			const uint32 bit = (slot < MAX_MATERIAL_TEXTURE_SLOTS) ? (1u << 1) : (1u << 3);
 			m_DirtySetMask |= bit;
 			m_DirtyComputeSetMask |= bit;
+			m_SampledTexturesDirty = true;
 		}
 	}
 	for (uint32 slot = 0; slot < COMPUTE_UAV_TEXTURE_COUNT; ++slot)
@@ -4632,8 +4788,18 @@ void VulkanRHI::InvalidateBufferBinding(const RHIBuffer* buffer)
 		m_DirtySetMask |= (1u << 2);
 		m_DirtyComputeSetMask |= (1u << 2);
 	}
+	if (m_LastBoundIndexBuffer != VK_NULL_HANDLE)
+	{
+		auto* vkBuf = static_cast<const VulkanBuffer*>(buffer);
+		if (vkBuf->GetVkBuffer() == m_LastBoundIndexBuffer)
+			m_LastBoundIndexBuffer = VK_NULL_HANDLE;
+	}
 	for (uint32 slot = 0; slot < MAX_CONSTANT_BUFFER_SLOTS; ++slot)
 	{
+		if (m_CachedGraphicsCbvBufs[slot] == buffer)
+			m_CachedGraphicsCbvBufs[slot] = nullptr;
+		if (m_CachedComputeCbvBufs[slot] == buffer)
+			m_CachedComputeCbvBufs[slot] = nullptr;
 		if (m_ConstantBuffers[slot].buffer == buffer)
 		{
 			m_ConstantBuffers[slot].buffer = nullptr;
@@ -4714,7 +4880,9 @@ uint32 VulkanRHI::RegisterBindlessTexture(VulkanTexture* texture)
 
 	VkDescriptorImageInfo imgInfo{};
 	imgInfo.imageView = texture->GetVkImageView();
-	imgInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	imgInfo.imageLayout = IsDepthVkFormat(texture->GetVkFormat())
+		? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+		: VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
 	VkWriteDescriptorSet write{};
 	write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -4800,11 +4968,14 @@ uint32 VulkanRHI::GetBindlessIndex(RHITexture* texture)
 		vkTex->SetBindlessIndex(index);
 	}
 
-	if (vkTex->GetCurrentLayout() != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+	const VkImageLayout targetLayout = IsDepthVkFormat(vkTex->GetVkFormat())
+		? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+		: VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	if (vkTex->GetCurrentLayout() != targetLayout)
 	{
 		if (m_DynamicRenderingActive)
 			SuspendDynamicRendering();
-		vkTex->TransitionLayout(m_ActiveCommandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		vkTex->TransitionLayout(m_ActiveCommandBuffer, targetLayout);
 	}
 	return index;
 }

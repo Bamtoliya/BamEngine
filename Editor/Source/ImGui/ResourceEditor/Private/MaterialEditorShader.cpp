@@ -166,8 +166,9 @@ namespace Editor
 			const wchar_t* format = ext == L".spv" ? L"spirv" : ext == L".wgsl" ? L"wgsl" : L"dxil";
 			const auto name = fmt::format("{:016x}_P{}_{}", static_cast<unsigned long long>(std::hash<std::string>{}(bytes)), pass,
 				vertex ? "VS" : "PS");
+			const std::wstring stem(name.begin(), name.end());
 			const std::wstring uri = root + L"Shader/bin/" + format + L"/Material/" + folder.generic_wstring() + L"/" +
-				std::wstring(name.begin(), name.end()) + ext;
+				stem + ext;
 			const fs::path target = Engine::PlatformPath::ResolveUri(uri);
 			std::error_code error;
 			fs::create_directories(target.parent_path(), error);
@@ -179,15 +180,53 @@ namespace Editor
 			}
 			outKept.push_back(target);
 
+			// DX12 <-> Vulkan 전환 시 동일 머티리얼 그래프가 즉시 동작하도록 동반 바이너리(.spv / .cso)도 같은 파일명으로 게시한다.
+			fs::path companionTarget;
+			const bool primaryIsSpirv = (ext == L".spv");
+			const bool primaryIsDxil = (ext == L".cso" || ext == L".dxil");
+			if (primaryIsDxil || primaryIsSpirv)
+			{
+				const fs::path companionSource = primaryIsDxil ? fs::path(shader->GetSpirvPath()) : fs::path(shader->GetDxilPath());
+				if (!companionSource.empty() && fs::exists(companionSource, error))
+				{
+					const wchar_t* companionFormat = primaryIsDxil ? L"spirv" : L"dxil";
+					const wchar_t* companionExt = primaryIsDxil ? L".spv" : L".cso";
+					const std::wstring companionUri = root + L"Shader/bin/" + companionFormat + L"/Material/" +
+						folder.generic_wstring() + L"/" + stem + companionExt;
+					companionTarget = Engine::PlatformPath::ResolveUri(companionUri);
+					if (!companionTarget.empty())
+					{
+						fs::create_directories(companionTarget.parent_path(), error);
+						if (!fs::exists(companionTarget, error))
+							(void)fs::copy_file(companionSource, companionTarget, error);
+						if (fs::exists(companionTarget, error))
+							outKept.push_back(companionTarget);
+						else
+							companionTarget.clear();
+					}
+				}
+			}
+
 			auto result = rm.GetResourceHandle<Engine::Shader>(uri);
 			if (!result.IsValid())
 			{
 				ShaderDesc desc{};
 				desc.Key = uri;
 				desc.Path = uri;
-				if (ext == L".spv") desc.spirvPath = target.wstring();
-				else if (ext == L".wgsl") desc.wgslPath = target.wstring();
-				else desc.dxilPath = target.wstring();
+				if (ext == L".spv")
+				{
+					desc.spirvPath = target.wstring();
+					if (!companionTarget.empty()) desc.dxilPath = companionTarget.wstring();
+				}
+				else if (ext == L".wgsl")
+				{
+					desc.wgslPath = target.wstring();
+				}
+				else
+				{
+					desc.dxilPath = target.wstring();
+					if (!companionTarget.empty()) desc.spirvPath = companionTarget.wstring();
+				}
 				desc.shaderType = shader->GetShaderType();
 				desc.entryPoint = "main";
 				result = rm.LoadResource<Engine::Shader>(&desc);
@@ -403,9 +442,10 @@ namespace Editor
 				file.write(candidatePs.data(), static_cast<std::streamsize>(candidatePs.size()));
 			}
 
+			const auto syntaxRhi = Engine::Renderer::IsCreated() ? Engine::Renderer::Get().GetRHIType() : Engine::ERHIType::DirectX12;
 			if (!engineVertex)
 			{
-				auto vsResult = ShaderCompiler::Compile(vsPath, EShaderType::Vertex, Engine::ERHIType::DirectX12, "main");
+				auto vsResult = ShaderCompiler::Compile(vsPath, EShaderType::Vertex, syntaxRhi, "main");
 				if (!vsResult.Success || vsResult.Bytecode.empty())
 				{
 					build.MaterialCurrent = false;
@@ -415,7 +455,7 @@ namespace Editor
 				}
 			}
 
-			auto psResult = ShaderCompiler::Compile(psPath, EShaderType::Fragment, Engine::ERHIType::DirectX12, "main");
+			auto psResult = ShaderCompiler::Compile(psPath, EShaderType::Fragment, syntaxRhi, "main");
 			build.Details = LocalizeShaderCompilerOutput(psResult.ErrorMessage);
 
 			if (!psResult.Success || psResult.Bytecode.empty())
@@ -539,6 +579,19 @@ namespace Editor
 				return false;
 			}
 
+			// 3-1. 크로스 백엔드(DX12 <-> Vulkan) 동반 바이너리 컴파일 (실패해도 현재 백엔드 적용은 유지)
+			ShaderCompileResult companionVsResult;
+			ShaderCompileResult companionPsResult;
+			const bool hasCompanion = (rhiType == Engine::ERHIType::DirectX12 || rhiType == Engine::ERHIType::Vulkan);
+			if (hasCompanion)
+			{
+				const auto companionRhi = (rhiType == Engine::ERHIType::DirectX12)
+					? Engine::ERHIType::Vulkan : Engine::ERHIType::DirectX12;
+				if (!engineVertex)
+					companionVsResult = ShaderCompiler::Compile(vsPath, EShaderType::Vertex, companionRhi, "main");
+				companionPsResult = ShaderCompiler::Compile(psPath, EShaderType::Fragment, companionRhi, "main");
+			}
+
 			// 새 셰이더 쌍을 준비한 뒤에만 현재 바인딩을 교체한다.
 			auto& rm = Engine::ResourceManager::Get();
 			const auto asset = Engine::PlatformPath::ToVirtualUri(m_TargetResourcePath);
@@ -546,23 +599,36 @@ namespace Editor
 				L"/" + std::to_wstring(static_cast<unsigned>(primaryPass)) +
 				L"/" + std::to_wstring(static_cast<unsigned>(rhiType)) + L"/" + hlslDir.parent_path().filename().wstring();
 
-			const auto create = [&](const auto& result, EShaderType stage, const wchar_t* suffix)
+			const auto create = [&](const auto& result, const auto& companionResult, EShaderType stage, const wchar_t* suffix)
 				-> Engine::ResourceHandle<Engine::Shader>
 			{
 				ShaderDesc desc{};
 				desc.Key = key + suffix;
 				desc.Path = result.OutputPath.wstring();
-				if (rhiType == Engine::ERHIType::DirectX12) desc.dxilPath = desc.Path;
-				else if (rhiType == Engine::ERHIType::WebGPU) desc.wgslPath = desc.Path;
-				else desc.spirvPath = desc.Path;
+				if (rhiType == Engine::ERHIType::DirectX12)
+				{
+					desc.dxilPath = desc.Path;
+					if (companionResult.Success && !companionResult.OutputPath.empty())
+						desc.spirvPath = companionResult.OutputPath.wstring();
+				}
+				else if (rhiType == Engine::ERHIType::WebGPU)
+				{
+					desc.wgslPath = desc.Path;
+				}
+				else
+				{
+					desc.spirvPath = desc.Path;
+					if (companionResult.Success && !companionResult.OutputPath.empty())
+						desc.dxilPath = companionResult.OutputPath.wstring();
+				}
 				desc.shaderType = stage;
 				desc.entryPoint = "main";
 				auto* shader = Engine::Shader::Create(&desc);
 				return shader ? rm.AddResource<Engine::Shader>(desc.Key, shader) : Engine::ResourceHandle<Engine::Shader>{};
 			};
 			auto vs = postProcessDomain ? Engine::ResourceManager::Get().GetResourceHandle<Engine::Shader>(L"FullscreenQuadVS")
-				: decalDomain ? GetDecalVertexShader() : terrainDomain ? GetTerrainVertexShader() : create(vsResult, EShaderType::Vertex, L"/VS");
-			auto ps = vs.IsValid() ? create(psResult, EShaderType::Fragment, L"/PS") : Engine::ResourceHandle<Engine::Shader>{};
+				: decalDomain ? GetDecalVertexShader() : terrainDomain ? GetTerrainVertexShader() : create(vsResult, companionVsResult, EShaderType::Vertex, L"/VS");
+			auto ps = vs.IsValid() ? create(psResult, companionPsResult, EShaderType::Fragment, L"/PS") : Engine::ResourceHandle<Engine::Shader>{};
 			if (!vs.IsValid() || !ps.IsValid())
 			{
 				// 엔진 지형·데칼 정점 셰이더는 공유 리소스라 지우지 않는다.

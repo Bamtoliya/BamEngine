@@ -1,7 +1,7 @@
 # 멀티 플랫폼 패키징 · RHI 확장 · Web · Slang 통합 계획
 
-- 작성일: 2026-11-29 (최종 갱신: 2026-12-18)
-- 상태: **3절 1a~2단계(`BuildTarget` 표, `ClientBuildJob`/`ClientPackage`/`ProjectDescriptor` 치환, `BuildProfileWorkspace` 플랫폼·Shipping 영속화 및 패널 콤보박스), 5절 `Web (Preview)` 내보내기 패널 배관, 4절 순서 2~5 및 4d 전체(`RHICapabilities`, 헤드리스 `RHIConformanceCheck` 체크 1~11, `VulkanRHI` 4a~4d Bindless `space4`/`space5` + `VK_KHR_ray_query`/BLAS·TLAS, `RTCS` SPIR-V 컴파일, 백엔드 선택 경로 정리 및 `--rhi` 실행 옵션) 구현 및 빌드·CTest 검증 완료.** 나머지(실제 `Editor`/`Client` `--rhi vulkan` 프레임 렌더 검증·Linux 패키징·Wasm Client·Slang PoC)는 후속/미구현이다.
+- 작성일: 2026-11-29 (최종 갱신: 2026-12-19)
+- 상태: **3절 1a~2단계(`BuildTarget` 표, `ClientBuildJob`/`ClientPackage`/`ProjectDescriptor` 치환, `BuildProfileWorkspace` 플랫폼·Shipping 영속화 및 패널 콤보박스), 5절 `Web (Preview)` 내보내기 패널 배관, 4절 순서 2~5·4d 및 Vulkan 1.3 에디터 실험 도입(`StartupProjectHub` 시작 설정 탭, `ImGuiManager` Vulkan 1.3 백엔드, DX12/Vulkan 시각 동등성, Material Graph DXIL+SPIR-V 동시 발행, Dynamic UBO, `[VulkanValidation] ERROR` 0건) 완료.** 나머지(Vulkan 정식 승격/성능 최적화 — Release/`BAM_VK_VALIDATION=0` 계측·`VkPipelineCache` 영속화, Linux 패키징, Wasm Client, Slang PoC)는 후속/미구현이다.
 - 근거: 4개 조사(Slang, Web 빌드, 멀티 플랫폼 패키징, RHI 확장)와 2026-11-29 사용자 결정.
 - 관련 문서: [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md), [ShaderToolchainEvaluation.md](ShaderToolchainEvaluation.md), [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md), [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md), [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md), [DevelopmentPriorities.md](DevelopmentPriorities.md)
 
