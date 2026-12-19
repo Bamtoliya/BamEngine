@@ -21,6 +21,9 @@ void ApplySurfaceWetness(inout float3 albedo, inout float roughness, float metal
 
 float SampleGroundWetness(float3 worldPos, float3 normal)
 {
+#ifdef _WEBGPU_
+	return 0.0f;
+#else
 	float4 region = commonData.GroundWetnessCenterAndWidth;
 	const uint texIdx = commonData.GroundWetnessTextureIndex;
 	if (region.w <= 0.0f || texIdx == 0xFFFFFFFFu || normal.y < 0.9f || abs(worldPos.y - region.y) > 0.04f)
@@ -32,6 +35,7 @@ float SampleGroundWetness(float3 worldPos, float3 normal)
 		g_BindlessLinearSampler, uv, 0.0f).r;
 	float2 edge = min(uv, 1.0f - uv) * 64.0f;
 	return water * saturate(min(edge.x, edge.y));
+#endif
 }
 
 void ApplySurfaceWetness(inout float3 albedo, inout float roughness, float metallic, float3 worldPos, float3 worldNormal)

@@ -12,6 +12,9 @@
 //   gradZ : 높이 변화율 dH/dZ
 float4 SampleWorldStamp(float3 worldPos)
 {
+#ifdef _WEBGPU_
+	return float4(0.0f, 0.0f, 0.0f, 0.0f);
+#else
 	const float4 bounds = commonData.WorldStampBounds;
 	const uint texIdx = commonData.WorldStampTextureIndex;
 	[branch] if (bounds.z <= 0.0f || texIdx == 0xFFFFFFFFu)
@@ -43,6 +46,7 @@ float4 SampleWorldStamp(float3 worldPos)
 	const float gradZ = (hPz - hNz) * invTwoTexels;
 
 	return float4(center.x, center.y, gradX, gradZ);
+#endif
 }
 
 float3 SampleWorldStampNormal(float3 worldPos)

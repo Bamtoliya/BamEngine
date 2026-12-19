@@ -9,13 +9,20 @@
 
 float EvaluateWeatherOcclusionTexel(uint texIdx, int2 coord, float topY, float worldY)
 {
+#ifdef _WEBGPU_
+	return 1.0f;
+#else
 	const float d = g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].Load(int3(coord, 0)).r;
 	const float occluderY = topY - (0.1f + d * 239.9f);
 	return (d >= 0.9995f || worldY >= occluderY - 0.25f) ? 1.0f : 0.0f;
+#endif
 }
 
 float SampleWeatherOcclusion(float3 worldPos)
 {
+#ifdef _WEBGPU_
+	return 1.0f;
+#else
 	const float4 bounds = commonData.WeatherOcclusionBounds;
 	const uint texIdx = commonData.WeatherOcclusionTextureIndex;
 	[branch] if (bounds.w <= 0.0f || texIdx == 0xFFFFFFFFu)
@@ -45,6 +52,7 @@ float SampleWeatherOcclusion(float3 worldPos)
 	// 64m 영역 외곽 8%(약 5m) 구간에서 노출(1.0)로 부드럽게 페이드해 하드 컷오프를 방지한다.
 	const float edgeFade = smoothstep(0.0f, 0.08f, edgeDist);
 	return lerp(1.0f, exposed, edgeFade);
+#endif
 }
 
 #endif

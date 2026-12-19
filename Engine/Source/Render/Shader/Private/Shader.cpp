@@ -78,22 +78,24 @@ namespace
 			lower.find(L"\\material\\") != std::wstring::npos;
 	}
 
-	std::wstring ResolveBuiltInSpirvFallback(EShaderType shaderType, std::wstring_view pathOrKey)
+	std::wstring ResolveBuiltInShaderFallback(EShaderType shaderType, std::wstring_view pathOrKey, bool useWgsl)
 	{
 		const std::wstring lower = ToLowerWide(pathOrKey);
+		const std::wstring dir = useWgsl ? L"Engine://Shader/bin/wgsl/" : L"Engine://Shader/bin/spirv/";
+		const std::wstring ext = useWgsl ? L".wgsl" : L".spv";
 		if (shaderType == EShaderType::Vertex)
 		{
 			if (lower.find(L"_p6_") != std::wstring::npos)
-				return L"Engine://Shader/bin/spirv/fullscreenQuadVS.spv";
-			return L"Engine://Shader/bin/spirv/gbufferVS.spv";
+				return dir + L"fullscreenQuadVS" + ext;
+			return dir + L"gbufferVS" + ext;
 		}
 		if (shaderType == EShaderType::Fragment)
 		{
 			if (lower.find(L"_p5_") != std::wstring::npos)
-				return L"Engine://Shader/bin/spirv/forwardTransparentPS.spv";
+				return dir + L"forwardTransparentPS" + ext;
 			if (lower.find(L"_p6_") != std::wstring::npos)
-				return L"Engine://Shader/bin/spirv/postprocessPS.spv";
-			return L"Engine://Shader/bin/spirv/gbufferPS.spv";
+				return dir + L"postprocessPS" + ext;
+			return dir + L"gbufferPS" + ext;
 		}
 		return {};
 	}
@@ -381,17 +383,18 @@ RHIShaderDesc Shader::BuildRHIShaderDesc() const
 	const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : DefaultHostRHIType();
 	desc.filePath = SelectShaderBinaryPath(rhiType, m_DxilPath, m_SpirvPath, m_WgslPath);
 
-	// DX12 전용으로 저장된 Shader Graph 머티리얼(.cso만 존재하고 .spv 미생성)을 Vulkan에서 열 때
-	// 에셋 로드 전체 실패 및 Debug 중단 없이 기본 엔진 SPIR-V 셰이더로 안전 폴백한다.
-	if ((rhiType == ERHIType::Vulkan || rhiType == ERHIType::SDLGPU) &&
+	// DX12 전용으로 저장된 Shader Graph 머티리얼(.cso만 존재하고 .spv/.wgsl 미생성)을 Vulkan/WebGPU에서 열 때
+	// 에셋 로드 전체 실패 및 Debug 중단 없이 기본 엔진 SPIR-V/WGSL 셰이더로 안전 폴백한다.
+	if ((rhiType == ERHIType::Vulkan || rhiType == ERHIType::SDLGPU || rhiType == ERHIType::WebGPU) &&
 		!desc.filePath.empty() &&
 		!PakMountManager::Get().ExistsOrOnDisk(desc.filePath) &&
 		(IsMaterialGraphShaderPath(desc.filePath) || IsMaterialGraphShaderPath(m_DxilPath)))
 	{
-		const std::wstring fallbackPath = ResolveBuiltInSpirvFallback(m_ShaderType, desc.filePath);
+		const std::wstring fallbackPath = ResolveBuiltInShaderFallback(m_ShaderType, desc.filePath, rhiType == ERHIType::WebGPU);
 		if (!fallbackPath.empty() && PakMountManager::Get().ExistsOrOnDisk(fallbackPath))
 		{
-			ENGINE_LOG_WARN("Shader: SPIR-V binary missing for material graph shader '{}'; falling back to built-in '{}'.",
+			ENGINE_LOG_WARN("Shader: {} binary missing for material graph shader '{}'; falling back to built-in '{}'.",
+				rhiType == ERHIType::WebGPU ? "WGSL" : "SPIR-V",
 				Engine::Unicode::WideToUtf8(desc.filePath), Engine::Unicode::WideToUtf8(fallbackPath));
 			desc.filePath = fallbackPath;
 		}

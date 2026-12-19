@@ -52,6 +52,10 @@ void main(uint3 id : SV_DispatchThreadID)
 		return;
 
 	const int2 pixel = int2(id.xy);
+#ifdef _WEBGPU_
+	gSsrOutput[pixel] = float4(0.0f, 0.0f, 0.0f, 0.0f);
+	return;
+#else
 	const uint flags = gSsr.TextureIndices.w;
 
 	// 1. DXR RT 반사가 있으면 1순위로 먼저 읽는다.
@@ -248,4 +252,5 @@ void main(uint3 id : SV_DispatchThreadID)
 	const float remain = saturate(1.0f - rtRefl.a);
 	const float ssrWeight = remain * ssrAlpha;
 	gSsrOutput[pixel] = float4(rtRefl.rgb + ssrColor * ssrWeight, saturate(rtRefl.a + ssrWeight));
+#endif
 }

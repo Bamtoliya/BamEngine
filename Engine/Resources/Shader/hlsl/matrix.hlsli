@@ -45,16 +45,16 @@ float4x4 Inverse4x4(float4x4 matrix)
         matrix[column] /= pivot;
         inverseMatrix[column] /= pivot;
 
-        for (uint row = 0u; row < 4u; ++row)
+        for (uint rowIdx = 0u; rowIdx < 4u; ++rowIdx)
         {
-            if (row == column)
+            if (rowIdx == column)
             {
                 continue;
             }
 
-            float factor = matrix[row][column];
-            matrix[row] -= factor * matrix[column];
-            inverseMatrix[row] -= factor * inverseMatrix[column];
+            float factor = matrix[rowIdx][column];
+            matrix[rowIdx] -= factor * matrix[column];
+            inverseMatrix[rowIdx] -= factor * inverseMatrix[column];
         }
     }
 

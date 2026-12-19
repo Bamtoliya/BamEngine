@@ -126,7 +126,27 @@ SDL GPU는 이 계획에서 새로 투자하지 않는다. Metal은 SDL GPU를 �
 | W3 | Engine을 Emscripten 정적 라이브러리로 컴파일. 호스트 `ReflectionGenerator`를 먼저 빌드해 인자로 전달 | **검증 완료 (2026-12-19)** — `wasm-emscripten-release` `libEngine.a`(57.1 MB) 빌드 통과 |
 | W4 | WebGPU RHI 최소: 디바이스, canvas surface, 버퍼·텍스처·샘플러, WGSL 셰이더, 파이프라인, draw. 컴퓨트·레이트레이싱·Deferred 제외 | **검증 완료 (2026-12-19)** — `WebGPURHI` 구현 및 `Tools/WebGPUCube` 브라우저 3D 큐브 렌더 확인 |
 | W5 | Wasm Client 호스트(`Client/Source/Web/WebMain.cpp`), 에셋 전달(`--preload-file`), 입력 | **검증 완료 (2026-12-19)** — `Client.html`에서 `BuildSmokeTest.bamscene.json` 로드·렌더 및 WASD/마우스 조작 확인 (M1 달성) |
-| W6 이후 | `.bampak`과 fetch 스트리밍, 프로젝트 모듈 정적 링크, 모델·애니메이션, 오디오, Deferred, pthread 재검토 | **W6-1 검증 완료 / W6-2 코드 구현 완료 (2026-12-19)** — `.bampak` 의존성 패키징·HTTP `fetch` 스트리밍·텍스처 포워드 렌더(`NatureValley.bamscene.json`) 확인. 레거시 `Assets/` URI·`SkinnedMeshRendererComponent`·`TerrainComponent` 확장 구현(빌드·브라우저 검증 대기) |
+| W6 (경량 렌더러 검증) | `.bampak`과 fetch 스트리밍, Deferred/Shadow/Terrain/Foliage/Water/Sky 프로토타입 검증 | **W6-1~W6-7 브라우저 검증 완료 / W6-8 작성 완료 (2026-12-19)** — `.bamterrain` 로드, BC1~BC7 텍스처 전체 밉 체인 업로드(`WebGPUTexture.cpp`), MRT Deferred PBR, 2048 Shadow + 3x3 PCF, `TerrainUtility::GenerateFoliageInstances`/`CreateFoliageCardMesh` GPU 인스턴싱(`InstBatches=20, Instances=81557`), 14-step 3D 볼류메트릭 구름, `WaterBodyComponent`, `ParticleFluidVolumeComponent` 폭포 코어, `LocalFogVolume`/`FluidSmokeVolume` (`Client.html?v=12`, WebGPU 에러 0건 확인). 이후 수동 WGSL 복제 방식의 한계 확인으로 W7 공용 파이프라인 통합 트랙으로 전환 |
+| W7-1 (셰이더 파이프라인) | HLSL `_WEBGPU_` 가드 + Slang → WGSL 자동 변환(`BuildWGSLShaders.py`, `b+0/t+16/s+48/u+64`) + `.bampak` WGSL 패키징 | **코드·정적 게이트 완료 (2026-12-19)** — `python Tools/BuildWGSLShaders.py --check-only` 비-RT HLSL **135/135 통과 (`FAIL=0`)**, 중복 바인딩·`@group(4+)`·`array<texture_*>` 0건. 실제 `.wgsl` 생성(`python Tools/BuildWGSLShaders.py`) 및 `Editor` 재빌드 대기 |
+| W7-2 (`WebGPURHI` 풀 스펙) | `WebGPUShader` WGSL 바인딩 파서, `WebGPUTexture` 3D/Cube/Array/Depth/Storage 뷰, `WebGPUPipeline` Compute + 동적 `@group(0..3)` 레이아웃, `WebGPURHI` `Dispatch`/UAV/StorageBuffer/InstanceRing/DynamicVB/DepthSlice/BeginRenderPass/CopyTexture/Indirect | **코드 완료 / Emscripten 빌드 대기 (2026-12-19)** — 레거시 `@group(0)` 하위 호환 유지 |
+| W7-3 (`ClientRenderPipeline` 웹 공용화) | `Client/CMakeLists.txt`에 `ClientRenderPipeline.cpp` 포함, `WebMain.cpp` 수동 렌더 루프 제거 후 PC 공용 `ClientRenderPipeline` + `TerrainSystem` + `PostProcessPipeline` 직접 구동 | **미착수 (후속 작업)** — Depth SRV(`texture_depth_2d` vs `texture_2d<f32>`), 6-MRT `maxColorAttachmentBytesPerSample`, `maxSampledTexturesPerShaderStage`(16→32 한도) 실브라우저 검증 필요 |
+| W7-4 (Water·Underwater·PBF·FluidSmoke 1:1 패리티) | `waterSurfacePS`, `waterFoamHistoryCS`, `waterWakeCS`, `postProcessAtmospherePS`(수중 스넬 창·바닥 굴절·코스틱), `ParticleFluid`(PBF 입자/스플래쉬/화이트워터), `FluidSmoke`(3D 유체 연기) 활성화 | **미착수 (후속 작업)** — `RG16Float`/`R16Float` Compute Storage 텍스처의 WGSL `rgba16float` 승격 정합화(`textureStore` 타입 일치) 및 브라우저 실환경 대조 필요 |
+
+### 후속 작업 체크리스트 (W7-3 ~ W7-4 재개 시)
+
+1. **즉시 실행할 선행 검증 (W7-1/W7-2 마감 확인)**:
+   - `python Tools/BuildWGSLShaders.py` 실행해 `Engine/Resources/Shader/bin/wgsl/*.wgsl` 135개 생성.
+   - PC `Editor` 타깃 빌드(`ClientBuildJob.cpp`, `Shader.cpp` 반영) 후 `Editor.exe`에서 **Web (WebGPU Wasm) 빌드 및 내보내기** 실행 → 풀 스펙 `WebGPURHI` Emscripten 컴파일 및 `Engine.bampak` 내 135개 `.wgsl` 패키징 확인.
+2. **W7-3 (`ClientRenderPipeline` 웹 공용 구동)에서 해결해야 할 핵심 항목**:
+   - `Client/CMakeLists.txt` Emscripten 분기에 `ClientRenderPipeline.cpp` 연결 및 `WebMain.cpp`를 PC와 동일한 `Renderer` + `RenderPassManager` + `ClientRenderPipeline` 초기화/프레임 제출 경로로 전환.
+   - 브라우저 Dawn/WebGPU 실검증 시 예상되는 WGSL 엄격성 보정:
+     - **Uniformity analysis**: `gbufferPS` 등의 조건부 `discard` 이후 `textureSample` 호출이 Dawn에서 uniformity 오류를 내면 `SampleGrad(..., ddx, ddy)`로 통일.
+     - **Depth 텍스처 샘플링**: `D32_FLOAT` 텍스처(`gDepth`, `gShadowDepth`, `gSceneDepth`, `gTranslucentDepth`)를 `textureSampleLevel` + filtering sampler로 읽는 HLSL 경로는 WebGPU에서 `UnfilterableFloat` + `NonFilteringSampler` 또는 `textureLoad` / `texture_depth_2d`로 정합화.
+     - **Storage Texture 포맷**: `FluidSimulationManager` / `ParticleFluidSimulationManager`의 `R16G16_FLOAT`/`R16_FLOAT` `RWTexture`는 `WebGPUTexture`에서 `RGBA16Float`으로 승격되므로, 대응 WGSL의 `texture_storage_*<rg16float|r16float, write>` 선언과 `textureStore` 4채널 인자를 `BuildWGSLShaders.py` 또는 `_WEBGPU_` HLSL 분기로 일치시킴.
+     - **Shader Graph 커스텀 머티리얼**: 프로젝트 내 Shader Graph 머티리얼(`.cso` 전용)도 WGSL 동반 발행하거나 `Shader.cpp` 내장 `.wgsl` 폴백 동작 확인.
+3. **W7-4 (Water·Underwater·PBF Waterfall·FluidSmoke·UI 최종 대조)**:
+   - `NatureValley.bamscene.json`의 `Shot_NV-Overview` 및 수중/폭포/연기 시점에서 PC Client와 1:1 캡처 비교(물속 바닥 텍스처·굴절·스넬 창·코스틱·착수 풀 거품·폭포 스플래쉬·3D 연기·3D 구름·동적 Sky IBL·CSM 그림자).
+   - 브라우저별 `WGPULimits`(특히 `maxColorAttachmentBytesPerSample`, `maxSampledTexturesPerShaderStage`) 미달 시 안전한 퀄리티 다운그레이드 경로 추가.
 
 ### 위험과 결정
 
@@ -157,7 +177,7 @@ SDL GPU는 이 계획에서 새로 투자하지 않는다. Metal은 SDL GPU를 �
 | S1 | 저장소 밖 임시 폴더에서 CLI PoC. 대상: `fullscreenQuadVS`, `postprocess_tonemappingPS`, `lightingPS`(또는 `tiledLightCullingCS`)를 DXIL, SPIR-V, WGSL로. **WGSL 직접 출력 품질을 가장 먼저 본다.** 별도로 RTCS(RayQuery)도 시험 | **검증 완료 (2026-12-19)** — DXIL/SPIR-V 8/8 통과, 포워드 4종 WGSL 통과 (`Tools/Scripts/run_slang_poc.ps1`) |
 | S2 | 바인딩 게이트: `space/register`를 그대로 유지하고 새 SPIR-V를 `ReflectSPIRV`로 덤프해 기존과 (set, binding, type, 크기)를 diff | **검증 완료 (2026-12-19)** — `-D __spirv__=1` 전달 시 8/8 완전 일치 |
 | S3 | cbuffer 게이트: `MaterialConstants`와 `LightingPassData`(624B)의 오프셋·총 크기를 HLSL과 비교 | **검증 완료 (2026-12-19)** — 4/4 오프셋·총 크기 완전 일치 |
-| S4 이후 | 엔진 통합(1개 셰이더), 빌드 통합, 이주 순서, 셰이더 그래프, 패키징 | S0~S3 통과와 필요성이 확정된 뒤에만 진행 |
+| S4 이후 | 엔진 통합(1개 셰이더), 빌드 통합, 이주 순서, 셰이더 그래프, 패키징 | **WGSL 오프라인 경로 통합 완료 (2026-12-19)** — `Tools/BuildWGSLShaders.py` 및 `Engine/CMake/ShaderBuild.cmake`에 Slang(`-D _WEBGPU_=1 -target wgsl`) + 바인딩 시프트 정규화 연동(135/135 정적 게이트 통과). DXIL/SPIR-V 컴파일러 교체는 기존 정책대로 보류 |
 
 S4 이후의 상세(요지): `ShaderCompiler.cpp`에 `.slang` 분기와 `slangc` 탐색 추가, 캐시 키에 컴파일러 이름·버전·RHI·define·의존 파일 포함, 같은 이름의 `.hlsl`과 `.slang` 공존 금지, 후처리 PS부터 한 셰이더당 커밋 1개로 이주, 셰이더 그래프 emitter는 HLSL 출력 유지, Client는 사전 컴파일 산출물만 사용. `slangc` 설치는 DXC와 동일하게 개발자 설치와 캐시 변수(`SLANGC_COMPILER`)를 추천한다.
 

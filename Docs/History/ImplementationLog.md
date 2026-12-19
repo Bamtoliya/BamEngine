@@ -2,6 +2,26 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-19] WebGPU 클라이언트 시각 패리티 검증(W6-5~W6-8) 및 공용 파이프라인 통합 기반(W7-1 셰이더 파이프라인 · W7-2 풀 스펙 `WebGPURHI`)
+
+- **W6-5~W6-8 경량 웹 렌더러 보강 및 근본 전환 결정 (`WebGPUTexture.cpp`, `Client/Source/Web/WebMain.cpp`)**:
+  - `WebGPUTexture::UploadData`가 mip 0만 업로드해 원경 지형·나뭇잎이 검게 보이던 결함을 전체 밉 체인(`0..mipLevels-1`, BCn/비압축 공통) 업로드로 수정했다.
+  - `WebMain.cpp`에 4-레이어 지형 스플래팅, `2048x2048` 3x3 PCF 그림자, `TerrainUtility::GenerateFoliageInstances`/`CreateFoliageCardMesh` 기반 GPU 인스턴싱(`DrawIndexedInstanced`), `SkyAtmosphereComponent::GetSunDirection()` + 14-step 3D 볼류메트릭 구름, `LocalFogVolume`/`FluidSmokeVolume`, `ParticleFluidVolume` 폭포 코어, `PostProcessComponent` 높이 안개·비등방성 샘플러·원경 알파 밉 보정을 적용했다.
+  - `Client.html?v=12` 브라우저 확인 결과 WebGPU 에러 0건, 엔진 `[ERROR]` 0건, `InstBatches=20 / Instances=81557 / Waterfalls=1`로 `Shot_NV-Overview` 배치 일치를 달성했으나, 수중 시점·바닥 굴절/코스틱·폭포 PBF 스플래쉬·거품 이력·3D 유체 연기·동적 Sky IBL 등 PC 엔진 공용 Compute/MRT 패스와의 근본적 동등성을 위해 **수동 WGSL 복제를 중단하고 PC 공용 `ClientRenderPipeline` 직접 구동(W7)으로 전환**하기로 결정했다.
+- **W7-1 공용 HLSL → WGSL 셰이더 파이프라인 (`Tools/BuildWGSLShaders.py`, `Engine/CMake/ShaderBuild.cmake`, `Engine/Resources/Shader/hlsl/*.hlsli`, `screenSpaceReflectionCS.hlsl`, `Shader.cpp`, `ClientBuildJob.cpp`)**:
+  - `bindlessSpace4.hlsli`, `weatherOcclusion.hlsli`, `surfaceWetness.hlsli`, `worldStamp.hlsli`, `screenSpaceReflectionCS.hlsl`에 `_WEBGPU_` 가드를 추가하고, `terrainLayers.hlsli`에 `_WEBGPU_` 개별 8-레이어 텍스처 레지스터 분기(`BAM_TERRAIN_LAYER_TEX`)를 추가해 WebGPU 1.0 비호환 `array<texture_*>` 및 `space4` 바인드리스 선언을 제거했다(`matrix.hlsli` `row` 스코프 충돌도 해소).
+  - `Tools/BuildWGSLShaders.py`를 신설해 `Tools/Slang/bin/slangc.exe` (`-D _WEBGPU_=1 -target wgsl -ignore-capabilities`) 출력에 `VulkanRHI`와 동일한 `space0..space3` 바인딩 시프트(`b+0`, `t+16`, `s+48`, `u+64`)와 정적 호환성 게이트를 적용하고, `ShaderBuild.cmake`에 연동했다.
+  - `Shader.cpp`에 `ERHIType::WebGPU` Shader Graph 누락 `.wgsl` 폴백을 추가하고, `ClientBuildJob.cpp`의 `BuildWebWasmPakArchives`가 `Engine/Resources/Shader/bin/wgsl/*.wgsl`, `Config/Startup/*.json`, 핵심 내장 머티리얼을 `Engine.bampak`에 자동 포함하도록 갱신했다.
+- **W7-2 `WebGPURHI` 풀 스펙 확장 (`Engine/Source/Render/RHI/Platform/WebGPU/Public|Private/WebGPU{Shader,Texture,Pipeline,RHI}.h/.cpp`)**:
+  - `WebGPUShader`: WGSL 전역 `@group/@binding` 선언 파서(`WebGPUBindingInfo`, `EWebGPUBindingKind`, `UnfilterableFloat` 자동 판별, Storage 텍스처 포맷/접근 파싱) 추가.
+  - `WebGPUTexture`: `Texture3D`/`TextureCube`/`Texture2DArray`, `GetDepthOnlyView()`, `GetSliceView()`, `GetMipStorageView()`, `CopySrc` 기본 활성화, 전체 16/32비트 포맷 및 `ComputeReadWrite` `RG16Float/R16Float → RGBA16Float` 안전 승격 구현.
+  - `WebGPUPipeline`: `EPipelineType::Compute` 파이프라인, Depth-Only Graphics 파이프라인(Shadow), 셰이더 바인딩 기반 동적 `@group(0..3)` `BindGroupLayout`/`PipelineLayout` 생성 구현(레거시 단일 `@group(0)` 하위 호환 유지).
+  - `WebGPURHI`: 어댑터 확장 `WGPULimits` + `Float32Filterable` 요청, 차원/타입별 Fallback 리소스 완비, `space0..space3` 동적 BindGroup 조립, `Dispatch`, `BindComputeStorageBuffer/Texture`, `BindStorageBuffer`, `BindInstanceBuffer`(16MB 링), `BindDynamicVertexBuffer`(4MB 링), `BindDepthSlice`/`ClearDepthSlice`, `BeginRenderPass`/`EndRenderPass`, `CopyTexture`/`BlitTexture`, `DrawIndexedInstancedIndirect`, UAV/배리어 및 `RHICapabilities`(Compute/Indirect/Instancing/StorageTextures/AdvancedDeferredPasses) 활성화.
+- **검증 상태**:
+  - **검증 완료**: `Client.html?v=12` 브라우저 실기동(W6-7, 0 WebGPU 에러 / 0 `[ERROR]`), `python Tools/BuildWGSLShaders.py --check-only` 엔진 비-RT HLSL **135/135 통과 (`SKIP=13, FAIL=0`)**.
+  - **미검증 (다음 세션 선행 실행 항목)**: `python Tools/BuildWGSLShaders.py` 실제 `.wgsl` 산출물 생성, PC `Editor` 빌드(`ClientBuildJob.cpp`/`Shader.cpp`), Emscripten `libEngine.a`(W7-2 풀 스펙 `WebGPURHI`) + `Client.html` 빌드 및 브라우저 확인.
+  - **후속 작업 (W7-3 ~ W7-4, 상세 체크리스트는 `Docs/Build/MultiPlatformAndRHIExpansionPlan.md` 5절 참조)**: (1) `ClientRenderPipeline`의 Web 공용 구동(`Client/CMakeLists.txt` + `WebMain.cpp` 전환, WGSL uniformity·Depth SRV 샘플링·`RG16Float` Storage 텍스처 WGSL 정합화), (2) Water/Underwater/PBF Waterfall/FluidSmoke Compute 패스 활성화 및 PC `Shot_NV-Overview`·수중·폭포 1:1 대조.
+
 ### [2026-12-19] Slang PoC (S0~S3) · Emscripten/WebGPU RHI(W0, W3~W5) · 에디터 Web(Wasm) 내보내기 UX(W2)
 
 - **Slang PoC (`Tools/Scripts/run_slang_poc.ps1`, S0~S3)**:

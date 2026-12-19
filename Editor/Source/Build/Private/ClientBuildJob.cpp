@@ -133,6 +133,56 @@ namespace
         visited.insert(ToLowerAsciiStr(startupSceneUri));
         pending.push(startupSceneUri);
 
+        auto enqueueEngineFile = [&](const std::filesystem::path& filePath)
+        {
+            std::error_code relEc;
+            const auto rel = std::filesystem::relative(filePath, engineResRoot, relEc);
+            if (relEc || rel.empty()) return;
+            const std::string uri = "Engine://" + Engine::Unicode::WideToUtf8(rel.generic_wstring());
+            const std::string lower = ToLowerAsciiStr(uri);
+            if (visited.insert(lower).second)
+            {
+                pending.push(uri);
+            }
+        };
+
+        // WebGPU 공용 파이프라인용 WGSL 셰이더, Startup Config 및 필수 내장 머티리얼을 Engine.bampak에 포함
+        const auto wgslDir = engineResRoot / "Shader" / "bin" / "wgsl";
+        if (std::filesystem::is_directory(wgslDir, ec))
+        {
+            for (const auto& entry : std::filesystem::recursive_directory_iterator(wgslDir, ec))
+            {
+                if (entry.is_regular_file(ec) && ToLowerAsciiStr(entry.path().extension().string()) == ".wgsl")
+                {
+                    enqueueEngineFile(entry.path());
+                }
+            }
+        }
+        const auto startupCfgDir = engineResRoot / "Config" / "Startup";
+        if (std::filesystem::is_directory(startupCfgDir, ec))
+        {
+            for (const auto& entry : std::filesystem::directory_iterator(startupCfgDir, ec))
+            {
+                if (entry.is_regular_file(ec))
+                {
+                    enqueueEngineFile(entry.path());
+                }
+            }
+        }
+        for (const char* coreMat : {
+            "Material/DefaultMaterial.bammat.json",
+            "Material/UIMaterial.bammat.json",
+            "Material/SkyMaterial.bammat.json",
+            "Material/TerrainMaterial.bammat.json",
+            "Material/WaterSurfaceMaterial.bammat.json" })
+        {
+            const auto matPath = engineResRoot / coreMat;
+            if (std::filesystem::is_regular_file(matPath, ec))
+            {
+                enqueueEngineFile(matPath);
+            }
+        }
+
         while (!pending.empty())
         {
             const std::string uri = std::move(pending.front());

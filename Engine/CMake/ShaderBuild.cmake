@@ -21,8 +21,10 @@ message(STATUS "디버그 - 최종적으로 찾은 DXC_COMPILER 경로: '${DXC_C
 
 if(BAMENGINE_BUILD_WGSL_SHADERS)
     find_program(TINT_EXECUTABLE NAMES tint tint.exe)
-    if(NOT TINT_EXECUTABLE)
-        message(FATAL_ERROR "BAMENGINE_BUILD_WGSL_SHADERS requires a host Tint executable; set TINT_EXECUTABLE.")
+    find_program(SLANGC_EXECUTABLE NAMES slangc slangc.exe HINTS "${CMAKE_SOURCE_DIR}/Tools/Slang/bin")
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(NOT TINT_EXECUTABLE AND NOT (SLANGC_EXECUTABLE AND Python3_Interpreter_FOUND))
+        message(FATAL_ERROR "BAMENGINE_BUILD_WGSL_SHADERS requires either a host Tint executable or Slang (Tools/Slang/bin/slangc) + Python3.")
     endif()
 endif()
 
@@ -45,16 +47,27 @@ if(BAMENGINE_BUILD_WGSL_SHADERS)
 endif()
 
 set(_shader_build_cmake_file "${CMAKE_CURRENT_LIST_FILE}")
-function(add_wgsl_shader_output SPIRV_INPUT OUT_VARIABLE)
+set(_wgsl_builder_script "${CMAKE_SOURCE_DIR}/Tools/BuildWGSLShaders.py")
+function(add_wgsl_shader_output SPIRV_INPUT HLSL_SOURCE OUT_VARIABLE)
     get_filename_component(_shader_name "${SPIRV_INPUT}" NAME_WE)
     set(_wgsl_output "${WGSL_OUT_DIR}/${_shader_name}.wgsl")
-    add_custom_command(
-        OUTPUT "${_wgsl_output}"
-        COMMAND "${TINT_EXECUTABLE}" --format wgsl "${SPIRV_INPUT}" -o "${_wgsl_output}"
-        DEPENDS "${SPIRV_INPUT}" "${_shader_build_cmake_file}"
-        COMMENT "Translating ${_shader_name} (SPIR-V to WGSL)..."
-        VERBATIM
-    )
+    if(SLANGC_EXECUTABLE AND Python3_Interpreter_FOUND AND EXISTS "${_wgsl_builder_script}")
+        add_custom_command(
+            OUTPUT "${_wgsl_output}"
+            COMMAND "${Python3_EXECUTABLE}" "${_wgsl_builder_script}" --slangc "${SLANGC_EXECUTABLE}" --include-dir "${SHADER_SOURCE_DIR}/hlsl" --single "${HLSL_SOURCE}" "${_wgsl_output}"
+            DEPENDS "${HLSL_SOURCE}" "${_wgsl_builder_script}" "${_shader_build_cmake_file}"
+            COMMENT "Compiling ${_shader_name} (HLSL to normalized WGSL via Slang)..."
+            VERBATIM
+        )
+    else()
+        add_custom_command(
+            OUTPUT "${_wgsl_output}"
+            COMMAND "${TINT_EXECUTABLE}" --format wgsl "${SPIRV_INPUT}" -o "${_wgsl_output}"
+            DEPENDS "${SPIRV_INPUT}" "${_shader_build_cmake_file}"
+            COMMENT "Translating ${_shader_name} (SPIR-V to WGSL)..."
+            VERBATIM
+        )
+    endif()
     set(${OUT_VARIABLE} "${_wgsl_output}" PARENT_SCOPE)
 endfunction()
 
@@ -117,7 +130,7 @@ foreach(SHADER_FILE ${HLSL_SOURCES})
         )
         list(APPEND ALL_SHADER_OUTPUTS "${DXIL_OUT}" "${SPIRV_OUT}")
         if(BAMENGINE_BUILD_WGSL_SHADERS)
-            add_wgsl_shader_output("${SPIRV_OUT}" WGSL_OUT)
+            add_wgsl_shader_output("${SPIRV_OUT}" "${SHADER_FILE}" WGSL_OUT)
             list(APPEND ALL_SHADER_OUTPUTS "${WGSL_OUT}")
         endif()
 
@@ -153,7 +166,7 @@ foreach(SHADER_FILE ${HLSL_SOURCES})
                     VERBATIM
                 )
             endif()
-            add_wgsl_shader_output("${WGSL_INPUT}" WGSL_OUT)
+            add_wgsl_shader_output("${WGSL_INPUT}" "${SHADER_FILE}" WGSL_OUT)
             list(APPEND ALL_SHADER_OUTPUTS "${WGSL_OUT}")
         endif()
 
@@ -194,7 +207,7 @@ foreach(SHADER_FILE ${HLSL_SOURCES})
         )
         list(APPEND ALL_SHADER_OUTPUTS "${DXIL_OUT}" "${SPIRV_OUT}")
         if(BAMENGINE_BUILD_WGSL_SHADERS)
-            add_wgsl_shader_output("${SPIRV_OUT}" WGSL_OUT)
+            add_wgsl_shader_output("${SPIRV_OUT}" "${SHADER_FILE}" WGSL_OUT)
             list(APPEND ALL_SHADER_OUTPUTS "${WGSL_OUT}")
         endif()
 

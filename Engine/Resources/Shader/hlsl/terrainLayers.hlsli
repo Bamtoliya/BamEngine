@@ -28,6 +28,37 @@ ConstantBuffer<TerrainObjectData> terrainObject : TERRAIN_OBJECT_REGISTER;
 
 // ── 텍스처 ──
 // t0~t7, space1은 머티리얼(셰이더 그래프) 범위라 지형 데이터를 두지 않는다.
+#ifdef _WEBGPU_
+Texture2D terrainLayerNormal0 : register(t0, space3);
+Texture2D terrainLayerNormal1 : register(t1, space3);
+Texture2D terrainLayerNormal2 : register(t2, space3);
+Texture2D terrainLayerNormal3 : register(t3, space3);
+Texture2D terrainLayerNormal4 : register(t4, space3);
+Texture2D terrainLayerNormal5 : register(t5, space3);
+Texture2D terrainLayerNormal6 : register(t6, space3);
+Texture2D terrainLayerNormal7 : register(t7, space3);
+Texture2D<float> terrainHeightMap : register(t8, space3); // 0~1 높이
+Texture2D terrainSplatMap0 : register(t9, space3);        // 레이어 0~3 가중치 (RGBA)
+Texture2D terrainSplatMap1 : register(t10, space3);       // 레이어 4~7 가중치 (RGBA)
+Texture2D<float> terrainHoleMask : register(t11, space3); // 구멍 마스크 (1=Hole, 0=Solid)
+Texture2D terrainLayerOrmh0 : register(t16, space3);
+Texture2D terrainLayerOrmh1 : register(t17, space3);
+Texture2D terrainLayerOrmh2 : register(t18, space3);
+Texture2D terrainLayerOrmh3 : register(t19, space3);
+Texture2D terrainLayerOrmh4 : register(t20, space3);
+Texture2D terrainLayerOrmh5 : register(t21, space3);
+Texture2D terrainLayerOrmh6 : register(t22, space3);
+Texture2D terrainLayerOrmh7 : register(t23, space3);
+Texture2D terrainLayerAlbedo0 : register(t8, space1);
+Texture2D terrainLayerAlbedo1 : register(t9, space1);
+Texture2D terrainLayerAlbedo2 : register(t10, space1);
+Texture2D terrainLayerAlbedo3 : register(t11, space1);
+Texture2D terrainLayerAlbedo4 : register(t12, space1);
+Texture2D terrainLayerAlbedo5 : register(t13, space1);
+Texture2D terrainLayerAlbedo6 : register(t14, space1);
+Texture2D terrainLayerAlbedo7 : register(t15, space1);
+#define BAM_TERRAIN_LAYER_TEX(name, idx) name##idx
+#else
 Texture2D terrainLayerNormal[8] : register(t0, space3);   // 레이어 0~7 접선 공간 노멀 (t0~t7, space3)
 Texture2D<float> terrainHeightMap : register(t8, space3); // 0~1 높이
 Texture2D terrainSplatMap0 : register(t9, space3);        // 레이어 0~3 가중치 (RGBA)
@@ -35,6 +66,8 @@ Texture2D terrainSplatMap1 : register(t10, space3);       // 레이어 4~7 가�
 Texture2D<float> terrainHoleMask : register(t11, space3); // 구멍 마스크 (1=Hole, 0=Solid)
 Texture2D terrainLayerOrmh[8] : register(t16, space3);    // 레이어 0~7 ORMH (t16~t23, space3: R=AO, G=Roughness, B=Metallic, A=Height)
 Texture2D terrainLayerAlbedo[8] : register(t8, space1);   // 레이어 0~7 알베도 (t8~t15, space1)
+#define BAM_TERRAIN_LAYER_TEX(name, idx) name[idx]
+#endif
 
 // 샘플러는 s0, space1 하나를 쓴다. 셰이더 그래프가 같은 레지스터에 materialSampler를 이미 선언했으면
 // 포함하기 전에 TERRAIN_SAMPLER를 그 이름으로 정의한다(같은 레지스터 두 번 선언 방지).
@@ -190,14 +223,14 @@ float4 TerrainSampleAlbedoRawUV(uint layer, float2 uv, float2 dx, float2 dy)
 {
 	switch (layer)
 	{
-	case 0: return terrainLayerAlbedo[0].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	case 1: return terrainLayerAlbedo[1].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	case 2: return terrainLayerAlbedo[2].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	case 3: return terrainLayerAlbedo[3].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	case 4: return terrainLayerAlbedo[4].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	case 5: return terrainLayerAlbedo[5].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	case 6: return terrainLayerAlbedo[6].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	default: return terrainLayerAlbedo[7].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 0: return BAM_TERRAIN_LAYER_TEX(terrainLayerAlbedo, 0).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 1: return BAM_TERRAIN_LAYER_TEX(terrainLayerAlbedo, 1).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 2: return BAM_TERRAIN_LAYER_TEX(terrainLayerAlbedo, 2).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 3: return BAM_TERRAIN_LAYER_TEX(terrainLayerAlbedo, 3).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 4: return BAM_TERRAIN_LAYER_TEX(terrainLayerAlbedo, 4).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 5: return BAM_TERRAIN_LAYER_TEX(terrainLayerAlbedo, 5).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 6: return BAM_TERRAIN_LAYER_TEX(terrainLayerAlbedo, 6).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	default: return BAM_TERRAIN_LAYER_TEX(terrainLayerAlbedo, 7).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
 	}
 }
 
@@ -205,14 +238,14 @@ float4 TerrainSampleNormalRawUV(uint layer, float2 uv, float2 dx, float2 dy)
 {
 	switch (layer)
 	{
-	case 0: return terrainLayerNormal[0].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	case 1: return terrainLayerNormal[1].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	case 2: return terrainLayerNormal[2].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	case 3: return terrainLayerNormal[3].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	case 4: return terrainLayerNormal[4].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	case 5: return terrainLayerNormal[5].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	case 6: return terrainLayerNormal[6].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	default: return terrainLayerNormal[7].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 0: return BAM_TERRAIN_LAYER_TEX(terrainLayerNormal, 0).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 1: return BAM_TERRAIN_LAYER_TEX(terrainLayerNormal, 1).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 2: return BAM_TERRAIN_LAYER_TEX(terrainLayerNormal, 2).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 3: return BAM_TERRAIN_LAYER_TEX(terrainLayerNormal, 3).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 4: return BAM_TERRAIN_LAYER_TEX(terrainLayerNormal, 4).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 5: return BAM_TERRAIN_LAYER_TEX(terrainLayerNormal, 5).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 6: return BAM_TERRAIN_LAYER_TEX(terrainLayerNormal, 6).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	default: return BAM_TERRAIN_LAYER_TEX(terrainLayerNormal, 7).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
 	}
 }
 
@@ -220,14 +253,14 @@ float4 TerrainSampleOrmhRawUV(uint layer, float2 uv, float2 dx, float2 dy)
 {
 	switch (layer)
 	{
-	case 0: return terrainLayerOrmh[0].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	case 1: return terrainLayerOrmh[1].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	case 2: return terrainLayerOrmh[2].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	case 3: return terrainLayerOrmh[3].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	case 4: return terrainLayerOrmh[4].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	case 5: return terrainLayerOrmh[5].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	case 6: return terrainLayerOrmh[6].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
-	default: return terrainLayerOrmh[7].SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 0: return BAM_TERRAIN_LAYER_TEX(terrainLayerOrmh, 0).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 1: return BAM_TERRAIN_LAYER_TEX(terrainLayerOrmh, 1).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 2: return BAM_TERRAIN_LAYER_TEX(terrainLayerOrmh, 2).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 3: return BAM_TERRAIN_LAYER_TEX(terrainLayerOrmh, 3).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 4: return BAM_TERRAIN_LAYER_TEX(terrainLayerOrmh, 4).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 5: return BAM_TERRAIN_LAYER_TEX(terrainLayerOrmh, 5).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	case 6: return BAM_TERRAIN_LAYER_TEX(terrainLayerOrmh, 6).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
+	default: return BAM_TERRAIN_LAYER_TEX(terrainLayerOrmh, 7).SampleGrad(TERRAIN_SAMPLER, uv, dx, dy);
 	}
 }
 

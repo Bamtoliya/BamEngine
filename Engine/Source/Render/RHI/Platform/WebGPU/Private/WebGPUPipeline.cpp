@@ -4,6 +4,7 @@
 #include "WebGPURHI.h"
 #include "WebGPUShader.h"
 #include "WebGPUTexture.h"
+#include <algorithm>
 #include <vector>
 
 BEGIN(Engine)
@@ -110,6 +111,82 @@ namespace
 		if ((blend.colorWriteMask & EColorChannel::A) != EColorChannel::NONE) mask |= WGPUColorWriteMask_Alpha;
 		return mask;
 	}
+
+	WGPUBindGroupLayoutEntry ToBindGroupLayoutEntry(const WebGPUPipelineBinding& b)
+	{
+		WGPUBindGroupLayoutEntry e = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+		e.binding = b.binding;
+		e.visibility = b.visibility;
+
+		switch (b.kind)
+		{
+		case EWebGPUBindingKind::UniformBuffer:
+			e.buffer.type = WGPUBufferBindingType_Uniform;
+			break;
+		case EWebGPUBindingKind::ReadOnlyStorageBuffer:
+			e.buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
+			break;
+		case EWebGPUBindingKind::StorageBuffer:
+			e.buffer.type = WGPUBufferBindingType_Storage;
+			break;
+		case EWebGPUBindingKind::Texture2D:
+			e.texture.sampleType = WGPUTextureSampleType_Float;
+			e.texture.viewDimension = WGPUTextureViewDimension_2D;
+			break;
+		case EWebGPUBindingKind::Texture2DUnfilterable:
+			e.texture.sampleType = WGPUTextureSampleType_UnfilterableFloat;
+			e.texture.viewDimension = WGPUTextureViewDimension_2D;
+			break;
+		case EWebGPUBindingKind::Texture2DUint:
+			e.texture.sampleType = WGPUTextureSampleType_Uint;
+			e.texture.viewDimension = WGPUTextureViewDimension_2D;
+			break;
+		case EWebGPUBindingKind::Texture2DSint:
+			e.texture.sampleType = WGPUTextureSampleType_Sint;
+			e.texture.viewDimension = WGPUTextureViewDimension_2D;
+			break;
+		case EWebGPUBindingKind::Texture3D:
+			e.texture.sampleType = WGPUTextureSampleType_Float;
+			e.texture.viewDimension = WGPUTextureViewDimension_3D;
+			break;
+		case EWebGPUBindingKind::TextureCube:
+			e.texture.sampleType = WGPUTextureSampleType_Float;
+			e.texture.viewDimension = WGPUTextureViewDimension_Cube;
+			break;
+		case EWebGPUBindingKind::Texture2DArray:
+			e.texture.sampleType = WGPUTextureSampleType_Float;
+			e.texture.viewDimension = WGPUTextureViewDimension_2DArray;
+			break;
+		case EWebGPUBindingKind::TextureDepth2D:
+			e.texture.sampleType = WGPUTextureSampleType_Depth;
+			e.texture.viewDimension = WGPUTextureViewDimension_2D;
+			break;
+		case EWebGPUBindingKind::TextureDepthCube:
+			e.texture.sampleType = WGPUTextureSampleType_Depth;
+			e.texture.viewDimension = WGPUTextureViewDimension_Cube;
+			break;
+		case EWebGPUBindingKind::Sampler:
+			e.sampler.type = WGPUSamplerBindingType_Filtering;
+			break;
+		case EWebGPUBindingKind::NonFilteringSampler:
+			e.sampler.type = WGPUSamplerBindingType_NonFiltering;
+			break;
+		case EWebGPUBindingKind::ComparisonSampler:
+			e.sampler.type = WGPUSamplerBindingType_Comparison;
+			break;
+		case EWebGPUBindingKind::StorageTexture2D:
+			e.storageTexture.access = b.storageAccess;
+			e.storageTexture.format = b.storageFormat != WGPUTextureFormat_Undefined ? b.storageFormat : WGPUTextureFormat_RGBA16Float;
+			e.storageTexture.viewDimension = WGPUTextureViewDimension_2D;
+			break;
+		case EWebGPUBindingKind::StorageTexture3D:
+			e.storageTexture.access = b.storageAccess;
+			e.storageTexture.format = b.storageFormat != WGPUTextureFormat_Undefined ? b.storageFormat : WGPUTextureFormat_RGBA16Float;
+			e.storageTexture.viewDimension = WGPUTextureViewDimension_3D;
+			break;
+		}
+		return e;
+	}
 }
 
 WebGPUPipeline* WebGPUPipeline::Create(RHI* rhi, const DESC& desc)
@@ -123,16 +200,162 @@ WebGPUPipeline* WebGPUPipeline::Create(RHI* rhi, const DESC& desc)
 	return instance;
 }
 
+bool WebGPUPipeline::BuildDynamicLayout(const WebGPUShader* vs, const WebGPUShader* ps, const WebGPUShader* cs)
+{
+	auto* webgpuRHI = static_cast<WebGPURHI*>(m_RHI);
+	if (!webgpuRHI || !webgpuRHI->GetDevice()) return false;
+
+	ReleaseLayout();
+
+	const bool legacyVs = (vs && vs->UsesLegacySingleGroupLayout());
+	const bool legacyPs = (ps && ps->UsesLegacySingleGroupLayout());
+	if (!cs && (legacyVs || legacyPs))
+	{
+		m_UsesLegacyLayout = true;
+		return true;
+	}
+
+	auto mergeShader = [&](const WebGPUShader* shader, WGPUShaderStage stage)
+	{
+		if (!shader) return;
+		for (const auto& info : shader->GetBindings())
+		{
+			if (info.group >= MAX_BIND_GROUPS) continue;
+			auto& list = m_GroupBindings[info.group];
+			auto it = std::find_if(list.begin(), list.end(), [&](const WebGPUPipelineBinding& existing)
+			{
+				return existing.binding == info.binding;
+			});
+			if (it != list.end())
+			{
+				it->visibility |= stage;
+				// If either stage samples a texture, promote from Unfilterable to Filterable Float
+				if (it->kind == EWebGPUBindingKind::Texture2DUnfilterable && info.kind == EWebGPUBindingKind::Texture2D)
+				{
+					it->kind = EWebGPUBindingKind::Texture2D;
+				}
+			}
+			else
+			{
+				WebGPUPipelineBinding b{};
+				b.binding = info.binding;
+				b.kind = info.kind;
+				b.storageFormat = info.storageFormat;
+				b.storageAccess = info.storageAccess;
+				b.visibility = stage;
+				list.push_back(b);
+			}
+			m_BindGroupCount = std::max(m_BindGroupCount, info.group + 1u);
+		}
+	};
+
+	mergeShader(vs, WGPUShaderStage_Vertex);
+	mergeShader(ps, WGPUShaderStage_Fragment);
+	mergeShader(cs, WGPUShaderStage_Compute);
+
+	if (m_BindGroupCount == 0u)
+	{
+		WGPUPipelineLayoutDescriptor plDesc = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+		plDesc.bindGroupLayoutCount = 0;
+		plDesc.bindGroupLayouts = nullptr;
+		m_PipelineLayout = wgpuDeviceCreatePipelineLayout(webgpuRHI->GetDevice(), &plDesc);
+		return m_PipelineLayout != nullptr;
+	}
+
+	for (uint32 g = 0; g < m_BindGroupCount; ++g)
+	{
+		std::sort(m_GroupBindings[g].begin(), m_GroupBindings[g].end(),
+			[](const WebGPUPipelineBinding& a, const WebGPUPipelineBinding& b) { return a.binding < b.binding; });
+
+		std::vector<WGPUBindGroupLayoutEntry> entries;
+		entries.reserve(m_GroupBindings[g].size());
+		for (const auto& b : m_GroupBindings[g])
+		{
+			entries.push_back(ToBindGroupLayoutEntry(b));
+		}
+
+		WGPUBindGroupLayoutDescriptor bglDesc = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+		bglDesc.entryCount = entries.size();
+		bglDesc.entries = entries.empty() ? nullptr : entries.data();
+		m_BindGroupLayouts[g] = wgpuDeviceCreateBindGroupLayout(webgpuRHI->GetDevice(), &bglDesc);
+		if (!m_BindGroupLayouts[g])
+		{
+			ReleaseLayout();
+			return false;
+		}
+	}
+
+	WGPUPipelineLayoutDescriptor plDesc = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+	plDesc.bindGroupLayoutCount = m_BindGroupCount;
+	plDesc.bindGroupLayouts = m_BindGroupLayouts.data();
+	m_PipelineLayout = wgpuDeviceCreatePipelineLayout(webgpuRHI->GetDevice(), &plDesc);
+	if (!m_PipelineLayout)
+	{
+		ReleaseLayout();
+		return false;
+	}
+	return true;
+}
+
+void WebGPUPipeline::ReleaseLayout()
+{
+	if (m_PipelineLayout)
+	{
+		wgpuPipelineLayoutRelease(m_PipelineLayout);
+		m_PipelineLayout = nullptr;
+	}
+	for (auto& bgl : m_BindGroupLayouts)
+	{
+		if (bgl)
+		{
+			wgpuBindGroupLayoutRelease(bgl);
+			bgl = nullptr;
+		}
+	}
+	for (auto& vec : m_GroupBindings) vec.clear();
+	m_BindGroupCount = 0;
+	m_UsesLegacyLayout = false;
+}
+
 EResult WebGPUPipeline::Initialize(const DESC& desc)
 {
-	if (desc.pipelineType != EPipelineType::Graphics) return EResult::NotImplemented;
+	if (desc.pipelineType == EPipelineType::Compute)
+	{
+		return InitializeCompute(desc);
+	}
+	return InitializeGraphics(desc);
+}
 
+EResult WebGPUPipeline::InitializeCompute(const DESC& desc)
+{
+	auto* webgpuRHI = static_cast<WebGPURHI*>(m_RHI);
+	if (!webgpuRHI || !webgpuRHI->GetDevice()) return EResult::Fail;
+
+	auto* cs = static_cast<WebGPUShader*>(desc.computeShader);
+	if (!cs || !cs->GetShaderModule()) return EResult::InvalidArgument;
+
+	if (!BuildDynamicLayout(nullptr, nullptr, cs)) return EResult::Fail;
+
+	WGPUComputePipelineDescriptor computeDesc = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+	computeDesc.layout = m_PipelineLayout;
+	computeDesc.compute.module = cs->GetShaderModule();
+	computeDesc.compute.entryPoint = { cs->GetEntryPoint().c_str(), cs->GetEntryPoint().size() };
+
+	m_ComputePipeline = wgpuDeviceCreateComputePipeline(webgpuRHI->GetDevice(), &computeDesc);
+	return m_ComputePipeline ? EResult::Success : EResult::Fail;
+}
+
+EResult WebGPUPipeline::InitializeGraphics(const DESC& desc)
+{
 	auto* webgpuRHI = static_cast<WebGPURHI*>(m_RHI);
 	if (!webgpuRHI || !webgpuRHI->GetDevice()) return EResult::Fail;
 
 	auto* vs = static_cast<WebGPUShader*>(desc.vertexShader);
 	auto* ps = static_cast<WebGPUShader*>(desc.pixelShader);
-	if (!vs || !vs->GetShaderModule() || !ps || !ps->GetShaderModule()) return EResult::InvalidArgument;
+	if (!vs || !vs->GetShaderModule()) return EResult::InvalidArgument;
+	if (desc.colorAttachmentCount > 0 && (!ps || !ps->GetShaderModule())) return EResult::InvalidArgument;
+
+	if (!BuildDynamicLayout(vs, ps, nullptr)) return EResult::Fail;
 
 	std::vector<std::vector<WGPUVertexAttribute>> attributeStorage(desc.inputLayouts.size());
 	std::vector<WGPUVertexBufferLayout> vertexBuffers;
@@ -171,7 +394,7 @@ EResult WebGPUPipeline::Initialize(const DESC& desc)
 	blendState.alpha.srcFactor = ToWGPUBlendFactor(desc.blendState.srcAlpha);
 	blendState.alpha.dstFactor = ToWGPUBlendFactor(desc.blendState.dstAlpha);
 
-	const uint32 targetCount = desc.colorAttachmentCount > 0 ? desc.colorAttachmentCount : 1u;
+	const uint32 targetCount = desc.colorAttachmentCount;
 	std::vector<WGPUColorTargetState> colorTargets(targetCount, WGPU_COLOR_TARGET_STATE_INIT);
 	for (uint32 i = 0; i < targetCount; ++i)
 	{
@@ -186,16 +409,20 @@ EResult WebGPUPipeline::Initialize(const DESC& desc)
 	}
 
 	WGPUFragmentState fragment = WGPU_FRAGMENT_STATE_INIT;
-	fragment.module = ps->GetShaderModule();
-	fragment.entryPoint = { ps->GetEntryPoint().c_str(), ps->GetEntryPoint().size() };
-	fragment.targetCount = colorTargets.size();
-	fragment.targets = colorTargets.data();
+	bool hasFragment = false;
+	if (ps && ps->GetShaderModule())
+	{
+		hasFragment = true;
+		fragment.module = ps->GetShaderModule();
+		fragment.entryPoint = { ps->GetEntryPoint().c_str(), ps->GetEntryPoint().size() };
+		fragment.targetCount = colorTargets.size();
+		fragment.targets = colorTargets.empty() ? nullptr : colorTargets.data();
+	}
 
 	WGPUDepthStencilState depthStencil = WGPU_DEPTH_STENCIL_STATE_INIT;
 	bool useDepthStencil = false;
 	const WGPUTextureFormat depthFormat = WebGPUTexture::ToWGPUFormat(desc.depthStencilAttachmentFormat);
-	if (depthFormat != WGPUTextureFormat_Undefined &&
-		(desc.depthStencilState.depthTestEnable || desc.depthStencilState.depthWriteEnable))
+	if (depthFormat != WGPUTextureFormat_Undefined)
 	{
 		useDepthStencil = true;
 		depthStencil.format = depthFormat;
@@ -206,11 +433,11 @@ EResult WebGPUPipeline::Initialize(const DESC& desc)
 	}
 
 	WGPURenderPipelineDescriptor pipelineDesc = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
-	pipelineDesc.layout = webgpuRHI->GetDefaultPipelineLayout();
+	pipelineDesc.layout = m_UsesLegacyLayout ? webgpuRHI->GetDefaultPipelineLayout() : m_PipelineLayout;
 	pipelineDesc.vertex.module = vs->GetShaderModule();
 	pipelineDesc.vertex.entryPoint = { vs->GetEntryPoint().c_str(), vs->GetEntryPoint().size() };
 	pipelineDesc.vertex.bufferCount = vertexBuffers.size();
-	pipelineDesc.vertex.buffers = vertexBuffers.data();
+	pipelineDesc.vertex.buffers = vertexBuffers.empty() ? nullptr : vertexBuffers.data();
 
 	pipelineDesc.primitive.topology = ToWGPUTopology(desc.topology);
 	pipelineDesc.primitive.cullMode = ToWGPUCullMode(desc.cullMode);
@@ -218,7 +445,7 @@ EResult WebGPUPipeline::Initialize(const DESC& desc)
 		? WGPUFrontFace_CCW
 		: WGPUFrontFace_CW;
 
-	pipelineDesc.fragment = &fragment;
+	pipelineDesc.fragment = hasFragment ? &fragment : nullptr;
 	pipelineDesc.depthStencil = useDepthStencil ? &depthStencil : nullptr;
 
 	m_RenderPipeline = wgpuDeviceCreateRenderPipeline(webgpuRHI->GetDevice(), &pipelineDesc);
@@ -232,6 +459,12 @@ void WebGPUPipeline::Free()
 		wgpuRenderPipelineRelease(m_RenderPipeline);
 		m_RenderPipeline = nullptr;
 	}
+	if (m_ComputePipeline)
+	{
+		wgpuComputePipelineRelease(m_ComputePipeline);
+		m_ComputePipeline = nullptr;
+	}
+	ReleaseLayout();
 	RHIResource::Free();
 }
 
