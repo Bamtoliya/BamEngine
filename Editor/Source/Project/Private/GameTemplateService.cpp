@@ -157,11 +157,11 @@ namespace Editor
             return true;
         }
 
-        Engine::Entity& CreateNamedEntity(Engine::Scene& scene, const std::wstring& name,
+        Engine::Entity CreateNamedEntity(Engine::Scene& scene, const std::wstring& name,
             const Engine::vec3& pos = Engine::vec3(0.0f), const Engine::vec3& eulerDeg = Engine::vec3(0.0f),
             const Engine::vec3& scale = Engine::vec3(1.0f))
         {
-            auto& entity = scene.CreateEntity();
+            const Engine::Entity entity = scene.CreateEntity();
             auto& world = scene.GetRegistry();
             const entt::entity handle = entity.GetEntityHandle();
 
@@ -205,27 +205,27 @@ namespace Editor
 
             if (templateEnum == Engine::EProjectTemplate::Default3D)
             {
-                auto& cameraEntity = CreateNamedEntity(*scene, L"MainCamera", { 0.0f, 3.5f, -7.5f }, { -18.0f, 0.0f, 0.0f });
+                const Engine::Entity cameraEntity = CreateNamedEntity(*scene, L"MainCamera", { 0.0f, 3.5f, -7.5f }, { -18.0f, 0.0f, 0.0f });
                 auto& cam = world.emplace<Engine::CameraComponent>(cameraEntity.GetEntityHandle());
                 cam.CameraType = Engine::ECameraType::Perspective;
                 cam.FOV = 60.0f;
                 cam.NearPlane = 0.1f;
                 cam.FarPlane = 500.0f;
 
-                auto& sunEntity = CreateNamedEntity(*scene, L"DirectionalLight", { 0.0f, 10.0f, 0.0f }, { -45.0f, 35.0f, 0.0f });
+                const Engine::Entity sunEntity = CreateNamedEntity(*scene, L"DirectionalLight", { 0.0f, 10.0f, 0.0f }, { -45.0f, 35.0f, 0.0f });
                 sampleLightHandle = sunEntity.GetEntityHandle();
                 auto& sun = world.emplace<Engine::LightComponent>(sampleLightHandle);
                 sun.LightType = Engine::ELightType::Directional;
                 sun.Color = Engine::vec3(1.0f, 0.96f, 0.90f);
                 sun.Intensity = 2.5f;
 
-                auto& skyEntity = CreateNamedEntity(*scene, L"SkyAtmosphere");
+                const Engine::Entity skyEntity = CreateNamedEntity(*scene, L"SkyAtmosphere");
                 world.emplace<Engine::SkyAtmosphereComponent>(skyEntity.GetEntityHandle());
 
-                auto& groundEntity = CreateNamedEntity(*scene, L"Ground", { 0.0f, -0.5f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 24.0f, 1.0f, 24.0f });
+                const Engine::Entity groundEntity = CreateNamedEntity(*scene, L"Ground", { 0.0f, -0.5f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 24.0f, 1.0f, 24.0f });
                 world.emplace<Engine::ColliderComponent>(groundEntity.GetEntityHandle());
 
-                auto& playerEntity = CreateNamedEntity(*scene, L"Player", { 0.0f, 0.0f, 0.0f });
+                const Engine::Entity playerEntity = CreateNamedEntity(*scene, L"Player", { 0.0f, 0.0f, 0.0f });
                 auto& kcc = world.emplace<Engine::CharacterControllerComponent>(playerEntity.GetEntityHandle());
                 kcc.WalkSpeed = 5.0f;
                 kcc.RunSpeed = 8.5f;
@@ -233,26 +233,26 @@ namespace Editor
             }
             else if (templateEnum == Engine::EProjectTemplate::Default2D)
             {
-                auto& cameraEntity = CreateNamedEntity(*scene, L"MainCamera2D", { 0.0f, 1.0f, -10.0f });
+                const Engine::Entity cameraEntity = CreateNamedEntity(*scene, L"MainCamera2D", { 0.0f, 1.0f, -10.0f });
                 auto& cam = world.emplace<Engine::CameraComponent>(cameraEntity.GetEntityHandle());
                 cam.CameraType = Engine::ECameraType::Orthographic;
                 cam.OrthographicSize = 7.0f;
                 cam.NearPlane = 0.1f;
                 cam.FarPlane = 100.0f;
 
-                auto& lightEntity = CreateNamedEntity(*scene, L"GlobalLight2D", { 0.0f, 5.0f, -5.0f });
+                const Engine::Entity lightEntity = CreateNamedEntity(*scene, L"GlobalLight2D", { 0.0f, 5.0f, -5.0f });
                 sampleLightHandle = lightEntity.GetEntityHandle();
                 auto& light = world.emplace<Engine::LightComponent>(sampleLightHandle);
                 light.LightType = Engine::ELightType::Directional;
                 light.Intensity = 1.5f;
 
-                auto& groundEntity = CreateNamedEntity(*scene, L"GroundPlatform", { 0.0f, -3.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 18.0f, 1.0f, 1.0f });
+                const Engine::Entity groundEntity = CreateNamedEntity(*scene, L"GroundPlatform", { 0.0f, -3.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 18.0f, 1.0f, 1.0f });
                 world.emplace<Engine::Collider2DComponent>(groundEntity.GetEntityHandle());
 
-                auto& ledgeEntity = CreateNamedEntity(*scene, L"ElevatedPlatform", { 4.5f, -0.5f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 5.0f, 0.6f, 1.0f });
+                const Engine::Entity ledgeEntity = CreateNamedEntity(*scene, L"ElevatedPlatform", { 4.5f, -0.5f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 5.0f, 0.6f, 1.0f });
                 world.emplace<Engine::Collider2DComponent>(ledgeEntity.GetEntityHandle());
 
-                auto& playerEntity = CreateNamedEntity(*scene, L"Player2D", { 0.0f, 0.0f, 0.0f });
+                const Engine::Entity playerEntity = CreateNamedEntity(*scene, L"Player2D", { 0.0f, 0.0f, 0.0f });
                 auto& rb2d = world.emplace<Engine::RigidBody2DComponent>(playerEntity.GetEntityHandle());
                 rb2d.BodyType = Engine::ERigidBodyType::Dynamic;
                 rb2d.FreezeRotation = true;
@@ -260,40 +260,40 @@ namespace Editor
             }
             else if (templateEnum == Engine::EProjectTemplate::FirstPerson3D)
             {
-                auto& playerEntity = CreateNamedEntity(*scene, L"FirstPersonPlayer", { 0.0f, 0.0f, -4.0f });
+                const Engine::Entity playerEntity = CreateNamedEntity(*scene, L"FirstPersonPlayer", { 0.0f, 0.0f, -4.0f });
                 auto& kcc = world.emplace<Engine::CharacterControllerComponent>(playerEntity.GetEntityHandle());
                 kcc.Height = 1.8f;
                 kcc.WalkSpeed = 5.5f;
                 kcc.RunSpeed = 9.0f;
 
-                auto& cameraEntity = CreateNamedEntity(*scene, L"FirstPersonCamera", { 0.0f, 1.65f, -4.0f });
+                const Engine::Entity cameraEntity = CreateNamedEntity(*scene, L"FirstPersonCamera", { 0.0f, 1.65f, -4.0f });
                 auto& cam = world.emplace<Engine::CameraComponent>(cameraEntity.GetEntityHandle());
                 cam.CameraType = Engine::ECameraType::Perspective;
                 cam.FOV = 75.0f;
                 cam.NearPlane = 0.05f;
                 cam.FarPlane = 500.0f;
 
-                auto& sunEntity = CreateNamedEntity(*scene, L"SunLight", { 0.0f, 12.0f, 0.0f }, { -50.0f, 25.0f, 0.0f });
+                const Engine::Entity sunEntity = CreateNamedEntity(*scene, L"SunLight", { 0.0f, 12.0f, 0.0f }, { -50.0f, 25.0f, 0.0f });
                 sampleLightHandle = sunEntity.GetEntityHandle();
                 auto& sun = world.emplace<Engine::LightComponent>(sampleLightHandle);
                 sun.LightType = Engine::ELightType::Directional;
                 sun.Color = Engine::vec3(1.0f, 0.98f, 0.94f);
                 sun.Intensity = 2.8f;
 
-                auto& fillEntity = CreateNamedEntity(*scene, L"FillPointLight", { 3.0f, 3.0f, 2.0f });
+                const Engine::Entity fillEntity = CreateNamedEntity(*scene, L"FillPointLight", { 3.0f, 3.0f, 2.0f });
                 auto& fill = world.emplace<Engine::LightComponent>(fillEntity.GetEntityHandle());
                 fill.LightType = Engine::ELightType::Point;
                 fill.Color = Engine::vec3(0.75f, 0.88f, 1.0f);
                 fill.Intensity = 2.0f;
                 fill.Range = 18.0f;
 
-                auto& skyEntity = CreateNamedEntity(*scene, L"SkyAtmosphere");
+                const Engine::Entity skyEntity = CreateNamedEntity(*scene, L"SkyAtmosphere");
                 world.emplace<Engine::SkyAtmosphereComponent>(skyEntity.GetEntityHandle());
 
-                auto& floorEntity = CreateNamedEntity(*scene, L"ArenaFloor", { 0.0f, -0.5f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 30.0f, 1.0f, 30.0f });
+                const Engine::Entity floorEntity = CreateNamedEntity(*scene, L"ArenaFloor", { 0.0f, -0.5f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 30.0f, 1.0f, 30.0f });
                 world.emplace<Engine::ColliderComponent>(floorEntity.GetEntityHandle());
 
-                auto& targetEntity = CreateNamedEntity(*scene, L"TargetProp", { 0.0f, 1.0f, 6.0f });
+                const Engine::Entity targetEntity = CreateNamedEntity(*scene, L"TargetProp", { 0.0f, 1.0f, 6.0f });
                 world.emplace<Engine::ColliderComponent>(targetEntity.GetEntityHandle());
             }
 

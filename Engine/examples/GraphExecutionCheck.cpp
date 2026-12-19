@@ -589,11 +589,11 @@ void CheckGameplayGraphNodes()
 	std::unique_ptr<Scene, SceneDeleter> scene(Scene::Create());
 	Expect(scene != nullptr, "Failed to create test Scene.");
 
-	Entity& actor = scene->CreateEntity();
+	Entity actor = scene->CreateEntity();
 	const entt::entity actorHandle = actor.GetEntityHandle();
 	scene->AddComponent<HealthComponent>(actor);
 
-	Entity& victim = scene->CreateEntity();
+	Entity victim = scene->CreateEntity();
 	const entt::entity victimHandle = victim.GetEntityHandle();
 	const std::int64_t victimId = static_cast<std::int64_t>(static_cast<std::uint32_t>(victimHandle));
 
@@ -636,7 +636,7 @@ void CheckGameplayGraphNodes()
 
 	Accept(executor.Load(destroyGraph, engineRegistry, &engineReflection));
 	Dispatch(executor, destroyStart);
-	Expect(std::get<bool>(executor.GetResult()) == true && scene->FindEntity(victimHandle) == nullptr,
+	Expect(std::get<bool>(executor.GetResult()) == true && !scene->FindEntity(victimHandle),
 		"Entity.DestroyEntity did not destroy target entity.");
 
 	// 3. Safe fallback when AudioManager / ResourceManager / Prefab file is absent

@@ -70,12 +70,12 @@ static bool TryBuildSplineRollGizmo(const Engine::SplineComponent& spline, size_
 
 void SceneViewportPanel::DrawSelectedSpline(Engine::Scene* scene)
 {
-	auto* selected = SelectionManager::Get().GetPrimarySelectedEntity();
-	if (!scene || !selected || selected->GetScene() != scene)
+	const auto selected = SelectionManager::Get().GetPrimarySelectedEntity();
+	if (!scene || !selected || selected.GetScene() != scene)
 		return;
 
 	auto& world = scene->GetRegistry();
-	const auto entity = selected->GetEntityHandle();
+	const auto entity = selected.GetEntityHandle();
 	if (!world.valid(entity))
 		return;
 
@@ -195,10 +195,10 @@ void SceneViewportPanel::ResetSplinePointSelection()
 void SceneViewportPanel::SelectSplinePoint(Engine::Scene* scene, entt::entity entity, int index)
 {
 	auto& history = Application::Get().GetEditHistory();
-	auto* selected = SelectionManager::Get().GetPrimarySelectedEntity();
+	const auto selected = SelectionManager::Get().GetPrimarySelectedEntity();
 
 	if (!PIEManager::Get().IsEditing() || !history.Enabled() || !scene || !selected ||
-		selected->GetScene() != scene || selected->GetEntityHandle() != entity)
+		selected.GetScene() != scene || selected.GetEntityHandle() != entity)
 		return;
 
 	auto& world = scene->GetRegistry();
@@ -234,10 +234,10 @@ bool SceneViewportPanel::DrawSplinePointEditor(bool imageHovered)
 		m_SplinePointBlockUntilRelease = false;
 
 	auto* scene = SceneManager::Get().GetCurrentScene();
-	auto* selected = SelectionManager::Get().GetPrimarySelectedEntity();
+	const auto selected = SelectionManager::Get().GetPrimarySelectedEntity();
 
 	if (!PIEManager::Get().IsEditing() || !history.Enabled() ||
-		!scene || !selected || selected->GetScene() != scene ||
+		!scene || !selected || selected.GetScene() != scene ||
 		(TerrainEditor::Get() && TerrainEditor::Get()->IsSculptingActive()))
 	{
 		ResetSplinePointSelection();
@@ -245,7 +245,7 @@ bool SceneViewportPanel::DrawSplinePointEditor(bool imageHovered)
 	}
 
 	auto& world = scene->GetRegistry();
-	const auto entity = selected->GetEntityHandle();
+	const auto entity = selected.GetEntityHandle();
 	auto* spline = world.valid(entity) ? TryGetEnabledComponent<Engine::SplineComponent>(world, entity) : nullptr;
 	const auto* identity = world.valid(entity) ? world.try_get<Engine::IDComponent>(entity) : nullptr;
 

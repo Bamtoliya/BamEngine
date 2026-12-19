@@ -53,7 +53,7 @@ namespace Editor
         std::vector<Engine::UIElementLayout> m_Layouts;
         bool m_LayoutValid = false;
         bool m_PreviewReady = false;
-        Engine::Entity* m_LastSelection = nullptr;
+        Engine::Entity m_LastSelection{};
         bool m_FitPending = true;
         bool m_ShowGrid = true;
         bool m_ShowSafeArea = true;

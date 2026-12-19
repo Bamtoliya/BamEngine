@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "CameraViewportPanel.h"
+#include "Entity.h"
 #include "DebugRenderer.h"
 #include "Grid.h"
 #include "ViewportDeferredPipeline.h"
@@ -167,7 +168,7 @@ private:
 	void ProcessPickingRequest();
 private:
 	bool ScreenPosToRay(const ImVec2& mousePos, Engine::Ray& ray, float& maxDistance);
-	class Entity* PickOverlayEntity(const ImVec2& mousePos) const;
+	Engine::Entity PickOverlayEntity(const ImVec2& mousePos) const;
 #pragma endregion
 
 #pragma region Camera

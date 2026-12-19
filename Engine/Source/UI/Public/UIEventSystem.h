@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "Entity.h"
 #include "UILayout.h"
 #include "Delegate.h"
 #include "Macro.h"
@@ -8,7 +9,6 @@
 
 BEGIN(Engine)
 class Scene;
-class Entity;
 
 enum class EUIPointerEventType { Enter, Exit, Down, Up, Click, Cancel, ValueChanged };
 
@@ -56,7 +56,7 @@ public:
     bool AdjustFocusedSlider(int direction);
     bool Cancel();
     MulticastDelegate<const UIPointerEvent&>& OnPointerEvent() { return m_OnPointerEvent; }
-    Entity* ResolveTarget(const UIPointerEvent& event) const;
+    Entity ResolveTarget(const UIPointerEvent& event) const;
     bool IsPointerOverUI() const { return m_PointerOverUI; }
     bool HasPointerCapture() const { return m_Pressed.entity != entt::null || m_Scrollbar.entity != entt::null; }
     static glm::vec4 GetButtonTint(const entt::registry& world, entt::entity entity);

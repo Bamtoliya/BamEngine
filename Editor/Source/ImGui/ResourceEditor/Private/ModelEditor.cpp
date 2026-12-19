@@ -92,8 +92,8 @@ void ModelEditor::SetupPreview()
 	// 기존 프리뷰 엔티티 및 하위 메쉬들 제거
 	if (m_PreviewEntity)
 	{
-		(void)m_PreviewWidget.GetScene()->DestroyEntity(*m_PreviewEntity);
-		m_PreviewEntity = nullptr;
+		(void)m_PreviewWidget.GetScene()->DestroyEntity(m_PreviewEntity);
+		m_PreviewEntity = Engine::Entity::Null();
 	}
 
 	if (const auto* mesh = m_MeshHandle.Get())
@@ -103,23 +103,23 @@ void ModelEditor::SetupPreview()
 		Engine::ResourceHandle<Engine::MaterialInterface> material(Engine::ResourceManager::Get().LoadFile(isSkinned
 			? L"Engine://Material/SkinningMaterial.bammat.json"
 			: L"Engine://Material/DefaultMaterial.bammat.json"));
-		m_PreviewEntity = &m_PreviewWidget.CreateEntity(m_TargetResourcePath.filename().wstring());
+		m_PreviewEntity = m_PreviewWidget.CreateEntity(m_TargetResourcePath.filename().wstring());
 		if (isSkinned)
 		{
 			// Without an Animator the skinned draw binds identity bone matrices.
-			auto& renderer = scene.AddComponent<Engine::SkinnedMeshRendererComponent>(*m_PreviewEntity);
+			auto& renderer = scene.AddComponent<Engine::SkinnedMeshRendererComponent>(m_PreviewEntity);
 			renderer.meshHandle = m_MeshHandle;
 			renderer.materialHandle = material;
 		}
 		else
 		{
-			auto& renderer = scene.AddComponent<Engine::StaticMeshRendererComponent>(*m_PreviewEntity);
+			auto& renderer = scene.AddComponent<Engine::StaticMeshRendererComponent>(m_PreviewEntity);
 			renderer.meshHandle = m_MeshHandle;
 			renderer.materialHandle = material;
 		}
 		if (!material.IsValid())
 			EDITOR_LOG_ERROR("Failed to load the default material for the mesh preview.");
-		if (!m_PreviewWidget.SetModelFocusTarget(*m_PreviewEntity))
+		if (!m_PreviewWidget.SetModelFocusTarget(m_PreviewEntity))
 			EDITOR_LOG_ERROR("Failed to frame the preview mesh.");
 		return;
 	}
@@ -156,7 +156,7 @@ void ModelEditor::SetupPreview()
 	if (m_PreviewEntity)
 	{
 		auto& reg = m_PreviewWidget.GetRegistry();
-		if (auto* animator = reg.try_get<Engine::AnimatorComponent>(m_PreviewEntity->GetEntityHandle()))
+		if (auto* animator = reg.try_get<Engine::AnimatorComponent>(m_PreviewEntity.GetEntityHandle()))
 		{
 			animator->isPlaying = false;
 			animator->currentTime = 0.0f;
@@ -164,7 +164,7 @@ void ModelEditor::SetupPreview()
 			if (!anims.empty())
 				animator->currentClip = anims.front();
 		}
-		if (!m_PreviewWidget.SetModelFocusTarget(*m_PreviewEntity))
+		if (!m_PreviewWidget.SetModelFocusTarget(m_PreviewEntity))
 			EDITOR_LOG_ERROR("Failed to frame the preview model.");
 	}
 }
@@ -253,7 +253,7 @@ void ModelEditor::DrawCustomToolbar()
 		const auto* focusKey = m_MeshHandle.IsValid() ? "PreviewViewport.Focus" : "ModelEditor.Focus";
 		if (ImGui::MenuItem((ICON_FA_CROSSHAIRS " " + LOCAL_LABEL(focusKey)).c_str(), sm.GetShortcutHint("Viewport.Focus")))
 		{
-			if (m_PreviewEntity) m_PreviewWidget.SetModelFocusTarget(*m_PreviewEntity);
+			if (m_PreviewEntity) m_PreviewWidget.SetModelFocusTarget(m_PreviewEntity);
 		}
 
 		if (ImGui::MenuItem((ICON_FA_BORDER_ALL " " + LOCAL_LABEL("ModelEditor.ToggleGrid")).c_str(), sm.GetShortcutHint("Viewport.ToggleGrid"), m_PreviewWidget.IsGridVisible()))
@@ -262,7 +262,7 @@ void ModelEditor::DrawCustomToolbar()
 		}
 
 		ImGui::Separator();
-		const bool canBakeImpostor = m_PreviewEntity != nullptr && m_ModelHandle.IsValid() && !m_ImpostorBake.Active;
+		const bool canBakeImpostor = m_PreviewEntity.IsValid() && m_ModelHandle.IsValid() && !m_ImpostorBake.Active;
 		const std::string bakeLabel = m_ImpostorBake.Active
 			? LOCAL_FMT("ModelEditor.ImpostorBakeProgress", m_ImpostorBake.CellIndex)
 			: LOCAL("ModelEditor.BakeImpostor");
@@ -289,7 +289,7 @@ void ModelEditor::DrawCustomQuickAccess()
 	focusOptions.ShortcutHint = ShortcutManager::Get().GetShortcutHint("Viewport.Focus");
 	if (toolbar.Icon("FocusModel", ICON_FA_CROSSHAIRS, "PreviewViewport.Focus", focusOptions))
 	{
-		if (m_PreviewEntity) m_PreviewWidget.SetModelFocusTarget(*m_PreviewEntity);
+		if (m_PreviewEntity) m_PreviewWidget.SetModelFocusTarget(m_PreviewEntity);
 	}
 
 	EditorUI::IconButtonOptions gridOptions;
@@ -871,7 +871,7 @@ void ModelEditor::DrawCustomContent()
 				ImGui::Spacing();
 
 				if (m_PreviewEntity)
-					m_PreviewWidget.DrawModelMeshVisibility(*m_PreviewEntity);
+					m_PreviewWidget.DrawModelMeshVisibility(m_PreviewEntity);
 				ImGui::Spacing();
 
 				DrawLODInfo(*model);
@@ -929,7 +929,7 @@ void ModelEditor::InstantiateModel()
 		return;
 	}
 
-	Entity* root = EntityFactory::InstantiateModelEntity(scene, model);
+	const Entity root = EntityFactory::InstantiateModelEntity(scene, model);
 	if (!root)
 		return;
 
@@ -1008,8 +1008,8 @@ bool ModelEditor::BeginAsyncOpen(const std::filesystem::path& assetPath)
 	m_History.Clear();
 	if (m_PreviewEntity && m_PreviewWidget.GetScene())
 	{
-		(void)m_PreviewWidget.GetScene()->DestroyEntity(*m_PreviewEntity);
-		m_PreviewEntity = nullptr;
+		(void)m_PreviewWidget.GetScene()->DestroyEntity(m_PreviewEntity);
+		m_PreviewEntity = Engine::Entity::Null();
 	}
 
 	m_AsyncStartTime = std::chrono::steady_clock::now();
@@ -1248,7 +1248,7 @@ Engine::AnimatorComponent* ModelEditor::GetPreviewAnimator() const
 {
 	if (!m_PreviewEntity) return nullptr;
 	auto& reg = const_cast<PreviewViewportWidget&>(m_PreviewWidget).GetRegistry();
-	return reg.try_get<Engine::AnimatorComponent>(m_PreviewEntity->GetEntityHandle());
+	return reg.try_get<Engine::AnimatorComponent>(m_PreviewEntity.GetEntityHandle());
 }
 
 void ModelEditor::SelectAnimation(int index, bool autoPlay)

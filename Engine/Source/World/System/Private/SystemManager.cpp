@@ -41,6 +41,33 @@ namespace
 
 IMPLEMENT_SINGLETON(SystemManager)
 
+namespace
+{
+	thread_local bool t_HasUpdatePhaseMask = false;
+	thread_local uint8 t_UpdatePhaseMask = static_cast<uint8>(ESystemPhase::All);
+}
+
+SystemManager::ScopedUpdatePhaseMask::ScopedUpdatePhaseMask(uint8 phaseMask) noexcept
+	: m_HadPrevious(t_HasUpdatePhaseMask)
+	, m_PreviousMask(t_UpdatePhaseMask)
+{
+	t_HasUpdatePhaseMask = true;
+	t_UpdatePhaseMask = phaseMask;
+}
+
+SystemManager::ScopedUpdatePhaseMask::~ScopedUpdatePhaseMask() noexcept
+{
+	t_HasUpdatePhaseMask = m_HadPrevious;
+	t_UpdatePhaseMask = m_PreviousMask;
+}
+
+bool SystemManager::IsGameplayUpdateAllowed() noexcept
+{
+	if (t_HasUpdatePhaseMask)
+		return (t_UpdatePhaseMask & static_cast<uint8>(ESystemPhase::Gameplay)) != 0;
+	return !IsCreated() || (Get().GetUpdatePhaseMask() & static_cast<uint8>(ESystemPhase::Gameplay)) != 0;
+}
+
 EResult SystemManager::Initialize(void* arg)
 {
 	return EResult::Success;
@@ -72,6 +99,7 @@ void SystemManager::FixedUpdate(entt::registry& registry, const vector<Scene*>& 
 void SystemManager::Update(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt, uint8 phaseMask)
 {
 	m_UpdatePhaseMask = phaseMask;
+	ScopedUpdatePhaseMask phaseScope(phaseMask);
 	bool measure = false;
 	BAM_EDITOR_ONLY(measure = std::exchange(m_UpdateTimingRequested, false));
 	for (ISystem* system : m_Systems)

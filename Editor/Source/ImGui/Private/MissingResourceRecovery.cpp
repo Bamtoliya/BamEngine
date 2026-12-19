@@ -112,7 +112,7 @@ void MissingResourceRecovery::Draw()
 
 	auto drawRecoveryControl = [&](Item& item) -> bool
 	{
-		auto* entity = scene->FindEntityById(item.Entry.EntityPersistentId);
+		const auto entity = scene->FindEntityById(item.Entry.EntityPersistentId);
 		if (!entity)
 			return false;
 
@@ -120,7 +120,7 @@ void MissingResourceRecovery::Draw()
 		if (!compEntry || !compEntry->ReflectionType || !compEntry->Edit)
 			return false;
 
-		const auto compObj = compEntry->Edit(scene->GetRegistry(), entity->GetEntityHandle());
+		const auto compObj = compEntry->Edit(scene->GetRegistry(), entity.GetEntityHandle());
 		if (!compObj.IsValid())
 			return false;
 
@@ -252,7 +252,7 @@ void MissingResourceRecovery::Draw()
 			if (!drawRecoveryControl(item))
 			{
 				ImGui::TextDisabled("%s", LOCAL_CSTR("EditorDocument.MissingResourcesKeptNull"));
-				if (auto* entity = scene->FindEntityById(entry.EntityPersistentId))
+				if (const auto entity = scene->FindEntityById(entry.EntityPersistentId))
 				{
 					ImGui::SameLine();
 					if (ImGui::SmallButton(LOCAL_CSTR("EditorDocument.MissingResourcesSelectEntity")))

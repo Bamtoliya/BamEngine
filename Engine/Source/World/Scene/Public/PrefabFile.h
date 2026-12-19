@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Entity.h"
 #include "Engine_API.h"
 #include "Macro.h"
 #include "Result.h"
@@ -11,7 +12,6 @@ END
 
 BEGIN(Engine)
 
-class Entity;
 class Scene;
 
 // 프리팹 파일(.bamprefab.json 등) 저장·인스턴스화 경계.
@@ -19,8 +19,8 @@ class Scene;
 // 순수 서브트리 복제(클립보드·프리팹 격리 편집·썸네일 등)는 Scene::InstantiatePrefabArchive를 직접 사용한다.
 namespace PrefabFile
 {
-	[[nodiscard]] ENGINE_API EResult Save(Scene& scene, archive::IArchive& ar, const std::wstring& filePath, const Entity& rootEntity);
-	[[nodiscard]] ENGINE_API EResult Instantiate(Scene& scene, archive::IArchive& ar, const std::wstring& filePath, Entity*& outRootEntity, Entity* parent = nullptr);
+	[[nodiscard]] ENGINE_API EResult Save(Scene& scene, archive::IArchive& ar, const std::wstring& filePath, Entity rootEntity);
+	[[nodiscard]] ENGINE_API EResult Instantiate(Scene& scene, archive::IArchive& ar, const std::wstring& filePath, Entity& outRootEntity, Entity parent = Entity::Null());
 }
 
 END

@@ -114,43 +114,43 @@ const PickingManager::PickingTarget* PickingManager::FindCompletedTarget(uint32 
 	return pickingId - target.firstId < target.count ? &target : nullptr;
 }
 
-Entity* PickingManager::ResolveTarget(const PickingTarget& target) const
+Entity PickingManager::ResolveTarget(const PickingTarget& target) const
 {
 	const auto scenes = SceneManager::Get().GetActiveScenes();
-	if (std::find(scenes.begin(), scenes.end(), target.scene) == scenes.end()) return nullptr;
+	if (std::find(scenes.begin(), scenes.end(), target.scene) == scenes.end()) return Entity::Null();
 
 	const auto& world = target.scene->GetRegistry();
-	if (!world.valid(target.entity)) return nullptr;
+	if (!world.valid(target.entity)) return Entity::Null();
 
 	const auto* id = world.try_get<IDComponent>(target.entity);
-	if (!id || id->id != target.persistentId) return nullptr;
+	if (!id || id->id != target.persistentId) return Entity::Null();
 	if (target.source != 0)
 	{
 		const auto* storage = world.storage(target.source);
 		if (!storage || !storage->contains(target.entity) || !IsComponentEnabled(world, target.entity, target.source))
-			return nullptr;
+			return Entity::Null();
 	}
 
 	target.scene->UpdateHierarchyFlags();
 
 	const auto* flag = world.try_get<FlagComponent>(target.entity);
 	if (!flag || !flag->IsActiveInHierarchy() || !flag->IsVisibleInHierarchy() ||
-		HasFlag(flag->effectiveFlags, EEntityFlag::Dead)) return nullptr;
+		HasFlag(flag->effectiveFlags, EEntityFlag::Dead)) return Entity::Null();
 
 	return target.scene->FindEntity(target.entity);
 }
 
-Entity* PickingManager::ResolvePickingEntity(uint32 pickingId) const
+Entity PickingManager::ResolvePickingEntity(uint32 pickingId) const
 {
 	const auto* target = FindCompletedTarget(pickingId);
-	return target ? ResolveTarget(*target) : nullptr;
+	return target ? ResolveTarget(*target) : Entity::Null();
 }
 
 std::optional<PickingSubobject> PickingManager::ResolvePickingSubobject(uint32 pickingId) const
 {
 	const auto* target = FindCompletedTarget(pickingId);
 	if (!target || !target->subobjects) return std::nullopt;
-	auto* entity = ResolveTarget(*target);
+	const Entity entity = ResolveTarget(*target);
 	if (!entity) return std::nullopt;
 	return PickingSubobject{ entity, pickingId - target->firstId, target->revision, target->source };
 }
@@ -182,12 +182,12 @@ bool PickingManager::TryBuildRay(const mat4& inverseViewProjection, const vec2& 
 	return true;
 }
 
-Entity* PickingManager::PickEntityByRay(const Ray& ray, f32 maxDistance, HitResult* outHitResult, bool testTriangles) const
+Entity PickingManager::PickEntityByRay(const Ray& ray, f32 maxDistance, HitResult* outHitResult, bool testTriangles) const
 {
 	if (outHitResult) outHitResult->Reset();
-	if (!std::isfinite(maxDistance) || maxDistance < 0.0f) return nullptr;
+	if (!std::isfinite(maxDistance) || maxDistance < 0.0f) return Entity::Null();
 
-	Entity* closest = nullptr;
+	Entity closest = Entity::Null();
 	f32 closestDistance = maxDistance;
 
 	for (Scene* scene : SceneManager::Get().GetActiveScenes())
@@ -200,7 +200,7 @@ Entity* PickingManager::PickEntityByRay(const Ray& ray, f32 maxDistance, HitResu
 		{
 			if (!flag.IsActiveInHierarchy() || !flag.IsVisibleInHierarchy() ||
 				HasFlag(flag.effectiveFlags, EEntityFlag::Dead)) continue;
-			Entity* candidate = scene->FindEntity(entity);
+			const Entity candidate = scene->FindEntity(entity);
 			if (!candidate) continue;
 
 			const auto testMesh = [&](Mesh* mesh, const mat4& matrix)
@@ -217,7 +217,7 @@ Entity* PickingManager::PickEntityByRay(const Ray& ray, f32 maxDistance, HitResu
 						if (outHitResult)
 						{
 							*outHitResult = hit;
-							outHitResult->userData = candidate;
+							outHitResult->userData = nullptr;
 						}
 					}
 				};

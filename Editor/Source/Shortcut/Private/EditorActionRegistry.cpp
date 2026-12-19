@@ -171,7 +171,7 @@ void EditorActionRegistry::RegisterAll()
         .DefaultChord = ShortcutChord(Engine::EKeyCode::V, EModifierKey::Ctrl),
         .ExecuteHandler = []() {
             if (auto* scene = SceneManager::Get().GetCurrentScene())
-                EntityClipboard::Paste(scene, nullptr);
+                EntityClipboard::Paste(scene);
         },
         .CanExecute = []() {
             auto& h = Application::Get().GetEditHistory();
@@ -188,7 +188,7 @@ void EditorActionRegistry::RegisterAll()
         .ExecuteHandler = []() {
             if (auto* scene = SceneManager::Get().GetCurrentScene())
             {
-                auto* parent = SelectionManager::Get().GetPrimarySelectedEntity();
+                const auto parent = SelectionManager::Get().GetPrimarySelectedEntity();
                 EntityClipboard::Paste(scene, parent);
             }
         },
@@ -208,7 +208,7 @@ void EditorActionRegistry::RegisterAll()
             if (auto* scene = SceneManager::Get().GetCurrentScene())
             {
                 if (EntityClipboard::CopySelected(scene))
-                    EntityClipboard::Paste(scene, nullptr);
+                    EntityClipboard::Paste(scene);
             }
         },
         .CanExecute = []() {

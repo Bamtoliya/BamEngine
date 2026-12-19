@@ -380,9 +380,9 @@ void SceneViewportPanel::SubmitFrame(f32 dt)
 		DrawSelectedProbeVolume(activeScene);
 		for (const auto& selected : SelectionManager::Get().GetSelectedFoliage())
 		{
-			if (selected.terrain->GetScene() != activeScene) continue;
+			if (selected.terrain.GetScene() != activeScene) continue;
 			const auto& world = activeScene->GetRegistry();
-			const auto handle = selected.terrain->GetEntityHandle();
+			const auto handle = selected.terrain.GetEntityHandle();
 			const auto* transform = world.try_get<WorldTransformComponent>(handle);
 			const auto* terrain = world.try_get<TerrainComponent>(handle);
 			if (!transform || !terrain || selected.index >= terrain->FoliageInstances.size()) continue;
@@ -517,7 +517,7 @@ void SceneViewportPanel::DrawCustomOptions()
 	DrawPickingMenu();
 }
 
-static Engine::Entity* InstantiateDroppedModel(Engine::Scene& scene, const std::wstring& path)
+static Engine::Entity InstantiateDroppedModel(Engine::Scene& scene, const std::wstring& path)
 {
 	auto& resources = Engine::ResourceManager::Get();
 	const Engine::ResourceHandle<Engine::Model> model(resources.LoadFile(path));
@@ -538,7 +538,7 @@ static void PlaceDroppedAssets(const ImGuiPayload& payload, bool multiple)
 	auto& history = Application::Get().GetEditHistory();
 	SceneEditSnapshot before;
 	const char* historyLabel = "History.Command.PlaceAssets";
-	std::vector<Engine::Entity*> spawnedRoots;
+	std::vector<Engine::Entity> spawnedRoots;
 	bool attemptedPlacement = false;
 	for (const auto& path : paths)
 	{
@@ -554,14 +554,14 @@ static void PlaceDroppedAssets(const ImGuiPayload& payload, bool multiple)
 			before = SceneEditSnapshot::Capture(*scene);
 		attemptedPlacement = true;
 
-		Engine::Entity* root = nullptr;
+		Engine::Entity root{};
 		if (isModel)
 			root = InstantiateDroppedModel(*scene, path);
 		else
 		{
 			archive::JsonArchive ar;
-			if (Engine::PrefabFile::Instantiate(*scene, ar, path, root, nullptr) != Engine::EResult::Success)
-				root = nullptr;
+			if (Engine::PrefabFile::Instantiate(*scene, ar, path, root, Engine::Entity::Null()) != Engine::EResult::Success)
+				root = Engine::Entity::Null();
 		}
 		if (!root)
 		{
@@ -589,7 +589,7 @@ static void PlaceDroppedAssets(const ImGuiPayload& payload, bool multiple)
 		if (!selection.IsPrimarySelectionLocked())
 		{
 			selection.ClearSelection();
-			for (auto* root : spawnedRoots)
+			for (auto root : spawnedRoots)
 				selection.AddToSelection(root);
 		}
 	}
@@ -741,10 +741,10 @@ void SceneViewportPanel::DrawSceneContextMenu(bool imageHovered)
 		EntityClipboard::CopySelected(scene);
 	if (ImGui::MenuItem((ICON_FA_CLONE " " + LOCAL_LABEL("Hierarchy.Duplicate")).c_str(), shortcuts.GetShortcutHint("Edit.Duplicate"), false, hasSelection) &&
 		EntityClipboard::CopySelected(scene))
-		EntityClipboard::Paste(scene, nullptr);
+		EntityClipboard::Paste(scene);
 	if (ImGui::MenuItem((ICON_FA_PASTE " " + LOCAL_LABEL("EditorCommon.Paste")).c_str(), shortcuts.GetShortcutHint("Edit.Paste"), false,
 		editing && EntityClipboard::HasData()))
-		EntityClipboard::Paste(scene, nullptr);
+		EntityClipboard::Paste(scene);
 	ImGui::Separator();
 
 	if (ImGui::MenuItem((ICON_FA_TRASH " " + LOCAL_LABEL("EditorCommon.Delete")).c_str(), shortcuts.GetShortcutHint("Edit.Delete"), false,
@@ -1705,7 +1705,7 @@ void SceneViewportPanel::CapturePickingRequest(bool imageHovered)
 	vec2 uv;
 	if (!PickingManager::TryGetViewportUV(vec2(mouse.x, mouse.y), vec2(m_ImageScreenPos.x, m_ImageScreenPos.y),
 		vec2(m_ImageSize.x, m_ImageSize.y), uv)) return;
-	if (Entity* overlayEntity = PickOverlayEntity(mouse))
+	if (Entity overlayEntity = PickOverlayEntity(mouse))
 	{
 		m_PickingRequest.pending = false;
 		auto& selection = SelectionManager::Get();
@@ -1738,7 +1738,7 @@ void SceneViewportPanel::ProcessPickingRequest()
 	auto& selection = SelectionManager::Get();
 	if (selection.IsPrimarySelectionLocked()) return;
 	auto& picking = PickingManager::Get();
-	Entity* picked = nullptr;
+	Entity picked{};
 	if (request.mode == EScenePickingMode::GPUId)
 	{
 		if (request.frameSerial != picking.GetCompletedPickingFrameSerial() ||
@@ -1790,20 +1790,20 @@ bool SceneViewportPanel::ScreenPosToRay(const ImVec2& mousePos, Engine::Ray& ray
 		vec2(m_ImageSize.x, m_ImageSize.y), uv)) return false;
 	return PickingManager::TryBuildRay(cameraBuffer->invViewProjMatrix, uv, ray, &maxDistance);
 }
-Entity* SceneViewportPanel::PickOverlayEntity(const ImVec2& mousePos) const
+Entity SceneViewportPanel::PickOverlayEntity(const ImVec2& mousePos) const
 {
-	if ((!m_ShowLightOverlay && !m_ShowCameraOverlay && !m_ShowVolumeOverlay) || !m_CameraController) return nullptr;
+	if ((!m_ShowLightOverlay && !m_ShowCameraOverlay && !m_ShowVolumeOverlay) || !m_CameraController) return Entity::Null();
 	const std::optional<CameraBuffer> cameraBuffer = const_cast<SceneViewportPanel*>(this)->GetActiveCameraBuffer();
-	if (!cameraBuffer.has_value()) return nullptr;
+	if (!cameraBuffer.has_value()) return Entity::Null();
 	Scene* activeScene = SceneManager::Get().GetCurrentScene();
-	if (!activeScene) return nullptr;
+	if (!activeScene) return Entity::Null();
 	ImFont* font = ImGui::GetFont();
-	if (!font) return nullptr;
+	if (!font) return Entity::Null();
 	const mat4 viewProj = cameraBuffer->viewProjMatrix;
 	const vec3 cameraPos = cameraBuffer->cameraPosition;
 	const float baseFontSize = ImGui::GetFontSize();
 	auto& registry = activeScene->GetRegistry();
-	Entity* closestEntity = nullptr;
+	Entity closestEntity{};
 	float closestCameraDist = FLT_MAX;
 	const auto testOverlayIcon = [&](entt::entity handle, const mat4& worldMatrix, const char* icon, float fontScale)
 		{
@@ -1820,7 +1820,7 @@ Entity* SceneViewportPanel::PickOverlayEntity(const ImVec2& mousePos) const
 			const float dy = mousePos.y - screenPos.y;
 			if ((dx * dx + dy * dy) <= (strokeRadius * strokeRadius) && dist < closestCameraDist)
 			{
-				if (Entity* candidate = activeScene->FindEntity(handle))
+				if (Entity candidate = activeScene->FindEntity(handle))
 				{
 					closestEntity = candidate;
 					closestCameraDist = dist;
@@ -1940,12 +1940,12 @@ std::optional<Engine::vec3> SceneViewportPanel::GetEditorCameraForward() const
 #pragma region Selection Overlays
 void DrawSelectedCamera2DRoom(Engine::Scene* scene, DebugRenderer& debugRenderer)
 {
-	auto* selected = SelectionManager::Get().GetPrimarySelectedEntity();
-	if (!scene || !selected || selected->GetScene() != scene)
+	const auto selected = SelectionManager::Get().GetPrimarySelectedEntity();
+	if (!scene || !selected || selected.GetScene() != scene)
 		return;
 
 	auto& world = scene->GetRegistry();
-	const auto entity = selected->GetEntityHandle();
+	const auto entity = selected.GetEntityHandle();
 	if (!world.valid(entity))
 		return;
 
@@ -1973,12 +1973,12 @@ void DrawSelectedCamera2DRoom(Engine::Scene* scene, DebugRenderer& debugRenderer
 
 void SceneViewportPanel::DrawSelectedDecal(Engine::Scene* scene)
 {
-	auto* selected = SelectionManager::Get().GetPrimarySelectedEntity();
-	if (!scene || !selected || selected->GetScene() != scene)
+	const auto selected = SelectionManager::Get().GetPrimarySelectedEntity();
+	if (!scene || !selected || selected.GetScene() != scene)
 		return;
 
 	auto& world = scene->GetRegistry();
-	const auto entity = selected->GetEntityHandle();
+	const auto entity = selected.GetEntityHandle();
 	if (!world.valid(entity))
 		return;
 
@@ -2010,12 +2010,12 @@ void SceneViewportPanel::DrawSelectedDecal(Engine::Scene* scene)
 
 void SceneViewportPanel::DrawSelectedProbeVolume(Engine::Scene* scene)
 {
-	auto* selected = SelectionManager::Get().GetPrimarySelectedEntity();
-	if (!scene || !selected || selected->GetScene() != scene)
+	const auto selected = SelectionManager::Get().GetPrimarySelectedEntity();
+	if (!scene || !selected || selected.GetScene() != scene)
 		return;
 
 	auto& world = scene->GetRegistry();
-	const auto entity = selected->GetEntityHandle();
+	const auto entity = selected.GetEntityHandle();
 	if (!world.valid(entity))
 		return;
 

@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "Base.h"
+#include "Entity.h"
 #include "HitResult.h"
 #include "Ray.h"
 #include "RenderPassTypes.h"
@@ -14,7 +15,7 @@
 BEGIN(Engine)
 struct PickingSubobject
 {
-	class Entity* entity = nullptr;
+	Entity entity{};
 	uint32 index = 0;
 	uint64 revision = 0;
 	entt::id_type source = 0;
@@ -73,7 +74,7 @@ public:
 		(void)passID;
 #endif
 	}
-	class Entity* ResolvePickingEntity(uint32 pickingId) const;
+	Entity ResolvePickingEntity(uint32 pickingId) const;
 	std::optional<PickingSubobject> ResolvePickingSubobject(uint32 pickingId) const;
 	void BeginFrame();
 	void EndFrame(bool frameSucceeded);
@@ -84,7 +85,7 @@ public:
 	uint64 GetCompletedPickingFrameSerial() const { return m_CompletedPickingFrameSerial; }
 	static bool TryGetViewportUV(const vec2& mouse, const vec2& origin, const vec2& size, vec2& outUV);
 	static bool TryBuildRay(const mat4& inverseViewProjection, const vec2& uv, Ray& outRay, f32* outMaxDistance = nullptr);
-	class Entity* PickEntityByRay(const Ray& ray, f32 maxDistance, HitResult* outHitResult = nullptr, bool testTriangles = true) const;
+	Entity PickEntityByRay(const Ray& ray, f32 maxDistance, HitResult* outHitResult = nullptr, bool testTriangles = true) const;
 private:
 	struct PickingTarget
 	{
@@ -98,7 +99,7 @@ private:
 		bool subobjects = false;
 	};
 	const PickingTarget* FindCompletedTarget(uint32 pickingId) const;
-	class Entity* ResolveTarget(const PickingTarget& target) const;
+	Entity ResolveTarget(const PickingTarget& target) const;
 	void ClearPickingTargets(std::vector<PickingTarget>& targets);
 private:
 	std::vector<PickingTarget> m_PickingTargets;

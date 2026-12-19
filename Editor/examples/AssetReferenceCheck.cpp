@@ -1295,7 +1295,7 @@ namespace
         using ScenePtr = std::unique_ptr<Engine::Scene, decltype(release)>;
         ScenePtr source(Engine::Scene::Create(), release);
         if (!source) return false;
-        auto& root = source->CreateEntity();
+        auto root = source->CreateEntity();
         source->GetRegistry().emplace<Engine::GraphBindingComponent>(root.GetEntityHandle()).graphFile = oldUri;
 
         archive::JsonArchive sceneWriter, prefabWriter;
@@ -1332,7 +1332,7 @@ namespace
             return false;
         };
         ScenePtr prefabTarget(Engine::Scene::Create(), release);
-        Engine::Entity* instantiated = nullptr;
+        Engine::Entity instantiated{};
         if (!prefabTarget || !prefabReader.Decode(prefabPlan.Edit.AfterText) ||
             !prefabTarget->InstantiatePrefabArchive(prefabReader, instantiated) || !instantiated ||
             !hasNewPath(*loaded) || !hasNewPath(*prefabTarget))
@@ -1492,7 +1492,7 @@ namespace
         using ScenePtr = std::unique_ptr<Engine::Scene, decltype(release)>;
         ScenePtr source(Engine::Scene::Create(), release);
         if (!source) return false;
-        auto& root = source->CreateEntity();
+        auto root = source->CreateEntity();
         source->GetRegistry().emplace<Engine::SpriteRendererComponent>(root.GetEntityHandle()).spriteHandle = oldSprite;
         source->GetRegistry().emplace<Engine::UIImageComponent>(root.GetEntityHandle()).spriteHandle = oldSprite;
         archive::JsonArchive sceneWriter, prefabWriter;
@@ -1542,7 +1542,7 @@ namespace
             return false;
         };
         ScenePtr prefabTarget(Engine::Scene::Create(), release);
-        Engine::Entity* instantiated = nullptr;
+        Engine::Entity instantiated{};
         if (!prefabTarget || !prefabReader.Decode(prefabPlan.Edit.AfterText) ||
             !prefabTarget->InstantiatePrefabArchive(prefabReader, instantiated) || !instantiated ||
             !hasNewSprite(*loaded) || !hasNewSprite(*prefabTarget))
@@ -1554,7 +1554,7 @@ namespace
             return false;
         ScenePtr directScene(directRaw, release);
         ScenePtr directPrefab(Engine::Scene::Create(), release);
-        Engine::Entity* directRoot = nullptr;
+        Engine::Entity directRoot{};
         const auto hasNewImage = [&](Engine::Scene& scene)
         {
             for (const auto [entity, image] : scene.GetRegistry().view<const Engine::UIImageComponent>().each())
@@ -1669,7 +1669,7 @@ namespace
         using ScenePtr = std::unique_ptr<Engine::Scene, decltype(release)>;
         ScenePtr source(Engine::Scene::Create(), release);
         if (!source) return false;
-        auto& root = source->CreateEntity();
+        auto root = source->CreateEntity();
         source->GetRegistry().emplace<Engine::GraphBindingComponent>(root.GetEntityHandle()).graphFile = oldGraphUri;
         source->GetRegistry().emplace<Engine::SpriteRendererComponent>(root.GetEntityHandle()).spriteHandle = oldSprite;
 
@@ -1705,7 +1705,7 @@ namespace
             return false;
         ScenePtr loaded(loadedRaw, release);
         ScenePtr prefabTarget(Engine::Scene::Create(), release);
-        Engine::Entity* instantiated = nullptr;
+        Engine::Entity instantiated{};
         if (!prefabTarget || !prefabReader.Decode(prefabPlan.Edit.AfterText) ||
             !prefabTarget->InstantiatePrefabArchive(prefabReader, instantiated) || !instantiated)
             return false;
@@ -1783,9 +1783,9 @@ namespace
         ScenePtr sceneObj(Engine::Scene::Create(), releaseScene);
         ScenePtr brokenObj(Engine::Scene::Create(), releaseScene);
         if (!sceneObj || !brokenObj) return false;
-        auto& e1 = sceneObj->CreateEntity();
+        auto e1 = sceneObj->CreateEntity();
         sceneObj->GetRegistry().emplace<Engine::GraphBindingComponent>(e1.GetEntityHandle()).graphFile = graphUri;
-        auto& e2 = brokenObj->CreateEntity();
+        auto e2 = brokenObj->CreateEntity();
         brokenObj->GetRegistry().emplace<Engine::GraphBindingComponent>(e2.GetEntityHandle()).graphFile =
             L"Project://Assets/Missing/DoesNotExist.bamgraph.json";
         archive::JsonArchive sceneWriter, brokenWriter;
@@ -2002,7 +2002,7 @@ namespace
         using ScenePtr = std::unique_ptr<Engine::Scene, decltype(releaseScene)>;
         ScenePtr sceneObj(Engine::Scene::Create(), releaseScene);
         if (!sceneObj) return false;
-        auto& entity = sceneObj->CreateEntity();
+        auto entity = sceneObj->CreateEntity();
         sceneObj->GetRegistry().emplace<Engine::GraphBindingComponent>(entity.GetEntityHandle()).graphFile = graphUri;
         archive::JsonArchive sceneWriter;
         std::string sceneBefore;
@@ -2138,12 +2138,12 @@ namespace
         if (!nodes.RegisterBuiltins().Succeeded() || !graph.AddNode(nodes, "Event.Start").Succeeded() ||
             !Engine::SaveGraphJson(graphFile, graph, nodes, reflection.GetRegistry(), reflection.GetPropertyCodecs()).Succeeded())
             return false;
-        auto& root = scene->CreateEntity();
+        auto root = scene->CreateEntity();
         registry.emplace<Engine::GraphBindingComponent>(root.GetEntityHandle()).graphFile = legacyGraph;
         archive::JsonArchive prefabWriter;
         if (scenes.SavePrefab(prefabWriter, prefabFile.wstring(), root) != Engine::EResult::Success) return false;
         archive::JsonArchive prefabReader;
-        Engine::Entity* instance = nullptr;
+        Engine::Entity instance{};
         if (scenes.InstantiatePrefab(prefabReader, Path::ToVirtualUri(prefabFile), instance) != Engine::EResult::Success ||
             !instance) return false;
         archive::JsonArchive sceneWriter;
@@ -2184,13 +2184,13 @@ namespace
         if (!replay(true) || !ExpectValidBuildScene(sceneFile) || graphSystem->GetOrLoadGraph(legacyGraph) ||
             !graphSystem->GetOrLoadGraph(Path::ToVirtualUri(movedGraph)) || !runtime.hasStarted ||
             runtime.loadedPath != Path::ToVirtualUri(movedGraph) || !Path::IsSamePath(runtime.sourcePath, movedGraph) ||
-            registry.get<Engine::PrefabInstanceComponent>(instance->GetEntityHandle()).prefabAssetPath !=
+            registry.get<Engine::PrefabInstanceComponent>(instance.GetEntityHandle()).prefabAssetPath !=
                 Path::ToVirtualUri(movedPrefab)) return false;
 
         archive::JsonArchive reopened;
-        Engine::Entity* reloaded = nullptr;
+        Engine::Entity reloaded{};
         if (scenes.InstantiatePrefab(reopened, Path::ToVirtualUri(movedPrefab), reloaded) != Engine::EResult::Success ||
-            !reloaded || registry.get<Engine::GraphBindingComponent>(reloaded->GetEntityHandle()).graphFile !=
+            !reloaded || registry.get<Engine::GraphBindingComponent>(reloaded.GetEntityHandle()).graphFile !=
                 Path::ToVirtualUri(movedGraph)) return false;
         return replay(false) && ReadFixture(sceneFile) == originalScene && ReadFixture(prefabFile) == originalPrefab &&
             runtime.loadedPath == Path::ToVirtualUri(graphFile) && runtime.hasStarted &&

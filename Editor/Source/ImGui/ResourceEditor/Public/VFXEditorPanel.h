@@ -158,8 +158,8 @@ private:
 
 	// 3D 프리뷰 뷰포트 & 프리뷰 엔티티
 	PreviewViewportWidget m_PreviewWidget;
-	Engine::Entity* m_PreviewEntity = nullptr;
-	Engine::Entity* m_PreviewGroundEntity = nullptr;
+	Engine::Entity m_PreviewEntity{};
+	Engine::Entity m_PreviewGroundEntity{};
 
 	// ── 프리뷰 제어 상태 ──
 	enum class EVFXBackgroundMode : uint8 { StudioGray = 0, Dark = 1, Bright = 2 };
@@ -175,7 +175,7 @@ private:
 	// ── Phase 5 환경 장애물 프리셋 ──
 	enum class EVFXObstaclePreset : uint8 { FloorOnly = 0, CornerWall = 1, Obstacles = 2, DummyCharacter = 3 };
 	EVFXObstaclePreset m_ObstaclePreset = EVFXObstaclePreset::FloorOnly;
-	std::vector<Engine::Entity*> m_ObstacleEntities;
+	std::vector<Engine::Entity> m_ObstacleEntities;
 	// ── Phase 5 환경 외력 시뮬레이터 ──
 	Engine::vec3 m_SimWind{ 0.0f };
 	float m_SimGravityMultiplier = 1.0f;

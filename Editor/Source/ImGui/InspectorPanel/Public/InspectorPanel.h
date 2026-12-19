@@ -1,13 +1,13 @@
 ﻿#pragma once
 
 #include "Editor_Includes.h"
+#include "Entity.h"
 #include "ImGuiInterface.h"
 #include "ReflectionEditState.h"
 #include "SceneEditHistory.h"
 #include <entt/entity/entity.hpp>
 
 BEGIN(Engine)
-class Entity;
 class Scene;
 struct ComponentReflectionEntry;
 END
@@ -23,27 +23,27 @@ public:
 
     void Draw() override;
     void OnBeforeSceneUnload() override { ClearCachedSnapshot(); m_PendingPrefabRevert.reset(); ClearPresetModalState(); }
-    EResult SetSelectedEntity(Engine::Entity* entity);
+    EResult SetSelectedEntity(Engine::Entity entity);
     EPanelMenuCategory GetPanelMenuCategory() const override { return EPanelMenuCategory::SceneEditing; }
     [[nodiscard]] bool IsLocked() const { return m_IsLocked; }
     void SetLocked(bool locked) { m_IsLocked = locked; }
 
 private:
-    void DrawHeaderBar(Engine::Entity* currentEntity, std::size_t selectionCount);
-    void DrawPrefabHeaderBar(Engine::Entity& entity);
+    void DrawHeaderBar(Engine::Entity currentEntity, std::size_t selectionCount);
+    void DrawPrefabHeaderBar(Engine::Entity entity);
     // 그리기 중에는 요청만 기록하고, 대상 포인터를 쓰는 그리기가 모두 끝난 뒤 교체를 실행한다.
     void ExecutePendingPrefabRevert();
-    void DrawModelMaterialRefresh(Engine::Entity& entity);
+    void DrawModelMaterialRefresh(Engine::Entity entity);
     void DrawCommonComponents(Engine::Scene& scene, std::span<const entt::entity> entities);
     void DrawCommonTransformVector(Engine::Scene& scene, std::span<const entt::entity> entities, TransformEditMode mode);
     void DrawCommonFlags(Engine::Scene& scene, std::span<const entt::entity> entities);
     void DrawCommonReflectedProperties(Engine::Scene& scene, std::span<const entt::entity> entities, const Engine::ComponentReflectionEntry& entry);
-    void DrawEntityProperties(Engine::Entity& entity);
-    void DrawAddComponentButton(Engine::Entity& entity);
-    void DrawAddComponentPopup(Engine::Entity& entity);
+    void DrawEntityProperties(Engine::Entity entity);
+    void DrawAddComponentButton(Engine::Entity entity);
+    void DrawAddComponentPopup(Engine::Entity entity);
     void ClearPresetModalState();
-    void SaveComponentPreset(Engine::Entity& entity, const Engine::ComponentReflectionEntry& entry);
-    void OpenApplyComponentPreset(Engine::Entity& entity, const Engine::ComponentReflectionEntry& entry);
+    void SaveComponentPreset(Engine::Entity entity, const Engine::ComponentReflectionEntry& entry);
+    void OpenApplyComponentPreset(Engine::Entity entity, const Engine::ComponentReflectionEntry& entry);
     void DrawComponentPresetModal();
 
 private:

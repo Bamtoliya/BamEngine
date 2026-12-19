@@ -1,12 +1,12 @@
 ﻿#pragma once
 
 #include "Editor_Includes.h"
+#include "Entity.h"
 #include <filesystem>
 #include <vector>
 
 BEGIN(Engine)
 class Scene;
-class Entity;
 END
 
 BEGIN(Editor)
@@ -27,7 +27,7 @@ public:
     [[nodiscard]] bool IsInPrefabMode() const { return m_IsInPrefabMode; }
     [[nodiscard]] const std::filesystem::path& GetPrefabPath() const { return m_CurrentPrefabPath; }
     [[nodiscard]] Scene* GetPrefabScene() const { return m_PrefabScene; }
-    [[nodiscard]] Entity* GetRootEntity() const { return m_PrefabRootEntity; }
+    [[nodiscard]] Entity GetRootEntity() const { return m_PrefabRootEntity; }
     [[nodiscard]] bool HasUnsavedChanges() const;
     void MarkDirty() { m_HasUnsavedChanges = true; }
 
@@ -53,12 +53,12 @@ private:
     std::filesystem::path m_CurrentPrefabPath;
     Scene* m_SavedMainScene = nullptr;
     Scene* m_PrefabScene = nullptr;
-    Entity* m_PrefabRootEntity = nullptr;
+    Entity m_PrefabRootEntity{};
     bool m_HasUnsavedChanges = false;
     bool m_QuitAfterExit = false;
     bool m_ShowExitConfirmModal = false;
     bool m_MainSceneHadUnsavedChanges = false;
-    std::vector<Entity::WeakRef> m_SavedSelection;
+    std::vector<Entity> m_SavedSelection;
 };
 
 END

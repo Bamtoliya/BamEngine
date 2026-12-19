@@ -196,7 +196,7 @@ Engine::LandscapeConversionResult Engine::ConvertLegacyTerrainsToLandscapes(Scen
 		}
 
 		// 랜드스케이프는 원래 부모 아래에 둔다(규칙 6). 위치는 부모 공간 값이므로 계층만 직접 잇는다.
-		Entity& landscape = scene.CreateEntity();
+		const Entity landscape = scene.CreateEntity();
 		const auto handle = landscape.GetEntityHandle();
 		world.emplace<NameComponent>(handle, L"Landscape");
 		world.emplace<FlagComponent>(handle, EEntityFlag::Default);
@@ -211,9 +211,9 @@ Engine::LandscapeConversionResult Engine::ConvertLegacyTerrainsToLandscapes(Scen
 		}
 
 		// 월드 행렬을 보존하며 타일을 옮긴 뒤 격자 값으로 정확히 맞춘다(규칙 2).
-		std::vector<Entity*> tiles;
+		std::vector<Entity> tiles;
 		for (const auto& tile : group.Tiles) tiles.push_back(scene.FindEntity(tile.Entity));
-		const auto reparent = scene.ReparentEntities(tiles, &landscape);
+		const auto reparent = scene.ReparentEntities(tiles, landscape);
 		if (reparent != EntityReparentResult::Success)
 		{
 			ENGINE_LOG_WARN("Landscape conversion: could not attach terrain {} to its landscape (result {}).",

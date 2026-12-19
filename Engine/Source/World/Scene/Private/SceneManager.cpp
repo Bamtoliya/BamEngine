@@ -152,7 +152,7 @@ EResult SceneManager::NewScene(void* arg)
 	return result;
 }
 
-EResult SceneManager::SavePrefab(archive::IArchive& ar, const wstring& filePath, const Entity& rootEntity)
+EResult SceneManager::SavePrefab(archive::IArchive& ar, const wstring& filePath, Entity rootEntity)
 {
 	if (filePath.empty())
 		return EResult::InvalidArgument;
@@ -162,9 +162,9 @@ EResult SceneManager::SavePrefab(archive::IArchive& ar, const wstring& filePath,
 	return PrefabFile::Save(*m_CurrentScene, ar, filePath, rootEntity);
 }
 
-EResult SceneManager::InstantiatePrefab(archive::IArchive& ar, const wstring& filePath, Entity*& outRootEntity, Entity* parent)
+EResult SceneManager::InstantiatePrefab(archive::IArchive& ar, const wstring& filePath, Entity& outRootEntity, Entity parent)
 {
-	if (filePath.empty() || outRootEntity != nullptr)
+	if (filePath.empty() || !outRootEntity.IsNull())
 		return EResult::InvalidArgument;
 	if (!m_CurrentScene)
 		return EResult::Fail;
@@ -331,7 +331,7 @@ EResult SceneManager::UnmarkDontDestroyOnLoad(Scene& scene, entt::entity entity)
 
 namespace
 {
-	bool TryTransferPersistentPrefab(const Scene& fromScene, const Entity& root, Scene& toScene)
+	bool TryTransferPersistentPrefab(const Scene& fromScene, Entity root, Scene& toScene)
 	{
 		const auto rootHandle = root.GetEntityHandle();
 		archive::JsonArchive writer;
@@ -346,22 +346,22 @@ namespace
 		if (!reader.Parse(json))
 			return false;
 
-		Entity* instance = nullptr;
-		if (!toScene.InstantiatePrefabArchive(reader, instance, nullptr) || !instance)
+		Entity instance = Entity::Null();
+		if (!toScene.InstantiatePrefabArchive(reader, instance, Entity::Null()) || !instance)
 			return false;
 
 		if (const auto* persist = fromScene.GetRegistry().try_get<ScenePersistenceComponent>(rootHandle))
-			toScene.GetRegistry().emplace_or_replace<ScenePersistenceComponent>(instance->GetEntityHandle(), *persist);
+			toScene.GetRegistry().emplace_or_replace<ScenePersistenceComponent>(instance.GetEntityHandle(), *persist);
 		return true;
 	}
 
 	// 프리팹 복원이 실패하면 기존 기본 컴포넌트와 자식 계층만 복사한다.
 	void CopyPersistentSubtreeFallback(const entt::registry& fromRegistry, entt::entity srcHandle,
-		Scene& toScene, Entity* destParent)
+		Scene& toScene, Entity destParent)
 	{
 		auto& toRegistry = toScene.GetRegistry();
-		Entity* newEntity = &toScene.CreateEntity();
-		const auto newHandle = newEntity->GetEntityHandle();
+		const Entity newEntity = toScene.CreateEntity();
+		const auto newHandle = newEntity.GetEntityHandle();
 
 		if (const auto* name = fromRegistry.try_get<NameComponent>(srcHandle))
 			toRegistry.emplace_or_replace<NameComponent>(newHandle, *name);
@@ -378,7 +378,7 @@ namespace
 
 		if (destParent)
 		{
-			static_cast<void>(toScene.ReparentEntity(*newEntity, destParent));
+			static_cast<void>(toScene.ReparentEntity(newEntity, destParent));
 		}
 
 		if (const auto* hier = fromRegistry.try_get<HierarchyComponent>(srcHandle))
@@ -446,12 +446,12 @@ EResult SceneManager::TransferPersistentEntities(Scene& fromScene, Scene& toScen
 
 	for (auto rootHandle : persistentRoots)
 	{
-		Entity* fromEntity = fromScene.FindEntity(rootHandle);
+		const Entity fromEntity = fromScene.FindEntity(rootHandle);
 		if (!fromEntity)
 			continue;
 
-		if (!TryTransferPersistentPrefab(fromScene, *fromEntity, toScene))
-			CopyPersistentSubtreeFallback(fromRegistry, rootHandle, toScene, nullptr);
+		if (!TryTransferPersistentPrefab(fromScene, fromEntity, toScene))
+			CopyPersistentSubtreeFallback(fromRegistry, rootHandle, toScene, Entity::Null());
 	}
 
 	return EResult::Success;

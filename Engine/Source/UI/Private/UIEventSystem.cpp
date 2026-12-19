@@ -535,10 +535,10 @@ void Engine::UIEventSystem::Dispatch(const std::vector<UIPointerEvent>& events)
     }
 }
 
-Engine::Entity* Engine::UIEventSystem::ResolveTarget(const UIPointerEvent& event) const
+Engine::Entity Engine::UIEventSystem::ResolveTarget(const UIPointerEvent& event) const
 {
     if (event.canvas != m_Canvas.entity || event.canvasId != m_Canvas.id ||
-        !Exists({ event.target, event.targetId })) return nullptr;
+        !Exists({ event.target, event.targetId })) return Entity::Null();
     return m_Scene->FindEntity(event.target);
 }
 

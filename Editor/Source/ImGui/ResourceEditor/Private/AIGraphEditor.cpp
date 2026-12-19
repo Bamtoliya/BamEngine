@@ -807,10 +807,10 @@ const Engine::AIControllerComponent* AIGraphEditor::FindDebugController(std::str
 		return &controller;
 	};
 
-	const auto* selected = SelectionManager::Get().GetPrimarySelectedEntity();
-	if (selected && selected->GetScene() == scene)
+	const auto selected = SelectionManager::Get().GetPrimarySelectedEntity();
+	if (selected && selected.GetScene() == scene)
 	{
-		for (entt::entity entity = selected->GetEntityHandle(); entity != entt::null && world.valid(entity);)
+		for (entt::entity entity = selected.GetEntityHandle(); entity != entt::null && world.valid(entity);)
 		{
 			if (const auto* controller = world.try_get<Engine::AIControllerComponent>(entity); controller && usesAsset(*controller))
 				return found(entity, *controller);

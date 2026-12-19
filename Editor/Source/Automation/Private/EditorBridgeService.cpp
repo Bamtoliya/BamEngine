@@ -548,7 +548,7 @@ namespace Editor
             }
         }
 
-        Engine::Entity* ResolveTargetEntity(Engine::Scene& scene, const BridgeJsonObject& opObj,
+        Engine::Entity ResolveTargetEntity(Engine::Scene& scene, const BridgeJsonObject& opObj,
             std::string_view idKey, std::string_view refKey,
             const std::unordered_map<std::string, std::uint64_t>& refMap,
             bool allowZero, std::uint64_t& outId, std::string& outCode, std::string& outMessage)
@@ -562,7 +562,7 @@ namespace Editor
                 {
                     outCode = "UNKNOWN_ENTITY_REF";
                     outMessage = "Referenced entity ref '" + *refName + "' was not created by an earlier op.";
-                    return nullptr;
+                    return Engine::Entity::Null();
                 }
                 outId = iter->second;
             }
@@ -572,29 +572,29 @@ namespace Editor
             }
             else if (allowZero)
             {
-                return nullptr;
+                return Engine::Entity::Null();
             }
             else
             {
                 outCode = "MISSING_FIELD";
                 outMessage = "Operation requires '" + std::string(idKey) + "' or '" + std::string(refKey) + "'.";
-                return nullptr;
+                return Engine::Entity::Null();
             }
 
             if (outId == 0)
             {
-                if (allowZero) return nullptr;
+                if (allowZero) return Engine::Entity::Null();
                 outCode = "INVALID_ENTITY";
                 outMessage = "Entity ID must be non-zero.";
-                return nullptr;
+                return Engine::Entity::Null();
             }
 
-            Engine::Entity* entity = scene.FindEntityById(outId);
-            if (entity == nullptr)
+            const Engine::Entity entity = scene.FindEntityById(outId);
+            if (!entity)
             {
                 outCode = "ENTITY_NOT_FOUND";
                 outMessage = "Entity with persistent ID " + std::to_string(outId) + " was not found.";
-                return nullptr;
+                return Engine::Entity::Null();
             }
 
             return entity;
@@ -619,7 +619,7 @@ namespace Editor
 
             if (opName == "create_entity")
             {
-                Engine::Entity* parent = nullptr;
+                Engine::Entity parent{};
                 std::uint64_t parentId = 0;
                 if (BridgeJson::Find(opObj, "parentId") != nullptr || BridgeJson::Find(opObj, "parentRef") != nullptr)
                 {
@@ -628,7 +628,7 @@ namespace Editor
                     if (!res.ErrorCode.empty()) return res;
                 }
 
-                Engine::Entity& created = scene.CreateEntity();
+                const Engine::Entity created = scene.CreateEntity();
                 const entt::entity handle = created.GetEntityHandle();
                 const std::uint64_t newId = world.get<Engine::IDComponent>(handle).id;
 
@@ -637,9 +637,9 @@ namespace Editor
                     created.AddComponent<Engine::NameComponent>(Engine::Unicode::Utf8ToWide(*name));
                 }
 
-                if (parent != nullptr)
+                if (parent)
                 {
-                    const entt::entity parentHandle = parent->GetEntityHandle();
+                    const entt::entity parentHandle = parent.GetEntityHandle();
                     const bool parentIsUI = world.any_of<Engine::RectTransformComponent>(parentHandle);
                     if (parentIsUI)
                     {
@@ -684,11 +684,11 @@ namespace Editor
             if (opName == "delete_entity")
             {
                 std::uint64_t targetId = 0;
-                Engine::Entity* target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false,
+                const Engine::Entity target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false,
                     targetId, res.ErrorCode, res.ErrorMessage);
                 if (!target) return res;
 
-                if (!scene.DestroyEntity(*target))
+                if (!scene.DestroyEntity(target))
                 {
                     res.ErrorCode = "DELETE_ENTITY_FAILED";
                     res.ErrorMessage = "Could not destroy entity " + std::to_string(targetId) + ".";
@@ -701,16 +701,16 @@ namespace Editor
             if (opName == "reparent_entity")
             {
                 std::uint64_t targetId = 0;
-                Engine::Entity* target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false,
+                const Engine::Entity target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false,
                     targetId, res.ErrorCode, res.ErrorMessage);
                 if (!target) return res;
 
                 std::uint64_t newParentId = 0;
-                Engine::Entity* newParent = ResolveTargetEntity(scene, opObj, "newParentId", "newParentRef", refMap, true,
+                const Engine::Entity newParent = ResolveTargetEntity(scene, opObj, "newParentId", "newParentRef", refMap, true,
                     newParentId, res.ErrorCode, res.ErrorMessage);
                 if (!res.ErrorCode.empty()) return res;
 
-                const auto reparent = scene.ReparentEntity(*target, newParent);
+                const auto reparent = scene.ReparentEntity(target, newParent);
                 if (reparent != Engine::EntityReparentResult::Success &&
                     reparent != Engine::EntityReparentResult::Unchanged)
                 {
@@ -718,7 +718,7 @@ namespace Editor
                     res.ErrorMessage = "Reparenting entity " + std::to_string(targetId) + " failed.";
                     return res;
                 }
-                touchedEntities.push_back(target->GetEntityHandle());
+                touchedEntities.push_back(target.GetEntityHandle());
                 res.Succeeded = true;
                 return res;
             }
@@ -726,7 +726,7 @@ namespace Editor
             if (opName == "add_component")
             {
                 std::uint64_t targetId = 0;
-                Engine::Entity* target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false,
+                const Engine::Entity target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false,
                     targetId, res.ErrorCode, res.ErrorMessage);
                 if (!target) return res;
 
@@ -746,7 +746,7 @@ namespace Editor
                     return res;
                 }
 
-                const entt::entity handle = target->GetEntityHandle();
+                const entt::entity handle = target.GetEntityHandle();
                 if (entry->Has != nullptr && entry->Has(world, handle))
                 {
                     res.ErrorCode = "COMPONENT_ALREADY_EXISTS";
@@ -792,7 +792,7 @@ namespace Editor
             if (opName == "patch_component")
             {
                 std::uint64_t targetId = 0;
-                Engine::Entity* target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false,
+                const Engine::Entity target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false,
                     targetId, res.ErrorCode, res.ErrorMessage);
                 if (!target) return res;
 
@@ -812,7 +812,7 @@ namespace Editor
                     return res;
                 }
 
-                const entt::entity handle = target->GetEntityHandle();
+                const entt::entity handle = target.GetEntityHandle();
                 if (entry->Has == nullptr || !entry->Has(world, handle))
                 {
                     res.ErrorCode = "COMPONENT_NOT_FOUND";
@@ -860,7 +860,7 @@ namespace Editor
             if (opName == "remove_component")
             {
                 std::uint64_t targetId = 0;
-                Engine::Entity* target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false,
+                const Engine::Entity target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false,
                     targetId, res.ErrorCode, res.ErrorMessage);
                 if (!target) return res;
 
@@ -887,7 +887,7 @@ namespace Editor
                     return res;
                 }
 
-                const entt::entity handle = target->GetEntityHandle();
+                const entt::entity handle = target.GetEntityHandle();
                 if (entry->Has == nullptr || !entry->Has(world, handle))
                 {
                     res.ErrorCode = "COMPONENT_NOT_FOUND";
@@ -917,7 +917,7 @@ namespace Editor
                     return res;
                 }
 
-                Engine::Entity* parent = nullptr;
+                Engine::Entity parent{};
                 std::uint64_t parentId = 0;
                 if (BridgeJson::Find(opObj, "parentId") != nullptr || BridgeJson::Find(opObj, "parentRef") != nullptr)
                 {
@@ -927,17 +927,17 @@ namespace Editor
                 }
 
                 archive::JsonArchive prefabReader;
-                Engine::Entity* instantiatedRoot = nullptr;
+                Engine::Entity instantiatedRoot{};
                 const std::wstring wideUri = Engine::Unicode::Utf8ToWide(*uri);
                 const auto result = Engine::PrefabFile::Instantiate(scene, prefabReader, wideUri, instantiatedRoot, parent);
-                if (result != Engine::EResult::Success || instantiatedRoot == nullptr)
+                if (result != Engine::EResult::Success || !instantiatedRoot)
                 {
                     res.ErrorCode = "PREFAB_INSTANTIATE_FAILED";
                     res.ErrorMessage = "Failed to instantiate prefab '" + *uri + "'.";
                     return res;
                 }
 
-                const entt::entity rootHandle = instantiatedRoot->GetEntityHandle();
+                const entt::entity rootHandle = instantiatedRoot.GetEntityHandle();
                 const std::uint64_t rootId = world.get<Engine::IDComponent>(rootHandle).id;
                 touchedEntities.push_back(rootHandle);
                 res.CreatedEntityId = rootId;
@@ -1913,12 +1913,12 @@ namespace Editor
         if (!entityId || *entityId == 0)
             return BridgeRpcResponse::Fail("MISSING_FIELD", "scene.inspect_entity requires non-zero 'entityId'.");
 
-        Engine::Entity* entity = scene->FindEntityById(*entityId);
+        const Engine::Entity entity = scene->FindEntityById(*entityId);
         if (!entity)
             return BridgeRpcResponse::Fail("ENTITY_NOT_FOUND", "Entity " + std::to_string(*entityId) + " was not found.");
 
         const auto& world = scene->GetRegistry();
-        const entt::entity handle = entity->GetEntityHandle();
+        const entt::entity handle = entity.GetEntityHandle();
         const auto& registry = Engine::ReflectionRegistry::Get();
 
         std::vector<const Engine::ComponentReflectionEntry*> sortedComponents;
@@ -2273,7 +2273,7 @@ namespace Editor
         if (!Engine::ToLowerAscii(Engine::Unicode::WideToUtf8(resolvedPath.filename().wstring())).ends_with(".bamprefab.json"))
             return BridgeRpcResponse::Fail("INVALID_VALUE", "Prefab path must end with .bamprefab.json.");
 
-        Engine::Entity* entity = scene->FindEntityById(*entityId);
+        const Engine::Entity entity = scene->FindEntityById(*entityId);
         if (!entity)
             return BridgeRpcResponse::Fail("ENTITY_NOT_FOUND", "Entity " + std::to_string(*entityId) + " was not found.");
 
@@ -2282,7 +2282,7 @@ namespace Editor
             std::filesystem::create_directories(resolvedPath.parent_path(), dirEc);
 
         archive::JsonArchive ar;
-        const Engine::EResult saveRes = Engine::PrefabFile::Save(*scene, ar, resolvedPath.wstring(), *entity);
+        const Engine::EResult saveRes = Engine::PrefabFile::Save(*scene, ar, resolvedPath.wstring(), entity);
         if (saveRes != Engine::EResult::Success)
             return BridgeRpcResponse::Fail("PREFAB_SAVE_FAILED", "Engine::PrefabFile::Save failed for '" + Engine::Unicode::WideToUtf8(resolvedPath.wstring()) + "'.");
 
@@ -2312,7 +2312,7 @@ namespace Editor
         if (!sourceEntityId || *sourceEntityId == 0)
             return BridgeRpcResponse::Fail("MISSING_FIELD", "scene.duplicate_entity requires non-zero 'entityId'.");
 
-        Engine::Entity* sourceEntity = scene->FindEntityById(*sourceEntityId);
+        const Engine::Entity sourceEntity = scene->FindEntityById(*sourceEntityId);
         if (!sourceEntity)
             return BridgeRpcResponse::Fail("ENTITY_NOT_FOUND", "Entity " + std::to_string(*sourceEntityId) + " was not found.");
 
@@ -2325,7 +2325,7 @@ namespace Editor
             requestedName = *nameOpt;
         }
 
-        Engine::Entity* targetParent = nullptr;
+        Engine::Entity targetParent{};
         if (BridgeJson::Find(params, "parentId") != nullptr)
         {
             const auto parentIdOpt = BridgeJson::GetUint64(params, "parentId");
@@ -2341,7 +2341,7 @@ namespace Editor
         else
         {
             const auto& world = scene->GetRegistry();
-            if (const auto* hier = world.try_get<Engine::HierarchyComponent>(sourceEntity->GetEntityHandle()))
+            if (const auto* hier = world.try_get<Engine::HierarchyComponent>(sourceEntity.GetEntityHandle()))
             {
                 if (hier->parent != entt::null && world.valid(hier->parent))
                     targetParent = scene->FindEntity(hier->parent);
@@ -2349,7 +2349,7 @@ namespace Editor
         }
 
         archive::JsonArchive writer;
-        const auto writeRes = scene->WritePrefabArchive(writer, *sourceEntity);
+        const auto writeRes = scene->WritePrefabArchive(writer, sourceEntity);
         if (!writeRes)
             return BridgeRpcResponse::Fail("DUPLICATE_ENTITY_FAILED", std::string("WritePrefabArchive failed: ") + ArchiveErrorCodeToString(writeRes.Code));
 
@@ -2370,22 +2370,22 @@ namespace Editor
             const std::string label = BridgeJson::GetString(params, "label").value_or("AI Bridge: duplicate_entity");
             SceneEditScope editScope(*history, *scene, label);
 
-            Engine::Entity* duplicated = nullptr;
-            const auto instRes = scene->InstantiatePrefabArchive(reader, duplicated, nullptr);
-            if (!instRes || duplicated == nullptr)
+            Engine::Entity duplicated{};
+            const auto instRes = scene->InstantiatePrefabArchive(reader, duplicated);
+            if (!instRes || !duplicated)
             {
                 errorCode = "DUPLICATE_ENTITY_FAILED";
                 errorMessage = std::string("InstantiatePrefabArchive failed: ") + ArchiveErrorCodeToString(instRes.Code);
             }
             else
             {
-                if (targetParent != nullptr)
+                if (targetParent)
                 {
-                    const auto reparent = scene->ReparentEntity(*duplicated, targetParent);
+                    const auto reparent = scene->ReparentEntity(duplicated, targetParent);
                     if (reparent != Engine::EntityReparentResult::Success &&
                         reparent != Engine::EntityReparentResult::Unchanged)
                     {
-                        (void)scene->DestroyEntity(*duplicated);
+                        (void)scene->DestroyEntity(duplicated);
                         errorCode = ReparentResultToCode(reparent);
                         errorMessage = "Failed to reparent duplicated entity to requested parent.";
                     }
@@ -2394,7 +2394,7 @@ namespace Editor
                 if (errorCode.empty())
                 {
                     auto& world = scene->GetRegistry();
-                    const entt::entity dupHandle = duplicated->GetEntityHandle();
+                    const entt::entity dupHandle = duplicated.GetEntityHandle();
                     if (requestedName.has_value())
                     {
                         world.emplace_or_replace<Engine::NameComponent>(dupHandle, Engine::Unicode::Utf8ToWide(*requestedName));
@@ -2461,7 +2461,7 @@ namespace Editor
                 missingIds.push_back(BridgeJson::Uint(id));
                 continue;
             }
-            Engine::Entity* entity = scene->FindEntityById(id);
+            const Engine::Entity entity = scene->FindEntityById(id);
             if (!entity)
             {
                 missingIds.push_back(BridgeJson::Uint(id));
@@ -2616,10 +2616,10 @@ namespace Editor
         if (const auto entityId = BridgeJson::GetUint64(params, "entityId"))
         {
             auto* scene = SceneManager::IsCreated() ? SceneManager::Get().GetCurrentScene() : nullptr;
-            Engine::Entity* entity = scene ? scene->FindEntityById(*entityId) : nullptr;
+            const Engine::Entity entity = scene ? scene->FindEntityById(*entityId) : Engine::Entity::Null();
             if (!entity)
                 return BridgeRpcResponse::Fail("ENTITY_NOT_FOUND", "Entity " + std::to_string(*entityId) + " was not found.");
-            const auto* world = scene->GetRegistry().try_get<Engine::WorldTransformComponent>(entity->GetEntityHandle());
+            const auto* world = scene->GetRegistry().try_get<Engine::WorldTransformComponent>(entity.GetEntityHandle());
             if (!world)
                 return BridgeRpcResponse::Fail("INVALID_VALUE", "Entity has no WorldTransformComponent.");
             target = Engine::vec3(world->worldMatrix[3]);
@@ -3369,12 +3369,12 @@ namespace Editor
         if (!entityId || *entityId == 0)
             return BridgeRpcResponse::Fail("INVALID_VALUE", "scene.get_bounds requires positive integer 'entityId'.");
 
-        Engine::Entity* entity = scene->FindEntityById(*entityId);
+        const Engine::Entity entity = scene->FindEntityById(*entityId);
         if (!entity)
             return BridgeRpcResponse::Fail("ENTITY_NOT_FOUND", "Entity " + std::to_string(*entityId) + " was not found.");
 
         const auto& world = scene->GetRegistry();
-        const entt::entity handle = entity->GetEntityHandle();
+        const entt::entity handle = entity.GetEntityHandle();
         Engine::mat4 worldMatrix(1.0f);
         if (const auto* wt = world.try_get<Engine::WorldTransformComponent>(handle))
             worldMatrix = wt->worldMatrix;
@@ -3859,12 +3859,12 @@ namespace Editor
         if (invalid || !worldPos || !radius || !(*radius > 0.0) || (dtOpt && !(*dtOpt > 0.0)))
             return BridgeRpcResponse::Fail("INVALID_PARAMS", "terrain.sculpt requires valid 'worldPos' [x,y,z] and positive 'radius' (and positive optional 'dt').");
 
-        Engine::Entity* entity = scene->FindEntityById(*entityId);
+        const Engine::Entity entity = scene->FindEntityById(*entityId);
         if (!entity)
             return BridgeRpcResponse::Fail("ENTITY_NOT_FOUND", "Entity " + std::to_string(*entityId) + " was not found.");
 
         auto& world = scene->GetRegistry();
-        const entt::entity handle = entity->GetEntityHandle();
+        const entt::entity handle = entity.GetEntityHandle();
         auto* terrain = world.try_get<Engine::TerrainComponent>(handle);
         if (!terrain)
             return BridgeRpcResponse::Fail("INVALID_COMPONENT", "Entity " + std::to_string(*entityId) + " does not have TerrainComponent.");
@@ -3930,12 +3930,12 @@ namespace Editor
         if (invalid || !worldPos || !radius || !(*radius > 0.0) || (intensityOpt && !(*intensityOpt > 0.0)))
             return BridgeRpcResponse::Fail("INVALID_PARAMS", "terrain.paint_layer requires valid 'worldPos' [x,y,z] and positive 'radius' (and positive optional 'intensity').");
 
-        Engine::Entity* entity = scene->FindEntityById(*entityId);
+        const Engine::Entity entity = scene->FindEntityById(*entityId);
         if (!entity)
             return BridgeRpcResponse::Fail("ENTITY_NOT_FOUND", "Entity " + std::to_string(*entityId) + " was not found.");
 
         auto& world = scene->GetRegistry();
-        const entt::entity handle = entity->GetEntityHandle();
+        const entt::entity handle = entity.GetEntityHandle();
         auto* terrain = world.try_get<Engine::TerrainComponent>(handle);
         if (!terrain)
             return BridgeRpcResponse::Fail("INVALID_COMPONENT", "Entity " + std::to_string(*entityId) + " does not have TerrainComponent.");

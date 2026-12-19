@@ -2,6 +2,22 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-19] 대규모 구조 개편 Phase 1-3a/1-3b 완료 (`EntityHandle` 12B 값 타입 전면 전환 · 다중 격리 `World` 컨테이너)
+
+- **`1-3a` `EntityHandle` 값 타입 전환 및 힙 `Entity` 0건 달성 (`Entity.h/.inl/.cpp`, `Scene.h/.cpp`, `SceneHierarchy.cpp`, `SceneArchive.cpp`, `SceneModel.cpp`, `ModelInstance.h`, `PrefabFile.h/.cpp`, `EntityPool.h/.cpp`, `SceneManager.h/.cpp`, `PickingManager.h/.cpp`, `UIEventSystem.h/.cpp`, `UISettingsMenuSystem.h/.cpp`, `Projects/GameModule`, `Editor/Source`, `Tools/{AssetWorker,BamTool}`, `Engine/examples`, `Editor/examples`, `EntityHandleCheck.cpp`, `Checks.cmake`)**:
+  - `Engine::Entity`(`using EntityHandle = Entity`)를 `entt::entity`(4B) + `SceneHandle{ index, generation }`(8B) = **12B** `trivially_copyable` 값 타입으로 전환하고 `static_assert(sizeof(EntityHandle) <= 16 && std::is_trivially_copyable_v<EntityHandle>)` 및 `std::hash<Engine::Entity>`를 제공했다.
+  - `new Entity`, `virtual ~Entity()`, `std::shared_ptr<Entity*>`(`Entity::WeakRef`), `Scene::m_EntityMap`을 전면 제거해 엔티티 생성당 힙 할당 2회 → 0회로 줄이고, `Engine.dll` 내부 lock-free 읽기 `SceneSlotTable`(`SceneHandleRegistry`)으로 `Scene` 파괴 및 슬롯 재사용 후에도 stale `EntityHandle::IsValid()`/`GetScene()`이 포인터 역참조 없이 `false`/`nullptr`을 반환하도록 UAF를 차단했다.
+  - `EntityPool`(`PoolSceneLifetime`/`weak_ptr` 제거), `SelectionManager`(`WeakRef` 제거), `EntityFactory`, `EntityClipboard`, `PrefabModeManager`, Editor 16개 공개 헤더 및 전체 패널/뷰포트/리소스 에디터, `Tools/AssetWorker`·`Tools/BamTool`, `Engine/examples`·`Editor/examples`(`SDKConsumerCheck` 포함)까지 전수 전환했다.
+  - `EntityHandleCheck` CTest를 신설해 크기/트라이비얼 복사·Null 계약·컴포넌트 접근·해시 컨테이너·EnTT 슬롯 재사용 후 stale 무효화·`ClearEntities` 무효화·raw `registry.create()` 거부·`Scene` 파괴 후 슬롯 재사용 UAF 무효화·10,000 엔티티 생성/파괴 스트레스를 검증했다.
+- **`1-3b` 다중 격리 `World` 컨테이너 및 스레드 로컬 페이즈 마스크 격리 (`World.h/.cpp`, `SystemManager.h/.cpp`, `NavigationSystem.cpp`, `MultiWorldIsolationCheck.cpp`, `Checks.cmake`)**:
+  - 호스트(에디터/클라이언트/시뮬레이터) 전용 개념을 엔진에 누수시키지 않고 순수 엔진 정책 `WorldCreateDesc{ Name, DefaultPhaseMask }`만 주입받는 `Engine::World` 컨테이너를 신설했다. 각 `World`가 독립된 `WorldId`, `Scene` 컬렉션, `entt::registry m_GlobalRegistry`(`GetContext()`), `WorldTimeState`(독립 `DeltaTime`/`TotalTime`/`FixedStep`/`FixedAccumulator`/`TimeScale`/`Paused`), `ISystem` 파이프라인 및 `Tick`/`FixedUpdate`/`Update`/`LateUpdate`/`Submit` 루프를 완전히 독립 소유한다.
+  - `SystemManager::ScopedUpdatePhaseMask`와 `Engine.dll` 내부 `thread_local` 페이즈 마스크를 도입해, 다중 `World`가 `JobSystem` 워커 스레드에서 서로 다른 `ESystemPhase` 마스크로 동시 틱해도 `SystemManager::IsGameplayUpdateAllowed()`가 상호 오염되지 않도록 격리했다.
+  - `NavigationSystem.cpp`의 정적 `s_SceneNavGrids`/`s_SceneNavMeshes` 맵 접근을 `s_SceneNavMutex`로 보호해 다중 `World`의 동시 생성·파괴 시 데이터 레이스를 제거했다.
+  - `MultiWorldIsolationCheck` CTest를 신설해 3개 독립 월드(`Presentation` vs `All` 2x TimeScale vs `Paused`) 격리·교차 파괴 거부·부분 종료 무영향과 `JobSystem::ParallelFor` 기반 8개 혼합 월드 동시 생성·60프레임 병렬 틱(`TransformSystem` + 커스텀 Gameplay/Presentation 시스템)·동시 파괴 후 핸들 무효화를 검증했다.
+- **검증 상태**:
+  - **검증 완료 (사용자 실행 보고)**: `x64-ninja-debug` 및 `x64-ninja-release` 전체 빌드(Engine/Editor/Tools/SDKConsumerCheck 포함) 통과, `EntityHandleCheck`, `MultiWorldIsolationCheck`, `SceneArchiveCheck`, `SceneReflectionCheck`, `SceneStreamingCheck`, `HierarchyEditorCheck`, `EditorHistoryCheck`, `TransformInheritanceCheck`, `AssetReferenceCheck`, `ComponentPresetCheck`, `GameplayCommonCheck`, `Physics2DCheck`, `UILayoutCheck`, `UIInteractionCheck`, `TerrainDataCheck`, `NavigationAICheck`, `JobSystemCheck`, `SDKConsumerCheck` 전수 통과, `audit_architecture.py`(`Engine -> Editor` `0`, 엣지 `148` 증가 0) 및 `audit_layer_boundaries.py` 회귀 0 확인.
+  - **다음 단계 (Phase 1-3 잔여)**: `1-3c`(`ISystem` Read/Write 컴포넌트 접근 선언 + `SystemScheduler` DAG 병렬 스케줄링 + `SystemSchedulerCheck`), `1-3d`(Engine 싱글턴 `23 → ≤ 5` 해체 + 15모듈 `.cpp` SCC `15 → 0` 해체).
+
 ### [2026-12-19] 대규모 구조 개편 Phase 1-2 완료 (`Q1-A` `enkiTS` 공용 `JobSystem` 통합 · 분산 `std::thread`/`std::async` 6개 모듈 전량 제거)
 
 - **`1-2a` `enkiTS` 연동 및 공용 `JobSystem` 코어 (`vcpkg.json`, `Engine/CMake/Dependencies.cmake`, `Engine/CMakeLists.txt`, `Engine/Source/Core/Threading/Public|Private/JobSystem.h/.cpp`, `Engine/examples/JobSystemCheck.cpp`, `THIRD_PARTY_NOTICES.txt`)**:

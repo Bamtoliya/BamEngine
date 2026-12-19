@@ -798,8 +798,8 @@ Editor::EntityHierarchyAction Editor::EntityHierarchyView::Draw(Engine::Scene& s
                         const auto& prefab = PrefabModeManager::Get();
                         if (prefab.IsInPrefabMode() && prefab.GetPrefabScene() == &scene)
                         {
-                            const auto* root = prefab.GetRootEntity();
-                            uiRoot = root ? root->GetEntityHandle() : entt::null;
+                            const auto root = prefab.GetRootEntity();
+                            uiRoot = root ? root.GetEntityHandle() : entt::null;
                         }
                         const bool canMove = uiRoot != entt::null && uiRoot != entity && uiRoot != link->parent;
                         if (ImGui::MenuItem((std::string(ICON_FA_ARROW_UP_FROM_BRACKET " ") + LOCAL("Hierarchy.MoveToUIRoot")).c_str(),

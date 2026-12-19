@@ -63,7 +63,7 @@ namespace
 		if (!Check(scene != nullptr, "Scene::Create() succeeds"))
 			return false;
 
-		auto& entity = scene->CreateEntity();
+		auto entity = scene->CreateEntity();
 		const auto handle = entity.GetEntityHandle();
 
 		const EResult markRes = SceneManager::Get().MarkDontDestroyOnLoad(*scene, handle, "TestGroup");
@@ -118,7 +118,7 @@ namespace
 		sceneB->SetName(L"SceneB");
 
 		// Persistent Entity in Scene A
-		auto& ePersistent = sceneA->CreateEntity();
+		auto ePersistent = sceneA->CreateEntity();
 		const auto hPersistent = ePersistent.GetEntityHandle();
 		sceneA->GetRegistry().emplace<NameComponent>(hPersistent, L"HeroPlayer");
 		auto& transP = sceneA->GetRegistry().emplace<TransformComponent>(hPersistent);
@@ -129,7 +129,7 @@ namespace
 		static_cast<void>(SceneManager::Get().MarkDontDestroyOnLoad(*sceneA, hPersistent, "Heroes"));
 
 		// Ephemeral (Non-persistent) Entity in Scene A
-		auto& eEphemeral = sceneA->CreateEntity();
+		auto eEphemeral = sceneA->CreateEntity();
 		const auto hEphemeral = eEphemeral.GetEntityHandle();
 		sceneA->GetRegistry().emplace<NameComponent>(hEphemeral, L"TransientMob");
 		auto& transE = sceneA->GetRegistry().emplace<TransformComponent>(hEphemeral);

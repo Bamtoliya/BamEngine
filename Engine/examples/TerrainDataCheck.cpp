@@ -2192,9 +2192,9 @@ int CheckLandscapeConversion()
 	auto& world = scene.GetRegistry();
 
 	const quat yaw = glm::angleAxis(glm::radians(90.0f), vec3(0.0f, 1.0f, 0.0f));
-	const auto makeEntity = [&](const vec3& position, const quat& rotation, Entity* parent) -> Entity&
+	const auto makeEntity = [&](const vec3& position, const quat& rotation, Entity parent) -> Entity
 		{
-			Entity& entity = scene.CreateEntity();
+			Entity entity = scene.CreateEntity();
 			const auto handle = entity.GetEntityHandle();
 			world.emplace<NameComponent>(handle, L"Terrain");
 			world.emplace<FlagComponent>(handle, EEntityFlag::Default);
@@ -2204,13 +2204,13 @@ int CheckLandscapeConversion()
 			static_cast<void>(transform.SetLocalRotation(rotation));
 			if (parent)
 			{
-				world.get<HierarchyComponent>(handle).parent = parent->GetEntityHandle();
-				world.get<HierarchyComponent>(parent->GetEntityHandle()).children.push_back(handle);
+				world.get<HierarchyComponent>(handle).parent = parent.GetEntityHandle();
+				world.get<HierarchyComponent>(parent.GetEntityHandle()).children.push_back(handle);
 			}
 			static_cast<void>(transform.SetLocalPosition(position));
 			return entity;
 		};
-	const auto makeTile = [&](int32 tileX, int32 tileZ, const vec3& position, const quat& rotation, Entity* parent, uint32 resolution = 4) -> entt::entity
+	const auto makeTile = [&](int32 tileX, int32 tileZ, const vec3& position, const quat& rotation, Entity parent, uint32 resolution = 4) -> entt::entity
 		{
 			const auto handle = makeEntity(position, rotation, parent).GetEntityHandle();
 			auto& terrain = world.emplace<TerrainComponent>(handle);
@@ -2226,15 +2226,15 @@ int CheckLandscapeConversion()
 	// A: 회전된 2x2 격자 중 3칸, 한 칸은 LOD 설정이 다르다. B: 격자에서 벗어난 칸. C: 해상도가 다른 칸. D: 부모 아래 두 칸.
 	const vec3 originA(100.0f, 5.0f, 200.0f);
 	const auto gridA = [&](int32 x, int32 z) { return originA + yaw * vec3(static_cast<f32>(x) * 8.0f, 0.0f, static_cast<f32>(z) * 8.0f); };
-	const auto a00 = makeTile(0, 0, gridA(0, 0), yaw, nullptr);
-	const auto a10 = makeTile(1, 0, gridA(1, 0), yaw, nullptr);
-	const auto a01 = makeTile(0, 1, gridA(0, 1), yaw, nullptr);
+	const auto a00 = makeTile(0, 0, gridA(0, 0), yaw, Entity::Null());
+	const auto a10 = makeTile(1, 0, gridA(1, 0), yaw, Entity::Null());
+	const auto a01 = makeTile(0, 1, gridA(0, 1), yaw, Entity::Null());
 	world.get<TerrainComponent>(a10).LOD0Distance = 55.0f;
-	const auto offGrid = makeTile(2, 0, gridA(2, 0) + vec3(0.5f, 0.0f, 0.0f), yaw, nullptr);
-	const auto otherResolution = makeTile(1, 1, gridA(1, 1), yaw, nullptr, 8);
-	Entity& parent = makeEntity(vec3(0.0f, 10.0f, 0.0f), quat::wxyz(1.0f, 0.0f, 0.0f, 0.0f), nullptr);
-	const auto d00 = makeTile(0, 0, vec3(-40.0f, 0.0f, 0.0f), quat::wxyz(1.0f, 0.0f, 0.0f, 0.0f), &parent);
-	const auto d01 = makeTile(0, 1, vec3(-40.0f, 0.0f, 8.0f), quat::wxyz(1.0f, 0.0f, 0.0f, 0.0f), &parent);
+	const auto offGrid = makeTile(2, 0, gridA(2, 0) + vec3(0.5f, 0.0f, 0.0f), yaw, Entity::Null());
+	const auto otherResolution = makeTile(1, 1, gridA(1, 1), yaw, Entity::Null(), 8);
+	Entity parent = makeEntity(vec3(0.0f, 10.0f, 0.0f), quat::wxyz(1.0f, 0.0f, 0.0f, 0.0f), Entity::Null());
+	const auto d00 = makeTile(0, 0, vec3(-40.0f, 0.0f, 0.0f), quat::wxyz(1.0f, 0.0f, 0.0f, 0.0f), parent);
+	const auto d01 = makeTile(0, 1, vec3(-40.0f, 0.0f, 8.0f), quat::wxyz(1.0f, 0.0f, 0.0f, 0.0f), parent);
 	const std::array tiles{ a00, a10, a01, offGrid, otherResolution, d00, d01 };
 
 	if (!TransformSystem::UpdateHierarchy(world)) return Fail("Landscape conversion: initial transform update failed.");

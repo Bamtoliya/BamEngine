@@ -82,13 +82,13 @@ void EventBindingSystem::Dispatch(Scene& scene, entt::entity self, entt::entity 
         entt::entity target = self;
         if (binding.targetEntity.PersistentId != 0)
         {
-            const auto* entity = scene.FindEntityById(binding.targetEntity.PersistentId);
+            const Entity entity = scene.FindEntityById(binding.targetEntity.PersistentId);
             if (!entity)
             {
                 BAM_LOG(Warn, "EventBinding", "Dispatch", "Target entity {} for '{}' not found; binding skipped.", binding.targetEntity.PersistentId, binding.target);
                 continue;
             }
-            target = entity->GetEntityHandle();
+            target = entity.GetEntityHandle();
         }
         t_Context.target = target;
         t_Context.constant = binding.constant;

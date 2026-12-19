@@ -938,19 +938,19 @@ bool TestNavBakeExclusionsAndSlope()
 	// 1. Moving entity (Dynamic RigidBody) should be excluded from NavMesh obstacle collection,
 	// while static SphereShape should carve out triangles within radius + agentRadius.
 	std::unique_ptr<Scene, ReleaseObject> scene(Scene::Create());
-	Entity& floorEnt = scene->CreateEntity();
+	Entity floorEnt = scene->CreateEntity();
 	auto& floorCol = floorEnt.AddComponent<ColliderComponent>();
 	floorCol.SetShape(BoxShape{ vec3(20.0f, 1.0f, 20.0f) });
 	floorEnt.AddComponent<TransformComponent>().position = vec3(0.0f, -0.5f, 0.0f);
 
-	Entity& dynamicEnt = scene->CreateEntity();
+	Entity dynamicEnt = scene->CreateEntity();
 	auto& dynCol = dynamicEnt.AddComponent<ColliderComponent>();
 	dynCol.SetShape(BoxShape{ vec3(2.0f, 2.0f, 2.0f) });
 	auto& dynRb = dynamicEnt.AddComponent<RigidBodyComponent>();
 	dynRb.BodyType = ERigidBodyType::Dynamic;
 	dynamicEnt.AddComponent<TransformComponent>().position = vec3(0.0f, 1.0f, 0.0f);
 
-	Entity& staticSphere = scene->CreateEntity();
+	Entity staticSphere = scene->CreateEntity();
 	auto& sphereCol = staticSphere.AddComponent<ColliderComponent>();
 	sphereCol.SetShape(SphereShape{ 1.5f });
 	staticSphere.AddComponent<TransformComponent>().position = vec3(4.0f, 1.0f, 0.0f);

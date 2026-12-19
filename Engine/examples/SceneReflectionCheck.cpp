@@ -572,8 +572,8 @@ int main()
         return Fail("Scene creation failed.");
     }
 
-    auto& entity = scene->CreateEntity();
-    auto& foreignEntity = otherScene->CreateEntity();
+    auto entity = scene->CreateEntity();
+    auto foreignEntity = otherScene->CreateEntity();
     scene->AddComponent<Engine::NameComponent>(entity);
     scene->AddComponent<Engine::TransformComponent>(entity);
 
@@ -722,7 +722,7 @@ int main()
         return Fail("Scene NameComponent missing-field rollback failed.");
     }
 
-    auto& emptyEntity = otherScene->CreateEntity();
+    auto emptyEntity = otherScene->CreateEntity();
 
     readResult = engineRegistry->ReadComponent<Engine::NameComponent>(
         invalidReader, "Name", otherScene->GetRegistry(), emptyEntity.GetEntityHandle());

@@ -224,9 +224,9 @@ namespace
         Check(history.Undo() && history.GetCurrentStateId() == branch, "record undo state");
         Check(history.Redo() && history.GetCurrentStateId() == recorded, "record redo state");
     }
-    Engine::Entity& Add(Engine::Scene& scene, const wchar_t* name)
+    Engine::Entity Add(Engine::Scene& scene, const wchar_t* name)
     {
-        auto& entity = scene.CreateEntity();
+        auto entity = scene.CreateEntity();
         auto& world = scene.GetRegistry();
         const auto handle = entity.GetEntityHandle();
         world.emplace<Engine::NameComponent>(handle, name);
@@ -271,7 +271,7 @@ namespace
         ScenePtr scene(Engine::Scene::Create());
         Check(bool(scene), "document scene");
 
-        auto& entity = Add(*scene, L"before");
+        auto entity = Add(*scene, L"before");
         auto& world = scene->GetRegistry();
         const auto handle = entity.GetEntityHandle();
         const std::array targets{ handle };
@@ -353,7 +353,7 @@ namespace
     void ComponentAndGesture()
     {
         ScenePtr scene(Engine::Scene::Create());
-        auto& entity = Add(*scene, L"before");
+        auto entity = Add(*scene, L"before");
         auto& world = scene->GetRegistry();
         const auto handle = entity.GetEntityHandle();
         const std::array targets{ handle };
@@ -461,47 +461,47 @@ namespace
     void StructureAndIdentity()
     {
         ScenePtr scene(Engine::Scene::Create());
-        auto& parent = Add(*scene, L"parent");
-        auto& child = Add(*scene, L"child");
-        auto& sibling = Add(*scene, L"sibling");
+        auto parent = Add(*scene, L"parent");
+        auto child = Add(*scene, L"child");
+        auto sibling = Add(*scene, L"sibling");
         auto& world = scene->GetRegistry();
         const auto parentId = world.get<Engine::IDComponent>(parent.GetEntityHandle()).id;
         const auto childId = world.get<Engine::IDComponent>(child.GetEntityHandle()).id;
         const auto siblingId = world.get<Engine::IDComponent>(sibling.GetEntityHandle()).id;
-        Check(scene->ReparentEntity(child, &parent) == Engine::EntityReparentResult::Success, "parent");
-        Check(scene->ReparentEntity(sibling, &parent) == Engine::EntityReparentResult::Success, "sibling");
+        Check(scene->ReparentEntity(child, parent) == Engine::EntityReparentResult::Success, "parent");
+        Check(scene->ReparentEntity(sibling, parent) == Engine::EntityReparentResult::Success, "sibling");
         Editor::SceneEditHistory history;
         history.Synchronize(scene.get(), true);
         auto before = Editor::SceneEditSnapshot::Capture(*scene);
         Check(scene->ReparentEntity(child) == Engine::EntityReparentResult::Success, "detach");
         history.Record(before, Editor::SceneEditSnapshot::Capture(*scene), "parent");
         Check(history.Undo(), "parent undo");
-        auto p = scene->FindEntityById(parentId)->GetEntityHandle();
-        auto c = scene->FindEntityById(childId)->GetEntityHandle();
-        auto s = scene->FindEntityById(siblingId)->GetEntityHandle();
+        auto p = scene->FindEntityById(parentId).GetEntityHandle();
+        auto c = scene->FindEntityById(childId).GetEntityHandle();
+        auto s = scene->FindEntityById(siblingId).GetEntityHandle();
         Check(world.get<Engine::HierarchyComponent>(p).children == std::vector{ c, s }, "sibling order");
         Check(history.Redo() && world.get<Engine::HierarchyComponent>(c).parent == entt::null, "detach redo");
         before = Editor::SceneEditSnapshot::Capture(*scene);
         const auto oldHandle = s;
-        Check(scene->DestroyEntity(*scene->FindEntityById(siblingId)), "delete");
+        Check(scene->DestroyEntity(scene->FindEntityById(siblingId)), "delete");
         history.Record(before, Editor::SceneEditSnapshot::Capture(*scene), "delete");
         Check(history.Undo(), "delete undo");
-        s = scene->FindEntityById(siblingId)->GetEntityHandle();
+        s = scene->FindEntityById(siblingId).GetEntityHandle();
         Check(s != oldHandle && world.get<Engine::HierarchyComponent>(p).children == std::vector{ s }, "ID remap");
         Check(history.Redo() && !scene->FindEntityById(siblingId), "delete redo");
         Check(history.Undo() && history.Undo(), "undo after recreation");
-        p = scene->FindEntityById(parentId)->GetEntityHandle();
-        c = scene->FindEntityById(childId)->GetEntityHandle();
-        s = scene->FindEntityById(siblingId)->GetEntityHandle();
+        p = scene->FindEntityById(parentId).GetEntityHandle();
+        c = scene->FindEntityById(childId).GetEntityHandle();
+        s = scene->FindEntityById(siblingId).GetEntityHandle();
         Check(world.get<Engine::HierarchyComponent>(p).children == std::vector{ c, s }, "restored order");
         before = Editor::SceneEditSnapshot::Capture(*scene);
-        auto& created = Add(*scene, L"created");
+        auto created = Add(*scene, L"created");
         const auto createdId = world.get<Engine::IDComponent>(created.GetEntityHandle()).id;
         history.Record(before, Editor::SceneEditSnapshot::Capture(*scene), "create");
         Check(!history.CanRedo() && history.Undo() && !scene->FindEntityById(createdId), "create undo");
         Check(history.Redo() && scene->FindEntityById(createdId), "create redo");
         before = Editor::SceneEditSnapshot::Capture(*scene);
-        Check(scene->DestroyEntity(*scene->FindEntityById(parentId)), "subtree delete");
+        Check(scene->DestroyEntity(scene->FindEntityById(parentId)), "subtree delete");
         Check(!scene->FindEntityById(childId) && !scene->FindEntityById(siblingId), "descendants");
         history.Record(before, Editor::SceneEditSnapshot::Capture(*scene), "delete subtree");
         Check(history.Undo() && scene->FindEntityById(parentId) && scene->FindEntityById(childId), "subtree undo");
@@ -517,7 +517,7 @@ namespace
     {
         struct Unknown { int Value = 7; };
         ScenePtr scene(Engine::Scene::Create());
-        auto& entity = Add(*scene, L"target");
+        auto entity = Add(*scene, L"target");
         auto& world = scene->GetRegistry();
         const auto handle = entity.GetEntityHandle();
         const std::array targets{ handle };
@@ -532,7 +532,7 @@ namespace
         world.get<Engine::NameComponent>(handle).name = L"new";
         history.Record(before, Editor::SceneEditSnapshot::Capture(*scene, targets), "edit");
         Check(scene->DestroyEntity(entity), "external delete");
-        auto& replacement = Add(*scene, L"replacement");
+        auto replacement = Add(*scene, L"replacement");
         Check(!history.Undo() && history.Commands().GetUndoCount() == 1 &&
             world.get<Engine::NameComponent>(replacement.GetEntityHandle()).name == L"replacement", "stale target");
         history.Clear();
@@ -550,8 +550,8 @@ namespace
     void ReferencesAndUI()
     {
         ScenePtr scene(Engine::Scene::Create());
-        auto& owner = Add(*scene, L"joint");
-        auto& target = Add(*scene, L"connected");
+        auto owner = Add(*scene, L"joint");
+        auto target = Add(*scene, L"connected");
         auto& world = scene->GetRegistry();
         const auto ownerHandle = owner.GetEntityHandle();
         const auto targetId = world.get<Engine::IDComponent>(target.GetEntityHandle()).id;
@@ -564,14 +564,14 @@ namespace
         Check(world.get<Engine::JointComponent>(ownerHandle).ConnectedEntity == entt::null, "dangling joint");
         history.Record(before, Editor::SceneEditSnapshot::Capture(*scene), "delete");
         Check(history.Undo(), "joint undo");
-        const auto recreated = scene->FindEntityById(targetId)->GetEntityHandle();
+        const auto recreated = scene->FindEntityById(targetId).GetEntityHandle();
         Check(world.get<Engine::JointComponent>(ownerHandle).ConnectedEntity == recreated &&
             world.get<Engine::Joint2DComponent>(ownerHandle).ConnectedEntity == recreated, "joint ID remap");
-        auto& canvas = scene->CreateEntity();
+        auto canvas = scene->CreateEntity();
         const auto canvasHandle = canvas.GetEntityHandle();
         world.emplace<Engine::CanvasComponent>(canvasHandle);
         world.emplace<Engine::HierarchyComponent>(canvasHandle);
-        auto& image = scene->CreateEntity();
+        auto image = scene->CreateEntity();
         const auto imageHandle = image.GetEntityHandle();
         world.emplace<Engine::RectTransformComponent>(imageHandle);
         world.emplace<Engine::UIImageComponent>(imageHandle);
@@ -601,7 +601,7 @@ namespace
         history.Record(before, Editor::SceneEditSnapshot::Capture(*scene, orderTargets), "order");
         Check(history.Undo() && Engine::UILayout::GetZIndex(world, imageHandle) == 42, "order value undo");
         Check(history.Redo() && Engine::UILayout::GetZIndex(world, imageHandle) == -15, "order value redo");
-        auto& bare = scene->CreateEntity();
+        auto bare = scene->CreateEntity();
         const auto bareHandle = bare.GetEntityHandle();
         const std::array bareTargets{ bareHandle };
         before = Editor::SceneEditSnapshot::Capture(*scene, bareTargets);
@@ -614,7 +614,7 @@ namespace
         Engine::uint64 buttonId = 0;
         {
             Editor::SceneEditScope buttonEdit(history, *scene, "button");
-            auto& button = scene->CreateEntity();
+            auto button = scene->CreateEntity();
             const auto buttonHandle = button.GetEntityHandle();
             buttonId = world.get<Engine::IDComponent>(buttonHandle).id;
             {
@@ -629,27 +629,27 @@ namespace
         Check(history.Commands().GetUndoCount() == 1, "nested factory split history");
         Check(history.Undo() && !scene->FindEntityById(buttonId), "button undo");
         Check(history.Redo() && world.all_of<Engine::UIButtonComponent>(
-            scene->FindEntityById(buttonId)->GetEntityHandle()), "button redo");
+            scene->FindEntityById(buttonId).GetEntityHandle()), "button redo");
     }
     void GroupReparentHistory()
     {
         ScenePtr scene(Engine::Scene::Create());
-        auto& first = Add(*scene, L"first");
-        auto& second = Add(*scene, L"second");
-        auto& descendant = Add(*scene, L"descendant");
-        auto& parent = Add(*scene, L"destination");
+        auto first = Add(*scene, L"first");
+        auto second = Add(*scene, L"second");
+        auto descendant = Add(*scene, L"descendant");
+        auto parent = Add(*scene, L"destination");
         const auto a = first.GetEntityHandle(), b = second.GetEntityHandle(), c = descendant.GetEntityHandle();
         const auto p = parent.GetEntityHandle();
         auto& world = scene->GetRegistry();
         const auto parentOf = [&](entt::entity entity) { return world.get<Engine::HierarchyComponent>(entity).parent; };
-        Check(scene->ReparentEntity(descendant, &first) == Engine::EntityReparentResult::Success, "group hierarchy setup");
+        Check(scene->ReparentEntity(descendant, first) == Engine::EntityReparentResult::Success, "group hierarchy setup");
 
         Editor::SceneEditHistory history;
         history.Synchronize(scene.get(), true);
         auto before = Editor::SceneEditSnapshot::Capture(*scene);
         Check(static_cast<bool>(before), "group reparent capture");
-        Engine::Entity* group[] = { &first, &descendant, &second };
-        Check(scene->ReparentEntities(group, &parent) == Engine::EntityReparentResult::Success, "group reparent");
+        Engine::Entity group[] = { first, descendant, second };
+        Check(scene->ReparentEntities(group, parent) == Engine::EntityReparentResult::Success, "group reparent");
         history.Record(std::move(before), Editor::SceneEditSnapshot::Capture(*scene), "History.Command.Reparent");
         Check(history.Commands().GetUndoCount() == 1 && history.Undo(), "group reparent undo");
         Check(parentOf(a) == entt::null && parentOf(b) == entt::null && parentOf(c) == a, "group roots restored");
@@ -673,13 +673,13 @@ namespace
     void DuplicateHierarchyRejection()
     {
         ScenePtr scene(Engine::Scene::Create());
-        auto& parent = Add(*scene, L"parent");
-        auto& child = Add(*scene, L"child");
-        auto& other = Add(*scene, L"other");
+        auto parent = Add(*scene, L"parent");
+        auto child = Add(*scene, L"child");
+        auto other = Add(*scene, L"other");
         auto& world = scene->GetRegistry();
         const auto p = parent.GetEntityHandle(), c = child.GetEntityHandle(), o = other.GetEntityHandle();
 
-        Check(scene->ReparentEntity(child, &parent) == Engine::EntityReparentResult::Success, "parent setup");
+        Check(scene->ReparentEntity(child, parent) == Engine::EntityReparentResult::Success, "parent setup");
 
         const std::array targets{ o };
         const auto snapshot = Editor::SceneEditSnapshot::Capture(*scene, targets);
@@ -1067,7 +1067,7 @@ namespace
             document.HasUnsavedChanges() == dirtyBeforeRebind, "rebind changed document save state");
 
         history.ResetDocument(document.GetScene(), true);
-        auto& animated = Add(*document.GetScene(), L"animated");
+        auto animated = Add(*document.GetScene(), L"animated");
         auto& animator = document.GetScene()->GetRegistry().emplace<Engine::AnimatorComponent>(animated.GetEntityHandle());
         const auto animatedHandle = animated.GetEntityHandle();
         const auto controller = directory / "before.bamanimator";
@@ -1306,7 +1306,7 @@ namespace
         for (std::size_t i = 0; i < EntityCount; ++i)
         {
             const std::wstring name = L"BenchEntity_" + std::to_wstring(i);
-            auto& entity = Add(*scene, name.c_str());
+            auto entity = Add(*scene, name.c_str());
             if (i == EntityCount / 2) targetHandle = entity.GetEntityHandle();
         }
         const double buildMs = std::chrono::duration<double, std::milli>(Clock::now() - buildStart).count();

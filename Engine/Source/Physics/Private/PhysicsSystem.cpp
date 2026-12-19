@@ -852,11 +852,11 @@ static void CollectPhysicsTriggerEvents2D(Scene& scene)
         if (!settingsA.IsTrigger && !settingsB.IsTrigger)
             continue;
 
-        auto* entityA = scene.FindEntity(handleA);
-        auto* entityB = scene.FindEntity(handleB);
+        const Entity entityA = scene.FindEntity(handleA);
+        const Entity entityB = scene.FindEntity(handleB);
         HitResult hit{};
 
-        if (!entityA || !entityB || !PhysicsSystem::Overlap2D(*entityA, *entityB, hit))
+        if (!entityA || !entityB || !PhysicsSystem::Overlap2D(entityA, entityB, hit))
             continue;
 
         PhysicsTriggerPair pair{ handleA, handleB };
@@ -2091,8 +2091,8 @@ bool PhysicsSystem::Overlap2D(const Entity& entityA, const Entity& entityB, HitR
     const auto handleB = entityB.GetEntityHandle();
 
     if (handleA == handleB ||
-        scene->FindEntity(handleA) != &entityA ||
-        scene->FindEntity(handleB) != &entityB)
+        !scene->IsValidEntity(entityA) ||
+        !scene->IsValidEntity(entityB))
         return false;
 
     const auto& world = scene->GetRegistry();

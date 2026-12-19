@@ -49,8 +49,8 @@ public:
 	EResult NewScene(void* arg = nullptr);
 
 	// 과도기 호환 래퍼: 신규 코드는 PrefabFile::Save / PrefabFile::Instantiate를 직접 사용한다.
-	EResult SavePrefab(archive::IArchive& ar, const wstring& filePath, const Entity& rootEntity);
-	EResult InstantiatePrefab(archive::IArchive& ar, const wstring& filePath, Entity*& outRootEntity, Entity* parent = nullptr);
+	EResult SavePrefab(archive::IArchive& ar, const wstring& filePath, Entity rootEntity);
+	EResult InstantiatePrefab(archive::IArchive& ar, const wstring& filePath, Entity& outRootEntity, Entity parent = Entity::Null());
 
 	using ScenePreparedCallback = void (*)(Scene& scene);
 	static void RegisterScenePreparedCallback(const void* owner, ScenePreparedCallback callback);

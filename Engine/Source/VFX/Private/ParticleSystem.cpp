@@ -531,7 +531,7 @@ entt::entity Engine::ParticleSystem::StartMeshToParticles(Scene* scene, entt::en
 	for (auto [entity, tracker] : world.view<MeshToParticlesTracker>().each())
 		if (tracker.source == source) previous.push_back(entity);
 	for (const entt::entity entity : previous)
-		if (auto* existing = scene->FindEntity(entity)) scene->DestroyEntity(*existing);
+		if (const Entity existing = scene->FindEntity(entity)) (void)scene->DestroyEntity(existing);
 	// shortcut: 동시 수가 차면 새 변환을 거절한다(입자를 나눠 주지 않는다), 거절이 눈에 띄면 남은 예산으로 입자 수를 줄여 시작한다.
 	if (s_MeshToParticlesMaxConcurrent > 0 && world.view<MeshToParticlesTracker>().size() >= s_MeshToParticlesMaxConcurrent)
 	{
@@ -539,7 +539,7 @@ entt::entity Engine::ParticleSystem::StartMeshToParticles(Scene* scene, entt::en
 		return entt::null;
 	}
 
-	Entity& created = scene->CreateEntity();
+	const Entity created = scene->CreateEntity();
 	const entt::entity vfx = created.GetEntityHandle();
 	world.get_or_emplace<NameComponent>(vfx).name = L"MeshToParticles";
 	auto& transform = world.get_or_emplace<TransformComponent>(vfx);
@@ -705,7 +705,7 @@ void Engine::ParticleSystem::UpdateMeshToParticles(Scene* scene, f32 dt)
 		if (!alive) finished.push_back(entity);
 	}
 	for (const entt::entity entity : finished)
-		if (auto* existing = scene->FindEntity(entity)) scene->DestroyEntity(*existing);
+		if (const Entity existing = scene->FindEntity(entity)) (void)scene->DestroyEntity(existing);
 }
 
 Engine::ParticleSystem::FrameStats Engine::ParticleSystem::ConsumeFrameStats()

@@ -18,10 +18,10 @@ public:
 	static WorldLandscapeMapPanel* Get() { return s_Instance; }
 
 private:
-	void DrawWorldTilePartitionView(Engine::Scene* scene, const std::vector<Engine::Entity*>& terrainEntities);
+	void DrawWorldTilePartitionView(Engine::Scene* scene, const std::vector<Engine::Entity>& terrainEntities);
 
 	static WorldLandscapeMapPanel* s_Instance;
-	Engine::Entity* m_TargetEntity = nullptr;
+	Engine::Entity m_TargetEntity{};
 	int m_ViewMode = 0; // 0 = Chunk Minimap, 1 = World Tiles & Partition
 	bool m_ShowHeight = true;
 	bool m_ShowChunkLod = true;

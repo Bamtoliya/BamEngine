@@ -27,9 +27,9 @@ namespace
                     return false;
         return true;
     }
-    Engine::Entity& Add(Engine::Scene& scene)
+    Engine::Entity Add(Engine::Scene& scene)
     {
-        auto& value = scene.CreateEntity();
+        auto value = scene.CreateEntity();
         auto& world = scene.GetRegistry();
         const auto entity = value.GetEntityHandle();
         world.emplace<Engine::TransformComponent>(entity);
@@ -37,7 +37,7 @@ namespace
         world.emplace<Engine::HierarchyComponent>(entity);
         return value;
     }
-    void Link(Engine::Scene& scene, Engine::Entity& child, Engine::Entity& parent)
+    void Link(Engine::Scene& scene, Engine::Entity child, Engine::Entity parent)
     {
         auto& world = scene.GetRegistry();
         world.get<Engine::HierarchyComponent>(child.GetEntityHandle()).parent = parent.GetEntityHandle();
@@ -102,7 +102,7 @@ namespace
         Engine::Scene* raw = nullptr;
         Check(bool(Engine::Scene::CreateFromArchive(ar, raw)), "scene read flags");
         ScenePtr loaded(raw);
-        const auto entity = loaded->FindEntityById(id)->GetEntityHandle();
+        const auto entity = loaded->FindEntityById(id).GetEntityHandle();
         Check(loaded->GetRegistry().get<Engine::TransformComponent>(entity).absolute == flags &&
             Near(loaded->GetRegistry().get<Engine::WorldTransformComponent>(entity).worldMatrix, expected),
             "scene flag/world round trip");
@@ -110,10 +110,10 @@ namespace
     void HierarchyAndHistory()
     {
         ScenePtr scene(Engine::Scene::Create());
-        auto& parent = Add(*scene);
-        auto& child = Add(*scene);
-        auto& grandchild = Add(*scene);
-        auto& other = Add(*scene);
+        auto parent = Add(*scene);
+        auto child = Add(*scene);
+        auto grandchild = Add(*scene);
+        auto other = Add(*scene);
         Link(*scene, child, parent);
         Link(*scene, grandchild, child);
         auto& world = scene->GetRegistry();
@@ -149,7 +149,7 @@ namespace
         pt.position += glm::vec3(100);
         Check(System::UpdateHierarchy(world) &&
             Near(world.get<Engine::WorldTransformComponent>(c).worldMatrix, childWorld), "independent position");
-        Check(scene->ReparentEntity(child, &other) == Engine::EntityReparentResult::Success &&
+        Check(scene->ReparentEntity(child, other) == Engine::EntityReparentResult::Success &&
             Near(world.get<Engine::WorldTransformComponent>(c).worldMatrix, childWorld), "absolute reparent");
         Check(scene->ReparentEntity(child) == Engine::EntityReparentResult::Success &&
             Near(world.get<Engine::WorldTransformComponent>(g).worldMatrix, descendantWorld), "absolute detach");
@@ -181,9 +181,9 @@ namespace
     void FailureAndCompatibility()
     {
         ScenePtr scene(Engine::Scene::Create());
-        auto& root = Add(*scene);
-        auto& parent = Add(*scene);
-        auto& child = Add(*scene);
+        auto root = Add(*scene);
+        auto parent = Add(*scene);
+        auto child = Add(*scene);
         Link(*scene, parent, root);
         Link(*scene, child, parent);
         auto& world = scene->GetRegistry();
@@ -228,7 +228,7 @@ namespace
         if (comma != std::string::npos) json.erase(comma, 1);
         archive::JsonArchive legacy;
         Check(bool(legacy.Parse(json)), "legacy JSON fixture");
-        auto& fresh = Add(*scene);
+        auto fresh = Add(*scene);
         Check(bool(Engine::ReflectionRegistry::Get().ReadComponent<Engine::TransformComponent>(
             legacy, "Transform", world, fresh.GetEntityHandle())) &&
             world.get<Engine::TransformComponent>(fresh.GetEntityHandle()).absolute == Flag::None, "legacy default");
@@ -236,9 +236,9 @@ namespace
     void DescendantFailureAndGizmos()
     {
         ScenePtr scene(Engine::Scene::Create());
-        auto& root = Add(*scene);
-        auto& parent = Add(*scene);
-        auto& child = Add(*scene);
+        auto root = Add(*scene);
+        auto parent = Add(*scene);
+        auto child = Add(*scene);
         Link(*scene, parent, root);
         Link(*scene, child, parent);
         auto& world = scene->GetRegistry();
@@ -383,9 +383,9 @@ namespace
 
         ScenePtr scene(Engine::Scene::Create());
         Check(bool(scene), "batch scene");
-        auto& first = Add(*scene);
-        auto& second = Add(*scene);
-        auto& child = Add(*scene);
+        auto first = Add(*scene);
+        auto second = Add(*scene);
+        auto child = Add(*scene);
         Link(*scene, child, first);
 
         auto& world = scene->GetRegistry();
@@ -519,10 +519,10 @@ namespace
 
         ScenePtr scene(Engine::Scene::Create());
         Check(bool(scene), "rotation rollback scene");
-        auto& grandparent = Add(*scene);
-        auto& first = Add(*scene);
-        auto& second = Add(*scene);
-        auto& child = Add(*scene);
+        auto grandparent = Add(*scene);
+        auto first = Add(*scene);
+        auto second = Add(*scene);
+        auto child = Add(*scene);
         Link(*scene, first, grandparent);
         Link(*scene, child, first);
 

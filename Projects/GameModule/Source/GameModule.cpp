@@ -105,7 +105,7 @@ private:
 			return;
 		}
 
-		auto& entity = scene.CreateEntity();
+		const Engine::Entity entity = scene.CreateEntity();
 		auto& transform = entity.AddComponent<Engine::TransformComponent>();
 		auto& worldTransform = entity.AddComponent<Engine::WorldTransformComponent>();
 		if (!transform.SetLocalPosition(position) || !Engine::TransformSystem::UpdateRootWorld(transform, worldTransform))

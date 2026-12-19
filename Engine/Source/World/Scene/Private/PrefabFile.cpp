@@ -12,7 +12,7 @@ BEGIN(Engine)
 namespace PrefabFile
 {
 
-EResult Save(Scene& scene, archive::IArchive& ar, const std::wstring& filePath, const Entity& rootEntity)
+EResult Save(Scene& scene, archive::IArchive& ar, const std::wstring& filePath, Entity rootEntity)
 {
 	if (filePath.empty())
 		return EResult::InvalidArgument;
@@ -33,9 +33,9 @@ EResult Save(Scene& scene, archive::IArchive& ar, const std::wstring& filePath, 
 	return EResult::Success;
 }
 
-EResult Instantiate(Scene& scene, archive::IArchive& ar, const std::wstring& filePath, Entity*& outRootEntity, Entity* parent)
+EResult Instantiate(Scene& scene, archive::IArchive& ar, const std::wstring& filePath, Entity& outRootEntity, Entity parent)
 {
-	if (filePath.empty() || outRootEntity != nullptr)
+	if (filePath.empty() || !outRootEntity.IsNull())
 		return EResult::InvalidArgument;
 
 	const auto physical = PlatformPath::ResolveUri(filePath);
@@ -52,7 +52,7 @@ EResult Instantiate(Scene& scene, archive::IArchive& ar, const std::wstring& fil
 
 	if (outRootEntity)
 	{
-		auto& comp = scene.GetRegistry().emplace_or_replace<PrefabInstanceComponent>(outRootEntity->GetEntityHandle());
+		auto& comp = scene.GetRegistry().emplace_or_replace<PrefabInstanceComponent>(outRootEntity.GetEntityHandle());
 		const auto uri = PlatformPath::ToVirtualUri(physical);
 		comp.prefabAssetPath = PlatformPath::IsProjectUri(uri) ? uri : filePath;
 	}

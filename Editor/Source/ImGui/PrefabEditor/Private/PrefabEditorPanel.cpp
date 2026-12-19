@@ -50,7 +50,7 @@ void PrefabEditorPanel::SetTargetResource(const std::filesystem::path& assetPath
 void PrefabEditorPanel::CloseSession()
 {
     m_SelectedEntity = entt::null;
-    m_RootEntity = nullptr;
+    m_RootEntity = Engine::Entity::Null();
     m_PrefabScene.reset();
     m_History.Clear();
 }
@@ -59,8 +59,8 @@ void PrefabEditorPanel::LoadPrefab(const std::filesystem::path& path)
 {
     archive::JsonArchive ar;
     std::unique_ptr<Engine::Scene, SceneDeleter> scene(Engine::Scene::Create());
-    Engine::Entity* root = nullptr;
-    if (!scene || !ar.LoadFromFile(path) || !scene->InstantiatePrefabArchive(ar, root, nullptr) || !root)
+    Engine::Entity root{};
+    if (!scene || !ar.LoadFromFile(path) || !scene->InstantiatePrefabArchive(ar, root, Engine::Entity::Null()) || !root)
     {
         NotificationManager::Get().AddNotification(GetDisplayName(),
             LOCAL_FMT("Notification.ResourceLoadFailed", Engine::Unicode::WideToUtf8(path.filename().wstring())), ELogLevel::Error);
@@ -71,7 +71,7 @@ void PrefabEditorPanel::LoadPrefab(const std::filesystem::path& path)
     m_TargetResourcePath = path;
     m_PrefabScene = std::move(scene);
     m_RootEntity = root;
-    m_SelectedEntity = m_RootEntity->GetEntityHandle();
+    m_SelectedEntity = m_RootEntity.GetEntityHandle();
     if (auto snapshot = CaptureDocument()) m_History.Reset(std::move(*snapshot));
 }
 
@@ -80,7 +80,7 @@ bool PrefabEditorPanel::SavePrefab(const std::filesystem::path& path)
     if (!m_PrefabScene || !m_RootEntity || !CommitDocumentEdit()) return false;
 
     archive::JsonArchive ar;
-    auto result = m_PrefabScene->WritePrefabArchive(ar, *m_RootEntity);
+    auto result = m_PrefabScene->WritePrefabArchive(ar, m_RootEntity);
     if (result) result = ar.SaveToFile(path);
 
     if (result)
@@ -142,7 +142,7 @@ std::optional<std::string> PrefabEditorPanel::CaptureDocument() const
 {
     archive::JsonArchive ar;
     std::string snapshot;
-    if (!m_PrefabScene || !m_RootEntity || !m_PrefabScene->WritePrefabArchive(ar, *m_RootEntity) || !ar.ToJson(snapshot))
+    if (!m_PrefabScene || !m_RootEntity || !m_PrefabScene->WritePrefabArchive(ar, m_RootEntity) || !ar.ToJson(snapshot))
         return std::nullopt;
     return snapshot;
 }
@@ -159,12 +159,12 @@ bool PrefabEditorPanel::ApplyDocumentSnapshot(const std::string& snapshot)
 {
     archive::JsonArchive ar;
     std::unique_ptr<Engine::Scene, SceneDeleter> scene(Engine::Scene::Create());
-    Engine::Entity* root = nullptr;
-    if (!scene || !ar.Parse(snapshot) || !scene->InstantiatePrefabArchive(ar, root, nullptr) || !root) return false;
+    Engine::Entity root{};
+    if (!scene || !ar.Parse(snapshot) || !scene->InstantiatePrefabArchive(ar, root, Engine::Entity::Null()) || !root) return false;
 
     m_PrefabScene = std::move(scene);
     m_RootEntity = root;
-    m_SelectedEntity = root->GetEntityHandle();
+    m_SelectedEntity = root.GetEntityHandle();
     return true;
 }
 
@@ -194,7 +194,7 @@ void PrefabEditorPanel::DrawCustomToolbar()
     {
         DrawSaveMenuItem();
 
-        if (ImGui::MenuItem(LOCAL_LABEL("PrefabEditor.SaveAs").c_str(), nullptr, false, m_RootEntity != nullptr))
+        if (ImGui::MenuItem(LOCAL_LABEL("PrefabEditor.SaveAs").c_str(), nullptr, false, m_RootEntity.IsValid()))
         {
             std::wstring outPath;
             std::vector<FileDialogFilter> filters = {
@@ -248,11 +248,11 @@ void PrefabEditorPanel::DrawPrefabHierarchy()
     }
     for (auto delHandle : action.DeleteEntities)
     {
-        auto* entity = m_PrefabScene->FindEntity(delHandle);
-        if (entity && delHandle != m_RootEntity->GetEntityHandle())
+        const auto entity = m_PrefabScene->FindEntity(delHandle);
+        if (entity && delHandle != m_RootEntity.GetEntityHandle())
         {
-            if (m_SelectedEntity == delHandle) m_SelectedEntity = m_RootEntity->GetEntityHandle();
-            if (m_PrefabScene->DestroyEntity(*entity)) m_History.MarkEdited();
+            if (m_SelectedEntity == delHandle) m_SelectedEntity = m_RootEntity.GetEntityHandle();
+            if (m_PrefabScene->DestroyEntity(entity)) m_History.MarkEdited();
         }
     }
 }

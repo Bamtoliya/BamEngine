@@ -62,8 +62,8 @@ namespace
             glm::vec3 position = anchor.worldOffset;
             if (anchor.target.PersistentId != 0)
             {
-                const Engine::Entity* target = scene.FindEntityById(anchor.target.PersistentId);
-                const auto* transform = target ? world.try_get<Engine::WorldTransformComponent>(target->GetEntityHandle()) : nullptr;
+                const Engine::Entity target = scene.FindEntityById(anchor.target.PersistentId);
+                const auto* transform = target ? world.try_get<Engine::WorldTransformComponent>(target.GetEntityHandle()) : nullptr;
                 if (!transform) { rect.anchoredPosition = offScreen; continue; }
                 position += glm::vec3(transform->worldMatrix[3]);
             }

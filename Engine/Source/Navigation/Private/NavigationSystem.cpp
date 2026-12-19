@@ -24,11 +24,13 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <mutex>
 
 BEGIN(Engine)
 
 namespace
 {
+	std::mutex s_SceneNavMutex;
 	NavigationSystem::ExternalControllerCheckFn s_ExternalControllerCheck = nullptr;
 
 	vec3 GetEntityWorldPosition(const entt::registry& world, entt::entity entity)
@@ -333,6 +335,7 @@ void NavigationSystem::SetSceneNavGrid(const Scene* scene, std::shared_ptr<NavGr
 {
 	if (scene)
 	{
+		std::lock_guard<std::mutex> lock(s_SceneNavMutex);
 		s_SceneNavGrids[scene] = std::move(grid);
 	}
 }
@@ -343,6 +346,7 @@ std::shared_ptr<NavGrid> NavigationSystem::GetSceneNavGrid(const Scene* scene)
 	{
 		return nullptr;
 	}
+	std::lock_guard<std::mutex> lock(s_SceneNavMutex);
 	const auto it = s_SceneNavGrids.find(scene);
 	if (it != s_SceneNavGrids.end())
 	{
@@ -355,12 +359,14 @@ void NavigationSystem::RemoveSceneNavGrid(const Scene* scene)
 {
 	if (scene)
 	{
+		std::lock_guard<std::mutex> lock(s_SceneNavMutex);
 		s_SceneNavGrids.erase(scene);
 	}
 }
 
 void NavigationSystem::ClearNavGrids()
 {
+	std::lock_guard<std::mutex> lock(s_SceneNavMutex);
 	s_SceneNavGrids.clear();
 }
 
@@ -368,7 +374,10 @@ void NavigationSystem::SetSceneNavMesh(const Scene* scene, std::shared_ptr<NavMe
 {
 	if (scene)
 	{
-		s_SceneNavMeshes[scene] = std::move(navMesh);
+		{
+			std::lock_guard<std::mutex> lock(s_SceneNavMutex);
+			s_SceneNavMeshes[scene] = std::move(navMesh);
+		}
 		RefreshSceneMovementLinks(*scene);
 	}
 }
@@ -420,6 +429,7 @@ std::shared_ptr<NavMesh> NavigationSystem::GetSceneNavMesh(const Scene* scene)
 	{
 		return nullptr;
 	}
+	std::lock_guard<std::mutex> lock(s_SceneNavMutex);
 	const auto it = s_SceneNavMeshes.find(scene);
 	if (it != s_SceneNavMeshes.end())
 	{
@@ -486,12 +496,14 @@ void NavigationSystem::RemoveSceneNavMesh(const Scene* scene)
 {
 	if (scene)
 	{
+		std::lock_guard<std::mutex> lock(s_SceneNavMutex);
 		s_SceneNavMeshes.erase(scene);
 	}
 }
 
 void NavigationSystem::ClearNavMeshes()
 {
+	std::lock_guard<std::mutex> lock(s_SceneNavMutex);
 	s_SceneNavMeshes.clear();
 }
 

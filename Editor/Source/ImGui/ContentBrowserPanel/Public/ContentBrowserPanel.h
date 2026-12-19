@@ -376,7 +376,7 @@ private:
 	// 모델 임포트 옵션 모달 및 3D 프리뷰어
 	bool m_IsImportModalActive = false;
 	PreviewViewportWidget m_ImportPreviewWidget;
-	Engine::Entity* m_ImportPreviewEntity = nullptr;
+	Engine::Entity m_ImportPreviewEntity{};
 private:
 	filesystem::path m_RevealedAssetPath;
 	bool m_RevealScrollPending = false;

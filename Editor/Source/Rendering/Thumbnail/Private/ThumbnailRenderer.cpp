@@ -474,8 +474,8 @@ bool ThumbnailRenderer::SubmitPrefab(const std::filesystem::path& prefabPath)
 	std::unique_ptr<Engine::Scene, SceneDeleter> tempScene(Engine::Scene::Create());
 	if (!tempScene) return false;
 
-	Engine::Entity* rootEntity = nullptr;
-	if (!tempScene->InstantiatePrefabArchive(*ar, rootEntity, nullptr) || !rootEntity) return false;
+	Engine::Entity rootEntity{};
+	if (!tempScene->InstantiatePrefabArchive(*ar, rootEntity) || !rootEntity) return false;
 
 	auto& registry = tempScene->GetRegistry();
 	if (!Engine::TransformSystem::UpdateHierarchy(registry)) return false;

@@ -175,9 +175,9 @@ entt::registry& PreviewViewportWidget::GetRegistry()
 	return m_PreviewScene->GetRegistry();
 }
 
-Engine::Entity& PreviewViewportWidget::CreateEntity(const std::wstring& name)
+Engine::Entity PreviewViewportWidget::CreateEntity(const std::wstring& name)
 {
-	auto& entity = m_PreviewScene->CreateEntity();
+	auto entity = m_PreviewScene->CreateEntity();
 	auto& nameComp = m_PreviewScene->AddComponent<Engine::NameComponent>(entity);
 	nameComp.name = name;
 	m_PreviewScene->AddComponent<Engine::FlagComponent>(entity, Engine::EEntityFlag::Default);
@@ -279,7 +279,7 @@ void PreviewViewportWidget::FocusTarget(const Engine::vec3& targetPos, Engine::f
 	ApplyFocus(targetPos, distance);
 }
 
-bool PreviewViewportWidget::SetModelFocusTarget(const Engine::Entity& model, bool refocus)
+bool PreviewViewportWidget::SetModelFocusTarget(Engine::Entity model, bool refocus)
 {
 	if (!m_PreviewScene || model.GetScene() != m_PreviewScene)
 		return false;
@@ -369,7 +369,7 @@ bool PreviewViewportWidget::EnsureDummyTerrainData(Engine::HeightfieldDrawData& 
 	return true;
 }
 
-void PreviewViewportWidget::DrawModelMeshVisibility(const Engine::Entity& model)
+void PreviewViewportWidget::DrawModelMeshVisibility(Engine::Entity model)
 {
 	auto& registry = GetRegistry();
 	const auto root = model.GetEntityHandle();

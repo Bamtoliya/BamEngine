@@ -202,7 +202,7 @@ void AnimatorGraphPanel::RenameParameter(const std::string& oldName, const std::
 	if (m_PreviewModelEntity && m_PreviewWidget.GetScene())
 	{
 		auto& world = m_PreviewWidget.GetRegistry();
-		const auto entity = m_PreviewModelEntity->GetEntityHandle();
+		const auto entity = m_PreviewModelEntity.GetEntityHandle();
 		auto* animator = world.try_get<Engine::AnimatorComponent>(entity);
 
 		if (animator && animator->runtimeState.GetStateMachine() == m_StateMachine)
@@ -228,11 +228,11 @@ void AnimatorGraphPanel::DrawLayersTab()
 	if (isPIE)
 	{
 		auto* scene = Engine::SceneManager::Get().GetCurrentScene();
-		const auto* selected = SelectionManager::Get().GetPrimarySelectedEntity();
-		if (scene && selected && selected->GetScene() == scene)
+		const auto selected = SelectionManager::Get().GetPrimarySelectedEntity();
+		if (scene && selected && selected.GetScene() == scene)
 		{
 			auto& world = scene->GetRegistry();
-			auto entity = selected->GetEntityHandle();
+			auto entity = selected.GetEntityHandle();
 			while (entity != entt::null && world.valid(entity))
 			{
 				if (auto* anim = world.try_get<Engine::AnimatorComponent>(entity))
@@ -263,7 +263,7 @@ void AnimatorGraphPanel::DrawLayersTab()
 	if (!targetAnimator && m_PreviewModelEntity && m_PreviewWidget.GetScene())
 	{
 		auto& world = m_PreviewWidget.GetRegistry();
-		targetAnimator = world.try_get<Engine::AnimatorComponent>(m_PreviewModelEntity->GetEntityHandle());
+		targetAnimator = world.try_get<Engine::AnimatorComponent>(m_PreviewModelEntity.GetEntityHandle());
 	}
 
 	ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "%s", LOCAL_CSTR("PROP_ANIMATOR_LAYERS"));
@@ -385,11 +385,11 @@ void AnimatorGraphPanel::DrawPreviewParameters()
 	if (isPIE)
 	{
 		auto* scene = Engine::SceneManager::Get().GetCurrentScene();
-		const auto* selected = SelectionManager::Get().GetPrimarySelectedEntity();
-		if (scene && selected && selected->GetScene() == scene)
+		const auto selected = SelectionManager::Get().GetPrimarySelectedEntity();
+		if (scene && selected && selected.GetScene() == scene)
 		{
 			auto& world = scene->GetRegistry();
-			auto entity = selected->GetEntityHandle();
+			auto entity = selected.GetEntityHandle();
 			while (entity != entt::null && world.valid(entity))
 			{
 				if (auto* anim = world.try_get<Engine::AnimatorComponent>(entity))
@@ -425,7 +425,7 @@ void AnimatorGraphPanel::DrawPreviewParameters()
 	else if (m_ShowPreviewViewport && m_PreviewWidget.GetScene() && m_PreviewModelEntity)
 	{
 		auto& world = m_PreviewWidget.GetRegistry();
-		const auto entity = m_PreviewModelEntity->GetEntityHandle();
+		const auto entity = m_PreviewModelEntity.GetEntityHandle();
 		auto* animator = world.valid(entity) ? world.try_get<Engine::AnimatorComponent>(entity) : nullptr;
 		if (animator && animator->runtimeState.GetStateMachine() == m_StateMachine)
 		{

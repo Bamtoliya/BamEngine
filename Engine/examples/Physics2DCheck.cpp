@@ -359,24 +359,24 @@ namespace
             if (events.size() != 1 || events[0].type != ETriggerEventType::Enter)
                 return Fail("Trigger shape pair did not produce an enter event.");
 
-            auto* triggerEntity = scene->FindEntity(trigger);
-            auto* dynamicEntity = scene->FindEntity(dynamic);
+            auto triggerEntity = scene->FindEntity(trigger);
+            auto dynamicEntity = scene->FindEntity(dynamic);
             if (!triggerEntity || !dynamicEntity)
                 return Fail("Entity lookup failed.");
 
             HitResult hit{};
-            if (!QueryOverlap2D(*triggerEntity, *dynamicEntity, hit) || !hit.hasHit)
+            if (!QueryOverlap2D(triggerEntity, dynamicEntity, hit) || !hit.hasHit)
                 return Fail("Trigger overlap was not detected.");
 
             Engine::detail::SetComponentEnabled<Collider2DComponent>(world, trigger, false);
-            if (QueryOverlap2D(*triggerEntity, *dynamicEntity, hit) || hit.hasHit)
+            if (QueryOverlap2D(triggerEntity, dynamicEntity, hit) || hit.hasHit)
                 return Fail("Overlap used a collider with its component disabled.");
             Engine::detail::SetComponentEnabled<Collider2DComponent>(world, trigger, true);
-            if (!QueryOverlap2D(*triggerEntity, *dynamicEntity, hit))
+            if (!QueryOverlap2D(triggerEntity, dynamicEntity, hit))
                 return Fail("Re-enabled collider did not regain overlap participation.");
 
             HitResult reversed{};
-            if (!QueryOverlap2D(*dynamicEntity, *triggerEntity, reversed) ||
+            if (!QueryOverlap2D(dynamicEntity, triggerEntity, reversed) ||
                 !Near(hit.normal.x, -reversed.normal.x) || !Near(hit.normal.y, -reversed.normal.y))
                 return Fail("Reversed overlap normal failed.");
 
@@ -388,7 +388,7 @@ namespace
             if (!triggerCollider.SetSettings(settings))
                 return Fail("Mask setup failed.");
 
-            if (QueryOverlap2D(*triggerEntity, *dynamicEntity, hit) || hit.hasHit)
+            if (QueryOverlap2D(triggerEntity, dynamicEntity, hit) || hit.hasHit)
                 return Fail("Overlap ignored the collision mask or retained an old hit.");
 
             settings.CollisionMask = 0xFFFFFFFFu;
@@ -396,18 +396,18 @@ namespace
             if (!triggerCollider.SetSettings(settings))
                 return Fail("Disabled collider setup failed.");
 
-            if (QueryOverlap2D(*triggerEntity, *dynamicEntity, hit))
+            if (QueryOverlap2D(triggerEntity, dynamicEntity, hit))
                 return Fail("Disabled collider participated in overlap.");
 
             settings.Enabled = true;
             if (!triggerCollider.SetSettings(settings))
                 return Fail("Collider restore failed.");
 
-            if (QueryOverlap2D(*triggerEntity, *triggerEntity, hit))
+            if (QueryOverlap2D(triggerEntity, triggerEntity, hit))
                 return Fail("Self overlap was accepted.");
 
             scene->SetPaused(true);
-            if (QueryOverlap2D(*triggerEntity, *dynamicEntity, hit))
+            if (QueryOverlap2D(triggerEntity, dynamicEntity, hit))
                 return Fail("Paused scene participated in overlap.");
         }
 
@@ -480,8 +480,8 @@ namespace
             !expect(ETriggerEventType::Enter))
             return Fail("Trigger state reset failed.");
 
-        auto* removed = scene->FindEntity(other);
-        if (!removed || !scene->DestroyEntity(*removed) || !expect(ETriggerEventType::Exit))
+        auto removed = scene->FindEntity(other);
+        if (!removed || !scene->DestroyEntity(removed) || !expect(ETriggerEventType::Exit))
             return Fail("Entity removal did not produce trigger exit.");
 
         return 0;
@@ -503,18 +503,18 @@ namespace
 
         transform.scale = vec3(-2.f, -2.f, 1.f);
 
-        const auto* capsuleEntity = scene->FindEntity(capsule);
-        const auto* boxEntity = scene->FindEntity(box);
+        const auto capsuleEntity = scene->FindEntity(capsule);
+        const auto boxEntity = scene->FindEntity(box);
         if (!capsuleEntity || !boxEntity)
             return Fail("Entity lookup failed.");
 
         HitResult hit{};
-        if (!QueryOverlap2D(*capsuleEntity, *boxEntity, hit) ||
+        if (!QueryOverlap2D(capsuleEntity, boxEntity, hit) ||
             !Near(hit.denetrationDepth, 0.1f) || !Near(hit.normal.y, 1.f))
             return Fail("Capsule height, scale, or reflected offset conversion failed.");
 
         transform.position.y = 3.1f;
-        if (QueryOverlap2D(*capsuleEntity, *boxEntity, hit) || hit.hasHit)
+        if (QueryOverlap2D(capsuleEntity, boxEntity, hit) || hit.hasHit)
             return Fail("Scaled capsule height is too large.");
 
         // 전체 높이가 지름과 같으면 중심선 길이가 0인 원이 됩니다.
@@ -524,7 +524,7 @@ namespace
             return Fail("Round capsule setup failed.");
 
         transform.position.y = 2.9f;
-        if (QueryOverlap2D(*capsuleEntity, *boxEntity, hit))
+        if (QueryOverlap2D(capsuleEntity, boxEntity, hit))
             return Fail("Round capsule retained a nonzero center segment.");
 
         if (!collider.SetShape(Capsule2DShape{}) || !collider.SetOffset(vec2(0.f)))
@@ -533,12 +533,12 @@ namespace
         transform.position = vec3(0.f);
         transform.scale = vec3(2.f, 1.f, 1.f);
         hit.hasHit = true;
-        if (QueryOverlap2D(*capsuleEntity, *boxEntity, hit) || hit.hasHit)
+        if (QueryOverlap2D(capsuleEntity, boxEntity, hit) || hit.hasHit)
             return Fail("Capsule accepted nonuniform XY scale.");
 
         transform.scale = vec3(0.f, 0.f, 1.f);
         hit.hasHit = true;
-        if (QueryOverlap2D(*capsuleEntity, *boxEntity, hit) || hit.hasHit)
+        if (QueryOverlap2D(capsuleEntity, boxEntity, hit) || hit.hasHit)
             return Fail("Capsule accepted zero XY scale.");
 
         transform.scale = vec3(1.f);
@@ -619,8 +619,8 @@ namespace
         manager->FixedUpdate(world, scenes, 1.f / 60.f);
         manager->FixedUpdate(world, scenes, 1.f / 60.f);
 
-        auto* removed = scene->FindEntity(other);
-        if (!removed || !scene->DestroyEntity(*removed))
+        auto removed = scene->FindEntity(other);
+        if (!removed || !scene->DestroyEntity(removed))
             return Fail("Entity removal failed.");
 
         manager->FixedUpdate(world, scenes, 1.f / 60.f);
@@ -656,8 +656,8 @@ namespace
         auto& collider = world.get<Collider2DComponent>(object);
         auto& transform = world.get<TransformComponent>(object);
 
-        const auto* boxEntity = scene->FindEntity(box);
-        const auto* objectEntity = scene->FindEntity(object);
+        const auto boxEntity = scene->FindEntity(box);
+        const auto objectEntity = scene->FindEntity(object);
         if (!boxEntity || !objectEntity)
             return Fail("Entity lookup failed.");
 
@@ -666,7 +666,7 @@ namespace
             return Fail("Rotated capsule setup failed.");
 
         HitResult hit{};
-        if (!QueryOverlap2D(*objectEntity, *boxEntity, hit) ||
+        if (!QueryOverlap2D(objectEntity, boxEntity, hit) ||
             !Near(hit.denetrationDepth, 0.1f) || !Near(hit.normal.x, 1.f))
             return Fail("Horizontal capsule contact failed.");
 
@@ -675,7 +675,7 @@ namespace
             return Fail("Tilted capsule setup failed.");
 
         const f32 expectedDepth = 1.f + std::sqrt(0.125f) - 1.2f;
-        if (!QueryOverlap2D(*objectEntity, *boxEntity, hit) ||
+        if (!QueryOverlap2D(objectEntity, boxEntity, hit) ||
             !Near(hit.denetrationDepth, expectedDepth) ||
             !Near(hit.normal.x, 1.f) || !Near(hit.normal.z, 0.f))
             return Fail("Tilted capsule world conversion failed.");
@@ -688,7 +688,7 @@ namespace
         transform.position = vec3(0.f, 1.9f, 0.f);
         transform.scale = vec3(-2.f, -2.f, 1.f);
 
-        if (!QueryOverlap2D(*objectEntity, *boxEntity, hit) ||
+        if (!QueryOverlap2D(objectEntity, boxEntity, hit) ||
             !Near(hit.denetrationDepth, 0.1f) || !Near(hit.normal.y, 1.f))
             return Fail("Circle offset did not rotate after scaling.");
 
@@ -704,7 +704,7 @@ namespace
                 return Fail("Out-of-plane rotation setup failed.");
 
             hit.hasHit = true;
-            if (QueryOverlap2D(*objectEntity, *boxEntity, hit) || hit.hasHit)
+            if (QueryOverlap2D(objectEntity, boxEntity, hit) || hit.hasHit)
                 return Fail("Physics accepted an out-of-plane rotation.");
         }
 
@@ -712,7 +712,7 @@ namespace
             !transform.SetEulerRotation(vec3(0.f, 0.f, 45.f)))
             return Fail("Rotated box setup failed.");
 
-        if (!QueryOverlap2D(*objectEntity, *boxEntity, hit) || !hit.hasHit ||
+        if (!QueryOverlap2D(objectEntity, boxEntity, hit) || !hit.hasHit ||
             !Near(hit.denetrationDepth, 0.5f + std::sqrt(0.5f)) ||
             !Near(glm::length(hit.normal), 1.f))
             return Fail("Rotated box overlap failed.");
@@ -766,14 +766,14 @@ namespace
             !TransformSystem::UpdateRootWorld(transform, cached))
             return Fail("Root world update failed.");
 
-        const auto* first = scene->FindEntity(driver);
-        const auto* second = scene->FindEntity(dynamic);
+        const auto first = scene->FindEntity(driver);
+        const auto second = scene->FindEntity(dynamic);
         if (!first || !second)
             return Fail("Entity lookup failed.");
 
         HitResult hit{};
         hit.hasHit = true;
-        if (PhysicsSystem::Overlap2D(*first, *second, hit) || hit.hasHit)
+        if (PhysicsSystem::Overlap2D(first, second, hit) || hit.hasHit)
             return Fail("Overlap did not read the current world component.");
 
         return 0;
@@ -820,14 +820,14 @@ namespace
                 glm::length(velocity + direction) > 0.0001f)
                 return Fail("Rotated trigger changed the passing body's motion.");
 
-            const auto* triggerEntity = scene->FindEntity(trigger);
-            const auto* otherEntity = scene->FindEntity(other);
+            const auto triggerEntity = scene->FindEntity(trigger);
+            const auto otherEntity = scene->FindEntity(other);
             if (!triggerEntity || !otherEntity)
                 return Fail("Entity lookup failed.");
 
             HitResult hit{}, reversed{};
-            if (!PhysicsSystem::Overlap2D(*triggerEntity, *otherEntity, hit) ||
-                !PhysicsSystem::Overlap2D(*otherEntity, *triggerEntity, reversed) ||
+            if (!PhysicsSystem::Overlap2D(triggerEntity, otherEntity, hit) ||
+                !PhysicsSystem::Overlap2D(otherEntity, triggerEntity, reversed) ||
                 !Near(hit.denetrationDepth, 0.05f) ||
                 glm::length(hit.normal + reversed.normal) > 0.0001f)
                 return Fail("Rotated trigger overlap query failed.");
@@ -864,20 +864,20 @@ namespace
         transform.scale = vec3(-2.f, 3.f, 1.f);
         Step(system, *scene, 1.f / 60.f);
 
-        const auto* boxEntity = scene->FindEntity(box);
-        const auto* otherEntity = scene->FindEntity(other);
+        const auto boxEntity = scene->FindEntity(box);
+        const auto otherEntity = scene->FindEntity(other);
         if (!boxEntity || !otherEntity)
             return Fail("Entity lookup failed.");
 
         HitResult hit{};
-        if (!PhysicsSystem::Overlap2D(*boxEntity, *otherEntity, hit) ||
+        if (!PhysicsSystem::Overlap2D(boxEntity, otherEntity, hit) ||
             !Near(hit.denetrationDepth, 0.1f) || !Near(hit.normal.x, -1.f))
             return Fail("Rotated box width or reflected offset failed.");
 
         world.get<TransformComponent>(other).position = vec3(0.f, 2.4f, 0.f);
         Step(system, *scene, 1.f / 60.f);
 
-        if (!PhysicsSystem::Overlap2D(*boxEntity, *otherEntity, hit) ||
+        if (!PhysicsSystem::Overlap2D(boxEntity, otherEntity, hit) ||
             !Near(hit.denetrationDepth, 0.1f) || !Near(hit.normal.y, -1.f))
             return Fail("Rotated box height failed.");
 

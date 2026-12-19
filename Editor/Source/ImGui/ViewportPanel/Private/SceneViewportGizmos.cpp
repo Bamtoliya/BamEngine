@@ -32,15 +32,15 @@
 
 void SceneViewportPanel::DrawImGuizmo(bool imageHovered)
 {
-	Engine::Entity* selectedEntity = SelectionManager::Get().GetPrimarySelectedEntity();
+	const Engine::Entity selectedEntity = SelectionManager::Get().GetPrimarySelectedEntity();
 
-	if (selectedEntity == nullptr || m_CameraController == nullptr ||
+	if (!selectedEntity || m_CameraController == nullptr ||
 		m_ImageSize.x <= 0.0f || m_ImageSize.y <= 0.0f)
 	{
 		return;
 	}
 
-	Engine::Scene* scene = selectedEntity->GetScene();
+	Engine::Scene* scene = selectedEntity.GetScene();
 
 	if (scene == nullptr)
 	{
@@ -48,7 +48,7 @@ void SceneViewportPanel::DrawImGuizmo(bool imageHovered)
 	}
 
 	auto& world = scene->GetRegistry();
-	const entt::entity entity = selectedEntity->GetEntityHandle();
+	const entt::entity entity = selectedEntity.GetEntityHandle();
 
 	if (!world.valid(entity) ||
 		!world.all_of<Engine::TransformComponent, Engine::WorldTransformComponent>(entity))
@@ -294,12 +294,12 @@ void SceneViewportPanel::DrawImViewGuizmo()
 	quat cameraRot = cameraTransform->rotation;
 	vec3 pivot = cameraPos + (cameraRot * vec3(0.0f, 0.0f, 1.0f)) * 5.0f;
 
-	if (Entity* selectedEntity = SelectionManager::Get().GetPrimarySelectedEntity())
+	if (const Entity selectedEntity = SelectionManager::Get().GetPrimarySelectedEntity())
 	{
-		if (Scene* scene = selectedEntity->GetScene())
+		if (Scene* scene = selectedEntity.GetScene())
 		{
 			auto& registry = scene->GetRegistry();
-			const entt::entity handle = selectedEntity->GetEntityHandle();
+			const entt::entity handle = selectedEntity.GetEntityHandle();
 			if (registry.valid(handle))
 			{
 				if (const auto* worldTransform = registry.try_get<WorldTransformComponent>(handle))

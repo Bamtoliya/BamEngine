@@ -10,7 +10,7 @@ namespace SDKConsumerCheck
 
     int CreateScoredEntity(Engine::Scene& scene)
     {
-        auto& entity = scene.CreateEntity();
+        auto entity = scene.CreateEntity();
         entity.AddComponent<Score>().points = 10;
         return entity.GetComponent<Score>().points;
     }

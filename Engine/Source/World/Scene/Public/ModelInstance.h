@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Entity.h"
 #include "Engine_API.h"
 #include "Macro.h"
 #include "ResourceHandle.h"
@@ -7,7 +8,6 @@
 
 BEGIN(Engine)
 
-class Entity;
 class MaterialInterface;
 class Mesh;
 class Model;
@@ -18,13 +18,13 @@ class Scene;
 namespace ModelInstance
 {
 	[[nodiscard]] ENGINE_API EResult Instantiate(Scene& scene, const Model& model,
-		const ResourceHandle<MaterialInterface>& material, Entity*& outRoot);
+		const ResourceHandle<MaterialInterface>& material, Entity& outRoot);
 	[[nodiscard]] ENGINE_API EResult InstantiateLinked(Scene& scene, const ResourceHandle<Model>& sourceModel,
-		const ResourceHandle<MaterialInterface>& material, Entity*& outRoot);
-	[[nodiscard]] ENGINE_API EResult RefreshLinkedParts(Scene& scene, const Entity& root, bool& changed);
-	[[nodiscard]] ENGINE_API EResult RestoreLinkedPartMaterial(Scene& scene, const Entity& part, bool& changed);
-	[[nodiscard]] ENGINE_API EResult RestoreLinkedPartMesh(Scene& scene, const Entity& part, bool& changed);
-	[[nodiscard]] ENGINE_API EResult ReplaceLinkedSkinnedPartMesh(Scene& scene, const Entity& part,
+		const ResourceHandle<MaterialInterface>& material, Entity& outRoot);
+	[[nodiscard]] ENGINE_API EResult RefreshLinkedParts(Scene& scene, Entity root, bool& changed);
+	[[nodiscard]] ENGINE_API EResult RestoreLinkedPartMaterial(Scene& scene, Entity part, bool& changed);
+	[[nodiscard]] ENGINE_API EResult RestoreLinkedPartMesh(Scene& scene, Entity part, bool& changed);
+	[[nodiscard]] ENGINE_API EResult ReplaceLinkedSkinnedPartMesh(Scene& scene, Entity part,
 		const ResourceHandle<Mesh>& replacement);
 }
 

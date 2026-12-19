@@ -36,12 +36,12 @@ public:
 	EPanelMenuCategory GetPanelMenuCategory() const override { return EPanelMenuCategory::SceneEditing; }
 	// 브러시가 켜져 있으면 뷰포트 좌클릭이 선택 대신 지형 편집이 된다(도구와 무관).
 	bool IsSculptingActive() const { return m_Open && m_IsSculpting; }
-	bool HasTargetTerrain() const { return m_Open && m_TargetEntity != nullptr; }
+	bool HasTargetTerrain() const { return m_Open && m_TargetEntity.IsValid(); }
 	void ToggleSculpting() { if (HasTargetTerrain()) m_IsSculpting = !m_IsSculpting; }
 	void SetActiveTab(ETerrainEditorTab tab);
 	const Engine::TerrainBrushParams& GetBrushParams() const { return m_BrushParams; }
-	Engine::Entity* GetTargetTerrainEntity() const { return m_TargetEntity; }
-	void SetTargetTerrainEntity(Engine::Entity* entity) { m_TargetEntity = entity; }
+	Engine::Entity GetTargetTerrainEntity() const { return m_TargetEntity; }
+	void SetTargetTerrainEntity(Engine::Entity entity) { m_TargetEntity = entity; }
 
 	ETerrainTool GetTool() const { return m_Tool; }
 	void SetTool(ETerrainTool tool) { m_Tool = tool; }
@@ -70,7 +70,7 @@ private:
 	void DiscardWorldPreview();
 	void DrawWorldPreview();
 	void ApplyWorldPreview(Engine::Scene& scene);
-	void DrawPalette(Engine::Scene& scene, Engine::Entity& targetEntity, Engine::TerrainComponent& terrain);
+	void DrawPalette(Engine::Scene& scene, Engine::Entity targetEntity, Engine::TerrainComponent& terrain);
 	void ApplyBuiltinBrushPreset(int index);
 	void LoadUserPresets();
 	void SaveUserPresets() const;
@@ -102,8 +102,8 @@ private:
 	entt::entity m_PreviewTarget = entt::null;
 	std::vector<entt::entity> m_PreviewSelection;
 	int m_PreviewTile = 1;
-	Engine::Entity* m_TargetEntity = nullptr;
-	Engine::Entity* m_TargetSplineEntity = nullptr;
+	Engine::Entity m_TargetEntity{};
+	Engine::Entity m_TargetSplineEntity{};
 	ETerrainTool m_Tool = ETerrainTool::Sculpt;
 	uint32 m_PaintLayer = 0;
 	int m_AssignPopupSlot = -1;

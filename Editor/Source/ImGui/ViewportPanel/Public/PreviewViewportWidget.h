@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "Editor_Includes.h"
+#include "Entity.h"
 #include "ChannelFilter.h"
 #include "PostProcess.h"
 #include "ViewportDeferredPipeline.h"
@@ -14,7 +15,6 @@
 
 BEGIN(Engine)
 class Scene;
-class Entity;
 class RHITexture;
 struct BoundingBox;
 struct HeightfieldDrawData;
@@ -36,20 +36,20 @@ public:
 	// ── 씬 & 엔티티 인터페이스 ──
 	[[nodiscard]] Engine::Scene* GetScene() const { return m_PreviewScene; }
 	[[nodiscard]] entt::registry& GetRegistry();
-	Engine::Entity& CreateEntity(const std::wstring& name = L"PreviewEntity");
+	Engine::Entity CreateEntity(const std::wstring& name = L"PreviewEntity");
 	void SetupDefaultStudioLighting();
 
 	// ── 카메라 & 조작 인터페이스 ──
 	[[nodiscard]] EditorCameraController* GetCameraController() const { return m_CameraController; }
 	void FocusTarget(const Engine::vec3& targetPos, Engine::f32 distance = 3.5f);
-	bool SetModelFocusTarget(const Engine::Entity& model, bool refocus = true);
+	bool SetModelFocusTarget(Engine::Entity model, bool refocus = true);
 	void SetCameraSpeed(Engine::f32 speed);
 
 	// ── 프레임 틱 및 렌더링 ──
 	void BeginFrame(Engine::f32 dt);
 	void Submit(Engine::f32 dt);
 	void Draw(const ImVec2& size = ImVec2(0.0f, 0.0f));
-	void DrawModelMeshVisibility(const Engine::Entity& model);
+	void DrawModelMeshVisibility(Engine::Entity model);
 
 	// ── 상태 조회 ──
 	[[nodiscard]] bool IsHovered() const { return m_IsHovered; }

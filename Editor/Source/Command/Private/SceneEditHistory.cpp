@@ -331,14 +331,14 @@ bool Editor::SceneEditSnapshot::Restore() const
         for (auto it = live.begin(); it != live.end();)
         {
             if (graph.contains(it->first)) { ++it; continue; }
-            auto* wrapper = scene.FindEntity(it->second);
-            if (!wrapper || !scene.DestroyEntity(*wrapper)) return false;
+            const auto wrapper = scene.FindEntity(it->second);
+            if (!wrapper || !scene.DestroyEntity(wrapper)) return false;
             it = live.erase(it);
         }
         for (const auto& row : m_Data->Rows)
             if (!live.contains(row.Id))
             {
-                auto& created = scene.CreateEntity();
+                const auto created = scene.CreateEntity();
                 const auto handle = created.GetEntityHandle();
                 world.get<Engine::IDComponent>(handle).id = row.Id;
                 live.emplace(row.Id, handle);

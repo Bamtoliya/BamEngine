@@ -367,8 +367,8 @@ void VFXEditorPanel::ReleaseResourceDocument()
 	CancelAsyncOpen();
 	StopPreviewSounds();
 	auto* scene = m_PreviewWidget.GetScene();
-	if (scene && m_PreviewEntity) (void)scene->DestroyEntity(*m_PreviewEntity);
-	m_PreviewEntity = nullptr;
+	if (scene && m_PreviewEntity) (void)scene->DestroyEntity(m_PreviewEntity);
+	m_PreviewEntity = Engine::Entity::Null();
 	m_InspectorEdit.reset();
 	m_CurveModal = {};
 	m_TimelineHistory.Clear();
@@ -547,7 +547,7 @@ void VFXEditorPanel::ApplyGroundBackdrop()
 	{
 		if (auto* scene = m_PreviewWidget.GetScene())
 		{
-			if (auto* renderer = scene->GetRegistry().try_get<Engine::StaticMeshRendererComponent>(m_PreviewGroundEntity->GetEntityHandle()))
+			if (auto* renderer = scene->GetRegistry().try_get<Engine::StaticMeshRendererComponent>(m_PreviewGroundEntity.GetEntityHandle()))
 			{
 				auto mesh = m_ShowCheckerBackdrop ? GetOrCreateVFXTiledPlaneMesh(rm) : rm.GetResourceHandle<Engine::Mesh>(L"PlaneMesh");
 				if (mesh.IsValid())
@@ -564,17 +564,17 @@ void VFXEditorPanel::SetupPreview()
 	ApplyBackgroundPreset();
 	if (m_PreviewEntity)
 	{
-		(void)scene->DestroyEntity(*m_PreviewEntity);
-		m_PreviewEntity = nullptr;
+		(void)scene->DestroyEntity(m_PreviewEntity);
+		m_PreviewEntity = Engine::Entity::Null();
 	}
 	if (m_PreviewGroundEntity)
 	{
-		(void)scene->DestroyEntity(*m_PreviewGroundEntity);
-		m_PreviewGroundEntity = nullptr;
+		(void)scene->DestroyEntity(m_PreviewGroundEntity);
+		m_PreviewGroundEntity = Engine::Entity::Null();
 	}
-	for (auto* obs : m_ObstacleEntities)
+	for (const auto obs : m_ObstacleEntities)
 	{
-		if (obs) (void)scene->DestroyEntity(*obs);
+		if (obs) (void)scene->DestroyEntity(obs);
 	}
 	m_ObstacleEntities.clear();
 	auto& rm = Engine::ResourceManager::Get();
@@ -599,26 +599,26 @@ void VFXEditorPanel::SetupPreview()
 		}
 	}
 	// 1. 기본 지면 평면 생성 (48m Plane)
-	m_PreviewGroundEntity = &m_PreviewWidget.CreateEntity(L"VFXPreviewGround");
-	auto& groundTrans = scene->GetComponent<Engine::TransformComponent>(*m_PreviewGroundEntity);
+	m_PreviewGroundEntity = m_PreviewWidget.CreateEntity(L"VFXPreviewGround");
+	auto& groundTrans = scene->GetComponent<Engine::TransformComponent>(m_PreviewGroundEntity);
 	const float groundScale = m_ShowGroundPlane ? 48.0f : 0.0f;
 	(void)groundTrans.SetLocalPosition(Engine::vec3(0.0f, 0.0f, 0.0f));
 	(void)groundTrans.SetLocalScale(Engine::vec3(groundScale, 1.0f, groundScale));
 	(void)groundTrans.SetLocalRotation(Engine::vec3(0.0f, 0.0f, 0.0f));
-	auto& groundRenderer = scene->AddComponent<Engine::StaticMeshRendererComponent>(*m_PreviewGroundEntity);
+	auto& groundRenderer = scene->AddComponent<Engine::StaticMeshRendererComponent>(m_PreviewGroundEntity);
 	groundRenderer.meshHandle = rm.GetResourceHandle<Engine::Mesh>(L"PlaneMesh");
 	groundRenderer.materialHandle = groundMatHandle.IsValid() ? groundMatHandle : Engine::ResourceHandle<Engine::MaterialInterface>(baseMat);
 	m_BackdropDirty = true;
 	// 2. 환경 장애물 프리셋 엔티티 생성
 	auto createObstacle = [&](const std::wstring& name, const std::wstring& meshName,
-		const Engine::vec3& pos, const Engine::vec3& rot, const Engine::vec3& scale) -> Engine::Entity*
+		const Engine::vec3& pos, const Engine::vec3& rot, const Engine::vec3& scale) -> Engine::Entity
 		{
-			auto* ent = &m_PreviewWidget.CreateEntity(name);
-			auto& tr = scene->GetComponent<Engine::TransformComponent>(*ent);
+			auto ent = m_PreviewWidget.CreateEntity(name);
+			auto& tr = scene->GetComponent<Engine::TransformComponent>(ent);
 			(void)tr.SetLocalPosition(pos);
 			(void)tr.SetLocalRotation(rot);
 			(void)tr.SetLocalScale(scale);
-			auto& mr = scene->AddComponent<Engine::StaticMeshRendererComponent>(*ent);
+			auto& mr = scene->AddComponent<Engine::StaticMeshRendererComponent>(ent);
 			mr.meshHandle = rm.GetResourceHandle<Engine::Mesh>(meshName);
 			mr.materialHandle = groundRenderer.materialHandle;
 			return ent;
@@ -650,8 +650,8 @@ void VFXEditorPanel::SetupPreview()
 	// 3. 복합 이펙트 프리뷰 엔티티 생성
 	auto* effect = m_EffectHandle.Get();
 	if (!effect) return;
-	m_PreviewEntity = &m_PreviewWidget.CreateEntity(L"CompositeVFXPreview");
-	auto& comp = scene->AddComponent<Engine::CompositeVFXComponent>(*m_PreviewEntity);
+	m_PreviewEntity = m_PreviewWidget.CreateEntity(L"CompositeVFXPreview");
+	auto& comp = scene->AddComponent<Engine::CompositeVFXComponent>(m_PreviewEntity);
 	comp.effectHandle = m_EffectHandle;
 	comp.isPlaying = m_IsPlaying;
 	comp.isLooping = m_IsLooping;
@@ -689,7 +689,7 @@ void VFXEditorPanel::ToggleAirMode()
 	{
 		if (auto* scene = m_PreviewWidget.GetScene())
 		{
-			auto* trans = scene->GetRegistry().try_get<Engine::TransformComponent>(m_PreviewGroundEntity->GetEntityHandle());
+			auto* trans = scene->GetRegistry().try_get<Engine::TransformComponent>(m_PreviewGroundEntity.GetEntityHandle());
 			if (trans)
 			{
 				const float s = m_ShowGroundPlane ? 48.0f : 0.0f;
@@ -710,7 +710,7 @@ void VFXEditorPanel::RestartSimulation()
 {
 	if (auto* scene = m_PreviewWidget.GetScene(); scene && m_PreviewEntity)
 	{
-		auto& comp = scene->GetComponent<Engine::CompositeVFXComponent>(*m_PreviewEntity);
+		auto& comp = scene->GetComponent<Engine::CompositeVFXComponent>(m_PreviewEntity);
 		comp.particleRuntimes.clear();
 		comp.Restart();
 		comp.isPlaying = m_IsPlaying;
@@ -728,7 +728,7 @@ void VFXEditorPanel::OffsetTrailRuntimePoints(size_t trackIndex, const Engine::v
 	if (!scene || !m_PreviewEntity) return;
 
 	auto& registry = scene->GetRegistry();
-	const auto handle = m_PreviewEntity->GetEntityHandle();
+	const auto handle = m_PreviewEntity.GetEntityHandle();
 	auto* comp = registry.try_get<Engine::CompositeVFXComponent>(handle);
 	if (!comp || trackIndex >= comp->trailRuntimes.size()) return;
 
@@ -791,7 +791,7 @@ void VFXEditorPanel::Update(f32 dt)
 	auto* scene = m_PreviewWidget.GetScene();
 	if (m_PreviewEntity && scene && m_EffectHandle.IsValid())
 	{
-		auto& comp = scene->GetComponent<Engine::CompositeVFXComponent>(*m_PreviewEntity);
+		auto& comp = scene->GetComponent<Engine::CompositeVFXComponent>(m_PreviewEntity);
 		comp.externalWind = m_SimWind;
 		comp.gravityMultiplier = m_SimGravityMultiplier;
 
@@ -805,7 +805,7 @@ void VFXEditorPanel::Update(f32 dt)
 				std::cos(angle) * rad,
 				0.5f + std::sin(angle * 2.0f) * 0.35f,
 				std::sin(angle) * rad);
-			auto* trans = scene->GetRegistry().try_get<Engine::TransformComponent>(m_PreviewEntity->GetEntityHandle());
+			auto* trans = scene->GetRegistry().try_get<Engine::TransformComponent>(m_PreviewEntity.GetEntityHandle());
 			if (trans) (void)trans->SetLocalPosition(motionPos);
 		}
 
@@ -983,7 +983,7 @@ void VFXEditorPanel::DrawCustomQuickAccess()
 		{
 			if (auto* scene = m_PreviewWidget.GetScene())
 			{
-				auto* trans = scene->GetRegistry().try_get<Engine::TransformComponent>(m_PreviewEntity->GetEntityHandle());
+				auto* trans = scene->GetRegistry().try_get<Engine::TransformComponent>(m_PreviewEntity.GetEntityHandle());
 				if (trans) (void)trans->SetLocalPosition(Engine::vec3(0.0f, 0.5f, 0.0f));
 			}
 		}
@@ -997,7 +997,7 @@ void VFXEditorPanel::DrawCustomQuickAccess()
 		{
 			if (auto* scene = m_PreviewWidget.GetScene())
 			{
-				auto* trans = scene->GetRegistry().try_get<Engine::TransformComponent>(m_PreviewGroundEntity->GetEntityHandle());
+				auto* trans = scene->GetRegistry().try_get<Engine::TransformComponent>(m_PreviewGroundEntity.GetEntityHandle());
 				if (trans)
 				{
 					const float s = m_ShowGroundPlane ? 48.0f : 0.0f;
@@ -1405,7 +1405,7 @@ void VFXEditorPanel::DrawGizmo()
 	{
 		if (auto* scene = m_PreviewWidget.GetScene())
 		{
-			if (auto* trans = scene->GetRegistry().try_get<Engine::TransformComponent>(m_PreviewEntity->GetEntityHandle()))
+			if (auto* trans = scene->GetRegistry().try_get<Engine::TransformComponent>(m_PreviewEntity.GetEntityHandle()))
 				entityWorld = trans->GetLocalMatrix();
 		}
 	}
@@ -1611,7 +1611,7 @@ void VFXEditorPanel::DrawVisualHelpers(const Engine::mat4& viewProj, const ImVec
 	{
 		if (auto* scene = m_PreviewWidget.GetScene())
 		{
-			if (auto* trans = scene->GetRegistry().try_get<Engine::TransformComponent>(m_PreviewEntity->GetEntityHandle()))
+			if (auto* trans = scene->GetRegistry().try_get<Engine::TransformComponent>(m_PreviewEntity.GetEntityHandle()))
 				entityWorld = trans->GetLocalMatrix();
 		}
 	}
@@ -2387,5 +2387,5 @@ bool VFXEditorPanel::DrawSelectedTrackInspector(Engine::CompositeEffect* effect)
 void VFXEditorPanel::StopPreviewSounds()
 {
 	if (auto* scene = m_PreviewWidget.GetScene(); scene && m_PreviewEntity)
-		scene->GetComponent<Engine::CompositeVFXComponent>(*m_PreviewEntity).StopSoundTracks();
+		scene->GetComponent<Engine::CompositeVFXComponent>(m_PreviewEntity).StopSoundTracks();
 }

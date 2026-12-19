@@ -152,15 +152,15 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 	const bool canSculpt = terrainEditor && terrainEditor->IsSculptingActive() && imageHovered;
 
 	Scene* activeScene = SceneManager::Get().GetCurrentScene();
-	Entity* targetEntity = terrainEditor ? terrainEditor->GetTargetTerrainEntity() : nullptr;
+	const Entity targetEntity = terrainEditor ? terrainEditor->GetTargetTerrainEntity() : Entity::Null();
 
 	// 1. 마우스 좌클릭을 떼었을 때 (Stroke 종료): Undo/Redo 히스토리에 단일 작업으로 등록
 	if (m_IsSculptStrokeActive && !InputManager::Get().IsMouseButtonPressed(EMouseButton::Left))
 	{
-		if (m_IsRampDragging && activeScene && targetEntity && targetEntity->GetScene() == activeScene && terrainEditor)
+		if (m_IsRampDragging && activeScene && targetEntity && targetEntity.GetScene() == activeScene && terrainEditor)
 		{
 			auto& reg = activeScene->GetRegistry();
-			const entt::entity rampEntity = targetEntity->GetEntityHandle();
+			const entt::entity rampEntity = targetEntity.GetEntityHandle();
 			auto* rampTerrain = TryGetEnabledComponent<Engine::TerrainComponent>(reg, rampEntity);
 			auto* rampTransform = reg.try_get<Engine::WorldTransformComponent>(rampEntity);
 			const auto& brush = terrainEditor->GetBrushParams();
@@ -183,7 +183,7 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 		}
 		m_IsRampDragging = false;
 
-		if (m_SculptModified && activeScene && targetEntity && targetEntity->GetScene() == activeScene)
+		if (m_SculptModified && activeScene && targetEntity && targetEntity.GetScene() == activeScene)
 		{
 			auto& reg = activeScene->GetRegistry();
 			std::erase_if(m_SculptTileBefore, [&](const auto& entry) { return !reg.valid(entry.first) || !reg.all_of<Engine::TerrainComponent>(entry.first); });
@@ -218,13 +218,13 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 		m_SculptTileBefore.clear();
 	}
 
-	if (!canSculpt || !activeScene || !targetEntity || targetEntity->GetScene() != activeScene)
+	if (!canSculpt || !activeScene || !targetEntity || targetEntity.GetScene() != activeScene)
 	{
 		return;
 	}
 
 	auto& registry = activeScene->GetRegistry();
-	const entt::entity targetHandle = targetEntity->GetEntityHandle();
+	const entt::entity targetHandle = targetEntity.GetEntityHandle();
 	auto* targetTransform = registry.try_get<Engine::WorldTransformComponent>(targetHandle);
 	if (!TryGetEnabledComponent<Engine::TerrainComponent>(registry, targetHandle) || !targetTransform) return;
 	const TerrainBrushTargets brushTargets = CollectTerrainBrushTargets(registry, targetHandle);

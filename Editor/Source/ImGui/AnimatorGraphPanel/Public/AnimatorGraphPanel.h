@@ -119,7 +119,7 @@ private:
 
 	// 3D 프리뷰 뷰포트 & 모델
 	PreviewViewportWidget m_PreviewWidget;
-	Engine::Entity* m_PreviewModelEntity = nullptr;
+	Engine::Entity m_PreviewModelEntity{};
 	Engine::ResourceHandle<Engine::Model> m_PreviewModel;
 	std::optional<Engine::ResourceHandle<Engine::Model>> m_PendingPreviewModel;
 	bool m_ShowPreviewViewport = true;

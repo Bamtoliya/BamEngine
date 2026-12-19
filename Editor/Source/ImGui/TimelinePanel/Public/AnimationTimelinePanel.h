@@ -244,7 +244,7 @@ private:
 
 	// 엔진 표준 뷰포트 위젯
 	PreviewViewportWidget m_PreviewWidget;
-	Engine::Entity* m_PreviewModelEntity = nullptr;
+	Engine::Entity m_PreviewModelEntity{};
 
 	// 편집 대상 에셋
 	Engine::ResourceHandle<Engine::Model> m_TargetModel;

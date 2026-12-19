@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Base.h"
+#include "Entity.h"
 #include "ImGuiInterface.h"
 #include "Editor_Includes.h"
 #include "EntityHierarchyView.h"
@@ -33,9 +34,9 @@ private:
 private:
 	void DrawEntityHierarchy(class Scene* scene);
 	void DrawEntityName(const wstring& name, bool isSelected);
-	void DrawEntityRenameBox(class Entity* entity, bool isSelected);
+	void DrawEntityRenameBox(Engine::Entity entity, bool isSelected);
 private:
-	void DrawEntityContextMenu(class Entity* entity);
+	void DrawEntityContextMenu(Engine::Entity entity);
 #pragma endregion
 
 #pragma region Getter
@@ -44,7 +45,7 @@ public:
 	virtual EShortcutContext GetShortcutContext() const override { return EShortcutContext::Hierarchy; }
 	static bool DeleteSelectedEntities(class Engine::Scene* scene);
 	// 계층 패널과 씬 뷰 컨텍스트 메뉴가 함께 쓰는 엔티티 생성 메뉴. 생성은 실행 취소 이력에 기록한다.
-	static void DrawCreationMenu(class Engine::Scene* scene, const std::function<void(class Engine::Entity*)>& onCreated, const std::function<void()>& onFailed,
+	static void DrawCreationMenu(class Engine::Scene* scene, const std::function<void(Engine::Entity)>& onCreated, const std::function<void()>& onFailed,
 		const std::optional<Engine::vec3>& spawnPosition = std::nullopt);
 	void TriggerSelectedEntityRename();
 #pragma endregion	

@@ -1,11 +1,32 @@
 template<typename T, typename... Args>
-inline T& Entity::AddComponent(Args&&... args)
+inline T& Entity::AddComponent(Args&&... args) const
 {
-	return m_Scene->AddComponent<T>(*this, std::forward<Args>(args)...);
+	return GetScene()->AddComponent<T>(*this, std::forward<Args>(args)...);
 }
 
 template<typename T>
-inline T& Entity::GetComponent()
+inline T& Entity::GetComponent() const
 {
-	return m_Scene->GetComponent<T>(*this);
+	return GetScene()->GetComponent<T>(*this);
+}
+
+template<typename T>
+inline T* Entity::TryGetComponent() const
+{
+	Scene* scene = GetScene();
+	return scene ? scene->TryGetComponent<T>(*this) : nullptr;
+}
+
+template<typename T>
+inline bool Entity::HasComponent() const
+{
+	const Scene* scene = GetScene();
+	return scene && scene->HasComponent<T>(*this);
+}
+
+template<typename T>
+inline void Entity::RemoveComponent() const
+{
+	if (Scene* scene = GetScene())
+		scene->RemoveComponent<T>(*this);
 }

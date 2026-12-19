@@ -22,11 +22,11 @@
 #include "TerrainUtility.h"
 #include <stdexcept>
 
-Entity& EntityFactory::CreateCanvasEntity(Scene* scene, const wstring& name)
+Entity EntityFactory::CreateCanvasEntity(Scene* scene, const wstring& name)
 {
 	if (!scene) throw std::invalid_argument("Canvas creation requires a scene.");
 	SceneEditScope edit(Application::Get().GetEditHistory(), *scene, "History.Command.CreateEntity");
-	Entity& entity = scene->CreateEntity();
+	const Entity entity = scene->CreateEntity();
 	auto& world = scene->GetRegistry();
 	const auto handle = entity.GetEntityHandle();
 	world.emplace<NameComponent>(handle, name);
@@ -39,7 +39,7 @@ Entity& EntityFactory::CreateCanvasEntity(Scene* scene, const wstring& name)
 
 namespace
 {
-	void ValidateUIParent(Scene* scene, const Entity& parent)
+	void ValidateUIParent(Scene* scene, Entity parent)
 	{
 		if (!scene || parent.GetScene() != scene ||
 			UILayout::FindCanvas(scene->GetRegistry(), parent.GetEntityHandle()) == entt::null)
@@ -48,10 +48,10 @@ namespace
 			throw std::invalid_argument("UI parent requires a hierarchy component.");
 	}
 
-	Entity& CreateUIElement(Scene& scene, Entity& parent, const wstring& name, glm::vec2 size)
+	Entity CreateUIElement(Scene& scene, Entity parent, const wstring& name, glm::vec2 size)
 	{
 		auto& world = scene.GetRegistry();
-		Entity& entity = scene.CreateEntity();
+		const Entity entity = scene.CreateEntity();
 		const auto handle = entity.GetEntityHandle();
 		world.emplace<NameComponent>(handle, name);
 		world.emplace<FlagComponent>(handle);
@@ -63,50 +63,50 @@ namespace
 	}
 }
 
-Entity& EntityFactory::CreateUIImageEntity(Scene* scene, Entity& parent, const wstring& name)
+Entity EntityFactory::CreateUIImageEntity(Scene* scene, Entity parent, const wstring& name)
 {
 	ValidateUIParent(scene, parent);
 	SceneEditScope edit(Application::Get().GetEditHistory(), *scene, "History.Command.CreateEntity");
-	Entity& entity = CreateUIElement(*scene, parent, name, { 200.0f, 120.0f });
+	const Entity entity = CreateUIElement(*scene, parent, name, { 200.0f, 120.0f });
 	auto& image = scene->GetRegistry().emplace<UIImageComponent>(entity.GetEntityHandle());
 	image.materialHandle = Engine::UIRenderSystem::GetDefaultMaterial();
 	return entity;
 }
 
-Entity& EntityFactory::CreateUIButtonEntity(Scene* scene, Entity& parent, const wstring& name)
+Entity EntityFactory::CreateUIButtonEntity(Scene* scene, Entity parent, const wstring& name)
 {
 	if (!scene) throw std::invalid_argument("UI Button creation requires a scene.");
 	SceneEditScope edit(Application::Get().GetEditHistory(), *scene, "History.Command.CreateEntity");
-	Entity& entity = CreateUIImageEntity(scene, parent, name);
+	const Entity entity = CreateUIImageEntity(scene, parent, name);
 	scene->GetRegistry().emplace<UIButtonComponent>(entity.GetEntityHandle());
 	return entity;
 }
 
-Entity& EntityFactory::CreateUITextEntity(Scene* scene, Entity& parent, const wstring& name, const std::string& text)
+Entity EntityFactory::CreateUITextEntity(Scene* scene, Entity parent, const wstring& name, const std::string& text)
 {
 	ValidateUIParent(scene, parent);
 	SceneEditScope edit(Application::Get().GetEditHistory(), *scene, "History.Command.CreateEntity");
-	Entity& entity = CreateUIElement(*scene, parent, name, { 200.0f, 48.0f });
+	const Entity entity = CreateUIElement(*scene, parent, name, { 200.0f, 48.0f });
 	auto& uiText = scene->GetRegistry().emplace<UITextComponent>(entity.GetEntityHandle());
 	uiText.text = text;
 	uiText.useLocalization = false;
 	return entity;
 }
 
-Entity& EntityFactory::CreateUITextInputEntity(Scene* scene, Entity& parent, const wstring& name, const std::string& placeholder)
+Entity EntityFactory::CreateUITextInputEntity(Scene* scene, Entity parent, const wstring& name, const std::string& placeholder)
 {
-	Entity& entity = CreateUIPreset(scene, parent, UIElementPreset::TextInput, name);
+	const Entity entity = CreateUIPreset(scene, parent, UIElementPreset::TextInput, name);
 	if (auto* textInput = scene->GetRegistry().try_get<UITextInputComponent>(entity.GetEntityHandle()))
 		textInput->placeholder = placeholder;
 	return entity;
 }
 
-Entity& EntityFactory::CreateUIDropdownEntity(Scene* scene, Entity& parent, const wstring& name)
+Entity EntityFactory::CreateUIDropdownEntity(Scene* scene, Entity parent, const wstring& name)
 {
 	return CreateUIPreset(scene, parent, UIElementPreset::Dropdown, name);
 }
 
-Entity& EntityFactory::CreateUIPreset(Scene* scene, Entity& parent, UIElementPreset preset, const wstring& name)
+Entity EntityFactory::CreateUIPreset(Scene* scene, Entity parent, UIElementPreset preset, const wstring& name)
 {
 	ValidateUIParent(scene, parent);
 	SceneEditScope edit(Application::Get().GetEditHistory(), *scene, "History.Command.CreateEntity");
@@ -118,7 +118,7 @@ Entity& EntityFactory::CreateUIPreset(Scene* scene, Entity& parent, UIElementPre
 	if (preset == UIElementPreset::TextInput) size = { 200.0f, 40.0f };
 	if (preset == UIElementPreset::Dropdown) size = { 200.0f, 36.0f };
 
-	auto& entity = CreateUIElement(*scene, parent, name, size);
+	const Entity entity = CreateUIElement(*scene, parent, name, size);
 	auto& world = scene->GetRegistry();
 	const auto handle = entity.GetEntityHandle();
 	if (preset == UIElementPreset::EllipseMask)
@@ -216,10 +216,10 @@ Entity& EntityFactory::CreateUIPreset(Scene* scene, Entity& parent, UIElementPre
 	return entity;
 }
 
-Entity& EntityFactory::CreateEmptyEntity(Scene* scene, const wstring& name)
+Entity EntityFactory::CreateEmptyEntity(Scene* scene, const wstring& name)
 {
 	SceneEditScope edit(Application::Get().GetEditHistory(), *scene, "History.Command.CreateEntity");
-	Entity& entity = scene->CreateEntity();
+	const Entity entity = scene->CreateEntity();
 	scene->AddComponent<HierarchyComponent>(entity);
 	scene->AddComponent<NameComponent>(entity, name);
 	scene->AddComponent<FlagComponent>(entity, EEntityFlag::Default);
@@ -232,7 +232,7 @@ Entity& EntityFactory::CreateEmptyEntity(Scene* scene, const wstring& name)
 	auto& prefabMode = PrefabModeManager::Get();
 	if (prefabMode.IsInPrefabMode() && prefabMode.GetPrefabScene() == scene)
 	{
-		auto* root = prefabMode.GetRootEntity();
+		const Entity root = prefabMode.GetRootEntity();
 		const auto result = root ? scene->ReparentEntity(entity, root) : EntityReparentResult::InvalidEntity;
 
 		if (result != EntityReparentResult::Success && result != EntityReparentResult::Unchanged)
@@ -249,9 +249,9 @@ Entity& EntityFactory::CreateEmptyEntity(Scene* scene, const wstring& name)
 	return entity;
 }
 
-Entity& EntityFactory::CreatePrimitiveEntity(Scene* scene, const wstring& name, const wstring& meshKey, const wstring& materialKey)
+Entity EntityFactory::CreatePrimitiveEntity(Scene* scene, const wstring& name, const wstring& meshKey, const wstring& materialKey)
 {
-	Entity& entity = CreateEmptyEntity(scene, name);
+	const Entity entity = CreateEmptyEntity(scene, name);
 	ResourceManager& resourceManager = ResourceManager::Get();
 	ResourceHandle<Mesh> meshHandle = resourceManager.GetResourceHandle<Mesh>(meshKey);
 
@@ -286,34 +286,34 @@ Entity& EntityFactory::CreatePrimitiveEntity(Scene* scene, const wstring& name, 
 	return entity;
 }
 
-Entity& EntityFactory::CreateCubeEntity(Scene* scene, const wstring& name)
+Entity EntityFactory::CreateCubeEntity(Scene* scene, const wstring& name)
 {
 	return CreatePrimitiveEntity(scene, name, L"CubeMesh", Editor::AssetFactory::DefaultMaterialUri);
 }
 
-Entity& EntityFactory::CreateSphereEntity(Scene* scene, const wstring& name)
+Entity EntityFactory::CreateSphereEntity(Scene* scene, const wstring& name)
 {
 	return CreatePrimitiveEntity(scene, name, L"SphereMesh", Editor::AssetFactory::DefaultMaterialUri);
 }
 
-Entity& EntityFactory::CreatePlaneEntity(Scene* scene, const wstring& name)
+Entity EntityFactory::CreatePlaneEntity(Scene* scene, const wstring& name)
 {
 	return CreatePrimitiveEntity(scene, name, L"PlaneMesh", Editor::AssetFactory::DefaultMaterialUri);
 }
 
-Entity& EntityFactory::CreateCylinderEntity(Scene* scene, const wstring& name)
+Entity EntityFactory::CreateCylinderEntity(Scene* scene, const wstring& name)
 {
 	return CreatePrimitiveEntity(scene, name, L"CylinderMesh", Editor::AssetFactory::DefaultMaterialUri);
 }
 
-Entity& EntityFactory::CreateCapsuleEntity(Scene* scene, const wstring& name)
+Entity EntityFactory::CreateCapsuleEntity(Scene* scene, const wstring& name)
 {
 	return CreatePrimitiveEntity(scene, name, L"CapsuleMesh", Editor::AssetFactory::DefaultMaterialUri);
 }
 
-Entity& EntityFactory::CreateSpriteEntity(Scene* scene, const wstring& name, const wstring& materialKey)
+Entity EntityFactory::CreateSpriteEntity(Scene* scene, const wstring& name, const wstring& materialKey)
 {
-	Entity& entity = CreateEmptyEntity(scene, name);
+	const Entity entity = CreateEmptyEntity(scene, name);
 
 	ResourceManager& resourceManager = ResourceManager::Get();
 
@@ -333,9 +333,9 @@ Entity& EntityFactory::CreateSpriteEntity(Scene* scene, const wstring& name, con
 	return entity;
 }
 
-Entity& EntityFactory::CreateLightEntity(Scene* scene, const wstring& name, const wstring& lightType)
+Entity EntityFactory::CreateLightEntity(Scene* scene, const wstring& name, const wstring& lightType)
 {
-	Entity& entity = CreateEmptyEntity(scene, name);
+	const Entity entity = CreateEmptyEntity(scene, name);
 	scene->AddComponent<LightComponent>(entity);
 	if (lightType == L"Directional")
 	{
@@ -373,29 +373,29 @@ Entity& EntityFactory::CreateLightEntity(Scene* scene, const wstring& name, cons
 	return entity;
 }
 
-Entity& EntityFactory::CreateDirectionalLightEntity(Scene* scene, const wstring& name)
+Entity EntityFactory::CreateDirectionalLightEntity(Scene* scene, const wstring& name)
 {
 	return CreateLightEntity(scene, name, L"Directional");
 }
 
-Entity& EntityFactory::CreatePointLightEntity(Scene* scene, const wstring& name)
+Entity EntityFactory::CreatePointLightEntity(Scene* scene, const wstring& name)
 {
 	return CreateLightEntity(scene, name, L"Point");
 }
 
-Entity& EntityFactory::CreateSpotLightEntity(Scene* scene, const wstring& name)
+Entity EntityFactory::CreateSpotLightEntity(Scene* scene, const wstring& name)
 {
 	return CreateLightEntity(scene, name, L"Spot");
 }
 
-Entity& EntityFactory::CreateSkyLightEntity(Scene* scene, const wstring& name)
+Entity EntityFactory::CreateSkyLightEntity(Scene* scene, const wstring& name)
 {
 	return CreateLightEntity(scene, name, L"Sky");
 }
 
-Entity& EntityFactory::CreateCameraEntity(Scene* scene, const wstring& name, bool isMainCamera)
+Entity EntityFactory::CreateCameraEntity(Scene* scene, const wstring& name, bool isMainCamera)
 {
-	Entity& entity = CreateEmptyEntity(scene, name);
+	const Entity entity = CreateEmptyEntity(scene, name);
 	auto& camera = scene->AddComponent<CameraComponent>(entity);
 	camera.CameraType = ECameraType::Perspective;
 	camera.FOV = 60.0f;
@@ -423,24 +423,24 @@ Entity& EntityFactory::CreateCameraEntity(Scene* scene, const wstring& name, boo
 	return entity;
 }
 
-Entity& EntityFactory::CreateTerrainEntity(Scene* scene, const wstring& name)
+Entity EntityFactory::CreateTerrainEntity(Scene* scene, const wstring& name)
 {
 	SceneEditScope edit(Application::Get().GetEditHistory(), *scene, "History.Command.CreateEntity");
-	Entity& landscapeEntity = CreateEmptyEntity(scene, name);
+	const Entity landscapeEntity = CreateEmptyEntity(scene, name);
 	auto& landscape = scene->AddComponent<LandscapeComponent>(landscapeEntity);
 	// 키 조회(GetResourceHandle)는 미리 불러온 리소스만 찾으므로 파일에서 불러온다. 기본 머티리얼은 추적되는 엔진 리소스다.
 	landscape.TerrainMaterial = ResourceHandle<MaterialInterface>(ResourceManager::Get().LoadFile(TerrainComponent::DefaultMaterialUri));
 	return CreateLandscapeTileEntity(scene, landscapeEntity, 0, 0);
 }
 
-Entity& EntityFactory::CreateLandscapeTileEntity(Scene* scene, Entity& landscape, int32 tileX, int32 tileZ)
+Entity EntityFactory::CreateLandscapeTileEntity(Scene* scene, Entity landscape, int32 tileX, int32 tileZ)
 {
 	SceneEditScope edit(Application::Get().GetEditHistory(), *scene, "History.Command.CreateEntity");
-	Entity& entity = CreateEmptyEntity(scene, L"Terrain_" + std::to_wstring(tileX) + L"_" + std::to_wstring(tileZ));
+	const Entity entity = CreateEmptyEntity(scene, L"Terrain_" + std::to_wstring(tileX) + L"_" + std::to_wstring(tileZ));
 	auto& terrain = scene->AddComponent<TerrainComponent>(entity);
 	terrain.TileX = tileX;
 	terrain.TileZ = tileZ;
-	const auto result = scene->ReparentEntity(entity, &landscape);
+	const auto result = scene->ReparentEntity(entity, landscape);
 	if (result != EntityReparentResult::Success)
 	{
 		static_cast<void>(scene->DestroyEntity(entity));
@@ -451,9 +451,9 @@ Entity& EntityFactory::CreateLandscapeTileEntity(Scene* scene, Entity& landscape
 	return entity;
 }
 
-Entity& EntityFactory::CreatePostProcessVolumeEntity(Scene* scene, const wstring& name, const std::string& pipelineSettings)
+Entity EntityFactory::CreatePostProcessVolumeEntity(Scene* scene, const wstring& name, const std::string& pipelineSettings)
 {
-	Entity& entity = CreateEmptyEntity(scene, name);
+	const Entity entity = CreateEmptyEntity(scene, name);
 	auto& ppComp = scene->AddComponent<PostProcessComponent>(entity);
 	ppComp.IsEnabled = true;
 	ppComp.IsUnbound = true;
@@ -462,10 +462,10 @@ Entity& EntityFactory::CreatePostProcessVolumeEntity(Scene* scene, const wstring
 	return entity;
 }
 
-Entity* EntityFactory::InstantiateModelEntity(Scene* scene, const ResourceHandle<Model>& modelHandle)
+Entity EntityFactory::InstantiateModelEntity(Scene* scene, const ResourceHandle<Model>& modelHandle)
 {
 	if (!scene || !modelHandle.IsValid())
-		return nullptr;
+		return Entity::Null();
 
 	auto& rm = ResourceManager::Get();
 	const wchar_t* defaultMatUri = modelHandle->GetSkeleton().IsValid()
@@ -475,15 +475,15 @@ Entity* EntityFactory::InstantiateModelEntity(Scene* scene, const ResourceHandle
 	if (!material.IsValid())
 	{
 		EDITOR_LOG_ERROR("Model placement requires a valid default material.");
-		return nullptr;
+		return Entity::Null();
 	}
 
-	Entity* root = nullptr;
+	Entity root = Entity::Null();
 	const EResult result = Engine::ModelInstance::InstantiateLinked(*scene, modelHandle, material, root);
 	if (result != EResult::Success)
 	{
 		EDITOR_LOG_ERROR("Model placement failed: {}", ResultToString(result));
-		return nullptr;
+		return Entity::Null();
 	}
 	return root;
 }

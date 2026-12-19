@@ -97,8 +97,8 @@ namespace
         ScenePtr scene(Engine::Scene::Create());
         Check(bool(scene), "Failed to create scene");
 
-        auto& sourceEntity = scene->CreateEntity();
-        auto& targetEntity = scene->CreateEntity();
+        auto sourceEntity = scene->CreateEntity();
+        auto targetEntity = scene->CreateEntity();
         auto& world = scene->GetRegistry();
         const entt::entity srcHandle = sourceEntity.GetEntityHandle();
         const entt::entity dstHandle = targetEntity.GetEntityHandle();

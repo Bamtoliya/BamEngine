@@ -149,12 +149,12 @@ namespace Editor
 		if (m_PreviewEntity)
 		{
 			auto* scene = m_PreviewWidget.GetScene();
-			if (!scene || !scene->DestroyEntity(*m_PreviewEntity))
+			if (!scene || !scene->DestroyEntity(m_PreviewEntity))
 			{
 				BAM_LOG(Error, "Editor", "Asset", "Model import preview entity cleanup failed.");
 			}
 
-			m_PreviewEntity = nullptr;
+			m_PreviewEntity = Engine::Entity::Null();
 		}
 
 		auto& manager = Engine::ResourceManager::Get();
@@ -518,7 +518,7 @@ namespace Editor
 		const auto& previewModel = *static_cast<Engine::Model*>(model.get());
 		if (Engine::ModelInstance::Instantiate(*scene, previewModel, defaultMat, m_PreviewEntity) != EResult::Success ||
 			!UpdatePreviewTransform() ||
-			!m_PreviewWidget.SetModelFocusTarget(*m_PreviewEntity, m_PendingFocusCamera))
+			!m_PreviewWidget.SetModelFocusTarget(m_PreviewEntity, m_PendingFocusCamera))
 		{
 			ClearPreview();
 			return;
@@ -533,7 +533,7 @@ namespace Editor
 		if (!m_PreviewEntity) return false;
 
 		auto& registry = m_PreviewWidget.GetRegistry();
-		const auto entity = m_PreviewEntity->GetEntityHandle();
+		const auto entity = m_PreviewEntity.GetEntityHandle();
 		const auto* transform = registry.try_get<Engine::TransformComponent>(entity);
 		if (!transform) return false;
 
@@ -593,7 +593,7 @@ namespace Editor
 		if (m_PreviewReloadRequested && !m_OpenRequested && !m_AsyncPreview)
 		{
 			m_PreviewReloadRequested = false;
-			const bool focusCamera = m_PreviewEntity == nullptr;
+			const bool focusCamera = !m_PreviewEntity;
 			StartAsyncPreviewPrepare(focusCamera);
 		}
 
@@ -727,7 +727,7 @@ namespace Editor
 						DrawTransformOptions();
 
 					if (m_PreviewReady && m_PreviewEntity)
-						m_PreviewWidget.DrawModelMeshVisibility(*m_PreviewEntity);
+						m_PreviewWidget.DrawModelMeshVisibility(m_PreviewEntity);
 
 					ImGui::Spacing();
 
@@ -918,7 +918,7 @@ namespace Editor
 			ApplyDccPreset(static_cast<EModelImportDccPreset>(currentPreset));
 			UpdatePreviewTransform();
 			if (m_PreviewEntity)
-				m_PreviewWidget.SetModelFocusTarget(*m_PreviewEntity, true);
+				m_PreviewWidget.SetModelFocusTarget(m_PreviewEntity, true);
 			if (m_Desc.PostProcessFlags != prevFlags)
 				m_PreviewReloadRequested = true;
 		}
@@ -946,7 +946,7 @@ namespace Editor
 				ApplyDccPreset(quickPresets[i].Preset);
 				UpdatePreviewTransform();
 				if (m_PreviewEntity)
-					m_PreviewWidget.SetModelFocusTarget(*m_PreviewEntity, true);
+					m_PreviewWidget.SetModelFocusTarget(m_PreviewEntity, true);
 				if (m_Desc.PostProcessFlags != prevFlags)
 					m_PreviewReloadRequested = true;
 			}
@@ -1074,7 +1074,7 @@ namespace Editor
 		if (transformChanged)
 			UpdatePreviewTransform();
 		if (focusTargetRequested && m_PreviewEntity)
-			m_PreviewWidget.SetModelFocusTarget(*m_PreviewEntity, true);
+			m_PreviewWidget.SetModelFocusTarget(m_PreviewEntity, true);
 
 		ImGui::Spacing();
 		ImGui::Separator();

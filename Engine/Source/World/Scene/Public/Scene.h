@@ -47,8 +47,8 @@ class ENGINE_API Scene : public Base, public ITypeIdentity
 #pragma region Constructor&Destructor
 protected:
 	using DESC = SceneCreateDesc;
-	Scene() {}
-	public: virtual ~Scene() {}
+	Scene();
+	public: virtual ~Scene();
 	virtual EResult Initialize(void* arg = nullptr);
 public:
 	static Scene* Create(void* arg = nullptr);
@@ -70,73 +70,90 @@ public:
 
 #pragma region Entity Management
 public:
+	[[nodiscard]] SceneHandle GetSceneHandle() const noexcept { return m_SceneHandle; }
+	[[nodiscard]] bool IsValidEntity(entt::entity handle) const noexcept;
+	[[nodiscard]] bool IsValidEntity(Entity entity) const noexcept;
 	entt::registry& GetRegistry() { return m_LocalRegistry; }
 	const entt::registry& GetRegistry() const { return m_LocalRegistry; }
-	Entity& CreateEntity();
-	[[nodiscard]] bool DestroyEntity(Entity& entity);
+	Entity CreateEntity();
+	[[nodiscard]] bool DestroyEntity(Entity entity);
 	// root 하위 트리 밖의 컴포넌트가 하위 트리 엔티티를 가리키는 참조 수(DestroyEntity가 비우거나 삭제를 막는 대상).
 	// 하위 트리의 계층이 유효하지 않으면 nullopt를 반환한다.
-	[[nodiscard]] std::optional<std::size_t> CountExternalEntityReferences(Entity& root);
-	[[nodiscard]] EntityReparentResult ReparentEntity(Entity& child, Entity* parent = nullptr);
+	[[nodiscard]] std::optional<std::size_t> CountExternalEntityReferences(Entity root);
+	[[nodiscard]] EntityReparentResult ReparentEntity(Entity child, Entity parent = Entity::Null());
 	// Move selected roots together and preserve their world transforms. Selected descendants stay in their subtree.
-	[[nodiscard]] EntityReparentResult ReparentEntities(std::span<Entity* const> children, Entity* parent = nullptr);
-	Entity* FindEntity(entt::entity handle);
-	Entity* FindEntityById(uint64 id);
+	[[nodiscard]] EntityReparentResult ReparentEntities(std::span<const Entity> children, Entity parent = Entity::Null());
+	Entity FindEntity(entt::entity handle) const;
+	Entity FindEntityById(uint64 id) const;
 	[[nodiscard]] bool MoveSiblingOrder(entt::entity entity, int direction); // -1: 위로, +1: 아래로
 	// Insert siblings around a target under their existing parent in their original relative order.
 	[[nodiscard]] SiblingReorderResult ReorderSiblings(std::span<const entt::entity> entities, entt::entity target, bool after);
-	const Entity* FindEntityById(uint64 id) const;
 	template<typename T, typename... Args>
-	T& AddComponent(Entity& entity, Args&&... args)
+	T& AddComponent(Entity entity, Args&&... args)
 	{
 		return m_LocalRegistry.emplace<T>(entity.GetEntityHandle(), std::forward<Args>(args)...);
 	}
 	template<typename T>
-	T& GetComponent(Entity& entity)
+	T& GetComponent(Entity entity)
 	{
 		return m_LocalRegistry.get<T>(entity.GetEntityHandle());
 	}
 	template<typename T>
-	bool HasComponent(Entity& entity)
+	const T& GetComponent(Entity entity) const
+	{
+		return m_LocalRegistry.get<T>(entity.GetEntityHandle());
+	}
+	template<typename T>
+	T* TryGetComponent(Entity entity)
+	{
+		return m_LocalRegistry.try_get<T>(entity.GetEntityHandle());
+	}
+	template<typename T>
+	const T* TryGetComponent(Entity entity) const
+	{
+		return m_LocalRegistry.try_get<T>(entity.GetEntityHandle());
+	}
+	template<typename T>
+	bool HasComponent(Entity entity) const
 	{
 		return m_LocalRegistry.all_of<T>(entity.GetEntityHandle());
 	}
 	template<typename T>
-	void RemoveComponent(Entity& entity)
+	void RemoveComponent(Entity entity)
 	{
 		m_LocalRegistry.remove<T>(entity.GetEntityHandle());
 	}
 	void ClearEntities();
-	[[nodiscard]] ComponentVisitResult ForEachReflectedComponent(Entity& entity, const ComponentVisitor& visitor)
+	[[nodiscard]] ComponentVisitResult ForEachReflectedComponent(Entity entity, const ComponentVisitor& visitor)
 	{
-		if (entity.GetScene() != this || !m_LocalRegistry.valid(entity.GetEntityHandle()))
+		if (!IsValidEntity(entity))
 			return ComponentVisitResult::InvalidEntity;
 		if (!ReflectionRegistry::IsCreated())
 			return ComponentVisitResult::NotInitialized;
 		return ReflectionRegistry::Get().ForEachComponent(m_LocalRegistry, entity.GetEntityHandle(), visitor);
 	}
-	[[nodiscard]] ComponentVisitResult ForEachReflectedComponent(const Entity& entity, const ComponentVisitor& visitor) const
+	[[nodiscard]] ComponentVisitResult ForEachReflectedComponent(Entity entity, const ComponentVisitor& visitor) const
 	{
-		if (entity.GetScene() != this || !m_LocalRegistry.valid(entity.GetEntityHandle()))
+		if (!IsValidEntity(entity))
 			return ComponentVisitResult::InvalidEntity;
 		if (!ReflectionRegistry::IsCreated())
 			return ComponentVisitResult::NotInitialized;
 		return ReflectionRegistry::Get().ForEachComponent(m_LocalRegistry, entity.GetEntityHandle(), visitor);
 	}
 	// 과도기 호환 래퍼: 신규 코드는 ModelInstance::* 자유 함수를 직접 사용한다.
-	[[nodiscard]] EResult InstantiateModel(const Model& model, const ResourceHandle<MaterialInterface>& material, Entity*& outRoot);
-	[[nodiscard]] EResult InstantiateLinkedModel(const ResourceHandle<Model>& sourceModel, const ResourceHandle<MaterialInterface>& material, Entity*& outRoot);
-	[[nodiscard]] EResult RefreshLinkedModelParts(const Entity& root, bool& changed);
-	[[nodiscard]] EResult RestoreLinkedModelPartMaterial(const Entity& part, bool& changed);
-	[[nodiscard]] EResult RestoreLinkedModelPartMesh(const Entity& part, bool& changed);
-	[[nodiscard]] EResult ReplaceLinkedSkinnedPartMesh(const Entity& part, const ResourceHandle<Mesh>& replacement);
+	[[nodiscard]] EResult InstantiateModel(const Model& model, const ResourceHandle<MaterialInterface>& material, Entity& outRoot);
+	[[nodiscard]] EResult InstantiateLinkedModel(const ResourceHandle<Model>& sourceModel, const ResourceHandle<MaterialInterface>& material, Entity& outRoot);
+	[[nodiscard]] EResult RefreshLinkedModelParts(Entity root, bool& changed);
+	[[nodiscard]] EResult RestoreLinkedModelPartMaterial(Entity part, bool& changed);
+	[[nodiscard]] EResult RestoreLinkedModelPartMesh(Entity part, bool& changed);
+	[[nodiscard]] EResult ReplaceLinkedSkinnedPartMesh(Entity part, const ResourceHandle<Mesh>& replacement);
 private:
 	enum class EModelPartRefresh { All, RestoreMaterial, RestoreMesh };
 	std::vector<entt::entity> CreateEntities(std::size_t count);
-	Entity& CreateEntityWithId(uint64 id);
-	EResult InstantiateModelInternal(const Model& model, const ResourceHandle<Model>& sourceModel, const ResourceHandle<MaterialInterface>& material, Entity*& outRoot);
-	EResult RestoreLinkedModelPart(const Entity& part, EModelPartRefresh mode, bool& changed);
-	EResult RefreshLinkedModelPartsInternal(const Entity& root, entt::entity restorePart, EModelPartRefresh mode, bool& changed);
+	Entity CreateEntityWithId(uint64 id);
+	EResult InstantiateModelInternal(const Model& model, const ResourceHandle<Model>& sourceModel, const ResourceHandle<MaterialInterface>& material, Entity& outRoot);
+	EResult RestoreLinkedModelPart(Entity part, EModelPartRefresh mode, bool& changed);
+	EResult RefreshLinkedModelPartsInternal(Entity root, entt::entity restorePart, EModelPartRefresh mode, bool& changed);
 #pragma endregion
 
 #pragma region Flag Mangement
@@ -168,15 +185,14 @@ public:
 	void SetNavGridPath(std::string path) { m_NavGridPath = std::move(path); }
 	const std::string& GetNavMeshPath() const { return m_NavMeshPath; }
 	void SetNavMeshPath(std::string path) { m_NavMeshPath = std::move(path); }
-	[[nodiscard]] archive::ArchiveResult WritePrefabArchive(archive::IArchive& ar, const Entity& rootEntity) const;
-	[[nodiscard]] archive::ArchiveResult InstantiatePrefabArchive(const archive::IArchive& ar, Entity*& outRootEntity, Entity* parent = nullptr);
+	[[nodiscard]] archive::ArchiveResult WritePrefabArchive(archive::IArchive& ar, Entity rootEntity) const;
+	[[nodiscard]] archive::ArchiveResult InstantiatePrefabArchive(const archive::IArchive& ar, Entity& outRootEntity, Entity parent = Entity::Null());
 #pragma endregion
 
 #pragma region Variable
 protected:
 	entt::registry m_LocalRegistry;
-
-	std::unordered_map<entt::entity, Entity*> m_EntityMap;
+	SceneHandle m_SceneHandle{};
 	uint64 m_NextEntityId = 1;
 
 	PROPERTY()

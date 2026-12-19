@@ -710,9 +710,8 @@ archive::ArchiveResult Scene::WriteArchive(archive::IArchive& ar) const
     {
         for (auto [handle] : storage->each())
         {
-            const auto wrapper = m_EntityMap.find(handle);
             const auto* identity = m_LocalRegistry.try_get<IDComponent>(handle);
-            if (wrapper == m_EntityMap.end() || identity == nullptr || identity->id == 0)
+            if (identity == nullptr || identity->id == 0)
                 return { archive::ArchiveErrorCode::InvalidValue, EntityField(entities.size(), "Id") };
             SceneEntityRecord entity;
             entity.Id = identity->id;
@@ -786,15 +785,14 @@ archive::ArchiveResult Scene::CreateFromArchive(const archive::IArchive& ar, Sce
     return {};
 }
 
-archive::ArchiveResult Scene::WritePrefabArchive(archive::IArchive& ar, const Entity& rootEntity) const
+archive::ArchiveResult Scene::WritePrefabArchive(archive::IArchive& ar, Entity rootEntity) const
 {
     if (!ReflectionRegistry::IsCreated() || !MatchesStorage<IDComponent>(m_LocalRegistry) ||
         !MatchesStorage<HierarchyComponent>(m_LocalRegistry))
         return { archive::ArchiveErrorCode::InvalidOperation, "Prefab" };
 
     const entt::entity rootHandle = rootEntity.GetEntityHandle();
-    if (rootEntity.GetScene() != this || !m_LocalRegistry.valid(rootHandle) ||
-        m_EntityMap.find(rootHandle) == m_EntityMap.end())
+    if (!IsValidEntity(rootEntity))
         return { archive::ArchiveErrorCode::InvalidOperation, "Prefab.Root" };
 
     std::vector<SceneEntityRecord> entities;
@@ -806,8 +804,7 @@ archive::ArchiveResult Scene::WritePrefabArchive(archive::IArchive& ar, const En
     {
         const auto [current, depth] = stack.back();
         stack.pop_back();
-        if (depth > MaxHierarchyDepth || !m_LocalRegistry.valid(current) ||
-            m_EntityMap.find(current) == m_EntityMap.end())
+        if (depth > MaxHierarchyDepth || !IsValidEntity(current))
             return { archive::ArchiveErrorCode::InvalidValue, "Prefab.Hierarchy" };
 
         const auto* identity = m_LocalRegistry.try_get<IDComponent>(current);
@@ -850,14 +847,13 @@ archive::ArchiveResult Scene::WritePrefabArchive(archive::IArchive& ar, const En
     });
 }
 
-archive::ArchiveResult Scene::InstantiatePrefabArchive(const archive::IArchive& ar, Entity*& outRootEntity, Entity* parent)
+archive::ArchiveResult Scene::InstantiatePrefabArchive(const archive::IArchive& ar, Entity& outRootEntity, Entity parent)
 {
-    if (outRootEntity != nullptr || !ReflectionRegistry::IsCreated() || ar.GetObjectDepth() != 0 ||
+    if (!outRootEntity.IsNull() || !ReflectionRegistry::IsCreated() || ar.GetObjectDepth() != 0 ||
         !MatchesStorage<IDComponent>(m_LocalRegistry) || !MatchesStorage<HierarchyComponent>(m_LocalRegistry))
         return { archive::ArchiveErrorCode::InvalidOperation, "Prefab" };
 
-    if (parent != nullptr && (parent->GetScene() != this || !m_LocalRegistry.valid(parent->GetEntityHandle()) ||
-        m_EntityMap.find(parent->GetEntityHandle()) == m_EntityMap.end()))
+    if (!parent.IsNull() && !IsValidEntity(parent))
         return { archive::ArchiveErrorCode::InvalidOperation, "Prefab.Parent" };
 
     std::unique_ptr<Scene, SceneDeleter> staging(Scene::Create());
@@ -918,15 +914,15 @@ archive::ArchiveResult Scene::InstantiatePrefabArchive(const archive::IArchive& 
 
     const uint64 savedNextId = m_NextEntityId;
     std::vector<entt::entity> createdEntities = CreateEntities(entities.size());
-    std::unordered_map<uint64, Entity*> prefabToLive;
+    std::unordered_map<uint64, Entity> prefabToLive;
     std::unordered_map<entt::entity, entt::entity> stagingToLive;
 
     const auto rollback = [&](archive::ArchiveResult failure) -> archive::ArchiveResult
         {
             for (auto it = createdEntities.rbegin(); it != createdEntities.rend(); ++it)
             {
-                Entity* created = FindEntity(*it);
-                if (created && !DestroyEntity(*created))
+                const Entity created = FindEntity(*it);
+                if (created && !DestroyEntity(created))
                     return { archive::ArchiveErrorCode::InvalidOperation, "Prefab.Rollback" };
             }
 
@@ -996,22 +992,22 @@ archive::ArchiveResult Scene::InstantiatePrefabArchive(const archive::IArchive& 
     for (const auto& record : entities)
     {
         if (!record.HasHierarchy) continue;
-        const entt::entity liveHandle = prefabToLive.at(record.Id)->GetEntityHandle();
+        const entt::entity liveHandle = prefabToLive.at(record.Id).GetEntityHandle();
         auto& hierarchy = m_LocalRegistry.emplace<HierarchyComponent>(liveHandle);
         if (record.Parent != 0)
-            hierarchy.parent = prefabToLive.at(record.Parent)->GetEntityHandle();
+            hierarchy.parent = prefabToLive.at(record.Parent).GetEntityHandle();
         for (const uint64 childId : record.Children)
-            hierarchy.children.push_back(prefabToLive.at(childId)->GetEntityHandle());
+            hierarchy.children.push_back(prefabToLive.at(childId).GetEntityHandle());
     }
 
-    Entity* liveRoot = prefabToLive.at(rootId);
-    const auto liveRootHandle = liveRoot->GetEntityHandle();
+    const Entity liveRoot = prefabToLive.at(rootId);
+    const auto liveRootHandle = liveRoot.GetEntityHandle();
     if (m_LocalRegistry.any_of<CanvasComponent, RectTransformComponent>(liveRootHandle))
         m_LocalRegistry.get_or_emplace<HierarchyComponent>(liveRootHandle);
 
-    if (parent != nullptr)
+    if (!parent.IsNull())
     {
-        const auto reparentResult = ReparentEntity(*liveRoot, parent);
+        const auto reparentResult = ReparentEntity(liveRoot, parent);
         if (reparentResult != EntityReparentResult::Success && reparentResult != EntityReparentResult::Unchanged)
             return rollback({ archive::ArchiveErrorCode::InvalidValue, "Prefab.Parent" });
     }

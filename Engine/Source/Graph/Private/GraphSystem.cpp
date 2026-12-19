@@ -736,7 +736,7 @@ void GraphSystem::OnUpdate(entt::registry& globalRegistry, const std::vector<Sce
 		// 자기 삭제는 현재 실행기와 뷰가 사용하는 컴포넌트를 순회 이후에 제거한다.
 		for (const auto entity : destroyRequests)
 		{
-			if (auto* wrapper = scene->FindEntity(entity)) (void)scene->DestroyEntity(*wrapper);
+			if (const Entity wrapper = scene->FindEntity(entity)) (void)scene->DestroyEntity(wrapper);
 		}
 	}
 }
@@ -872,7 +872,7 @@ void GraphSystem::DispatchTriggerEvent(Scene* scene, entt::entity self, entt::en
 	ClearCurrentContext();
 	if (destroyRequested)
 	{
-		if (auto* wrapper = scene->FindEntity(self)) (void)scene->DestroyEntity(*wrapper);
+		if (const Entity wrapper = scene->FindEntity(self)) (void)scene->DestroyEntity(wrapper);
 	}
 }
 
@@ -923,7 +923,7 @@ void GraphSystem::DispatchCustomEvent(Scene* scene, entt::entity self, std::stri
 	}
 	else if (destroyRequested)
 	{
-		if (auto* wrapper = scene->FindEntity(self)) (void)scene->DestroyEntity(*wrapper);
+		if (const Entity wrapper = scene->FindEntity(self)) (void)scene->DestroyEntity(wrapper);
 	}
 }
 

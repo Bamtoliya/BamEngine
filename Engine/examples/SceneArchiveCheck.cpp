@@ -121,10 +121,10 @@ namespace
     {
         ScenePtr scene(Engine::Scene::Create());
         if (!scene) return Fail("Entity API: scene creation failed");
-        auto& entity = scene->CreateEntity();
-        const auto weak = entity.GetWeakRef();
+        auto entity = scene->CreateEntity();
+        const Engine::Entity copy = entity;
         const auto id = entity.GetComponent<Engine::IDComponent>().id;
-        if (scene->FindEntityById(id) != &entity || Engine::Entity::Resolve(weak) != &entity)
+        if (!copy.IsValid() || copy != entity || scene->FindEntityById(id) != entity)
             return Fail("Entity API: scene identity mismatch");
 
         auto& name = entity.AddComponent<Engine::NameComponent>(L"Player");
@@ -132,14 +132,14 @@ namespace
             scene->GetRegistry().try_get<Engine::NameComponent>(entity.GetEntityHandle()) != &name)
             return Fail("Entity API: component storage mismatch");
 
-        if (!scene->DestroyEntity(entity) || Engine::Entity::Resolve(weak) || scene->FindEntityById(id))
+        if (!scene->DestroyEntity(entity) || copy.IsValid() || copy || scene->FindEntityById(id))
             return Fail("Entity API: destroyed entity still resolves");
         return true;
     }
 
     entt::entity AddSpatialEntity(Engine::Scene& scene, uint64 id, const wchar_t* name, glm::vec3 position)
     {
-        auto& entity = scene.CreateEntity();
+        auto entity = scene.CreateEntity();
         auto& world = scene.GetRegistry();
         const auto handle = entity.GetEntityHandle();
         world.get<Engine::IDComponent>(handle).id = id;
@@ -175,19 +175,19 @@ namespace
 
     bool CheckRestored(Engine::Scene& restored, const Engine::Scene& original)
     {
-        auto* root = restored.FindEntityById(RootId);
-        auto* first = restored.FindEntityById(FirstChildId);
-        auto* second = restored.FindEntityById(SecondChildId);
-        const auto* oldFirst = original.FindEntityById(FirstChildId);
-        if (root == nullptr || first == nullptr || second == nullptr || oldFirst == nullptr ||
+        auto root = restored.FindEntityById(RootId);
+        auto first = restored.FindEntityById(FirstChildId);
+        auto second = restored.FindEntityById(SecondChildId);
+        const auto oldFirst = original.FindEntityById(FirstChildId);
+        if (!root || !first || !second || !oldFirst ||
             restored.GetName() != original.GetName() || restored.IsActive() || restored.IsPaused() ||
-            restored.FindEntityById(0) != nullptr || first->GetScene() != &restored)
+            restored.FindEntityById(0) || first.GetScene() != &restored)
             return Fail("Scene identity, ownership, or metadata restoration failed.");
         auto& world = restored.GetRegistry();
-        const auto rootHandle = root->GetEntityHandle();
-        const auto firstHandle = first->GetEntityHandle();
-        const auto secondHandle = second->GetEntityHandle();
-        if (rootHandle == original.FindEntityById(RootId)->GetEntityHandle())
+        const auto rootHandle = root.GetEntityHandle();
+        const auto firstHandle = first.GetEntityHandle();
+        const auto secondHandle = second.GetEntityHandle();
+        if (rootHandle == original.FindEntityById(RootId).GetEntityHandle())
             return Fail("Test did not exercise changed runtime handles.");
         if (world.get<Engine::NameComponent>(firstHandle).name != L"첫째" ||
             world.get<Engine::HierarchyComponent>(firstHandle).parent != rootHandle ||
@@ -198,12 +198,12 @@ namespace
         if (transform.eulerRotation != glm::vec3(25.0f, 450.0f, -35.0f) ||
             transform.scale != glm::vec3(-1.0f, 0.0f, 2.0f) ||
             !SameMatrix(world.get<Engine::WorldTransformComponent>(firstHandle).worldMatrix,
-                original.GetRegistry().get<Engine::WorldTransformComponent>(oldFirst->GetEntityHandle()).worldMatrix))
+                original.GetRegistry().get<Engine::WorldTransformComponent>(oldFirst.GetEntityHandle()).worldMatrix))
             return Fail("Local transform or derived world matrix restoration failed.");
         const auto newHandle = restored.CreateEntity().GetEntityHandle();
         const auto newId = world.get<Engine::IDComponent>(newHandle).id;
         if (newId == 0 || newId == RootId || newId == FirstChildId || newId == SecondChildId ||
-            restored.FindEntityById(newId)->GetEntityHandle() != newHandle)
+            restored.FindEntityById(newId).GetEntityHandle() != newHandle)
             return Fail("Post-load persistent ID allocation collided.");
         return true;
     }
@@ -213,8 +213,8 @@ namespace
     {
         auto original = MakeScene();
         auto& sourceWorld = original->GetRegistry();
-        const auto sourceRoot = original->FindEntityById(RootId)->GetEntityHandle();
-        const auto sourceChild = original->FindEntityById(FirstChildId)->GetEntityHandle();
+        const auto sourceRoot = original->FindEntityById(RootId).GetEntityHandle();
+        const auto sourceChild = original->FindEntityById(FirstChildId).GetEntityHandle();
 
         auto& spline = sourceWorld.emplace<Engine::SplineComponent>(sourceRoot);
         spline.Closed = true;
@@ -245,8 +245,8 @@ namespace
         if (!result || restored == nullptr) return Fail("Scene candidate creation failed.");
         if (!CheckRestored(*restored, *original)) return false;
         auto& restoredWorld = restored->GetRegistry();
-        const auto restoredRoot = restored->FindEntityById(RootId)->GetEntityHandle();
-        const auto restoredChild = restored->FindEntityById(FirstChildId)->GetEntityHandle();
+        const auto restoredRoot = restored->FindEntityById(RootId).GetEntityHandle();
+        const auto restoredChild = restored->FindEntityById(FirstChildId).GetEntityHandle();
 
         const auto* restoredSpline = restoredWorld.try_get<Engine::SplineComponent>(restoredRoot);
         if (!restoredSpline || !restoredSpline->Closed || restoredSpline->Points != spline.Points)
@@ -383,8 +383,8 @@ namespace
             return Fail("Modern components scene restoration failed.");
 
         auto& restoredWorld = restored->GetRegistry();
-        const auto restoredA = restored->FindEntityById(1001ULL)->GetEntityHandle();
-        const auto restoredB = restored->FindEntityById(1002ULL)->GetEntityHandle();
+        const auto restoredA = restored->FindEntityById(1001ULL).GetEntityHandle();
+        const auto restoredB = restored->FindEntityById(1002ULL).GetEntityHandle();
 
         if (timelineEntry->IsEnabled(restoredWorld, restoredA) || fogEntry->IsEnabled(restoredWorld, restoredB) ||
             Engine::IsComponentEnabled<Engine::FogComponent>(restoredWorld, restoredB) ||
@@ -683,7 +683,7 @@ namespace
         if (!writer.Encode(before) || before.find("WorldTransformComponent") != std::string::npos)
             return Fail("Derived components were serialized.");
         auto& world = original->GetRegistry();
-        const auto root = original->FindEntityById(RootId)->GetEntityHandle();
+        const auto root = original->FindEntityById(RootId).GetEntityHandle();
         struct UnregisteredStorage { int Value = 0; };
         world.emplace<UnregisteredStorage>(root);
         if (original->WriteArchive(writer).Code != archive::ArchiveErrorCode::UnsupportedType ||
@@ -707,7 +707,7 @@ namespace
             return Fail("SceneManager did not replace the scene after successful restoration.");
         if (!CheckSceneFileLookup(directory, *original) || !CheckRejectedDocuments(directory)) return false;
         // Check a payload failure inside the outer Scene object, after earlier fields have been written.
-        const auto first = original->FindEntityById(FirstChildId)->GetEntityHandle();
+        const auto first = original->FindEntityById(FirstChildId).GetEntityHandle();
         world.get<Engine::TransformComponent>(first).position.x = std::numeric_limits<float>::infinity();
         if (original->WriteArchive(writer).Code != archive::ArchiveErrorCode::InvalidValue ||
             !writer.Encode(after) || before != after)
@@ -746,7 +746,7 @@ namespace
         auto restored = load(*source, "true");
         if (!restored || cloudCount(*restored) != 1) return Fail("Legacy sky clouds were not migrated.");
         const auto* cloud = restored->GetRegistry().try_get<Engine::VolumetricCloudComponent>(
-            restored->FindEntityById(2001ULL)->GetEntityHandle());
+            restored->FindEntityById(2001ULL).GetEntityHandle());
         if (!cloud || !cloud->IsEnabled || cloud->CastCloudShadows || cloud->CloudCoverage != 0.25f || cloud->CloudDensity != 0.5f ||
             cloud->WindSpeed != 12.5f || cloud->LayerBottomAltitude != 3000.0f || cloud->DetailErosionStrength != 1.0f ||
             cloud->WeatherMapClearThreshold != 0.0f || cloud->VerticalShapeStrength != 0.0f || cloud->AmbientOcclusionStrength != 0.0f ||
@@ -777,7 +777,7 @@ namespace
         world.emplace<Engine::VolumetricCloudComponent>(second).CloudCoverage = 0.75f;
         restored = load(*source, "true");
         if (!restored || cloudCount(*restored) != 1 || restored->GetRegistry().get<Engine::VolumetricCloudComponent>(
-            restored->FindEntityById(2002ULL)->GetEntityHandle()).CloudCoverage != 0.75f)
+            restored->FindEntityById(2002ULL).GetEntityHandle()).CloudCoverage != 0.75f)
             return Fail("An active volumetric cloud was not preferred over legacy clouds.");
         return true;
     }
@@ -817,14 +817,14 @@ namespace
             };
         const auto readSky = [](ScenePtr& scene) -> const Engine::SkyAtmosphereComponent*
             {
-                const auto entity = scene ? scene->FindEntityById(2010ULL) : nullptr;
-                return entity ? scene->GetRegistry().try_get<Engine::SkyAtmosphereComponent>(entity->GetEntityHandle()) : nullptr;
+                const auto entity = scene ? scene->FindEntityById(2010ULL) : Engine::Entity::Null();
+                return entity ? scene->GetRegistry().try_get<Engine::SkyAtmosphereComponent>(entity.GetEntityHandle()) : nullptr;
             };
 
         const auto readLight = [](ScenePtr& scene) -> const Engine::LightComponent*
             {
-                const auto entity = scene ? scene->FindEntityById(2010ULL) : nullptr;
-                return entity ? scene->GetRegistry().try_get<Engine::LightComponent>(entity->GetEntityHandle()) : nullptr;
+                const auto entity = scene ? scene->FindEntityById(2010ULL) : Engine::Entity::Null();
+                return entity ? scene->GetRegistry().try_get<Engine::LightComponent>(entity.GetEntityHandle()) : nullptr;
             };
 
         auto restored = load(json);
@@ -885,7 +885,7 @@ namespace
         if (!scene->WriteArchive(archive) || !Engine::Scene::CreateFromArchive(archive, output))
             return Fail("Empty scene round-trip failed.");
         ScenePtr restored(output);
-        return restored != nullptr && restored->FindEntityById(1) == nullptr;
+        return restored != nullptr && !restored->FindEntityById(1);
     }
 
     bool CheckHierarchyDepthAndIds()
@@ -935,7 +935,7 @@ namespace
 
         for (uint64 i = 0; i < 4; ++i)
         {
-            auto& created = collisionScene->CreateEntity();
+            auto created = collisionScene->CreateEntity();
             collisionScene->GetRegistry().get<Engine::IDComponent>(created.GetEntityHandle()).id = i + 5;
         }
 
@@ -1228,7 +1228,7 @@ namespace
         } resolverScope(&resolver);
 
         ScenePtr source = MakeScene();
-        const auto entity = source->FindEntityById(FirstChildId)->GetEntityHandle();
+        const auto entity = source->FindEntityById(FirstChildId).GetEntityHandle();
         source->GetRegistry().emplace<Engine::GraphBindingComponent>(entity).graphFile = oldPath;
 
         archive::JsonArchive writer;
@@ -1254,9 +1254,9 @@ namespace
         if (!reader.Decode(json) || !Engine::Scene::CreateFromArchive(reader, loadedRaw))
             return Fail("Scene with graph direct-path ID mapping did not load.");
         ScenePtr loaded(loadedRaw);
-        const auto* loadedEntity = loaded->FindEntityById(FirstChildId);
-        if (loadedEntity == nullptr ||
-            loaded->GetRegistry().get<Engine::GraphBindingComponent>(loadedEntity->GetEntityHandle()).graphFile != newPath)
+        const auto loadedEntity = loaded->FindEntityById(FirstChildId);
+        if (!loadedEntity ||
+            loaded->GetRegistry().get<Engine::GraphBindingComponent>(loadedEntity.GetEntityHandle()).graphFile != newPath)
             return Fail("Graph direct path did not resolve by ID after its hint became stale.");
 
         resolver.HintId = graphId;
@@ -1270,16 +1270,16 @@ namespace
         if (!beveReader.Decode(beve) || !Engine::Scene::CreateFromArchive(beveReader, beveLoadedRaw))
             return Fail("BEVE scene with graph direct-path ID mapping did not load.");
         ScenePtr beveLoaded(beveLoadedRaw);
-        const auto* beveEntity = beveLoaded->FindEntityById(FirstChildId);
-        if (beveEntity == nullptr ||
-            beveLoaded->GetRegistry().get<Engine::GraphBindingComponent>(beveEntity->GetEntityHandle()).graphFile != newPath)
+        const auto beveEntity = beveLoaded->FindEntityById(FirstChildId);
+        if (!beveEntity ||
+            beveLoaded->GetRegistry().get<Engine::GraphBindingComponent>(beveEntity.GetEntityHandle()).graphFile != newPath)
             return Fail("BEVE graph direct path did not resolve by ID after its hint became stale.");
 
         resolver.HintId = graphId;
         archive::JsonArchive prefabWriter;
         std::string prefabJson;
-        const auto* prefabRoot = source->FindEntityById(RootId);
-        if (prefabRoot == nullptr || !source->WritePrefabArchive(prefabWriter, *prefabRoot) ||
+        const auto prefabRoot = source->FindEntityById(RootId);
+        if (!prefabRoot || !source->WritePrefabArchive(prefabWriter, prefabRoot) ||
             !prefabWriter.Encode(prefabJson))
             return Fail("Prefab graph direct-path ID mapping was not written.");
 
@@ -1288,9 +1288,9 @@ namespace
         ScenePtr prefabTarget(Engine::Scene::Create());
         if (!prefabTarget)
             return Fail("Could not create the prefab graph-reference target.");
-        Engine::Entity* instantiatedRoot = nullptr;
+        Engine::Entity instantiatedRoot{};
         if (!prefabReader.Decode(prefabJson) ||
-            !prefabTarget->InstantiatePrefabArchive(prefabReader, instantiatedRoot) || instantiatedRoot == nullptr)
+            !prefabTarget->InstantiatePrefabArchive(prefabReader, instantiatedRoot) || !instantiatedRoot)
             return Fail("Prefab with graph direct-path ID mapping did not instantiate.");
         bool remappedPrefabGraphPath = false;
         for (const auto [prefabEntity, binding] :
@@ -1320,9 +1320,9 @@ namespace
         if (!legacyReader.Decode(json) || !Engine::Scene::CreateFromArchive(legacyReader, legacyRaw))
             return Fail("Graph direct-path mapping did not tolerate an unavailable resolver.");
         ScenePtr legacyScene(legacyRaw);
-        const auto* legacyEntity = legacyScene->FindEntityById(FirstChildId);
-        if (legacyEntity == nullptr ||
-            legacyScene->GetRegistry().get<Engine::GraphBindingComponent>(legacyEntity->GetEntityHandle()).graphFile != oldPath)
+        const auto legacyEntity = legacyScene->FindEntityById(FirstChildId);
+        if (!legacyEntity ||
+            legacyScene->GetRegistry().get<Engine::GraphBindingComponent>(legacyEntity.GetEntityHandle()).graphFile != oldPath)
             return Fail("Unavailable resolver did not preserve the stored graph path.");
         Engine::SetAssetIdResolver(&resolver);
 
@@ -1482,7 +1482,7 @@ namespace
         } resolverScope(&resolver);
 
         ScenePtr source = MakeScene();
-        const auto entity = source->FindEntityById(FirstChildId)->GetEntityHandle();
+        const auto entity = source->FindEntityById(FirstChildId).GetEntityHandle();
         source->GetRegistry().emplace<Engine::AnimatorComponent>(entity).controllerPath =
             "Project://Animations/Old.animator";
 
@@ -1500,9 +1500,9 @@ namespace
         if (!reader.Decode(json) || !Engine::Scene::CreateFromArchive(reader, loadedRaw))
             return Fail("Scene with animator controller path ID mapping did not load.");
         ScenePtr loaded(loadedRaw);
-        const auto* loadedEntity = loaded->FindEntityById(FirstChildId);
-        if (loadedEntity == nullptr ||
-            loaded->GetRegistry().get<Engine::AnimatorComponent>(loadedEntity->GetEntityHandle()).controllerPath !=
+        const auto loadedEntity = loaded->FindEntityById(FirstChildId);
+        if (!loadedEntity ||
+            loaded->GetRegistry().get<Engine::AnimatorComponent>(loadedEntity.GetEntityHandle()).controllerPath !=
                 "Project://Animations/Renamed.animator")
             return Fail("Animator controller path did not resolve by ID after its hint became stale.");
 
@@ -1544,7 +1544,7 @@ namespace
         } resolverScope(&resolver);
 
         ScenePtr source = MakeScene();
-        const auto entity = source->FindEntityById(FirstChildId)->GetEntityHandle();
+        const auto entity = source->FindEntityById(FirstChildId).GetEntityHandle();
         source->GetRegistry().emplace<Engine::ActionTimelineComponent>(entity).timelinePath =
             "Project://Timelines/Old.bamtimeline";
 
@@ -1562,9 +1562,9 @@ namespace
         if (!reader.Decode(json) || !Engine::Scene::CreateFromArchive(reader, loadedRaw))
             return Fail("Scene with action timeline path ID mapping did not load.");
         ScenePtr loaded(loadedRaw);
-        const auto* loadedEntity = loaded->FindEntityById(FirstChildId);
-        if (loadedEntity == nullptr ||
-            loaded->GetRegistry().get<Engine::ActionTimelineComponent>(loadedEntity->GetEntityHandle()).timelinePath !=
+        const auto loadedEntity = loaded->FindEntityById(FirstChildId);
+        if (!loadedEntity ||
+            loaded->GetRegistry().get<Engine::ActionTimelineComponent>(loadedEntity.GetEntityHandle()).timelinePath !=
                 "Project://Timelines/Renamed.bamtimeline")
             return Fail("Action timeline path did not resolve by ID after its hint became stale.");
 
@@ -1579,17 +1579,17 @@ namespace
         if (!beveReader.Decode(beve) || !Engine::Scene::CreateFromArchive(beveReader, beveLoadedRaw))
             return Fail("BEVE scene with action timeline path ID mapping did not load.");
         ScenePtr beveLoaded(beveLoadedRaw);
-        const auto* beveEntity = beveLoaded->FindEntityById(FirstChildId);
-        if (beveEntity == nullptr ||
-            beveLoaded->GetRegistry().get<Engine::ActionTimelineComponent>(beveEntity->GetEntityHandle()).timelinePath !=
+        const auto beveEntity = beveLoaded->FindEntityById(FirstChildId);
+        if (!beveEntity ||
+            beveLoaded->GetRegistry().get<Engine::ActionTimelineComponent>(beveEntity.GetEntityHandle()).timelinePath !=
                 "Project://Timelines/Renamed.bamtimeline")
             return Fail("BEVE action timeline path did not resolve by ID after its hint became stale.");
 
         resolver.HintId = timelineId;
         archive::JsonArchive prefabWriter;
         std::string prefabJson;
-        const auto* prefabRoot = source->FindEntityById(RootId);
-        if (prefabRoot == nullptr || !source->WritePrefabArchive(prefabWriter, *prefabRoot) ||
+        const auto prefabRoot = source->FindEntityById(RootId);
+        if (!prefabRoot || !source->WritePrefabArchive(prefabWriter, prefabRoot) ||
             !prefabWriter.Encode(prefabJson))
             return Fail("Prefab action timeline path ID mapping was not written.");
 
@@ -1598,9 +1598,9 @@ namespace
         ScenePtr prefabTarget(Engine::Scene::Create());
         if (!prefabTarget)
             return Fail("Could not create the prefab action-timeline target.");
-        Engine::Entity* instantiatedRoot = nullptr;
+        Engine::Entity instantiatedRoot{};
         if (!prefabReader.Decode(prefabJson) ||
-            !prefabTarget->InstantiatePrefabArchive(prefabReader, instantiatedRoot) || instantiatedRoot == nullptr)
+            !prefabTarget->InstantiatePrefabArchive(prefabReader, instantiatedRoot) || !instantiatedRoot)
             return Fail("Prefab with action timeline path ID mapping did not instantiate.");
         bool remappedTimelinePath = false;
         for (const auto [timelineEntity, timeline] :
@@ -1651,13 +1651,13 @@ namespace
         } resolverScope(&resolver);
 
         ScenePtr source = MakeScene();
-        const auto* sourceRoot = source->FindEntityById(RootId);
-        const auto* sourceChild = source->FindEntityById(FirstChildId);
-        if (sourceRoot == nullptr || sourceChild == nullptr)
+        const auto sourceRoot = source->FindEntityById(RootId);
+        const auto sourceChild = source->FindEntityById(FirstChildId);
+        if (!sourceRoot || !sourceChild)
             return Fail("Prefab-instance fixture entities were not created.");
-        auto& rootPrefabInstance = source->GetRegistry().emplace<Engine::PrefabInstanceComponent>(sourceRoot->GetEntityHandle());
+        auto& rootPrefabInstance = source->GetRegistry().emplace<Engine::PrefabInstanceComponent>(sourceRoot.GetEntityHandle());
         rootPrefabInstance.prefabAssetPath = oldPath;
-        auto& nestedPrefabInstance = source->GetRegistry().emplace<Engine::PrefabInstanceComponent>(sourceChild->GetEntityHandle());
+        auto& nestedPrefabInstance = source->GetRegistry().emplace<Engine::PrefabInstanceComponent>(sourceChild.GetEntityHandle());
         nestedPrefabInstance.prefabAssetPath = oldPath;
 
         archive::JsonArchive writer;
@@ -1674,12 +1674,12 @@ namespace
         if (!reader.Decode(json) || !Engine::Scene::CreateFromArchive(reader, loadedRaw))
             return Fail("Scene with prefab-instance path ID mappings did not load.");
         ScenePtr loaded(loadedRaw);
-        const auto* loadedRoot = loaded->FindEntityById(RootId);
-        const auto* loadedChild = loaded->FindEntityById(FirstChildId);
-        const auto* loadedRootPrefab = loadedRoot == nullptr ? nullptr :
-            loaded->GetRegistry().try_get<Engine::PrefabInstanceComponent>(loadedRoot->GetEntityHandle());
-        const auto* loadedChildPrefab = loadedChild == nullptr ? nullptr :
-            loaded->GetRegistry().try_get<Engine::PrefabInstanceComponent>(loadedChild->GetEntityHandle());
+        const auto loadedRoot = loaded->FindEntityById(RootId);
+        const auto loadedChild = loaded->FindEntityById(FirstChildId);
+        const auto* loadedRootPrefab = !loadedRoot ? nullptr :
+            loaded->GetRegistry().try_get<Engine::PrefabInstanceComponent>(loadedRoot.GetEntityHandle());
+        const auto* loadedChildPrefab = !loadedChild ? nullptr :
+            loaded->GetRegistry().try_get<Engine::PrefabInstanceComponent>(loadedChild.GetEntityHandle());
         if (loadedRootPrefab == nullptr || loadedChildPrefab == nullptr ||
             loadedRootPrefab->prefabAssetPath != newPath || loadedChildPrefab->prefabAssetPath != newPath)
             return Fail("Scene prefab-instance paths did not resolve by ID after their hints became stale.");
@@ -1687,7 +1687,7 @@ namespace
         resolver.HintId = prefabId;
         archive::JsonArchive prefabWriter;
         std::string prefabJson;
-        if (!source->WritePrefabArchive(prefabWriter, *sourceRoot) || !prefabWriter.Encode(prefabJson))
+        if (!source->WritePrefabArchive(prefabWriter, sourceRoot) || !prefabWriter.Encode(prefabJson))
             return Fail("Nested prefab-instance path ID mapping was not written.");
 
         resolver.HintId = replacementId;
@@ -1695,9 +1695,9 @@ namespace
         ScenePtr prefabTarget(Engine::Scene::Create());
         if (!prefabTarget)
             return Fail("Could not create the nested-prefab target.");
-        Engine::Entity* instantiatedRoot = nullptr;
+        Engine::Entity instantiatedRoot{};
         if (!prefabReader.Decode(prefabJson) ||
-            !prefabTarget->InstantiatePrefabArchive(prefabReader, instantiatedRoot) || instantiatedRoot == nullptr)
+            !prefabTarget->InstantiatePrefabArchive(prefabReader, instantiatedRoot) || !instantiatedRoot)
             return Fail("Prefab with a nested prefab-instance path mapping did not instantiate.");
         bool remappedNestedPath = false;
         std::size_t nestedInstanceCount = 0;
@@ -1873,10 +1873,10 @@ namespace
         } resolverScope(&resolver);
 
         ScenePtr source = MakeScene();
-        const auto* sourceEntity = source->FindEntityById(FirstChildId);
-        if (sourceEntity == nullptr)
+        const auto sourceEntity = source->FindEntityById(FirstChildId);
+        if (!sourceEntity)
             return Fail("Native-script and terrain fixture entity was not created.");
-        const auto handle = sourceEntity->GetEntityHandle();
+        const auto handle = sourceEntity.GetEntityHandle();
         auto& script = source->GetRegistry().emplace<Engine::NativeScriptComponent>(handle);
         script.luaScriptFile = Engine::Unicode::WideToUtf8(oldScriptPath);
         source->GetRegistry().emplace<Engine::TerrainComponent>(handle).DataPath =
@@ -1884,10 +1884,10 @@ namespace
 
         const auto verifyPaths = [&](const Engine::Scene& loaded)
         {
-            const auto* entity = loaded.FindEntityById(FirstChildId);
-            if (entity == nullptr) return false;
-            const auto* loadedScript = loaded.GetRegistry().try_get<Engine::NativeScriptComponent>(entity->GetEntityHandle());
-            const auto* loadedTerrain = loaded.GetRegistry().try_get<Engine::TerrainComponent>(entity->GetEntityHandle());
+            const auto entity = loaded.FindEntityById(FirstChildId);
+            if (!entity) return false;
+            const auto* loadedScript = loaded.GetRegistry().try_get<Engine::NativeScriptComponent>(entity.GetEntityHandle());
+            const auto* loadedTerrain = loaded.GetRegistry().try_get<Engine::TerrainComponent>(entity.GetEntityHandle());
             return loadedScript != nullptr && loadedTerrain != nullptr &&
                 loadedScript->luaScriptFile == Engine::Unicode::WideToUtf8(currentScriptUri) &&
                 loadedTerrain->DataPath == Engine::Unicode::WideToUtf8(currentTerrainUri);
@@ -1926,8 +1926,8 @@ namespace
         resolver.StaleHints = false;
         archive::JsonArchive prefabWriter;
         std::string prefabJson;
-        const auto* prefabRoot = source->FindEntityById(RootId);
-        if (prefabRoot == nullptr || !source->WritePrefabArchive(prefabWriter, *prefabRoot) ||
+        const auto prefabRoot = source->FindEntityById(RootId);
+        if (!prefabRoot || !source->WritePrefabArchive(prefabWriter, prefabRoot) ||
             !prefabWriter.Encode(prefabJson) ||
             prefabJson.find(scriptId.ToString()) == std::string::npos ||
             prefabJson.find(terrainId.ToString()) == std::string::npos)
@@ -1938,9 +1938,9 @@ namespace
         ScenePtr prefabTarget(Engine::Scene::Create());
         if (!prefabTarget)
             return Fail("Could not create the native-script and terrain prefab target.");
-        Engine::Entity* instantiatedRoot = nullptr;
+        Engine::Entity instantiatedRoot{};
         if (!prefabReader.Decode(prefabJson) ||
-            !prefabTarget->InstantiatePrefabArchive(prefabReader, instantiatedRoot) || instantiatedRoot == nullptr)
+            !prefabTarget->InstantiatePrefabArchive(prefabReader, instantiatedRoot) || !instantiatedRoot)
             return Fail("Prefab with native-script and terrain path IDs did not instantiate.");
         bool remappedScriptPath = false;
         for (const auto [entity, loadedScript] :
@@ -2051,7 +2051,7 @@ namespace
                 if (!target)
                     return Fail("Could not create the prefab validation target.");
 
-                Engine::Entity* loaded = nullptr;
+                Engine::Entity loaded{};
                 result = target->InstantiatePrefabArchive(reader, loaded);
 
                 if (loaded)
@@ -2252,9 +2252,9 @@ namespace
         archive::JsonArchive prefabWriter;
         prefabWriter.SetWriteContext(&prefabReferences);
 
-        auto* prefabRoot = scene->FindEntityById(100);
+        auto prefabRoot = scene->FindEntityById(100);
 
-        if (!prefabRoot || !scene->WritePrefabArchive(prefabWriter, *prefabRoot) ||
+        if (!prefabRoot || !scene->WritePrefabArchive(prefabWriter, prefabRoot) ||
             prefabReferences != expectedReferences)
         {
             return Fail("Prefab resource references did not match the serialized subtree.");
@@ -2292,7 +2292,7 @@ namespace
 
         archive::BeveArchive binaryWriter;
 
-        if (!scene->WriteArchive(binaryWriter) || !scene->WritePrefabArchive(binaryWriter, *prefabRoot))
+        if (!scene->WriteArchive(binaryWriter) || !scene->WritePrefabArchive(binaryWriter, prefabRoot))
             return Fail("BEVE resource reference writing failed.");
 
         std::string binary;
@@ -2437,7 +2437,7 @@ namespace
                     if (!document)
                         return Fail("Could not create the prefab preload target.");
 
-                    Engine::Entity* loaded = nullptr;
+                    Engine::Entity loaded{};
                     if (!document->InstantiatePrefabArchive(reader, loaded) || !loaded)
                         return Fail("An unused unresolved preload reference rejected the prefab.");
                 }
@@ -2557,9 +2557,9 @@ namespace
         if (!Engine::Scene::CreateFromArchive(sceneReader, restoredRaw) || restoredRaw == nullptr)
             return Fail("Failed to restore scene with ResourceHandle components.");
         ScenePtr restored(restoredRaw);
-        auto* restoredActor = restored->FindEntityById(100);
-        if (restoredActor == nullptr) return Fail("Restored actor not found.");
-        const auto restoredHandle = restoredActor->GetEntityHandle();
+        auto restoredActor = restored->FindEntityById(100);
+        if (!restoredActor) return Fail("Restored actor not found.");
+        const auto restoredHandle = restoredActor.GetEntityHandle();
         auto& restoredWorld = restored->GetRegistry();
         const auto& restoredStatic = restoredWorld.get<Engine::StaticMeshRendererComponent>(restoredHandle);
         const auto& restoredSkinned = restoredWorld.get<Engine::SkinnedMeshRendererComponent>(restoredHandle);
@@ -2593,8 +2593,8 @@ namespace
             return Fail("Instance did not preserve its graph parameter override separately from the base.");
         const auto newMaterial = restoredStatic.materialHandle;
 
-        Engine::Entity* rootA = nullptr;
-        Engine::Entity* rootB = nullptr;
+        Engine::Entity rootA{};
+        Engine::Entity rootB{};
         if (!linked || linked->InstantiateLinkedModel(reloadedModel, originalMaterial, rootA) != Engine::EResult::Success ||
             linked->InstantiateLinkedModel(reloadedModel, originalMaterial, rootB) != Engine::EResult::Success ||
             !rootA || !rootB)
@@ -2616,8 +2616,8 @@ namespace
                     ? mesh : entt::null;
             };
 
-        const auto partA = findBodyMesh(*rootA);
-        const auto partB = findBodyMesh(*rootB);
+        const auto partA = findBodyMesh(rootA);
+        const auto partB = findBodyMesh(rootB);
         if (partA == entt::null || partB == entt::null || partA == partB)
             return Fail("Linked model part identities were not created.");
 
@@ -2628,30 +2628,30 @@ namespace
 
         bool changedA = false;
         bool changedB = false;
-        if (linked->RefreshLinkedModelParts(*rootA, changedA) != Engine::EResult::Success || !changedA ||
-            linked->RefreshLinkedModelParts(*rootB, changedB) != Engine::EResult::Success || changedB ||
+        if (linked->RefreshLinkedModelParts(rootA, changedA) != Engine::EResult::Success || !changedA ||
+            linked->RefreshLinkedModelParts(rootB, changedB) != Engine::EResult::Success || changedB ||
             linkedWorld.get<Engine::SkinnedMeshRendererComponent>(partA).materialHandle != newMaterial ||
             linkedWorld.get<Engine::SkinnedMeshRendererComponent>(partB).materialHandle != originalMaterial)
             return Fail("Model refresh did not preserve the per-instance material override.");
 
-        const auto rootBId = linkedWorld.get<Engine::IDComponent>(rootB->GetEntityHandle()).id;
+        const auto rootBId = linkedWorld.get<Engine::IDComponent>(rootB.GetEntityHandle()).id;
         archive::JsonArchive linkedArchive;
         Engine::Scene* reopenedRaw = nullptr;
         if (!linked->WriteArchive(linkedArchive) || !Engine::Scene::CreateFromArchive(linkedArchive, reopenedRaw) || !reopenedRaw)
             return Fail("Linked model scene round trip failed.");
 
         ScenePtr reopened(reopenedRaw);
-        auto* reopenedRoot = reopened->FindEntityById(rootBId);
-        const auto reopenedPart = reopenedRoot ? findBodyMesh(*reopenedRoot) : entt::null;
+        auto reopenedRoot = reopened->FindEntityById(rootBId);
+        const auto reopenedPart = reopenedRoot ? findBodyMesh(reopenedRoot) : entt::null;
         if (reopenedPart == entt::null)
             return Fail("Linked model part identity did not survive the scene round trip.");
 
         auto& reopenedWorld = reopened->GetRegistry();
-        auto* partEntity = reopened->FindEntity(reopenedPart);
+        auto partEntity = reopened->FindEntity(reopenedPart);
         bool restoredMaterial = false;
         if (!partEntity || reopenedWorld.get<Engine::ModelSourceComponent>(reopenedPart).useModelMaterial ||
             reopenedWorld.get<Engine::SkinnedMeshRendererComponent>(reopenedPart).materialHandle != originalMaterial ||
-            reopened->RestoreLinkedModelPartMaterial(*partEntity, restoredMaterial) != Engine::EResult::Success ||
+            reopened->RestoreLinkedModelPartMaterial(partEntity, restoredMaterial) != Engine::EResult::Success ||
             !restoredMaterial || !reopenedWorld.get<Engine::ModelSourceComponent>(reopenedPart).useModelMaterial ||
             reopenedWorld.get<Engine::SkinnedMeshRendererComponent>(reopenedPart).materialHandle != newMaterial)
             return Fail("The restored part could not return to the source model material.");
@@ -2994,46 +2994,46 @@ namespace
         const auto rootHandle = AddSpatialEntity(*scene, 10ULL, L"Root", {});
         const auto childHandle = AddSpatialEntity(*scene, 11ULL, L"Child", {});
         const auto outsideHandle = AddSpatialEntity(*scene, 12ULL, L"Outside", {});
-        auto* root = scene->FindEntity(rootHandle);
-        auto* child = scene->FindEntity(childHandle);
-        auto* outside = scene->FindEntity(outsideHandle);
-        if (!root || !child || !outside || scene->ReparentEntity(*child, root) != Engine::EntityReparentResult::Success)
+        auto root = scene->FindEntity(rootHandle);
+        auto child = scene->FindEntity(childHandle);
+        auto outside = scene->FindEntity(outsideHandle);
+        if (!root || !child || !outside || scene->ReparentEntity(child, root) != Engine::EntityReparentResult::Success)
             return Fail("Could not build the subtree for the external reference check.");
 
         auto& world = scene->GetRegistry();
         world.emplace<Engine::SpringArmComponent>(rootHandle).TargetEntity = childHandle;
-        if (scene->CountExternalEntityReferences(*root) != std::optional<std::size_t>(0))
+        if (scene->CountExternalEntityReferences(root) != std::optional<std::size_t>(0))
             return Fail("A reference inside the subtree was counted as external.");
 
         auto& outsideArm = world.emplace<Engine::SpringArmComponent>(outsideHandle);
         outsideArm.TargetEntity = childHandle;
-        if (scene->CountExternalEntityReferences(*root) != std::optional<std::size_t>(1))
+        if (scene->CountExternalEntityReferences(root) != std::optional<std::size_t>(1))
             return Fail("A reference from outside the subtree was not counted.");
-        if (scene->CountExternalEntityReferences(*child) != std::optional<std::size_t>(2))
+        if (scene->CountExternalEntityReferences(child) != std::optional<std::size_t>(2))
             return Fail("Parent and outside references to a child subtree were not both counted.");
 
         outsideArm.TargetEntity = entt::null;
         const auto foreignHandle = AddSpatialEntity(*other, 20ULL, L"Foreign", {});
-        auto* foreign = other->FindEntity(foreignHandle);
-        if (!foreign || scene->CountExternalEntityReferences(*root) != std::optional<std::size_t>(0) ||
-            scene->CountExternalEntityReferences(*foreign).has_value())
+        auto foreign = other->FindEntity(foreignHandle);
+        if (!foreign || scene->CountExternalEntityReferences(root) != std::optional<std::size_t>(0) ||
+            scene->CountExternalEntityReferences(foreign).has_value())
             return Fail("Cleared references or entities from another scene were handled incorrectly.");
-        if (scene->DestroyEntity(*foreign) || other->FindEntity(foreignHandle) != foreign)
+        if (scene->DestroyEntity(foreign) || other->FindEntity(foreignHandle) != foreign)
             return Fail("A foreign entity must not be removed through another scene.");
 
-        const auto rootRef = root->GetWeakRef();
-        const auto childRef = child->GetWeakRef();
+        const Engine::Entity rootCopy = root;
+        const Engine::Entity childCopy = child;
         outsideArm.TargetEntity = childHandle;
         auto& childLink = world.get<Engine::HierarchyComponent>(childHandle);
         childLink.parent = entt::null;
-        if (scene->CountExternalEntityReferences(*root).has_value() || scene->DestroyEntity(*root))
+        if (scene->CountExternalEntityReferences(root).has_value() || scene->DestroyEntity(root))
             return Fail("A mismatched child link must block both reference counting and removal.");
-        if (Engine::Entity::Resolve(rootRef) != root || Engine::Entity::Resolve(childRef) != child ||
+        if (!rootCopy.IsValid() || rootCopy != root || !childCopy.IsValid() || childCopy != child ||
             outsideArm.TargetEntity != childHandle)
             return Fail("Rejected removal changed the subtree or an outside reference.");
 
         childLink.parent = rootHandle;
-        if (!scene->DestroyEntity(*root) || Engine::Entity::Resolve(rootRef) || Engine::Entity::Resolve(childRef))
+        if (!scene->DestroyEntity(root) || rootCopy.IsValid() || rootCopy || childCopy.IsValid() || childCopy)
             return Fail("Removing the repaired subtree must expire both entity references.");
         if (!world.valid(outsideHandle) || world.get<Engine::SpringArmComponent>(outsideHandle).TargetEntity != entt::null)
             return Fail("Subtree removal must preserve the outside entity and clear its target.");
@@ -3050,9 +3050,9 @@ namespace
         const auto rootHandle = AddSpatialEntity(*authoring, 1ULL, L"PanelRoot", {});
         const auto childHandle = AddSpatialEntity(*authoring, 2ULL, L"PanelButton", {});
         AddSpatialEntity(*authoring, 99ULL, L"Outside", {});
-        auto* root = authoring->FindEntity(rootHandle);
-        auto* child = authoring->FindEntity(childHandle);
-        if (!root || !child || authoring->ReparentEntity(*child, root) != Engine::EntityReparentResult::Success)
+        auto root = authoring->FindEntity(rootHandle);
+        auto child = authoring->FindEntity(childHandle);
+        if (!root || !child || authoring->ReparentEntity(child, root) != Engine::EntityReparentResult::Success)
             return Fail("Could not build the prefab subtree for the nested reference check.");
 
         auto& bindings = authoring->GetRegistry().emplace<Engine::EventBindingComponent>(rootHandle).bindings;
@@ -3061,22 +3061,22 @@ namespace
         bindings[1].targetEntity.PersistentId = 99ULL; // 서브트리 밖
 
         archive::JsonArchive prefab;
-        if (!authoring->WritePrefabArchive(prefab, *root)) return Fail("Nested reference prefab write failed.");
+        if (!authoring->WritePrefabArchive(prefab, root)) return Fail("Nested reference prefab write failed.");
 
         AddSpatialEntity(*live, 2ULL, L"IdCollision", {}); // 프리팹 로컬 id와 같은 id가 이미 있어도 새 id를 가리켜야 한다
         uint64 previousTarget = 0;
         for (int instance = 0; instance < 2; ++instance)
         {
-            Engine::Entity* instanceRoot = nullptr;
-            if (!live->InstantiatePrefabArchive(prefab, instanceRoot, nullptr) || !instanceRoot)
+            Engine::Entity instanceRoot{};
+            if (!live->InstantiatePrefabArchive(prefab, instanceRoot, Engine::Entity::Null()) || !instanceRoot)
                 return Fail("Nested reference prefab instantiation failed.");
             auto& world = live->GetRegistry();
-            const auto instanceChild = world.get<Engine::HierarchyComponent>(instanceRoot->GetEntityHandle()).children.at(0);
+            const auto instanceChild = world.get<Engine::HierarchyComponent>(instanceRoot.GetEntityHandle()).children.at(0);
             const auto childId = world.get<Engine::IDComponent>(instanceChild).id;
-            const auto rootId = world.get<Engine::IDComponent>(instanceRoot->GetEntityHandle()).id;
+            const auto rootId = world.get<Engine::IDComponent>(instanceRoot.GetEntityHandle()).id;
             if (rootId == 0 || childId == 0 || rootId == 2 || childId == 2 || rootId == childId)
                 return Fail("Prefab allocation must skip occupied IDs and assign distinct nonzero IDs.");
-            const auto& instanceBindings = world.get<Engine::EventBindingComponent>(instanceRoot->GetEntityHandle()).bindings;
+            const auto& instanceBindings = world.get<Engine::EventBindingComponent>(instanceRoot.GetEntityHandle()).bindings;
             if (instanceBindings.size() != 2 || instanceBindings[0].targetEntity.PersistentId != childId)
                 return Fail("A nested reference inside the prefab was not remapped to the instance's child.");
             if (instanceBindings[1].targetEntity.PersistentId != 0)
@@ -3087,12 +3087,12 @@ namespace
 
             if (instance == 1)
             {
-                auto* childEntity = live->FindEntity(instanceChild);
-                if (!childEntity || live->CountExternalEntityReferences(*childEntity) != std::optional<std::size_t>(1))
+                auto childEntity = live->FindEntity(instanceChild);
+                if (!childEntity || live->CountExternalEntityReferences(childEntity) != std::optional<std::size_t>(1))
                     return Fail("A nested reference was not counted as an external reference.");
-                if (!live->DestroyEntity(*childEntity))
+                if (!live->DestroyEntity(childEntity))
                     return Fail("Destroying a nested reference target failed.");
-                if (world.get<Engine::EventBindingComponent>(instanceRoot->GetEntityHandle()).bindings[0].targetEntity.PersistentId != 0)
+                if (world.get<Engine::EventBindingComponent>(instanceRoot.GetEntityHandle()).bindings[0].targetEntity.PersistentId != 0)
                     return Fail("Destroying the target did not clear the nested reference.");
             }
         }
@@ -3165,10 +3165,10 @@ namespace
         if (manager.OpenScene(scene.get()) != Engine::EResult::Success)
             return Fail("Failed to open scene for prefab check.");
 
-        Engine::Entity* rootEntity = scene->FindEntityById(RootId);
-        if (rootEntity == nullptr)
+        Engine::Entity rootEntity = scene->FindEntityById(RootId);
+        if (!rootEntity)
             return Fail("Root entity not found for prefab check.");
-        const auto rootHandle = rootEntity->GetEntityHandle();
+        const auto rootHandle = rootEntity.GetEntityHandle();
 
         auto& world = scene->GetRegistry();
         const auto* cameraEntry = Engine::ReflectionRegistry::Get().FindComponent(typeid(Engine::CameraComponent));
@@ -3184,17 +3184,17 @@ namespace
         prefabChallenge.UseGraphAttackInput = true;
 
         archive::JsonArchive prefabWriter;
-        if (manager.SavePrefab(prefabWriter, L"actor.bamprefab.json", *rootEntity) != Engine::EResult::Success)
+        if (manager.SavePrefab(prefabWriter, L"actor.bamprefab.json", rootEntity) != Engine::EResult::Success)
             return Fail("SavePrefab failed.");
 
         archive::JsonArchive prefabReader;
-        Engine::Entity* instantiatedRootEntity = nullptr;
+        Engine::Entity instantiatedRootEntity{};
         if (manager.InstantiatePrefab(
                 prefabReader, L"actor.bamprefab.json", instantiatedRootEntity, rootEntity) != Engine::EResult::Success ||
-            instantiatedRootEntity == nullptr || instantiatedRootEntity->GetEntityHandle() == rootHandle)
+            !instantiatedRootEntity || instantiatedRootEntity.GetEntityHandle() == rootHandle)
             return Fail("InstantiatePrefab failed.");
 
-        const auto instantiatedRoot = instantiatedRootEntity->GetEntityHandle();
+        const auto instantiatedRoot = instantiatedRootEntity.GetEntityHandle();
         const auto* camera = world.try_get<Engine::CameraComponent>(instantiatedRoot);
         if (!camera || camera->FOV != 73.0f || cameraEntry->IsEnabled(world, instantiatedRoot))
             return Fail("Instantiated prefab lost the camera settings or enabled state.");
@@ -3232,7 +3232,7 @@ namespace
         archive::JsonArchive unsupported;
         if (!unsupported.Decode(R"({"Prefab":{"Version":2,"RootId":1,"Entities":[]}})"))
             return Fail("Failed to decode unsupported prefab version fixture.");
-        Engine::Entity* rejectedRoot = nullptr;
+        Engine::Entity rejectedRoot{};
         const auto rejected = scene->InstantiatePrefabArchive(unsupported, rejectedRoot);
         if (rejected.Code != archive::ArchiveErrorCode::InvalidValue || rejected.Field != "Version" ||
             rejectedRoot || unsupported.GetObjectDepth() != 0 || world.storage<Engine::IDComponent>().size() != countBefore)
@@ -3242,12 +3242,12 @@ namespace
         if (!badPrefab.Decode(R"({"Prefab":{"Version":1,"RootId":1,"Entities":[)"
             R"({"Id":1,"Components":[{"Type":"UnknownComponent","Data":{}}]}]}})"))
             return Fail("Failed to decode malformed prefab test JSON.");
-        Engine::Entity* failedRoot = nullptr;
+        Engine::Entity failedRoot{};
         if (scene->InstantiatePrefabArchive(badPrefab, failedRoot).Code != archive::ArchiveErrorCode::UnsupportedType ||
-            failedRoot != nullptr || world.storage<Engine::IDComponent>().size() != countBefore)
+            !failedRoot.IsNull() || world.storage<Engine::IDComponent>().size() != countBefore)
             return Fail("Failed prefab instantiation did not roll back created entities.");
 
-        auto& rollbackParent = scene->CreateEntity();
+        auto rollbackParent = scene->CreateEntity();
         const auto rollbackParentHandle = rollbackParent.GetEntityHandle();
         const auto rollbackCount = world.storage<Engine::IDComponent>().size();
 
@@ -3260,13 +3260,13 @@ namespace
         if (!rollbackReader.Decode(reorderedJson))
             return Fail("Failed to decode reordered prefab.");
 
-        Engine::Entity* rollbackRoot = nullptr;
-        const auto rollbackResult = scene->InstantiatePrefabArchive(rollbackReader, rollbackRoot, &rollbackParent);
+        Engine::Entity rollbackRoot{};
+        const auto rollbackResult = scene->InstantiatePrefabArchive(rollbackReader, rollbackRoot, rollbackParent);
 
         if (rollbackResult.Code != archive::ArchiveErrorCode::InvalidValue ||
-            rollbackResult.Field != "Prefab.Parent" || rollbackRoot != nullptr ||
+            rollbackResult.Field != "Prefab.Parent" || !rollbackRoot.IsNull() ||
             world.storage<Engine::IDComponent>().size() != rollbackCount ||
-            scene->FindEntity(rollbackParentHandle) == nullptr)
+            !scene->FindEntity(rollbackParentHandle))
             return Fail("Reordered prefab rollback failed.");
 
         // Verify direct PrefabFile::Save / Instantiate on an independent scene without going through SceneManager
@@ -3285,29 +3285,29 @@ namespace
         } directPrefabCleanup;
 
         archive::JsonArchive directWriter;
-        if (Engine::PrefabFile::Save(*scene, directWriter, L"", *rootEntity) != Engine::EResult::InvalidArgument)
+        if (Engine::PrefabFile::Save(*scene, directWriter, L"", rootEntity) != Engine::EResult::InvalidArgument)
             return Fail("PrefabFile::Save must reject empty file paths.");
-        if (Engine::PrefabFile::Save(*scene, directWriter, L"actor_direct.bamprefab.json", *rootEntity) != Engine::EResult::Success)
+        if (Engine::PrefabFile::Save(*scene, directWriter, L"actor_direct.bamprefab.json", rootEntity) != Engine::EResult::Success)
             return Fail("PrefabFile::Save failed.");
 
         archive::JsonArchive directReader;
-        Engine::Entity* nonNullRoot = rootEntity;
+        Engine::Entity nonNullRoot = rootEntity;
         if (Engine::PrefabFile::Instantiate(*standaloneScene, directReader, L"actor_direct.bamprefab.json", nonNullRoot) != Engine::EResult::InvalidArgument)
             return Fail("PrefabFile::Instantiate must reject non-null outRootEntity.");
 
-        Engine::Entity* directRoot = nullptr;
+        Engine::Entity directRoot{};
         if (Engine::PrefabFile::Instantiate(*standaloneScene, directReader, L"actor_direct.bamprefab.json", directRoot) != Engine::EResult::Success ||
-            directRoot == nullptr)
+            !directRoot)
             return Fail("PrefabFile::Instantiate failed on standalone scene.");
 
-        const auto* directPrefabComp = standaloneScene->GetRegistry().try_get<Engine::PrefabInstanceComponent>(directRoot->GetEntityHandle());
+        const auto* directPrefabComp = standaloneScene->GetRegistry().try_get<Engine::PrefabInstanceComponent>(directRoot.GetEntityHandle());
         if (!directPrefabComp || directPrefabComp->prefabAssetPath.empty())
             return Fail("PrefabFile::Instantiate did not attach PrefabInstanceComponent.");
 
         // Verify ModelInstance::InstantiateLinked rejects invalid handle safely
-        Engine::Entity* invalidModelRoot = nullptr;
+        Engine::Entity invalidModelRoot{};
         if (Engine::ModelInstance::InstantiateLinked(*standaloneScene, {}, {}, invalidModelRoot) != Engine::EResult::InvalidArgument ||
-            invalidModelRoot != nullptr)
+            !invalidModelRoot.IsNull())
             return Fail("ModelInstance::InstantiateLinked must reject an invalid model handle.");
 
         return true;
@@ -3449,7 +3449,7 @@ namespace
 
         // 5. 씬에 인스턴스화
         ScenePtr scene(Engine::Scene::Create());
-        Engine::Entity* charRoot = nullptr;
+        Engine::Entity charRoot{};
         if (!scene || scene->InstantiateLinkedModel(charModel, headMat, charRoot) != Engine::EResult::Success || !charRoot)
         {
             cleanup();
@@ -3475,8 +3475,8 @@ namespace
             return entt::null;
         };
 
-        const auto headPart = findPart(*charRoot, L"1:Head", L"HeadMesh");
-        const auto bodyPart = findPart(*charRoot, L"2:Body", L"BodyMesh");
+        const auto headPart = findPart(charRoot, L"1:Head", L"HeadMesh");
+        const auto bodyPart = findPart(charRoot, L"2:Body", L"BodyMesh");
         if (headPart == entt::null || bodyPart == entt::null)
         {
             cleanup();
@@ -3484,7 +3484,7 @@ namespace
         }
 
         auto& world = scene->GetRegistry();
-        auto* bodyEntity = scene->FindEntity(bodyPart);
+        auto bodyEntity = scene->FindEntity(bodyPart);
         if (!bodyEntity)
         {
             cleanup();
@@ -3492,7 +3492,7 @@ namespace
         }
 
         // 6. 스켈레톤 비호환 메시 교체 시도 -> 반드시 거부(EResult::InvalidArgument)되어야 함!
-        if (scene->ReplaceLinkedSkinnedPartMesh(*bodyEntity, incompatibleMesh) != Engine::EResult::InvalidArgument)
+        if (scene->ReplaceLinkedSkinnedPartMesh(bodyEntity, incompatibleMesh) != Engine::EResult::InvalidArgument)
         {
             cleanup();
             return Fail("ReplaceLinkedSkinnedPartMesh did not reject incompatible skeleton mesh.");
@@ -3505,7 +3505,7 @@ namespace
         }
 
         // 7. 호환되는 갑옷 메시 및 머티리얼로 교체
-        if (scene->ReplaceLinkedSkinnedPartMesh(*bodyEntity, armorMesh) != Engine::EResult::Success)
+        if (scene->ReplaceLinkedSkinnedPartMesh(bodyEntity, armorMesh) != Engine::EResult::Success)
         {
             cleanup();
             return Fail("Failed to replace linked skinned part with compatible armor mesh.");
@@ -3522,7 +3522,7 @@ namespace
         bodyRenderer.materialHandle = armorMat;
         bodySource.useModelMaterial = false;
 
-        const auto rootId = world.get<Engine::IDComponent>(charRoot->GetEntityHandle()).id;
+        const auto rootId = world.get<Engine::IDComponent>(charRoot.GetEntityHandle()).id;
 
         // 8. 씬 직렬화 및 역직렬화 (라운드트립 검증)
         archive::JsonArchive sceneArchive;
@@ -3540,15 +3540,15 @@ namespace
         }
 
         ScenePtr loaded(loadedRaw);
-        auto* loadedRoot = loaded->FindEntityById(rootId);
+        auto loadedRoot = loaded->FindEntityById(rootId);
         if (!loadedRoot)
         {
             cleanup();
             return Fail("Loaded root entity not found.");
         }
 
-        const auto loadedHead = findPart(*loadedRoot, L"1:Head", L"HeadMesh");
-        const auto loadedBody = findPart(*loadedRoot, L"2:Body", L"BodyMesh");
+        const auto loadedHead = findPart(loadedRoot, L"1:Head", L"HeadMesh");
+        const auto loadedBody = findPart(loadedRoot, L"2:Body", L"BodyMesh");
         if (loadedHead == entt::null || loadedBody == entt::null)
         {
             cleanup();
@@ -3608,7 +3608,7 @@ namespace
         }
 
         bool refreshedChanged = false;
-        if (loaded->RefreshLinkedModelParts(*loadedRoot, refreshedChanged) != Engine::EResult::Success)
+        if (loaded->RefreshLinkedModelParts(loadedRoot, refreshedChanged) != Engine::EResult::Success)
         {
             cleanup();
             return Fail("RefreshLinkedModelParts failed after model reorder.");
@@ -3633,7 +3633,7 @@ namespace
         }
 
         // 10. 모델 원본 메시 및 머티리얼로 복원
-        auto* loadedBodyEntity = loaded->FindEntity(loadedBody);
+        auto loadedBodyEntity = loaded->FindEntity(loadedBody);
         if (!loadedBodyEntity)
         {
             cleanup();
@@ -3641,7 +3641,7 @@ namespace
         }
 
         bool restoredMesh = false;
-        if (loaded->RestoreLinkedModelPartMesh(*loadedBodyEntity, restoredMesh) != Engine::EResult::Success ||
+        if (loaded->RestoreLinkedModelPartMesh(loadedBodyEntity, restoredMesh) != Engine::EResult::Success ||
             !restoredMesh || !loadedWorld.get<Engine::ModelSourceComponent>(loadedBody).useModelMesh ||
             loadedWorld.get<Engine::SkinnedMeshRendererComponent>(loadedBody).meshHandle != bodyMesh)
         {
@@ -3650,7 +3650,7 @@ namespace
         }
 
         bool restoredMat = false;
-        if (loaded->RestoreLinkedModelPartMaterial(*loadedBodyEntity, restoredMat) != Engine::EResult::Success ||
+        if (loaded->RestoreLinkedModelPartMaterial(loadedBodyEntity, restoredMat) != Engine::EResult::Success ||
             !restoredMat || !loadedWorld.get<Engine::ModelSourceComponent>(loadedBody).useModelMaterial ||
             loadedWorld.get<Engine::SkinnedMeshRendererComponent>(loadedBody).materialHandle != bodyMat)
         {
@@ -3901,7 +3901,7 @@ namespace
         }
 
         ScenePtr reloaded(reloadedRaw);
-        auto* reloadedActorA = reloaded->FindEntityById(201);
+        auto reloadedActorA = reloaded->FindEntityById(201);
         if (!reloadedActorA)
         {
             cleanup();
@@ -3909,7 +3909,7 @@ namespace
         }
 
         const auto& reloadedCompA = reloaded->GetRegistry().get<Engine::SkinnedMeshRendererComponent>(
-            reloadedActorA->GetEntityHandle());
+            reloadedActorA.GetEntityHandle());
         if (reloadedCompA.meshHandle != ironMesh || reloadedCompA.materialHandle != sharedMat ||
             reloadedCompA.runtimeEquipment.isEquipped || reloadedCompA.temporaryEffect.isActive)
         {
@@ -3931,9 +3931,9 @@ namespace
 
             const auto rootHandle = AddSpatialEntity(*scene, 100ULL, L"CameraRig", {});
             const auto childHandle = AddSpatialEntity(*scene, 101ULL, L"FollowTarget", {});
-            auto* root = scene->FindEntity(rootHandle);
-            auto* child = scene->FindEntity(childHandle);
-            if (!root || !child || scene->ReparentEntity(*child, root) != Engine::EntityReparentResult::Success)
+            auto root = scene->FindEntity(rootHandle);
+            auto child = scene->FindEntity(childHandle);
+            if (!root || !child || scene->ReparentEntity(child, root) != Engine::EntityReparentResult::Success)
                 return Fail("Failed to set up hierarchy for entity reference round-trip test.");
 
             auto& world = scene->GetRegistry();
@@ -3950,16 +3950,16 @@ namespace
                 return Fail("Failed to reload scene with SpringArmComponent::TargetEntity.");
 
             ScenePtr reloadedScene(reloadedRaw);
-            auto* reloadedRoot = reloadedScene->FindEntityById(100ULL);
-            auto* reloadedChild = reloadedScene->FindEntityById(101ULL);
+            auto reloadedRoot = reloadedScene->FindEntityById(100ULL);
+            auto reloadedChild = reloadedScene->FindEntityById(101ULL);
             if (!reloadedRoot || !reloadedChild)
                 return Fail("Reloaded entities not found by persistent ID.");
 
-            const auto& reloadedArm = reloadedScene->GetRegistry().get<Engine::SpringArmComponent>(reloadedRoot->GetEntityHandle());
-            if (reloadedArm.TargetEntity != reloadedChild->GetEntityHandle())
+            const auto& reloadedArm = reloadedScene->GetRegistry().get<Engine::SpringArmComponent>(reloadedRoot.GetEntityHandle());
+            if (reloadedArm.TargetEntity != reloadedChild.GetEntityHandle())
                 return Fail("Scene round-trip did not remap SpringArmComponent::TargetEntity to the restored entity handle.");
 
-            if (reloadedArm.TargetEntity == childHandle && childHandle != reloadedChild->GetEntityHandle())
+            if (reloadedArm.TargetEntity == childHandle && childHandle != reloadedChild.GetEntityHandle())
                 return Fail("Scene round-trip leaked old runtime entity handle instead of remapping.");
         }
 
@@ -3973,9 +3973,9 @@ namespace
             const auto prefabRootHandle = AddSpatialEntity(*authoringScene, 1ULL, L"PrefabRoot", {});
             const auto prefabChildHandle = AddSpatialEntity(*authoringScene, 2ULL, L"PrefabFollowTarget", {});
             const auto outsideHandle = AddSpatialEntity(*authoringScene, 99ULL, L"OutsideEntity", {});
-            auto* pRoot = authoringScene->FindEntity(prefabRootHandle);
-            auto* pChild = authoringScene->FindEntity(prefabChildHandle);
-            if (!pRoot || !pChild || authoringScene->ReparentEntity(*pChild, pRoot) != Engine::EntityReparentResult::Success)
+            auto pRoot = authoringScene->FindEntity(prefabRootHandle);
+            auto pChild = authoringScene->FindEntity(prefabChildHandle);
+            if (!pRoot || !pChild || authoringScene->ReparentEntity(pChild, pRoot) != Engine::EntityReparentResult::Success)
                 return Fail("Failed to set up hierarchy for prefab authoring.");
 
             auto& authWorld = authoringScene->GetRegistry();
@@ -3988,7 +3988,7 @@ namespace
             outsideArm.TargetEntity = prefabChildHandle;
 
             archive::JsonArchive prefabArchive;
-            if (!authoringScene->WritePrefabArchive(prefabArchive, *pRoot))
+            if (!authoringScene->WritePrefabArchive(prefabArchive, pRoot))
                 return Fail("Failed to write prefab archive with internal entity reference.");
 
             ScenePtr liveScene(Engine::Scene::Create());
@@ -4000,11 +4000,11 @@ namespace
             AddSpatialEntity(*liveScene, 20ULL, L"Dummy2", {});
 
             // Instance 1
-            Engine::Entity* inst1Root = nullptr;
-            if (!liveScene->InstantiatePrefabArchive(prefabArchive, inst1Root, nullptr) || !inst1Root)
+            Engine::Entity inst1Root{};
+            if (!liveScene->InstantiatePrefabArchive(prefabArchive, inst1Root, Engine::Entity::Null()) || !inst1Root)
                 return Fail("Failed to instantiate prefab instance 1.");
 
-            const auto inst1RootHandle = inst1Root->GetEntityHandle();
+            const auto inst1RootHandle = inst1Root.GetEntityHandle();
             const auto& inst1Hierarchy = liveScene->GetRegistry().get<Engine::HierarchyComponent>(inst1RootHandle);
             if (inst1Hierarchy.children.empty())
                 return Fail("Prefab instance 1 has no children.");
@@ -4015,11 +4015,11 @@ namespace
                 return Fail("Prefab instance 1 SpringArmComponent::TargetEntity was not remapped to instance 1's child.");
 
             // Instance 2
-            Engine::Entity* inst2Root = nullptr;
-            if (!liveScene->InstantiatePrefabArchive(prefabArchive, inst2Root, nullptr) || !inst2Root)
+            Engine::Entity inst2Root{};
+            if (!liveScene->InstantiatePrefabArchive(prefabArchive, inst2Root, Engine::Entity::Null()) || !inst2Root)
                 return Fail("Failed to instantiate prefab instance 2.");
 
-            const auto inst2RootHandle = inst2Root->GetEntityHandle();
+            const auto inst2RootHandle = inst2Root.GetEntityHandle();
             const auto& inst2Hierarchy = liveScene->GetRegistry().get<Engine::HierarchyComponent>(inst2RootHandle);
             if (inst2Hierarchy.children.empty())
                 return Fail("Prefab instance 2 has no children.");
@@ -4084,12 +4084,12 @@ namespace
             if (!lenientResult || restored == nullptr)
                 return Fail("Lenient recovery mode failed to load a scene with a missing resource reference.");
 
-            auto* restoredEntity = restored->FindEntityById(brokenEntityId);
-            if (restoredEntity == nullptr)
+            auto restoredEntity = restored->FindEntityById(brokenEntityId);
+            if (!restoredEntity)
                 return Fail("Lenient recovery mode lost the entity with a missing resource.");
 
             const auto* meshComp = restored->GetRegistry().try_get<Engine::StaticMeshRendererComponent>(
-                restoredEntity->GetEntityHandle());
+                restoredEntity.GetEntityHandle());
             if (meshComp == nullptr || meshComp->meshHandle.IsValid())
                 return Fail("Lenient recovery mode did not clear the missing mesh handle to empty.");
 
@@ -4155,7 +4155,7 @@ namespace
         } resolverScope(&manifest);
 
         ScenePtr source = MakeScene();
-        const auto entity = source->FindEntityById(FirstChildId)->GetEntityHandle();
+        const auto entity = source->FindEntityById(FirstChildId).GetEntityHandle();
         source->GetRegistry().emplace<Engine::GraphBindingComponent>(entity).graphFile = oldPath;
         archive::JsonArchive writer;
         std::string sceneJson;
@@ -4176,9 +4176,9 @@ namespace
         if (!reader.Decode(sceneJson) || !Engine::Scene::CreateFromArchive(reader, loadedRaw))
             return Fail("Scene failed to load using ManifestAssetIdResolver.");
         ScenePtr loaded(loadedRaw);
-        const auto* loadedEntity = loaded->FindEntityById(FirstChildId);
-        if (loadedEntity == nullptr ||
-            loaded->GetRegistry().get<Engine::GraphBindingComponent>(loadedEntity->GetEntityHandle()).graphFile != newPath)
+        const auto loadedEntity = loaded->FindEntityById(FirstChildId);
+        if (!loadedEntity ||
+            loaded->GetRegistry().get<Engine::GraphBindingComponent>(loadedEntity.GetEntityHandle()).graphFile != newPath)
             return Fail("ManifestAssetIdResolver did not resolve stale hint to moved URI.");
 
         if (manifest.FindPath(missingId, outUri) != Engine::AssetIdLookup::NotFound)

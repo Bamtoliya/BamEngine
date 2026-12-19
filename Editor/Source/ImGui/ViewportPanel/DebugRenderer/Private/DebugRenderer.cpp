@@ -512,10 +512,10 @@ void DebugRenderer::RegisterGameplayDebug(const CameraBuffer& cameraBuffer)
 	{
 		const auto selectedEntities = SelectionManager::Get().GetSelectedEntities();
 		selectedHandles.reserve(selectedEntities.size());
-		for (Entity* selected : selectedEntities)
+		for (const Entity selected : selectedEntities)
 		{
-			if (selected && selected->GetScene() == scene)
-				selectedHandles.push_back(selected->GetEntityHandle());
+			if (selected && selected.GetScene() == scene)
+				selectedHandles.push_back(selected.GetEntityHandle());
 		}
 	}
 	const auto isSelected = [&](entt::entity entity) -> bool

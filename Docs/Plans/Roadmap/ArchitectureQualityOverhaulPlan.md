@@ -198,10 +198,10 @@ BamEngine은 이미 DX12/Vulkan/SDLGPU/WebGPU RHI, RenderGraph, DXR 인라인 Ra
   - `glslang`/`SPIRV-Tools`/`tint` 레거시 경로 제거 및 DXC는 명시적 롤백 옵션(`BAMENGINE_LEGACY_DXC=OFF` / `BAM_SHADER_USE_LEGACY_DXC=1`)으로 격리, `ShaderGraphCompiler.cpp` 4분할 완료.
 - [ ] **`Q1` 코어 척추**:
   - [x] `Engine/Source/` 내 분산 `std::thread` / `std::async` 직접 생성 **0건**(`JobSystem` 100% 통합, 2026-12-19 Debug + Release 빌드·CTest 검증 완료).
-  - `Entity` 힙 할당(`new Entity`, `virtual ~Entity()`, `shared_ptr<Entity*>`) **0건**(`sizeof(EntityHandle) <= 16B`, `std::is_trivially_copyable_v == true`).
+  - [x] `Entity` 힙 할당(`new Entity`, `virtual ~Entity()`, `shared_ptr<Entity*>`) **0건**(`sizeof(EntityHandle) <= 16B`, `std::is_trivially_copyable_v == true`, 2026-12-19 `EntityHandleCheck` 포함 Debug + Release 빌드·CTest 검증 완료).
   - `audit_architecture.py` 전체(`.cpp` 포함) 순환 SCC **15개 모듈 → 0개** (예외 발생 시 최대 2모듈 이하로 사유·해소 계획 명시).
   - Engine 싱글턴 수 **23개 → 5개 이하**.
-  - 다중 `World` 동시 생성·업데이트·파괴 CTest(`MultiWorldIsolationCheck`, 2개 이상 독립 월드 병렬 틱 + PIE/프리뷰 상호 무간섭) 통과.
+  - [x] 다중 `World` 동시 생성·업데이트·파괴 CTest(`MultiWorldIsolationCheck`, 2개 이상 독립 월드 병렬 틱 + 호스트 페이즈 마스크 격리·상호 무간섭, 2026-12-19 Debug + Release 빌드·CTest 검증 완료).
 - [ ] **`Q2` Jolt Physics(3D) + Box2D v3(2D)**:
   - 기존 물리/내비게이션/게임플레이/부력 CTest 전수 통과 + 신규 `PhysicsJoltCheck` / `PhysicsBox2DCheck` 통과.
   - **정량 스트레스 테스트**: 1,000개 3D 강체 적층(10×10×10) 300프레임 안정 정지(관통·폭발 0건), 고속 투사체(100m/s) 얇은 벽(0.1m) CCD 관통 0건, 지형 Heightfield + KCC 경사로/계단 이동 통과, 2D 원웨이 플랫폼·타일맵 충돌 회귀 0건.

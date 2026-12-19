@@ -294,7 +294,7 @@ namespace
 			return Check(false, "The wrong-type fixture must resolve to the timeline.");
 
 		scene->SetActive(true);
-		auto& owner = scene->CreateEntity();
+		auto owner = scene->CreateEntity();
 		owner.AddComponent<Engine::WorldTransformComponent>();
 		auto& timeline = owner.AddComponent<Engine::ActionTimelineComponent>();
 		timeline.timelineAsset = asset;

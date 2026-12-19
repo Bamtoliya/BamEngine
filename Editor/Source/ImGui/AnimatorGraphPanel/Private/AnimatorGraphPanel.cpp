@@ -234,15 +234,15 @@ void AnimatorGraphPanel::DrawCustomContent()
 	if (PIEManager::IsCreated() && (pie.IsPlaying() || pie.IsPaused()))
 	{
 		auto* scene = Engine::SceneManager::Get().GetCurrentScene();
-		const auto* selected = SelectionManager::Get().GetPrimarySelectedEntity();
-		if (scene && selected && selected->GetScene() == scene)
+		const auto selected = SelectionManager::Get().GetPrimarySelectedEntity();
+		if (scene && selected && selected.GetScene() == scene)
 		{
-			canvasAnimator = scene->GetRegistry().try_get<Engine::AnimatorComponent>(selected->GetEntityHandle());
+			canvasAnimator = scene->GetRegistry().try_get<Engine::AnimatorComponent>(selected.GetEntityHandle());
 		}
 	}
 	if (!canvasAnimator && m_PreviewModelEntity && m_PreviewWidget.GetScene())
 	{
-		canvasAnimator = m_PreviewWidget.GetRegistry().try_get<Engine::AnimatorComponent>(m_PreviewModelEntity->GetEntityHandle());
+		canvasAnimator = m_PreviewWidget.GetRegistry().try_get<Engine::AnimatorComponent>(m_PreviewModelEntity.GetEntityHandle());
 	}
 
 	if (canvasAnimator && !canvasAnimator->layers.empty())
@@ -684,12 +684,12 @@ void AnimatorGraphPanel::DrawCanvas()
 	if (isPIE)
 	{
 		auto* scene = Engine::SceneManager::Get().GetCurrentScene();
-		const auto* selected = SelectionManager::Get().GetPrimarySelectedEntity();
+		const auto selected = SelectionManager::Get().GetPrimarySelectedEntity();
 
-		if (scene && selected && selected->GetScene() == scene)
+		if (scene && selected && selected.GetScene() == scene)
 		{
 			auto& world = scene->GetRegistry();
-			auto entity = selected->GetEntityHandle();
+			auto entity = selected.GetEntityHandle();
 
 			while (entity != entt::null && world.valid(entity))
 			{
@@ -727,7 +727,7 @@ void AnimatorGraphPanel::DrawCanvas()
 		if (m_PreviewModelEntity && m_PreviewWidget.GetScene())
 		{
 			auto& world = m_PreviewWidget.GetRegistry();
-			const auto entity = m_PreviewModelEntity->GetEntityHandle();
+			const auto entity = m_PreviewModelEntity.GetEntityHandle();
 			const auto* animator = world.try_get<Engine::AnimatorComponent>(entity);
 
 			if (animator && animator->runtimeState.GetStateMachine() == m_StateMachine)
@@ -737,12 +737,12 @@ void AnimatorGraphPanel::DrawCanvas()
 	else
 	{
 		auto* scene = Engine::SceneManager::Get().GetCurrentScene();
-		const auto* selected = SelectionManager::Get().GetPrimarySelectedEntity();
+		const auto selected = SelectionManager::Get().GetPrimarySelectedEntity();
 
-		if (scene && selected && selected->GetScene() == scene)
+		if (scene && selected && selected.GetScene() == scene)
 		{
 			auto& world = scene->GetRegistry();
-			auto entity = selected->GetEntityHandle();
+			auto entity = selected.GetEntityHandle();
 
 			while (entity != entt::null && world.valid(entity))
 			{

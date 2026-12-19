@@ -29,7 +29,7 @@ namespace
         void operator()(Engine::Scene* scene) const { if (scene != nullptr) scene->Release(); }
     };
 
-    bool PreparePrefabUICanvas(Engine::Scene& scene, Engine::Entity& root)
+    bool PreparePrefabUICanvas(Engine::Scene& scene, Engine::Entity root)
     {
         auto& world = scene.GetRegistry();
         const auto rootHandle = root.GetEntityHandle();
@@ -78,7 +78,7 @@ bool PrefabModeManager::SetupDefaultEnvironment(Engine::Scene* scene)
 
     if (!hasLight)
     {
-        auto& lightEnt = EntityFactory::CreateLightEntity(scene, L"__PrefabPreviewLight", L"Directional");
+        const Engine::Entity lightEnt = EntityFactory::CreateLightEntity(scene, L"__PrefabPreviewLight", L"Directional");
         if (auto* tr = scene->GetRegistry().try_get<Engine::TransformComponent>(lightEnt.GetEntityHandle()))
         {
             tr->eulerRotation = glm::vec3(45.0f, -45.0f, 0.0f);
@@ -113,14 +113,14 @@ bool PrefabModeManager::EnterPrefabMode(const std::filesystem::path& pathOrUri)
     auto& selection = SelectionManager::Get();
     m_SavedSelection.clear();
 
-    for (auto* entity : selection.GetSelectedEntities())
-        m_SavedSelection.push_back(entity->GetWeakRef());
+    for (const Engine::Entity entity : selection.GetSelectedEntities())
+        m_SavedSelection.push_back(entity);
 
     const auto restoreSelectionOnFailure = [&]()
     {
         selection.ClearSelection();
-        for (const auto& ref : m_SavedSelection)
-            if (auto* entity = Engine::Entity::Resolve(ref))
+        for (const Engine::Entity entity : m_SavedSelection)
+            if (entity.IsValid())
                 selection.AddToSelection(entity);
         m_SavedSelection.clear();
     };
@@ -147,8 +147,8 @@ bool PrefabModeManager::EnterPrefabMode(const std::filesystem::path& pathOrUri)
         return false;
     }
 
-    m_PrefabRootEntity = nullptr;
-    const auto res = m_PrefabScene->InstantiatePrefabArchive(ar, m_PrefabRootEntity, nullptr);
+    m_PrefabRootEntity = Engine::Entity::Null();
+    const auto res = m_PrefabScene->InstantiatePrefabArchive(ar, m_PrefabRootEntity, Engine::Entity::Null());
     (void)res;
 
     if (!m_PrefabRootEntity)
@@ -161,7 +161,7 @@ bool PrefabModeManager::EnterPrefabMode(const std::filesystem::path& pathOrUri)
         return false;
     }
 
-    const bool hasUI = PreparePrefabUICanvas(*m_PrefabScene, *m_PrefabRootEntity);
+    const bool hasUI = PreparePrefabUICanvas(*m_PrefabScene, m_PrefabRootEntity);
     SetupDefaultEnvironment(m_PrefabScene);
 
     if (sm.OpenScene(m_PrefabScene) != Engine::EResult::Success)
@@ -171,7 +171,7 @@ bool PrefabModeManager::EnterPrefabMode(const std::filesystem::path& pathOrUri)
         m_SavedMainScene = nullptr;
         Safe_Release(m_PrefabScene);
         m_PrefabScene = nullptr;
-        m_PrefabRootEntity = nullptr;
+        m_PrefabRootEntity = Engine::Entity::Null();
         return false;
     }
 
@@ -209,7 +209,7 @@ bool PrefabModeManager::SavePrefab()
         return false;
 
     archive::JsonArchive ar;
-    auto result = m_PrefabScene->WritePrefabArchive(ar, *m_PrefabRootEntity);
+    auto result = m_PrefabScene->WritePrefabArchive(ar, m_PrefabRootEntity);
     if (result)
         result = ar.SaveToFile(m_CurrentPrefabPath);
 
@@ -258,7 +258,7 @@ bool PrefabModeManager::ExitPrefabMode(bool discardChanges)
     }
 
     m_PrefabScene = nullptr;
-    m_PrefabRootEntity = nullptr;
+    m_PrefabRootEntity = Engine::Entity::Null();
     m_IsInPrefabMode = false;
     m_CurrentPrefabPath.clear();
     m_HasUnsavedChanges = false;
@@ -266,9 +266,9 @@ bool PrefabModeManager::ExitPrefabMode(bool discardChanges)
     auto& selection = SelectionManager::Get();
     selection.ClearSelection();
 
-    for (const auto& ref : m_SavedSelection)
+    for (const Engine::Entity entity : m_SavedSelection)
     {
-        if (auto* entity = Engine::Entity::Resolve(ref))
+        if (entity.IsValid())
             selection.AddToSelection(entity);
     }
 
@@ -300,7 +300,7 @@ bool PrefabModeManager::ApplyPrefabInstance(Engine::Scene& scene, entt::entity r
         return false;
     }
 
-    auto* liveEntity = scene.FindEntity(rootEntity);
+    const Engine::Entity liveEntity = scene.FindEntity(rootEntity);
     if (!liveEntity)
         return false;
 
@@ -313,10 +313,10 @@ bool PrefabModeManager::ApplyPrefabInstance(Engine::Scene& scene, entt::entity r
         if (origAr.LoadFromFile(targetPath))
         {
             std::unique_ptr<Engine::Scene, PrefabSceneDeleter> staging(Engine::Scene::Create());
-            Engine::Entity* stagingRoot = nullptr;
-            if (staging && staging->InstantiatePrefabArchive(origAr, stagingRoot, nullptr) && stagingRoot)
+            Engine::Entity stagingRoot = Engine::Entity::Null();
+            if (staging && staging->InstantiatePrefabArchive(origAr, stagingRoot, Engine::Entity::Null()) && stagingRoot)
             {
-                if (const auto* origTr = staging->GetRegistry().try_get<Engine::TransformComponent>(stagingRoot->GetEntityHandle()))
+                if (const auto* origTr = staging->GetRegistry().try_get<Engine::TransformComponent>(stagingRoot.GetEntityHandle()))
                 {
                     originalRootTransform = *origTr;
                 }
@@ -342,7 +342,7 @@ bool PrefabModeManager::ApplyPrefabInstance(Engine::Scene& scene, entt::entity r
     }
 
     archive::JsonArchive ar;
-    auto result = scene.WritePrefabArchive(ar, *liveEntity);
+    auto result = scene.WritePrefabArchive(ar, liveEntity);
     if (result)
         result = ar.SaveToFile(targetPath);
 

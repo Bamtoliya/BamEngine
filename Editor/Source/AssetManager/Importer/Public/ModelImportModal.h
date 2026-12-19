@@ -108,7 +108,7 @@ private:
 	float m_PreviewProgress = 0.0f;
 
 	PreviewViewportWidget m_PreviewWidget;
-	Engine::Entity* m_PreviewEntity = nullptr;
+	Engine::Entity m_PreviewEntity{};
 	std::vector<Engine::ResourceHandle<Engine::Mesh>> m_TempMeshes;
 	std::vector<Engine::ResourceHandle<Engine::MaterialInterface>> m_TempMaterials;
 	std::vector<Engine::ResourceHandle<Engine::Texture>> m_TempTextures;

@@ -15,7 +15,7 @@
 #include "WorldComponents.h"
 #include <archive/JsonArchive.h>
 
-void InspectorPanel::DrawPrefabHeaderBar(Engine::Entity& entity)
+void InspectorPanel::DrawPrefabHeaderBar(Engine::Entity entity)
 {
 	auto* scene = entity.GetScene();
 	if (!scene) return;
@@ -42,7 +42,7 @@ void InspectorPanel::DrawPrefabHeaderBar(Engine::Entity& entity)
 	auto* prefabComp = world.try_get<Engine::PrefabInstanceComponent>(rootHandle);
 	if (!prefabComp) return;
 
-	Engine::Entity* rootEntity = scene->FindEntity(rootHandle);
+	const Engine::Entity rootEntity = scene->FindEntity(rootHandle);
 	if (!rootEntity) return;
 
 	const bool isRoot = (rootHandle == handle);
@@ -78,7 +78,7 @@ void InspectorPanel::DrawPrefabHeaderBar(Engine::Entity& entity)
 		if (ImGui::MenuItem((std::string(ICON_FA_CHECK " ") + LOCAL("Prefab.ApplyAll")).c_str()))
 		{
 			archive::JsonArchive ar;
-			const Engine::EResult res = Engine::PrefabFile::Save(*scene, ar, prefabComp->prefabAssetPath, *rootEntity);
+			const Engine::EResult res = Engine::PrefabFile::Save(*scene, ar, prefabComp->prefabAssetPath, rootEntity);
 
 			if (res == Engine::EResult::Success)
 				NotificationManager::Get().AddNotification(LOCAL("ResourceType.Prefab"), LOCAL_FMT("Notification.PrefabApplied", prefabFileName), ELogLevel::Info, 3.0f);
@@ -122,9 +122,9 @@ void InspectorPanel::ExecutePendingPrefabRevert()
 	auto& history = Application::Get().GetEditHistory();
 	if (!scene || scene != request.Scene || !history.Enabled()) return;
 
-	auto* root = scene->FindEntityById(request.RootId);
+	const Engine::Entity root = scene->FindEntityById(request.RootId);
 	auto& world = scene->GetRegistry();
-	const auto* prefab = root ? world.try_get<Engine::PrefabInstanceComponent>(root->GetEntityHandle()) : nullptr;
+	const auto* prefab = root ? world.try_get<Engine::PrefabInstanceComponent>(root.GetEntityHandle()) : nullptr;
 	if (!prefab || prefab->prefabAssetPath.empty()) return;
 
 	const std::wstring prefabPath = prefab->prefabAssetPath;
@@ -134,7 +134,7 @@ void InspectorPanel::ExecutePendingPrefabRevert()
 
 	// 교체는 기존 트리를 삭제하며, DestroyEntity는 트리 밖에서 트리 안을 가리키는 참조를 비운다.
 	// 새 트리의 엔티티로 참조를 옮길 대응이 아직 없으므로 그런 참조가 있으면 교체하지 않는다.
-	const auto references = scene->CountExternalEntityReferences(*root);
+	const auto references = scene->CountExternalEntityReferences(root);
 	if (!references)
 		return fail();
 	if (*references > 0)
@@ -143,10 +143,10 @@ void InspectorPanel::ExecutePendingPrefabRevert()
 		return;
 	}
 
-	const auto rootHandle = root->GetEntityHandle();
+	const auto rootHandle = root.GetEntityHandle();
 	const auto* link = world.try_get<Engine::HierarchyComponent>(rootHandle);
 	const entt::entity parentHandle = link ? link->parent : entt::null;
-	Engine::Entity* parent = parentHandle != entt::null ? scene->FindEntity(parentHandle) : nullptr;
+	const Engine::Entity parent = parentHandle != entt::null ? scene->FindEntity(parentHandle) : Engine::Entity::Null();
 	if (parentHandle != entt::null && !parent)
 		return fail();
 
@@ -156,12 +156,12 @@ void InspectorPanel::ExecutePendingPrefabRevert()
 
 	// 원본이 없거나 손상되면 배치가 실패하고 기존 트리는 그대로 남는다.
 	archive::JsonArchive ar;
-	Engine::Entity* newRoot = nullptr;
+	Engine::Entity newRoot{};
 	if (Engine::PrefabFile::Instantiate(*scene, ar, prefabPath, newRoot, parent) != Engine::EResult::Success || !newRoot)
 		return fail();
 
 	// 인스턴스를 놓은 자리(위치·회전)만 유지한다. 스케일은 프리팹이 정한 값이므로 원본 값으로 되돌린다.
-	const auto newHandle = newRoot->GetEntityHandle();
+	const auto newHandle = newRoot.GetEntityHandle();
 	const auto* oldTransform = world.try_get<Engine::TransformComponent>(rootHandle);
 	if (auto* newTransform = world.try_get<Engine::TransformComponent>(newHandle); oldTransform && newTransform)
 	{
@@ -174,10 +174,10 @@ void InspectorPanel::ExecutePendingPrefabRevert()
 	if (parent)
 		(void)scene->ReorderSiblings(std::span<const entt::entity>(&newHandle, 1), rootHandle, false);
 
-	if (!scene->DestroyEntity(*root))
+	if (!scene->DestroyEntity(root))
 	{
 		// 기존 트리를 지울 수 없으면 새 트리를 제거해 요청 전 상태로 돌린다.
-		if (!scene->DestroyEntity(*newRoot))
+		if (!scene->DestroyEntity(newRoot))
 		{
 			BAM_LOG(Error, "Editor", "Asset", "Revert All rollback failed; restoring the scene snapshot: {}", prefabName);
 			SelectionManager::Get().ClearSelection();
@@ -201,7 +201,7 @@ void InspectorPanel::ExecutePendingPrefabRevert()
 	NotificationManager::Get().AddNotification(title, LOCAL("Notification.PrefabReverted"), ELogLevel::Info, 3.0f);
 }
 
-void InspectorPanel::DrawModelMaterialRefresh(Engine::Entity& entity)
+void InspectorPanel::DrawModelMaterialRefresh(Engine::Entity entity)
 {
 	auto* scene = entity.GetScene();
 	if (!scene)
@@ -222,7 +222,7 @@ void InspectorPanel::DrawModelMaterialRefresh(Engine::Entity& entity)
 	if (!isRoot && !canRestoreMaterial && !canRestoreMesh)
 		return;
 
-	using Command = Engine::EResult(*)(Engine::Scene&, const Engine::Entity&, bool&);
+	using Command = Engine::EResult(*)(Engine::Scene&, Engine::Entity, bool&);
 	Command command = nullptr;
 	const char* actionKey = nullptr;
 

@@ -150,32 +150,31 @@ namespace
     }
 }
 
-Engine::EntityReparentResult Engine::Scene::ReparentEntity(Entity& child, Entity* parent)
+Engine::EntityReparentResult Engine::Scene::ReparentEntity(Entity child, Entity parent)
 {
-    Entity* children[] = { &child };
+    const Entity children[] = { child };
     return ReparentEntities(children, parent);
 }
 
-Engine::EntityReparentResult Engine::Scene::ReparentEntities(std::span<Entity* const> children, Entity* parent)
+Engine::EntityReparentResult Engine::Scene::ReparentEntities(std::span<const Entity> children, Entity parent)
 {
     using Result = EntityReparentResult;
     auto& world = m_LocalRegistry;
-    const auto target = parent ? parent->GetEntityHandle() : entt::null;
-    const auto belongsToScene = [&](const Entity* entity)
+    const auto target = !parent.IsNull() ? parent.GetEntityHandle() : entt::null;
+    const auto belongsToScene = [&](Entity entity)
     {
-        return entity && entity->GetScene() == this && world.valid(entity->GetEntityHandle()) &&
-            FindEntity(entity->GetEntityHandle()) == entity;
+        return IsValidEntity(entity);
     };
-    if (parent && !belongsToScene(parent))
+    if (!parent.IsNull() && !belongsToScene(parent))
         return Result::InvalidEntity;
 
     std::vector<entt::entity> selection;
     std::unordered_set<entt::entity> selected;
-    for (const auto* child : children)
+    for (const Entity child : children)
     {
         if (!belongsToScene(child))
             return Result::InvalidEntity;
-        const auto handle = child->GetEntityHandle();
+        const auto handle = child.GetEntityHandle();
         if (selected.insert(handle).second)
             selection.push_back(handle);
     }
@@ -251,7 +250,7 @@ Engine::EntityReparentResult Engine::Scene::ReparentEntities(std::span<Entity* c
     }
     else
     {
-        if (parent && !world.all_of<TransformComponent, WorldTransformComponent>(target))
+        if (!parent.IsNull() && !world.all_of<TransformComponent, WorldTransformComponent>(target))
             return Result::InvalidTransform;
         parentWorld = WorldMatrix(world, target);
         if (!parentWorld) return Result::InvalidTransform;

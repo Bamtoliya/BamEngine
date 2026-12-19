@@ -31,7 +31,7 @@ namespace Engine::GraphGameplay
 	{
 		inline entt::entity CreateVFXEntity(Scene& scene, const wchar_t* name, const glm::vec3& position)
 		{
-			Entity& newEntity = scene.CreateEntity();
+			const Entity newEntity = scene.CreateEntity();
 			const entt::entity vfxEntity = newEntity.GetEntityHandle();
 			auto& world = scene.GetRegistry();
 			world.get_or_emplace<NameComponent>(vfxEntity).name = name;
@@ -153,8 +153,8 @@ namespace Engine::GraphGameplay
 
 		if (immediate)
 		{
-			Entity* entity = scene->FindEntity(vfxEntity);
-			return entity && scene->DestroyEntity(*entity);
+			const Entity entity = scene->FindEntity(vfxEntity);
+			return entity && scene->DestroyEntity(entity);
 		}
 		if (composite)
 		{

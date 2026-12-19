@@ -72,7 +72,7 @@ bool AnimatorGraphPanel::ReplacePreviewModel(const Engine::ResourceHandle<Engine
 	auto* scene = m_PreviewWidget.GetScene();
 	if (!scene) return false;
 
-	Engine::Entity* replacement = nullptr;
+	Engine::Entity replacement{};
 	if (requested != Engine::ResourceHandle<Engine::Model>{})
 	{
 		const auto* model = requested.Get();
@@ -94,10 +94,10 @@ bool AnimatorGraphPanel::ReplacePreviewModel(const Engine::ResourceHandle<Engine
 		}
 	}
 
-	if (m_PreviewModelEntity && !scene->DestroyEntity(*m_PreviewModelEntity))
+	if (m_PreviewModelEntity && !scene->DestroyEntity(m_PreviewModelEntity))
 	{
 		EDITOR_LOG_ERROR("Failed to remove the current animator preview model.");
-		if (replacement && !scene->DestroyEntity(*replacement))
+		if (replacement && !scene->DestroyEntity(replacement))
 		{
 			EDITOR_LOG_ERROR("Failed to roll back the replacement animator preview model.");
 		}
@@ -113,7 +113,7 @@ bool AnimatorGraphPanel::ReplacePreviewModel(const Engine::ResourceHandle<Engine
 void AnimatorGraphPanel::SyncPreviewStateMachine()
 {
 	if (!m_PreviewModelEntity || !m_StateMachine) return;
-	auto* animator = m_PreviewWidget.GetRegistry().try_get<Engine::AnimatorComponent>(m_PreviewModelEntity->GetEntityHandle());
+	auto* animator = m_PreviewWidget.GetRegistry().try_get<Engine::AnimatorComponent>(m_PreviewModelEntity.GetEntityHandle());
 	if (animator)
 	{
 		animator->runtimeState.BindStateMachine(m_StateMachine);
@@ -140,7 +140,7 @@ void AnimatorGraphPanel::UpdatePreview(f32 dt)
 	if (m_PreviewModelEntity && m_StateMachine)
 	{
 		auto& world = m_PreviewWidget.GetRegistry();
-		const auto entity = m_PreviewModelEntity->GetEntityHandle();
+		const auto entity = m_PreviewModelEntity.GetEntityHandle();
 		auto* animator = Engine::TryGetEnabledComponent<Engine::AnimatorComponent>(world, entity);
 
 		if (animator)

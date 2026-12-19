@@ -1,13 +1,13 @@
 ﻿#pragma once
 
 #include "Editor_Includes.h"
+#include "Entity.h"
 #include "CameraComponent.h"
 #include <entt/entt.hpp>
 #include "InputMap.h"
 
 BEGIN(Engine)
 class Scene;
-class Entity;
 struct TransformComponent;
 END
 
@@ -28,11 +28,11 @@ public:
     void HandleInput(Engine::f32 dt, bool allowScroll, std::optional<Engine::EMouseButton> dragButton);
     void SetControlRotation(const Engine::vec3& eulerAngles);
     void SyncControlRotationFromTransform();
-    void FocusEntity(Engine::Entity* targetEntity);
+    void FocusEntity(Engine::Entity targetEntity);
     void SetPivotPoint(const Engine::vec3& pivot) { m_PivotPoint = pivot; }
     [[nodiscard]] Engine::vec3 GetPivotPoint() const { return m_PivotPoint; }
 
-    Engine::Entity* GetEntity() const;
+    Engine::Entity GetEntity() const;
     Engine::TransformComponent* GetTransformComponent() const;
     Engine::CameraComponent* GetCameraComponent() const;
     std::optional<CameraBuffer> GetCameraBuffer() const;

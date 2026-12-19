@@ -37,9 +37,9 @@ namespace Editor::AssetFactory
 {
 	namespace
 	{
-		Entity& AddBasicEntity(Engine::Scene& scene, const std::wstring& name)
+		Entity AddBasicEntity(Engine::Scene& scene, const std::wstring& name)
 		{
-			Entity& entity = scene.CreateEntity();
+			const Entity entity = scene.CreateEntity();
 			scene.AddComponent<HierarchyComponent>(entity);
 			scene.AddComponent<NameComponent>(entity, name);
 			scene.AddComponent<FlagComponent>(entity, EEntityFlag::Default);
@@ -156,7 +156,7 @@ namespace Editor::AssetFactory
 	void PopulateBasicScene(Engine::Scene& scene)
 	{
 		// 1. Main Camera
-		Entity& camEntity = AddBasicEntity(scene, L"Main Camera");
+		const Entity camEntity = AddBasicEntity(scene, L"Main Camera");
 		auto& cam = scene.AddComponent<CameraComponent>(camEntity);
 		cam.CameraType = ECameraType::Perspective;
 		cam.FOV = 60.0f;
@@ -169,7 +169,7 @@ namespace Editor::AssetFactory
 		camTrans.rotation = quat(1.0f, 0.0f, 0.0f, 0.0f);
 
 		// 2. Directional Light
-		Entity& lightEntity = AddBasicEntity(scene, L"Directional Light");
+		const Entity lightEntity = AddBasicEntity(scene, L"Directional Light");
 		auto& light = scene.AddComponent<LightComponent>(lightEntity);
 		light.LightType = ELightType::Directional;
 		light.Color = vec3(1.0f, 0.95f, 0.85f);
@@ -183,7 +183,7 @@ namespace Editor::AssetFactory
 		lightTrans.rotation = glm::quat(glm::radians(lightTrans.eulerRotation));
 
 		// 3. PostProcessVolume (Bloom & ToneMapping)
-		Entity& ppEntity = AddBasicEntity(scene, L"PostProcessVolume");
+		const Entity ppEntity = AddBasicEntity(scene, L"PostProcessVolume");
 		auto& ppComp = scene.AddComponent<PostProcessComponent>(ppEntity);
 		ppComp.IsEnabled = true;
 		ppComp.IsUnbound = true;
@@ -197,7 +197,7 @@ namespace Editor::AssetFactory
 			"            }\n        }\n    ]\n}";
 
 		// 4. Ground Plane
-		Entity& planeEntity = AddBasicEntity(scene, L"Ground Plane");
+		const Entity planeEntity = AddBasicEntity(scene, L"Ground Plane");
 		auto& planeTrans = scene.GetComponent<TransformComponent>(planeEntity);
 		planeTrans.position = vec3(0.0f, 0.0f, 0.0f);
 		planeTrans.scale = vec3(10.0f, 1.0f, 10.0f);
@@ -253,7 +253,7 @@ namespace Editor::AssetFactory
 			return std::nullopt;
 		}
 
-		Entity& root = AddBasicEntity(*tempScene, StripCompoundExtension(outputPath));
+		const Entity root = AddBasicEntity(*tempScene, StripCompoundExtension(outputPath));
 		archive::JsonArchive ar;
 		auto result = tempScene->WritePrefabArchive(ar, root);
 		if (result)

@@ -298,7 +298,7 @@ void ParticleEditorPanel::Update(f32 dt)
 	auto* scene = m_PreviewWidget.GetScene();
 	if (m_PreviewEntity && scene && m_EffectHandle.IsValid())
 	{
-		auto& comp = scene->GetComponent<Engine::ParticleEffectComponent>(*m_PreviewEntity);
+		auto& comp = scene->GetComponent<Engine::ParticleEffectComponent>(m_PreviewEntity);
 		if (m_TimelineSeek)
 		{
 			const float target = *m_TimelineSeek;
@@ -347,8 +347,8 @@ void ParticleEditorPanel::SetupPreview()
 
 	if (m_PreviewEntity)
 	{
-		(void)scene->DestroyEntity(*m_PreviewEntity);
-		m_PreviewEntity = nullptr;
+		(void)scene->DestroyEntity(m_PreviewEntity);
+		m_PreviewEntity = Engine::Entity::Null();
 	}
 
 	auto* effect = m_EffectHandle.Get();
@@ -358,8 +358,8 @@ void ParticleEditorPanel::SetupPreview()
 		return;
 	}
 
-	m_PreviewEntity = &m_PreviewWidget.CreateEntity(L"ParticleEffectPreview");
-	auto& comp = scene->AddComponent<Engine::ParticleEffectComponent>(*m_PreviewEntity);
+	m_PreviewEntity = m_PreviewWidget.CreateEntity(L"ParticleEffectPreview");
+	auto& comp = scene->AddComponent<Engine::ParticleEffectComponent>(m_PreviewEntity);
 	comp.effectHandle = m_EffectHandle;
 	comp.playState = m_IsPlaying ? Engine::EParticlePlayState::Playing : Engine::EParticlePlayState::Paused;
 	comp.playRate = m_PlayRate;
@@ -373,24 +373,24 @@ void ParticleEditorPanel::SetupMeshToParticlesPreview()
 	if (!scene) return;
 	if (m_MeshToParticlesSource)
 	{
-		(void)scene->DestroyEntity(*m_MeshToParticlesSource);
-		m_MeshToParticlesSource = nullptr;
+		(void)scene->DestroyEntity(m_MeshToParticlesSource);
+		m_MeshToParticlesSource = Engine::Entity::Null();
 	}
 	m_MeshToParticlesHasNoise = false;
 	if (m_PreviewEntity)
 	{
-		auto& comp = scene->GetComponent<Engine::ParticleEffectComponent>(*m_PreviewEntity);
+		auto& comp = scene->GetComponent<Engine::ParticleEffectComponent>(m_PreviewEntity);
 		comp.surfaceMesh.Reset();
 		comp.surfaceEdge = {};
 		comp.stopEmission = false;
 		if (m_MeshToParticlesEnabled && m_MeshToParticlesMesh.IsValid())
 		{
 			// 소스와 이펙트 모두 원점·단위 변환이라 표면 위치가 그대로 맞는다.
-			m_MeshToParticlesSource = &m_PreviewWidget.CreateEntity(L"MeshToParticlesSource");
+			m_MeshToParticlesSource = m_PreviewWidget.CreateEntity(L"MeshToParticlesSource");
 			std::shared_ptr<std::vector<Engine::mat4>> skinPose;
 			if (IsMeshToParticlesSkinned())
 			{
-				auto& renderer = scene->AddComponent<Engine::SkinnedMeshRendererComponent>(*m_MeshToParticlesSource);
+				auto& renderer = scene->AddComponent<Engine::SkinnedMeshRendererComponent>(m_MeshToParticlesSource);
 				renderer.meshHandle = m_MeshToParticlesMesh;
 				renderer.materialHandle = m_MeshToParticlesMaterial;
 				renderer.skeletonHandle = m_MeshToParticlesSkeleton;
@@ -400,7 +400,7 @@ void ParticleEditorPanel::SetupMeshToParticlesPreview()
 				if (skeleton && clip)
 				{
 					// 재생 속도 0: 시간은 ApplyMeshToParticlesPreview가 타임라인 시간으로 정한다.
-					auto& animator = scene->AddComponent<Engine::AnimatorComponent>(*m_MeshToParticlesSource);
+					auto& animator = scene->AddComponent<Engine::AnimatorComponent>(m_MeshToParticlesSource);
 					animator.currentClip = m_MeshToParticlesAnimation;
 					animator.playRate = 0.0f;
 					animator.isLooping = true;
@@ -412,7 +412,7 @@ void ParticleEditorPanel::SetupMeshToParticlesPreview()
 			}
 			else
 			{
-				auto& renderer = scene->AddComponent<Engine::StaticMeshRendererComponent>(*m_MeshToParticlesSource);
+				auto& renderer = scene->AddComponent<Engine::StaticMeshRendererComponent>(m_MeshToParticlesSource);
 				renderer.meshHandle = m_MeshToParticlesMesh;
 				renderer.materialHandle = m_MeshToParticlesMaterial;
 			}
@@ -430,8 +430,8 @@ void ParticleEditorPanel::ApplyMeshToParticlesPreview(float time)
 	auto* scene = m_PreviewWidget.GetScene();
 	if (!scene || !m_PreviewEntity || !m_MeshToParticlesSource) return;
 	auto& registry = scene->GetRegistry();
-	const entt::entity source = m_MeshToParticlesSource->GetEntityHandle();
-	auto& comp = scene->GetComponent<Engine::ParticleEffectComponent>(*m_PreviewEntity);
+	const entt::entity source = m_MeshToParticlesSource.GetEntityHandle();
+	auto& comp = scene->GetComponent<Engine::ParticleEffectComponent>(m_PreviewEntity);
 	// 교체 시점에 입자를 멈춘 채 만들고, 유지 시간 뒤부터 흩어지는 시간 동안 노이즈 순서로 풀어 준다.
 	const bool swapped = time >= m_MeshToParticlesStart;
 	const float releaseStart = m_MeshToParticlesStart + m_MeshToParticlesHoldTime;
@@ -469,7 +469,7 @@ void ParticleEditorPanel::RestartSimulation()
 	auto* scene = m_PreviewWidget.GetScene();
 	if (m_PreviewEntity && scene)
 	{
-		auto& comp = scene->GetComponent<Engine::ParticleEffectComponent>(*m_PreviewEntity);
+		auto& comp = scene->GetComponent<Engine::ParticleEffectComponent>(m_PreviewEntity);
 		comp.instances.clear();
 		comp.isInitialized = false;
 	}
@@ -635,7 +635,7 @@ void ParticleEditorPanel::DrawTransportBar()
 	auto* scene = m_PreviewWidget.GetScene();
 	if (m_PreviewEntity && scene && effect)
 	{
-		auto& comp = scene->GetComponent<Engine::ParticleEffectComponent>(*m_PreviewEntity);
+		auto& comp = scene->GetComponent<Engine::ParticleEffectComponent>(m_PreviewEntity);
 		for (const auto& inst : comp.instances)
 			totalActiveParticles += static_cast<uint32>(inst.particles.size()) + (inst.gpuVisible ? inst.gpuCount : 0u); // GPU 입자는 칸 수(빈 칸 포함)
 	}
@@ -969,7 +969,7 @@ void ParticleEditorPanel::DrawSpawnShapeOverlay()
 
 	// 형상은 이미터 로컬 좌표이므로 프리뷰 엔티티의 월드 행렬로 보낸다.
 	Engine::mat4 world(1.0f);
-	const auto handle = m_PreviewEntity->GetEntityHandle();
+	const auto handle = m_PreviewEntity.GetEntityHandle();
 	if (const auto* worldTransform = scene->GetRegistry().try_get<Engine::WorldTransformComponent>(handle)) world = worldTransform->worldMatrix;
 	else if (const auto* transform = scene->GetRegistry().try_get<Engine::TransformComponent>(handle)) world = transform->GetLocalMatrix();
 
@@ -1171,7 +1171,7 @@ void ParticleEditorPanel::DrawMeshToParticlesPreview()
 	// 실제로 만든 표면 입자 수와 프로젝트 예산(변환당 상한). 교체 시점 전에는 0이다.
 	size_t surfaceParticles = 0;
 	if (auto* scene = m_PreviewWidget.GetScene(); scene && m_PreviewEntity)
-		for (const auto& inst : scene->GetComponent<Engine::ParticleEffectComponent>(*m_PreviewEntity).instances) surfaceParticles += inst.gpuState ? inst.gpuCount : inst.edgePoints.size(); // GPU는 칸 수
+		for (const auto& inst : scene->GetComponent<Engine::ParticleEffectComponent>(m_PreviewEntity).instances) surfaceParticles += inst.gpuState ? inst.gpuCount : inst.edgePoints.size(); // GPU는 칸 수
 	const Engine::uint32 budget = Engine::ParticleSystem::GetMeshToParticlesMaxParticles();
 	ImGui::TextDisabled("%s", budget > 0 ? LOCAL_FMT("ParticleEditor.MeshToParticlesCount", surfaceParticles, budget).c_str() : LOCAL_FMT("ParticleEditor.MeshToParticlesCountUnlimited", surfaceParticles).c_str());
 }

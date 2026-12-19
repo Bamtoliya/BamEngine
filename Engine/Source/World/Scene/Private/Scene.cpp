@@ -13,6 +13,20 @@
 #include <unordered_set>
 
 #pragma region Constructor&Destructor
+Scene::Scene()
+	: m_SceneHandle(SceneHandleRegistry::RegisterScene(this))
+{
+}
+
+Scene::~Scene()
+{
+	if (!m_SceneHandle.IsNull())
+	{
+		SceneHandleRegistry::UnregisterScene(m_SceneHandle);
+		m_SceneHandle = {};
+	}
+}
+
 EResult Scene::Initialize(void* arg)
 {
 	m_LocalRegistry.on_destroy<NativeScriptComponent>().connect<&NativeScriptSystem::OnComponentRemoved>();
@@ -42,6 +56,11 @@ void Scene::Free()
 	NavigationSystem::RemoveSceneNavGrid(this);
 	NavigationSystem::RemoveSceneNavMesh(this);
 	ClearEntities();
+	if (!m_SceneHandle.IsNull())
+	{
+		SceneHandleRegistry::UnregisterScene(m_SceneHandle);
+		m_SceneHandle = {};
+	}
 }
 #pragma endregion
 
@@ -66,38 +85,43 @@ void Scene::LateUpdate(f32 dt)
 #pragma region Entity Management
 namespace
 {
-	std::unordered_set<uint64> CollectOccupiedSceneIds(const entt::registry& world,
-		const std::unordered_map<entt::entity, Entity*>& entities)
+	std::unordered_set<uint64> CollectOccupiedSceneIds(const entt::registry& world)
 	{
 		std::unordered_set<uint64> occupied;
-		occupied.reserve(entities.size());
-		for (auto [handle, idComponent] : world.view<const IDComponent>().each())
-		{
-			if (entities.contains(handle))
-				occupied.insert(idComponent.id);
-		}
+		const auto view = world.view<const IDComponent>();
+		occupied.reserve(view.size());
+		for (auto [handle, idComponent] : view.each())
+			occupied.insert(idComponent.id);
 		return occupied;
 	}
 }
 
-Entity& Scene::CreateEntity()
+bool Scene::IsValidEntity(entt::entity handle) const noexcept
+{
+	return handle != entt::null && m_LocalRegistry.valid(handle) && m_LocalRegistry.all_of<IDComponent>(handle);
+}
+
+bool Scene::IsValidEntity(Entity entity) const noexcept
+{
+	return entity.GetSceneHandle() == m_SceneHandle && IsValidEntity(entity.GetEntityHandle());
+}
+
+Entity Scene::CreateEntity()
 {
 	if (!FindEntityById(m_NextEntityId))
 		return CreateEntityWithId(m_NextEntityId);
 
-	const auto occupied = CollectOccupiedSceneIds(m_LocalRegistry, m_EntityMap);
+	const auto occupied = CollectOccupiedSceneIds(m_LocalRegistry);
 	return CreateEntityWithId(SceneEntityIds::FirstAvailable(m_NextEntityId, occupied));
 }
 
-Entity& Scene::CreateEntityWithId(uint64 id)
+Entity Scene::CreateEntityWithId(uint64 id)
 {
 	m_NextEntityId = SceneEntityIds::Next(id);
 
 	const entt::entity entityHandle = m_LocalRegistry.create();
 	m_LocalRegistry.emplace<IDComponent>(entityHandle, id);
-	Entity* entity = Entity::Create(entityHandle, this);
-	m_EntityMap[entityHandle] = entity;
-	return *entity;
+	return Entity(entityHandle, m_SceneHandle);
 }
 
 std::vector<entt::entity> Scene::CreateEntities(std::size_t count)
@@ -106,7 +130,7 @@ std::vector<entt::entity> Scene::CreateEntities(std::size_t count)
 	if (count == 0) return created;
 	created.reserve(count);
 
-	auto occupiedIds = CollectOccupiedSceneIds(m_LocalRegistry, m_EntityMap);
+	auto occupiedIds = CollectOccupiedSceneIds(m_LocalRegistry);
 	for (std::size_t i = 0; i < count; ++i)
 	{
 		const uint64 id = SceneEntityIds::FirstAvailable(m_NextEntityId, occupiedIds);
@@ -117,14 +141,12 @@ std::vector<entt::entity> Scene::CreateEntities(std::size_t count)
 	return created;
 }
 
-Entity* Scene::FindEntity(entt::entity handle)
+Entity Scene::FindEntity(entt::entity handle) const
 {
-	if (!m_LocalRegistry.valid(handle))
-		return nullptr;
+	if (!IsValidEntity(handle))
+		return Entity::Null();
 
-	auto it = m_EntityMap.find(handle);
-
-	return it != m_EntityMap.end() ? it->second : nullptr;
+	return Entity(handle, m_SceneHandle);
 }
 
 namespace
@@ -137,9 +159,9 @@ namespace
 	};
 
 	// 참조 조회와 삭제가 같은 소속·계층 검사를 거치도록 한다.
-	bool CollectSceneSubtreeForRemoval(Scene& scene, Entity& root, SceneRemoval& removal)
+	bool CollectSceneSubtreeForRemoval(Scene& scene, Entity root, SceneRemoval& removal)
 	{
-		if (root.GetScene() != &scene || scene.FindEntity(root.GetEntityHandle()) != &root) return false;
+		if (!scene.IsValidEntity(root)) return false;
 
 		auto& world = scene.GetRegistry();
 		std::vector<entt::entity> pending{ root.GetEntityHandle() };
@@ -148,7 +170,7 @@ namespace
 			const auto current = pending.back();
 			pending.pop_back();
 
-			if (!scene.FindEntity(current) || !removal.Handles.insert(current).second) return false;
+			if (!scene.IsValidEntity(current) || !removal.Handles.insert(current).second) return false;
 			removal.Order.push_back(current);
 
 			if (const auto* link = world.try_get<HierarchyComponent>(current))
@@ -223,7 +245,7 @@ namespace
 	}
 }
 
-std::optional<std::size_t> Scene::CountExternalEntityReferences(Entity& root)
+std::optional<std::size_t> Scene::CountExternalEntityReferences(Entity root)
 {
 	SceneRemoval removal;
 	if (!CollectSceneSubtreeForRemoval(*this, root, removal)) return std::nullopt;
@@ -232,7 +254,7 @@ std::optional<std::size_t> Scene::CountExternalEntityReferences(Entity& root)
 	return count.Writable + count.ReadOnly;
 }
 
-bool Scene::DestroyEntity(Entity& entity)
+bool Scene::DestroyEntity(Entity entity)
 {
 	SceneRemoval removal;
 	if (!CollectSceneSubtreeForRemoval(*this, entity, removal)) return false;
@@ -249,28 +271,20 @@ bool Scene::DestroyEntity(Entity& entity)
 			NativeScriptSystem::OnComponentRemoved(m_LocalRegistry, handle);
 
 	for (const auto handle : removal.Order)
-	{
-		Entity* wrapper = m_EntityMap.at(handle);
-		m_EntityMap.erase(handle);
 		m_LocalRegistry.destroy(handle);
-		delete wrapper;
-	}
+
 	return true;
 }
-Entity* Scene::FindEntityById(uint64 id)
+
+Entity Scene::FindEntityById(uint64 id) const
 {
-	return const_cast<Entity*>(std::as_const(*this).FindEntityById(id));
-}
-const Entity* Scene::FindEntityById(uint64 id) const
-{
-	if (id == 0) return nullptr;
+	if (id == 0) return Entity::Null();
 	for (auto [handle, idComponent] : m_LocalRegistry.view<const IDComponent>().each())
 	{
-		if (idComponent.id != id) continue;
-		const auto found = m_EntityMap.find(handle);
-		if (found != m_EntityMap.end()) return found->second;
+		if (idComponent.id == id)
+			return Entity(handle, m_SceneHandle);
 	}
-	return nullptr;
+	return Entity::Null();
 }
 bool Engine::Scene::MoveSiblingOrder(entt::entity entity, int direction)
 {
@@ -296,11 +310,6 @@ void Scene::ClearEntities()
 {
 	NativeScriptSystem::StopScene(*this);
 	m_LocalRegistry.clear();
-	for (auto& pair : m_EntityMap)
-	{
-		Safe_Delete(pair.second);
-	}
-	m_EntityMap.clear();
 	m_NextEntityId = 1;
 }
 #pragma endregion

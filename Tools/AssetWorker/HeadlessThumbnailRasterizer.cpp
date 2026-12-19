@@ -978,8 +978,8 @@ namespace Tools::AssetWorker
             std::unique_ptr<Engine::Scene, SceneDeleter> scene(Engine::Scene::Create());
             if (scene)
             {
-                Engine::Entity* root = nullptr;
-                const auto res = scene->InstantiatePrefabArchive(*ar, root, nullptr);
+                Engine::Entity root = Engine::Entity::Null();
+                const auto res = scene->InstantiatePrefabArchive(*ar, root, Engine::Entity::Null());
                 if (res && root && Engine::TransformSystem::UpdateHierarchy(scene->GetRegistry()))
                 {
                     auto& registry = scene->GetRegistry();

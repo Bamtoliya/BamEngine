@@ -36,12 +36,12 @@ void SceneViewportPanel::RequestHDRCaptureFromCurrentLocation()
 
 	// 선택된 엔티티가 유효한 월드 위치를 가지면 그 위치를, 아니면 현재 Scene View 카메라 위치를 캡처 원점으로 사용한다.
 	vec3 captureOrigin = cameraBuffer->cameraPosition;
-	if (Engine::Entity* selectedEntity = SelectionManager::Get().GetPrimarySelectedEntity())
+	if (const Engine::Entity selectedEntity = SelectionManager::Get().GetPrimarySelectedEntity())
 	{
-		if (selectedEntity->GetScene() == activeScene)
+		if (selectedEntity.GetScene() == activeScene)
 		{
 			auto& registry = activeScene->GetRegistry();
-			const entt::entity handle = selectedEntity->GetEntityHandle();
+			const entt::entity handle = selectedEntity.GetEntityHandle();
 			glm::mat4 worldMatrix(1.0f);
 			if (registry.valid(handle) && Engine::TransformSystem::TryGetWorldMatrix(registry, handle, worldMatrix))
 			{

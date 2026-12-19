@@ -1,10 +1,11 @@
 ﻿#pragma once
 
 #include "Editor_Includes.h"
+#include "Entity.h"
 #include <string>
 #include <vector>
 
-namespace Engine { class Scene; class Entity; }
+namespace Engine { class Scene; }
 
 BEGIN(Editor)
 
@@ -20,7 +21,7 @@ public:
     static bool HasData();
     static void Clear();
     static bool CopySelected(Engine::Scene* scene);
-    static bool Paste(Engine::Scene* scene, Engine::Entity* targetParent = nullptr);
+    static bool Paste(Engine::Scene* scene, Engine::Entity targetParent = Engine::Entity::Null());
     static void OnSceneChanged();
 
 private:

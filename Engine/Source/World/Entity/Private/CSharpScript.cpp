@@ -118,8 +118,8 @@ namespace
                 return found == settings.values.numbers.end() ? fallback : found->second;
             }
             const auto found = settings.values.entities.find(name);
-            const auto* entity = found == settings.values.entities.end() ? nullptr : settings.scene.FindEntityById(found->second);
-            return entity ? static_cast<double>(entt::to_integral(entity->GetEntityHandle())) : fallback;
+            const Entity entity = found == settings.values.entities.end() ? Entity::Null() : settings.scene.FindEntityById(found->second);
+            return entity ? static_cast<double>(entt::to_integral(entity.GetEntityHandle())) : fallback;
         }
         catch (...)
         {

@@ -90,7 +90,7 @@ void InspectorPanel::ClearPresetModalState()
     m_PresetModal.reset();
 }
 
-void InspectorPanel::SaveComponentPreset(Engine::Entity& entity, const Engine::ComponentReflectionEntry& entry)
+void InspectorPanel::SaveComponentPreset(Engine::Entity entity, const Engine::ComponentReflectionEntry& entry)
 {
     auto* scene = entity.GetScene();
     if (scene == nullptr)
@@ -126,7 +126,7 @@ void InspectorPanel::SaveComponentPreset(Engine::Entity& entity, const Engine::C
         LOCAL("Preset.SavedTitle"), LOCAL_FMT("Preset.SavedMessage", fileName), ELogLevel::Info);
 }
 
-void InspectorPanel::OpenApplyComponentPreset(Engine::Entity& entity, const Engine::ComponentReflectionEntry& entry)
+void InspectorPanel::OpenApplyComponentPreset(Engine::Entity entity, const Engine::ComponentReflectionEntry& entry)
 {
     auto* scene = entity.GetScene();
     if (scene == nullptr)
@@ -218,9 +218,9 @@ void InspectorPanel::DrawComponentPresetModal()
         (m_PresetModal->Scene == currentScene ||
             (PrefabModeManager::IsCreated() && PrefabModeManager::Get().IsInPrefabMode() &&
                 PrefabModeManager::Get().GetPrefabScene() == m_PresetModal->Scene));
-    Engine::Entity* targetEntity = sceneStillActive ? m_PresetModal->Scene->FindEntityById(m_PresetModal->EntityId) : nullptr;
-    const bool targetValid = targetEntity != nullptr && entry != nullptr &&
-        entry->Has(m_PresetModal->Scene->GetRegistry(), targetEntity->GetEntityHandle());
+    const Engine::Entity targetEntity = sceneStillActive ? m_PresetModal->Scene->FindEntityById(m_PresetModal->EntityId) : Engine::Entity::Null();
+    const bool targetValid = targetEntity.IsValid() && entry != nullptr &&
+        entry->Has(m_PresetModal->Scene->GetRegistry(), targetEntity.GetEntityHandle());
 
     std::size_t changedCount = 0;
     std::size_t selectedCount = 0;
@@ -356,7 +356,7 @@ void InspectorPanel::DrawComponentPresetModal()
 
         auto& scene = *m_PresetModal->Scene;
         auto& world = scene.GetRegistry();
-        const entt::entity handle = targetEntity->GetEntityHandle();
+        const entt::entity handle = targetEntity.GetEntityHandle();
         const std::array targets{ handle };
 
         auto& history = Application::Get().GetEditHistory();

@@ -113,7 +113,7 @@ private:
 
 	// 3D 프리뷰 뷰포트 & 프리뷰 엔티티
 	PreviewViewportWidget m_PreviewWidget;
-	Engine::Entity* m_PreviewEntity = nullptr;
+	Engine::Entity m_PreviewEntity{};
 	// 생성 형상 오버레이: 스플라인 제어점 편집기와 드래그 중 여부(드래그 중에는 인스펙터가 이력을 확정하지 않는다)
 	SplinePointEditor m_SplineEditor;
 	bool m_SplineDragging = false;
@@ -131,7 +131,7 @@ private:
 	float m_MeshToParticlesDuration = 2.0f;
 	float m_MeshToParticlesColorBlend = 0.5f; // 풀린 뒤 표면 색에서 이미터 색으로 넘어가는 시간
 	float m_MeshToParticlesAutoSize = 1.5f; // 입자 크기 = √(표면적 ÷ 입자 수) × 이 값. 0이면 이미터 크기 그대로
-	Engine::Entity* m_MeshToParticlesSource = nullptr;
+	Engine::Entity m_MeshToParticlesSource{};
 	bool m_MeshToParticlesHasNoise = false;
 
 	// 레이아웃 분할 너비

@@ -65,7 +65,7 @@ int main()
     struct RegistryRelease { ~RegistryRelease() { ReflectionRegistry::Destroy(); } } registryRelease;
     {
         std::unique_ptr<Scene, SceneRelease> source(Scene::Create());
-        auto& canvas = source->CreateEntity();
+        auto canvas = source->CreateEntity();
         const auto handle = canvas.GetEntityHandle();
         source->GetRegistry().emplace<CanvasComponent>(handle);
         source->GetRegistry().emplace<HierarchyComponent>(handle);
@@ -74,10 +74,10 @@ int main()
             return Fail("Empty Canvas prefab could not be saved.");
 
         std::unique_ptr<Scene, SceneRelease> destination(Scene::Create());
-        Entity* loadedCanvas = nullptr;
+        Entity loadedCanvas{};
         std::vector<UIElementLayout> emptyLayouts;
-        if (!destination->InstantiatePrefabArchive(prefab, loadedCanvas, nullptr) || !loadedCanvas ||
-            !UILayout::Build(destination->GetRegistry(), loadedCanvas->GetEntityHandle(), emptyLayouts) || !emptyLayouts.empty())
+        if (!destination->InstantiatePrefabArchive(prefab, loadedCanvas, Entity::Null()) || !loadedCanvas ||
+            !UILayout::Build(destination->GetRegistry(), loadedCanvas.GetEntityHandle(), emptyLayouts) || !emptyLayouts.empty())
             return Fail("Empty Canvas prefab did not restore as a valid layout root.");
     }
     {
@@ -188,14 +188,14 @@ int main()
     {
         std::unique_ptr<Scene, SceneRelease> editing(Scene::Create());
         auto& registry = editing->GetRegistry();
-        auto& canvas = editing->CreateEntity();
+        auto canvas = editing->CreateEntity();
         const auto canvasId = canvas.GetEntityHandle();
         registry.emplace<CanvasComponent>(canvasId);
         registry.emplace<FlagComponent>(canvasId);
         registry.emplace<HierarchyComponent>(canvasId);
-        const auto addRect = [&](Entity& parent) -> Entity&
+        const auto addRect = [&](Entity parent) -> Entity
         {
-            auto& child = editing->CreateEntity();
+            auto child = editing->CreateEntity();
             const auto id = child.GetEntityHandle();
             registry.emplace<RectTransformComponent>(id);
             registry.emplace<FlagComponent>(id);
@@ -205,9 +205,9 @@ int main()
             return child;
         };
 
-        auto& source = addRect(canvas);
-        auto& destination = addRect(canvas);
-        auto& child = addRect(source);
+        auto source = addRect(canvas);
+        auto destination = addRect(canvas);
+        auto child = addRect(source);
         const auto childId = child.GetEntityHandle();
         const auto destinationId = destination.GetEntityHandle();
         auto& destinationRect = registry.get<RectTransformComponent>(destinationId);
@@ -217,7 +217,7 @@ int main()
         std::vector<UIElementLayout> before;
         std::vector<UIElementLayout> after;
         if (!UILayout::Build(registry, canvasId, before) ||
-            editing->ReparentEntity(child, &destination) != EntityReparentResult::Success ||
+            editing->ReparentEntity(child, destination) != EntityReparentResult::Success ||
             registry.get<HierarchyComponent>(childId).parent != destinationId ||
             !UILayout::Build(registry, canvasId, after))
             return Fail("A UI child could not move between free-layout parents.");
@@ -230,28 +230,28 @@ int main()
                 if (!Near(glm::vec2(old->renderMatrix[axis]), glm::vec2(current->renderMatrix[axis]))) return false;
             return true;
         };
-        if (!sameQuad() || editing->ReparentEntity(child, &canvas) != EntityReparentResult::Success ||
+        if (!sameQuad() || editing->ReparentEntity(child, canvas) != EntityReparentResult::Success ||
             registry.get<HierarchyComponent>(childId).parent != canvasId ||
             !UILayout::Build(registry, canvasId, after) || !sameQuad())
             return Fail("Reparenting a UI child failed to preserve its canvas geometry.");
 
         const auto authoredRect = registry.get<RectTransformComponent>(childId);
         registry.emplace<UILayoutGroupComponent>(destinationId).mode = EUILayoutGroupMode::Grid;
-        if (editing->ReparentEntity(child, &destination) != EntityReparentResult::Success ||
+        if (editing->ReparentEntity(child, destination) != EntityReparentResult::Success ||
             !UILayout::Build(registry, canvasId, after))
             return Fail("A UI child could not join a layout group.");
         const auto managed = std::ranges::find(after, childId, &UIElementLayout::entity);
         if (managed == after.end() || !managed->managedByGroup ||
             !Near(registry.get<RectTransformComponent>(childId).anchoredPosition, authoredRect.anchoredPosition))
             return Fail("Layout group reparenting must preserve authored RectTransform values.");
-        if (editing->ReparentEntity(child, nullptr) != EntityReparentResult::InvalidTransform ||
+        if (editing->ReparentEntity(child, Entity::Null()) != EntityReparentResult::InvalidTransform ||
             registry.get<HierarchyComponent>(childId).parent != destinationId)
             return Fail("UI detachment outside a canvas should fail without changing the hierarchy.");
     }
     std::unique_ptr<Scene, SceneRelease> scene(Scene::Create());
-    auto& rootWrapper = scene->CreateEntity();
-    auto& childWrapper = scene->CreateEntity();
-    auto& otherWrapper = scene->CreateEntity();
+    auto rootWrapper = scene->CreateEntity();
+    auto childWrapper = scene->CreateEntity();
+    auto otherWrapper = scene->CreateEntity();
     const auto root = rootWrapper.GetEntityHandle();
     const auto child = childWrapper.GetEntityHandle();
     const auto other = otherWrapper.GetEntityHandle();
@@ -327,11 +327,11 @@ int main()
     Scene* output = nullptr;
     if (!Scene::CreateFromArchive(document, output)) return Fail("UI-only hierarchy restoration failed.");
     std::unique_ptr<Scene, SceneRelease> restored(output);
-    auto* restoredRoot = restored->FindEntityById(world.get<IDComponent>(root).id);
-    if (!restoredRoot || !UILayout::Build(restored->GetRegistry(), restoredRoot->GetEntityHandle(), layouts) ||
+    auto restoredRoot = restored->FindEntityById(world.get<IDComponent>(root).id);
+    if (!restoredRoot || !UILayout::Build(restored->GetRegistry(), restoredRoot.GetEntityHandle(), layouts) ||
         layouts.size() != 3) return Fail("Restored canvas layout failed.");
     const auto& restoredWorld = restored->GetRegistry();
-    if (UILayout::GetZIndex(restoredWorld, restoredRoot->GetEntityHandle()) != -3 ||
+    if (UILayout::GetZIndex(restoredWorld, restoredRoot.GetEntityHandle()) != -3 ||
         restoredWorld.get<IDComponent>(layouts[0].entity).id != world.get<IDComponent>(other).id ||
         restoredWorld.get<IDComponent>(layouts[1].entity).id != world.get<IDComponent>(child).id ||
         restoredWorld.get<IDComponent>(layouts[2].entity).id != world.get<IDComponent>(grandchild).id)
@@ -358,7 +358,7 @@ int main()
     if (untranslated.useLocalization || untranslated.localizationKey != "Old.Key" || untranslated.text != "Legacy")
         return Fail("Disabling translation did not preserve the locale key and literal text.");
 
-    const auto* restoredGroup = restoredWorld.try_get<UILayoutGroupComponent>(restoredRoot->GetEntityHandle());
+    const auto* restoredGroup = restoredWorld.try_get<UILayoutGroupComponent>(restoredRoot.GetEntityHandle());
     if (!restoredGroup || restoredGroup->mode != EUILayoutGroupMode::Grid || restoredGroup->columns != 1 ||
         !Near(restoredGroup->cellSize, group.cellSize) || !at(layouts[0], { 10.0f, 60.0f }))
         return Fail("Grid layout was not preserved by scene restoration.");

@@ -17,7 +17,7 @@ void AnimatorGraphPanel::DrawBlend2DPreview(const Engine::AnimState& state)
 	if (!m_ShowPreviewViewport || !m_PreviewWidget.GetScene() || !m_PreviewModelEntity) return;
 
 	auto& world = m_PreviewWidget.GetRegistry();
-	const auto entity = m_PreviewModelEntity->GetEntityHandle();
+	const auto entity = m_PreviewModelEntity.GetEntityHandle();
 	auto* animator = world.try_get<Engine::AnimatorComponent>(entity);
 	if (!animator) return;
 

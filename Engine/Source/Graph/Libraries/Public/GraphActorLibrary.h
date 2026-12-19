@@ -243,12 +243,12 @@ namespace Engine::GraphActor
 		auto result = ar.LoadFromFile(physical);
 		if (!result) return -1;
 
-		Entity* rootEntity = nullptr;
-		result = scene->InstantiatePrefabArchive(ar, rootEntity, nullptr);
+		Entity rootEntity = Entity::Null();
+		result = scene->InstantiatePrefabArchive(ar, rootEntity, Entity::Null());
 		if (!result || !rootEntity) return -1;
 
 		auto& reg = scene->GetRegistry();
-		const entt::entity spawned = rootEntity->GetEntityHandle();
+		const entt::entity spawned = rootEntity.GetEntityHandle();
 		auto& prefabComp = reg.emplace_or_replace<PrefabInstanceComponent>(spawned);
 		const auto uri = PlatformPath::ToVirtualUri(physical);
 		prefabComp.prefabAssetPath = PlatformPath::IsProjectUri(uri) ? uri : wPath;
@@ -279,8 +279,8 @@ namespace Engine::GraphActor
 			return true;
 		}
 
-		Entity* wrapper = scene->FindEntity(target);
+		const Entity wrapper = scene->FindEntity(target);
 		if (!wrapper) return false;
-		return scene->DestroyEntity(*wrapper);
+		return scene->DestroyEntity(wrapper);
 	}
 }

@@ -33,20 +33,20 @@
 #include "UIComponents.h"
 
 
-static bool CanUseUIEditingTarget(Scene& scene, const Entity* target)
+static bool CanUseUIEditingTarget(Scene& scene, Entity target)
 {
 	const auto& prefab = PrefabModeManager::Get();
 	if (!target || !prefab.IsInPrefabMode() || prefab.GetPrefabScene() != &scene)
 		return true;
 	const auto& world = scene.GetRegistry();
-	const auto handle = target->GetEntityHandle();
+	const auto handle = target.GetEntityHandle();
 	if (!world.any_of<CanvasComponent, RectTransformComponent>(handle))
 		return true;
-	const auto* root = prefab.GetRootEntity();
+	const auto root = prefab.GetRootEntity();
 	std::unordered_set<entt::entity> visited;
 	for (auto current = handle; current != entt::null && visited.insert(current).second;)
 	{
-		if (root && current == root->GetEntityHandle()) return true;
+		if (root && current == root.GetEntityHandle()) return true;
 		const auto* link = world.try_get<HierarchyComponent>(current);
 		current = link ? link->parent : entt::null;
 	}
@@ -333,7 +333,7 @@ void HierarchyPanel::DrawSceneTitle(Scene* scene)
 namespace
 {
 	// 월드 좌표를 부모 기준 로컬 좌표로 바꿔 배치한다. 부모의 월드 행렬을 알 수 없으면 기존 위치(원점)를 유지한다.
-	void PlaceAtWorldPoint(Scene& scene, Entity& entity, const vec3& point)
+	void PlaceAtWorldPoint(Scene& scene, Entity entity, const vec3& point)
 	{
 		auto& world = scene.GetRegistry();
 		auto* transform = world.try_get<TransformComponent>(entity.GetEntityHandle());
@@ -353,11 +353,11 @@ namespace
 
 void HierarchyPanel::DrawEntityCreationMenu(Scene* scene)
 {
-	DrawCreationMenu(scene, [this](Entity* entity) { m_RevealEntity = entity->GetEntityHandle(); },
+	DrawCreationMenu(scene, [this](Entity entity) { m_RevealEntity = entity.GetEntityHandle(); },
 		[this] { m_HierarchyMessage = "Hierarchy.EditFailed"; });
 }
 
-void HierarchyPanel::DrawCreationMenu(Scene* scene, const std::function<void(Entity*)>& onCreated, const std::function<void()>& onFailed,
+void HierarchyPanel::DrawCreationMenu(Scene* scene, const std::function<void(Entity)>& onCreated, const std::function<void()>& onFailed,
 	const std::optional<vec3>& spawnPosition)
 {
 	if (!scene) return;
@@ -368,10 +368,10 @@ void HierarchyPanel::DrawCreationMenu(Scene* scene, const std::function<void(Ent
 		auto before = history.Enabled() ? SceneEditSnapshot::Capture(*scene) : SceneEditSnapshot{};
 		try
 		{
-			Entity* entity = func();
+			const Entity entity = func();
 			if (!entity) return;
 			// 이력의 '후' 스냅샷에 위치가 들어가도록 기록 전에 배치한다(Redo가 원점으로 되돌아가지 않게).
-			if (spawnPosition) PlaceAtWorldPoint(*scene, *entity, *spawnPosition);
+			if (spawnPosition) PlaceAtWorldPoint(*scene, entity, *spawnPosition);
 			if (before) history.Record(std::move(before), SceneEditSnapshot::Capture(*scene), "History.Command.CreateEntity");
 			SelectionManager::Get().SetSelectedEntity(entity);
 			if (onCreated) onCreated(entity);
@@ -384,48 +384,48 @@ void HierarchyPanel::DrawCreationMenu(Scene* scene, const std::function<void(Ent
 	};
 
 	if (ImGui::MenuItem((ICON_FA_FILE " " + LOCAL_LABEL("Hierarchy.CreateEmpty")).c_str()))
-		safeCreate([&] { return &EntityFactory::CreateEmptyEntity(scene); });
+		safeCreate([&] { return EntityFactory::CreateEmptyEntity(scene); });
 	ImGui::Separator();
 
 	if (ImGui::BeginMenu((ICON_FA_CUBES " " + LOCAL_LABEL("Hierarchy.3DObjects")).c_str()))
 	{
 		if (ImGui::MenuItem(LOCAL_LABEL("Hierarchy.Cube").c_str()))
-			safeCreate([&] { return &EntityFactory::CreateCubeEntity(scene); });
+			safeCreate([&] { return EntityFactory::CreateCubeEntity(scene); });
 		if (ImGui::MenuItem(LOCAL_LABEL("Hierarchy.Sphere").c_str()))
-			safeCreate([&] { return &EntityFactory::CreateSphereEntity(scene); });
+			safeCreate([&] { return EntityFactory::CreateSphereEntity(scene); });
 		if (ImGui::MenuItem(LOCAL_LABEL("Hierarchy.Cylinder").c_str()))
-			safeCreate([&] { return &EntityFactory::CreateCylinderEntity(scene); });
+			safeCreate([&] { return EntityFactory::CreateCylinderEntity(scene); });
 		if (ImGui::MenuItem(LOCAL_LABEL("Hierarchy.Capsule").c_str()))
-			safeCreate([&] { return &EntityFactory::CreateCapsuleEntity(scene); });
+			safeCreate([&] { return EntityFactory::CreateCapsuleEntity(scene); });
 		if (ImGui::MenuItem(LOCAL_LABEL("Hierarchy.Plane").c_str()))
-			safeCreate([&] { return &EntityFactory::CreatePlaneEntity(scene); });
+			safeCreate([&] { return EntityFactory::CreatePlaneEntity(scene); });
 		if (ImGui::MenuItem(LOCAL_LABEL("Hierarchy.Quad").c_str()))
-			safeCreate([&] { return &EntityFactory::CreatePrimitiveEntity(scene, L"Quad", L"QuadMesh", L"Engine://Material/DefaultMaterial.bammat.json"); });
+			safeCreate([&] { return EntityFactory::CreatePrimitiveEntity(scene, L"Quad", L"QuadMesh", L"Engine://Material/DefaultMaterial.bammat.json"); });
 		if (ImGui::MenuItem(LOCAL_LABEL("Hierarchy.WaterSurface").c_str()))
-			safeCreate([&] { return &EntityFactory::CreatePrimitiveEntity(scene, L"Water Surface", L"WaterGridMesh", L"Engine://Material/WaveMaterial.bammat.json"); });
+			safeCreate([&] { return EntityFactory::CreatePrimitiveEntity(scene, L"Water Surface", L"WaterGridMesh", L"Engine://Material/WaveMaterial.bammat.json"); });
 		ImGui::EndMenu();
 	}
 
 	if (ImGui::BeginMenu((ICON_FA_LIGHTBULB " " + LOCAL_LABEL("Hierarchy.Lights")).c_str()))
 	{
 		if (ImGui::MenuItem(LOCAL_LABEL("Hierarchy.AddDirectionalLight").c_str()))
-			safeCreate([&] { return &EntityFactory::CreateDirectionalLightEntity(scene); });
+			safeCreate([&] { return EntityFactory::CreateDirectionalLightEntity(scene); });
 		if (ImGui::MenuItem(LOCAL_LABEL("Hierarchy.AddPointLight").c_str()))
-			safeCreate([&] { return &EntityFactory::CreatePointLightEntity(scene); });
+			safeCreate([&] { return EntityFactory::CreatePointLightEntity(scene); });
 		if (ImGui::MenuItem(LOCAL_LABEL("Hierarchy.AddSpotLight").c_str()))
-			safeCreate([&] { return &EntityFactory::CreateSpotLightEntity(scene); });
+			safeCreate([&] { return EntityFactory::CreateSpotLightEntity(scene); });
 		if (ImGui::MenuItem(LOCAL_LABEL("Hierarchy.AddSkyLight").c_str()))
-			safeCreate([&] { return &EntityFactory::CreateSkyLightEntity(scene); });
+			safeCreate([&] { return EntityFactory::CreateSkyLightEntity(scene); });
 		ImGui::EndMenu();
 	}
 
 	if (ImGui::MenuItem((ICON_FA_CAMERA " " + LOCAL_LABEL("Hierarchy.Camera")).c_str()))
-		safeCreate([&] { return &EntityFactory::CreateCameraEntity(scene); });
+		safeCreate([&] { return EntityFactory::CreateCameraEntity(scene); });
 
 	if (ImGui::BeginMenu((ICON_FA_IMAGE " " + LOCAL_LABEL("Hierarchy.2DObjects")).c_str()))
 	{
 		if (ImGui::MenuItem(LOCAL_LABEL("Hierarchy.Sprite").c_str()))
-			safeCreate([&] { return &EntityFactory::CreateSpriteEntity(scene, L"Sprite", L"Resources/Material/SpriteMaterial.bammat.json"); });
+			safeCreate([&] { return EntityFactory::CreateSpriteEntity(scene, L"Sprite", L"Resources/Material/SpriteMaterial.bammat.json"); });
 		ImGui::EndMenu();
 	}
 
@@ -434,12 +434,12 @@ void HierarchyPanel::DrawCreationMenu(Scene* scene, const std::function<void(Ent
 		const auto& prefab = PrefabModeManager::Get();
 		const bool canCreateCanvas = !prefab.IsInPrefabMode() || prefab.GetPrefabScene() != scene;
 		if (ImGui::MenuItem(LOCAL_LABEL("Hierarchy.AddCanvas").c_str(), nullptr, false, canCreateCanvas))
-			safeCreate([&] { return &EntityFactory::CreateCanvasEntity(scene); });
+			safeCreate([&] { return EntityFactory::CreateCanvasEntity(scene); });
 		ImGui::EndMenu();
 	}
 
 	if (ImGui::MenuItem((ICON_FA_MOUNTAIN " " + LOCAL_LABEL("Hierarchy.AddTerrain")).c_str()))
-		safeCreate([&] { return &EntityFactory::CreateTerrainEntity(scene); });
+		safeCreate([&] { return EntityFactory::CreateTerrainEntity(scene); });
 }
 
 void HierarchyPanel::DrawSceneContextMenu(Scene* scene)
@@ -452,7 +452,7 @@ void HierarchyPanel::DrawSceneContextMenu(Scene* scene)
 		const bool hasClipboard = EntityClipboard::HasData();
 		if (ImGui::MenuItem((std::string(ICON_FA_PASTE " ") + LOCAL_LABEL("EditorCommon.Paste")).c_str(), ShortcutManager::Get().GetShortcutHint("Edit.Paste"), false, hasClipboard))
 		{
-			EntityClipboard::Paste(scene, nullptr);
+			EntityClipboard::Paste(scene);
 		}
 
 		ImGui::EndPopup();
@@ -463,8 +463,8 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
     if (!scene) return;
     auto& selection = SelectionManager::Get();
     std::vector<entt::entity> selected;
-    for (auto* entity : selection.GetSelectedEntities())
-        if (entity && entity->GetScene() == scene) selected.push_back(entity->GetEntityHandle());
+    for (const auto entity : selection.GetSelectedEntities())
+        if (entity && entity.GetScene() == scene) selected.push_back(entity.GetEntityHandle());
     const auto primary = selected.empty() ? entt::null : selected.back();
     const bool changedScene = m_LastHierarchyScene != scene;
     const auto reveal = m_RevealEntity != entt::null ? m_RevealEntity :
@@ -495,14 +495,14 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
 	{
 		// 상위 부모가 이미 삭제 목록에 있으면 자식은 별도 Destroy에서 제외하여 충돌 방지
 		std::unordered_set<entt::entity> deleteSet(action.DeleteEntities.begin(), action.DeleteEntities.end());
-		std::vector<Engine::Entity*> rootsToDelete;
+		std::vector<Engine::Entity> rootsToDelete;
 		auto& registry = scene->GetRegistry();
 		auto& prefabMode = PrefabModeManager::Get();
 		if (prefabMode.IsInPrefabMode() && prefabMode.GetPrefabScene() == scene)
 		{
-			if (const auto* root = prefabMode.GetRootEntity())
+			if (const auto root = prefabMode.GetRootEntity())
 			{
-				auto current = root->GetEntityHandle();
+				auto current = root.GetEntityHandle();
 				std::unordered_set<entt::entity> visited;
 
 				while (current != entt::null)
@@ -536,7 +536,7 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
 			}
 			if (!hasSelectedAncestor)
 			{
-				if (auto* ent = scene->FindEntity(handle))
+				if (const auto ent = scene->FindEntity(handle))
 					rootsToDelete.push_back(ent);
 			}
 		}
@@ -550,9 +550,9 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
 				bool deleted = false;
 				selection.ClearSelection();
 
-				for (auto* ent : rootsToDelete)
+				for (const auto ent : rootsToDelete)
 				{
-					if (scene->DestroyEntity(*ent))
+					if (scene->DestroyEntity(ent))
 						deleted = true;
 				}
 
@@ -605,7 +605,7 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
 	}
 	if (action.SaveAsPrefab != entt::null)
 	{
-		auto* entity = scene->FindEntity(action.SaveAsPrefab);
+		const auto entity = scene->FindEntity(action.SaveAsPrefab);
 		if (entity)
 		{
 			const auto* nameComp = scene->GetRegistry().try_get<Engine::NameComponent>(action.SaveAsPrefab);
@@ -618,7 +618,7 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
 			if (FileDialogs::SaveFileDialog(outPath, filters, defaultName + L".bamprefab.json", L"bamprefab.json", EFileDialogContext::PrefabSave))
 			{
 				archive::JsonArchive ar;
-				const Engine::EResult res = Engine::PrefabFile::Save(*scene, ar, outPath, *entity);
+				const Engine::EResult res = Engine::PrefabFile::Save(*scene, ar, outPath, entity);
 				if (res == Engine::EResult::Success)
 				{
 					NotificationManager::Get().AddNotification(LOCAL("ResourceType.Prefab"), LOCAL_FMT("Notification.PrefabSaved", Engine::Unicode::WideToUtf8(std::filesystem::path(outPath).filename().wstring())), ELogLevel::Info, 3.0f);
@@ -641,7 +641,7 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
 	}
 	if (action.FocusEntity != entt::null)
 	{
-		if (auto* ent = scene->FindEntity(action.FocusEntity))
+		if (const auto ent = scene->FindEntity(action.FocusEntity))
 			selection.SetSelectedEntity(ent);
 		SceneViewportPanel* vp = SceneViewportPanel::GetActiveSceneViewport();
 		if (!vp)
@@ -651,7 +651,7 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
 	}
 	if (action.OpenUIEditor != entt::null)
 	{
-		if (auto* ent = scene->FindEntity(action.OpenUIEditor))
+		if (const auto ent = scene->FindEntity(action.OpenUIEditor))
 			selection.SetSelectedEntity(ent);
 		if (auto* ui = dynamic_cast<UIViewportPanel*>(ImGuiManager::Get().GetImGuiPanel(L"UI View")))
 		{
@@ -662,12 +662,12 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
 	}
 	if (action.CreateChild != entt::null)
 	{
-		auto* parentEntity = scene->FindEntity(action.CreateChild);
+		const auto parentEntity = scene->FindEntity(action.CreateChild);
 		if (parentEntity)
 		{
 			try
 			{
-				auto& child = EntityFactory::CreateEmptyEntity(scene, L"ChildEntity");
+				const auto child = EntityFactory::CreateEmptyEntity(scene, L"ChildEntity");
 				// ReparentEntity는 월드 변환을 보존하므로 원점에서 만든 자식의 로컬 값이 부모 위치의 음수가 된다.
 				// 새 자식은 부모의 위치·회전·배율을 그대로 받도록 로컬 변환을 초기화한다.
 				if (scene->ReparentEntity(child, parentEntity) == EntityReparentResult::Success)
@@ -680,7 +680,7 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
 						transform->scale = vec3(1.0f);
 					}
 				}
-				selection.SetSelectedEntity(&child);
+				selection.SetSelectedEntity(child);
 				m_RevealEntity = child.GetEntityHandle();
 			}
 			catch (const std::exception& error)
@@ -690,15 +690,15 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
 		}
 	}
 	if (action.Duplicate && EntityClipboard::CopySelected(scene))
-		EntityClipboard::Paste(scene, nullptr);
+		EntityClipboard::Paste(scene);
 	if (action.Unparent != entt::null)
 	{
-		auto* child = scene->FindEntity(action.Unparent);
+		const auto child = scene->FindEntity(action.Unparent);
 		if (child)
 		{
 			auto& history = Application::Get().GetEditHistory();
 			auto before = history.Enabled() ? SceneEditSnapshot::Capture(*scene) : SceneEditSnapshot{};
-			const auto result = scene->ReparentEntity(*child, nullptr);
+			const auto result = scene->ReparentEntity(child);
 			if (result == EntityReparentResult::Success)
 			{
 				if (before) history.Record(std::move(before), SceneEditSnapshot::Capture(*scene), "History.Command.Reparent");
@@ -708,9 +708,9 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
 	}
 	if (!action.DropPrefabFile.empty())
 	{
-		auto* parentEntity = action.DropPrefabTarget != entt::null ? scene->FindEntity(action.DropPrefabTarget) : nullptr;
+		const auto parentEntity = action.DropPrefabTarget != entt::null ? scene->FindEntity(action.DropPrefabTarget) : Engine::Entity::Null();
 		archive::JsonArchive ar;
-		Engine::Entity* spawned = nullptr;
+		Engine::Entity spawned{};
 		auto& history = Application::Get().GetEditHistory();
 		if (!history.Enabled()) return;
 
@@ -738,7 +738,7 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
 			if (before) history.Record(std::move(before), SceneEditSnapshot::Capture(*scene), "History.Command.InstantiatePrefab");
 			SelectionManager::Get().SetSelectedEntity(spawned);
 			NotificationManager::Get().AddNotification(LOCAL("ResourceType.Prefab"), LOCAL_FMT("Notification.PrefabInstantiated", Engine::Unicode::WideToUtf8(std::filesystem::path(action.DropPrefabFile).stem().wstring())), ELogLevel::Info, 3.0f);
-			m_RevealEntity = spawned->GetEntityHandle();
+			m_RevealEntity = spawned.GetEntityHandle();
 			m_HierarchyMessage.clear();
 		}
 		else
@@ -781,13 +781,13 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
         auto& history = Application::Get().GetEditHistory();
         auto before = history.Enabled() ? SceneEditSnapshot::Capture(*scene) : SceneEditSnapshot{};
         const auto& move = *action.Move;
-        auto* parent = scene->FindEntity(move.Target);
-        std::vector<Engine::Entity*> children;
+        const auto parent = scene->FindEntity(move.Target);
+        std::vector<Engine::Entity> children;
         children.reserve(move.Children.size());
         bool editLocked = false;
         for (const auto entity : move.Children)
         {
-            auto* child = scene->FindEntity(entity);
+            const auto child = scene->FindEntity(entity);
             children.push_back(child);
             editLocked |= child && TransformPropertyEditor::HasAnyLock(scene->GetRegistry(), entity);
         }
@@ -823,11 +823,11 @@ void HierarchyPanel::DrawEntityHierarchy(Scene* scene)
 	}
 	if (action.Paste)
 	{
-		EntityClipboard::Paste(scene, nullptr);
+		EntityClipboard::Paste(scene);
 	}
 	if (action.PasteAsChild != entt::null)
 	{
-		auto* parentEntity = scene->FindEntity(action.PasteAsChild);
+		const auto parentEntity = scene->FindEntity(action.PasteAsChild);
 		if (CanUseUIEditingTarget(*scene, parentEntity))
 			EntityClipboard::Paste(scene, parentEntity);
 		else
@@ -866,14 +866,14 @@ bool HierarchyPanel::DeleteSelectedEntities(Engine::Scene* scene)
 	if (!scene) return false;
 	auto& selection = SelectionManager::Get();
 	if (selection.IsPrimarySelectionLocked()) return false;
-	const auto& selectedEntities = selection.GetSelectedEntities();
+	const auto selectedEntities = selection.GetSelectedEntities();
 	if (selectedEntities.empty()) return false;
 
 	std::vector<entt::entity> deleteList;
-	for (auto* entity : selectedEntities)
+	for (const auto entity : selectedEntities)
 	{
-		if (entity && entity->GetScene() == scene)
-			deleteList.push_back(entity->GetEntityHandle());
+		if (entity && entity.GetScene() == scene)
+			deleteList.push_back(entity.GetEntityHandle());
 	}
 	if (deleteList.empty()) return false;
 
@@ -882,9 +882,9 @@ bool HierarchyPanel::DeleteSelectedEntities(Engine::Scene* scene)
 	auto& prefabMode = PrefabModeManager::Get();
 	if (prefabMode.IsInPrefabMode() && prefabMode.GetPrefabScene() == scene)
 	{
-		if (const auto* root = prefabMode.GetRootEntity())
+		if (const auto root = prefabMode.GetRootEntity())
 		{
-			auto current = root->GetEntityHandle();
+			auto current = root.GetEntityHandle();
 			std::unordered_set<entt::entity> visited;
 			while (current != entt::null)
 			{
@@ -896,7 +896,7 @@ bool HierarchyPanel::DeleteSelectedEntities(Engine::Scene* scene)
 		}
 	}
 
-	std::vector<Engine::Entity*> rootsToDelete;
+	std::vector<Engine::Entity> rootsToDelete;
 	for (auto handle : deleteList)
 	{
 		entt::entity current = handle;
@@ -910,7 +910,7 @@ bool HierarchyPanel::DeleteSelectedEntities(Engine::Scene* scene)
 		}
 		if (!hasSelectedAncestor)
 		{
-			if (auto* ent = scene->FindEntity(handle))
+			if (const auto ent = scene->FindEntity(handle))
 				rootsToDelete.push_back(ent);
 		}
 	}
@@ -922,9 +922,9 @@ bool HierarchyPanel::DeleteSelectedEntities(Engine::Scene* scene)
 
 	bool deleted = false;
 	selection.ClearSelection();
-	for (auto* ent : rootsToDelete)
+	for (const auto ent : rootsToDelete)
 	{
-		if (scene->DestroyEntity(*ent))
+		if (scene->DestroyEntity(ent))
 			deleted = true;
 	}
 	if (deleted)
@@ -939,12 +939,12 @@ bool HierarchyPanel::DeleteSelectedEntities(Engine::Scene* scene)
 void HierarchyPanel::TriggerSelectedEntityRename()
 {
 	auto& selection = SelectionManager::Get();
-	auto* primary = selection.GetPrimarySelectedEntity();
+	const auto primary = selection.GetPrimarySelectedEntity();
 	auto* scene = SceneManager::IsCreated() ? SceneManager::Get().GetCurrentScene() : nullptr;
-	if (primary && scene && primary->GetScene() == scene)
+	if (primary && scene && primary.GetScene() == scene)
 	{
 		Focus(); // 계층 패널을 전면화하고 포커스를 획득하여 인라인 InputText 활성화 보장
-		const auto handle = primary->GetEntityHandle();
+		const auto handle = primary.GetEntityHandle();
 		const auto* nameComp = scene->GetRegistry().try_get<Engine::NameComponent>(handle);
 		std::string currentName = nameComp ? Engine::Unicode::WideToUtf8(nameComp->name) : "Entity";
 		m_EntityTree.StartRename(handle, currentName);

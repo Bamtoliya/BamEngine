@@ -104,8 +104,8 @@ int main()
     if (!Scene::CreateFromArchive(archive, restoredRaw)) return Fail("Interaction scene restoration failed.");
     std::unique_ptr<Scene, SceneRelease> restored(restoredRaw);
     const auto buttonId = world.get<IDComponent>(fixture.button).id;
-    auto* restoredButton = restored->FindEntityById(buttonId);
-    if (!restoredButton || !restored->GetRegistry().all_of<UIButtonComponent>(restoredButton->GetEntityHandle()) ||
+    auto restoredButton = restored->FindEntityById(buttonId);
+    if (!restoredButton || !restored->GetRegistry().all_of<UIButtonComponent>(restoredButton.GetEntityHandle()) ||
         !restored->GetRegistry().view<UIInteractionStateComponent>().empty())
         return Fail("Button settings or transient-state exclusion failed.");
 
@@ -250,8 +250,8 @@ int main()
     Feed(system, inside);
     Feed(system, inside, true, true);
     events.clear();
-    auto* deleted = fixture.scene->FindEntity(fixture.button);
-    if (!deleted || !fixture.scene->DestroyEntity(*deleted)) return Fail("Button entity deletion failed.");
+    auto deleted = fixture.scene->FindEntity(fixture.button);
+    if (!deleted || !fixture.scene->DestroyEntity(deleted)) return Fail("Button entity deletion failed.");
     Feed(system, inside, false, false, true);
     if (!Types(events, { Type::Cancel, Type::Exit }) || system.HasPointerCapture())
         return Fail("A deleted entity retained capture or received a release/click.");

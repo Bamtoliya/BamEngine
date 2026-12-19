@@ -2,6 +2,7 @@
 
 #include "ResourceEditorInterface.h"
 #include "ResourceDocumentHistory.h"
+#include "Entity.h"
 #include "EntityHierarchyView.h"
 #include <memory>
 #include <filesystem>
@@ -49,7 +50,7 @@ private:
 private:
     struct SceneDeleter { void operator()(Engine::Scene* s) const; };
     std::unique_ptr<Engine::Scene, SceneDeleter> m_PrefabScene;
-    Engine::Entity* m_RootEntity = nullptr;
+    Engine::Entity m_RootEntity{};
     entt::entity m_SelectedEntity = entt::null;
     EntityHierarchyView m_HierarchyView;
     float m_HierarchyWidth = 260.0f;

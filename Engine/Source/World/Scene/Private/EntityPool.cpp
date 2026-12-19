@@ -6,14 +6,6 @@
 
 namespace Engine
 {
-    namespace Detail
-    {
-        struct PoolSceneLifetime
-        {
-            std::shared_ptr<bool> alive = std::make_shared<bool>(true);
-        };
-    }
-
     EntityPool::EntityPool(Scene* scene, FactoryFn onCreate, ResetFn onAcquire, ResetFn onRelease)
         : m_OnCreate(std::move(onCreate))
         , m_OnAcquire(std::move(onAcquire))
@@ -28,8 +20,7 @@ namespace Engine
     }
 
     EntityPool::EntityPool(EntityPool&& other) noexcept
-        : m_Scene(std::exchange(other.m_Scene, nullptr))
-        , m_SceneAlive(std::move(other.m_SceneAlive))
+        : m_SceneHandle(std::exchange(other.m_SceneHandle, SceneHandle{}))
         , m_OnCreate(std::move(other.m_OnCreate))
         , m_OnAcquire(std::move(other.m_OnAcquire))
         , m_OnRelease(std::move(other.m_OnRelease))
@@ -47,8 +38,7 @@ namespace Engine
 
         Clear();
 
-        m_Scene = std::exchange(other.m_Scene, nullptr);
-        m_SceneAlive = std::move(other.m_SceneAlive);
+        m_SceneHandle = std::exchange(other.m_SceneHandle, SceneHandle{});
         m_OnCreate = std::move(other.m_OnCreate);
         m_OnAcquire = std::move(other.m_OnAcquire);
         m_OnRelease = std::move(other.m_OnRelease);
@@ -59,84 +49,57 @@ namespace Engine
 
     void EntityPool::BindScene(Scene* scene)
     {
-        if (m_Scene == scene && (scene == nullptr || !m_SceneAlive.expired()))
+        const SceneHandle newHandle = scene ? scene->GetSceneHandle() : SceneHandle{};
+        if (m_SceneHandle == newHandle && (scene == nullptr || IsSceneValid()))
         {
             return;
         }
 
         Clear();
-        m_Scene = scene;
-        m_SceneAlive.reset();
-
-        if (m_Scene != nullptr)
-        {
-            auto& ctx = m_Scene->GetRegistry().ctx();
-            auto* lifetime = ctx.find<Detail::PoolSceneLifetime>();
-            if (!lifetime)
-            {
-                lifetime = &ctx.emplace<Detail::PoolSceneLifetime>();
-            }
-            m_SceneAlive = lifetime->alive;
-        }
+        m_SceneHandle = newHandle;
     }
 
     bool EntityPool::IsSceneValid() const noexcept
     {
-        return m_Scene != nullptr && !m_SceneAlive.expired();
+        return SceneHandleRegistry::ResolveScene(m_SceneHandle) != nullptr;
     }
 
-    Entity* EntityPool::ResolveValidEntity(const PooledEntry& entry) const
+    Entity EntityPool::ResolveValidEntity(Entity entry) const
     {
-        if (!IsSceneValid() || entry.handle == entt::null)
+        Scene* scene = GetScene();
+        if (!scene || entry.GetSceneHandle() != m_SceneHandle || !scene->IsValidEntity(entry))
         {
-            return nullptr;
+            return Entity::Null();
         }
-
-        Entity* entity = Entity::Resolve(entry.weakRef);
-        if (!entity || entity->GetScene() != m_Scene)
-        {
-            return nullptr;
-        }
-
-        const auto& registry = m_Scene->GetRegistry();
-        if (!registry.valid(entry.handle) || m_Scene->FindEntity(entry.handle) != entity)
-        {
-            return nullptr;
-        }
-
-        return entity;
+        return entry;
     }
 
     void EntityPool::SetEntityActiveState(entt::entity handle, bool active) const
     {
-        if (!IsSceneValid() || !m_Scene->GetRegistry().valid(handle))
+        Scene* scene = GetScene();
+        if (!scene || !scene->GetRegistry().valid(handle))
         {
             return;
         }
 
-        auto& flag = m_Scene->GetRegistry().get_or_emplace<FlagComponent>(handle);
+        auto& flag = scene->GetRegistry().get_or_emplace<FlagComponent>(handle);
         flag.SetActive(active);
         flag.SetVisible(active);
         flag.effectiveFlags = flag.flags;
     }
 
-    Entity* EntityPool::CreatePooledEntity()
+    Entity EntityPool::CreatePooledEntity()
     {
-        if (!IsSceneValid())
+        Scene* scene = GetScene();
+        if (!scene)
         {
-            return nullptr;
+            return Entity::Null();
         }
 
-        Entity* entity = m_OnCreate ? m_OnCreate(*m_Scene) : &m_Scene->CreateEntity();
-        if (!entity || entity->GetScene() != m_Scene)
+        const Entity entity = m_OnCreate ? m_OnCreate(*scene) : scene->CreateEntity();
+        if (!scene->IsValidEntity(entity))
         {
-            return nullptr;
-        }
-
-        const entt::entity handle = entity->GetEntityHandle();
-        if (handle == entt::null || !m_Scene->GetRegistry().valid(handle))
-        {
-            return nullptr;
+            return Entity::Null();
         }
 
         return entity;
@@ -162,73 +125,73 @@ namespace Engine
         std::size_t created = 0;
         for (std::size_t i = 0; i < toCreate; ++i)
         {
-            Entity* entity = CreatePooledEntity();
+            const Entity entity = CreatePooledEntity();
             if (!entity)
             {
                 break;
             }
 
-            const entt::entity handle = entity->GetEntityHandle();
-            SetEntityActiveState(handle, false);
-            m_Inactive.push_back({ handle, entity->GetWeakRef() });
+            SetEntityActiveState(entity.GetEntityHandle(), false);
+            m_Inactive.push_back(entity);
             ++created;
         }
 
         return created;
     }
 
-    Entity* EntityPool::Acquire()
+    Entity EntityPool::Acquire()
     {
         if (!IsSceneValid())
         {
             m_Inactive.clear();
             m_Active.clear();
-            return nullptr;
+            return Entity::Null();
         }
 
-        Entity* entity = nullptr;
+        Entity entity = Entity::Null();
         while (!m_Inactive.empty())
         {
-            const PooledEntry entry = m_Inactive.back();
+            const Entity entry = m_Inactive.back();
             m_Inactive.pop_back();
 
             entity = ResolveValidEntity(entry);
-            if (entity != nullptr)
+            if (entity)
             {
                 break;
             }
         }
 
-        if (entity == nullptr)
+        if (!entity)
         {
             entity = CreatePooledEntity();
-            if (entity == nullptr)
+            if (!entity)
             {
-                return nullptr;
+                return Entity::Null();
             }
         }
 
-        const entt::entity handle = entity->GetEntityHandle();
+        const entt::entity handle = entity.GetEntityHandle();
         SetEntityActiveState(handle, true);
-        m_Active.insert_or_assign(handle, entity->GetWeakRef());
+        m_Active.insert_or_assign(handle, entity);
 
         if (m_OnAcquire)
         {
-            m_OnAcquire(*entity);
+            m_OnAcquire(entity);
         }
 
         return entity;
     }
 
-    bool EntityPool::Release(Entity* entity)
+    bool EntityPool::Release(Entity entity)
     {
-        if (!IsSceneValid() || entity == nullptr || entity->GetScene() != m_Scene)
+        Scene* scene = GetScene();
+        if (!scene || entity.GetSceneHandle() != m_SceneHandle)
         {
             return false;
         }
 
-        const entt::entity handle = entity->GetEntityHandle();
-        if (handle == entt::null || !m_Scene->GetRegistry().valid(handle) || m_Scene->FindEntity(handle) != entity)
+        const entt::entity handle = entity.GetEntityHandle();
+        if (!scene->IsValidEntity(entity))
         {
             m_Active.erase(handle);
             return false;
@@ -244,47 +207,49 @@ namespace Engine
 
         if (m_OnRelease)
         {
-            m_OnRelease(*entity);
+            m_OnRelease(entity);
         }
 
         // 사용자 리셋 콜백 내부에서 엔티티나 씬이 파괴되었을 수 있으므로 재검증합니다.
-        if (!IsSceneValid() || !m_Scene->GetRegistry().valid(handle) || m_Scene->FindEntity(handle) != entity)
+        scene = GetScene();
+        if (!scene || !scene->IsValidEntity(entity))
         {
             return false;
         }
 
         SetEntityActiveState(handle, false);
-        m_Inactive.push_back({ handle, entity->GetWeakRef() });
+        m_Inactive.push_back(entity);
         return true;
     }
 
     bool EntityPool::Release(entt::entity handle)
     {
-        if (!IsSceneValid() || handle == entt::null)
+        Scene* scene = GetScene();
+        if (!scene || handle == entt::null)
         {
             return false;
         }
 
-        return Release(m_Scene->FindEntity(handle));
+        return Release(scene->FindEntity(handle));
     }
 
     void EntityPool::Clear()
     {
-        if (IsSceneValid())
+        if (Scene* scene = GetScene())
         {
-            for (const auto& [handle, weakRef] : m_Active)
+            for (const auto& [handle, entry] : m_Active)
             {
-                if (Entity* entity = ResolveValidEntity({ handle, weakRef }))
+                if (const Entity entity = ResolveValidEntity(entry))
                 {
-                    (void)m_Scene->DestroyEntity(*entity);
+                    (void)scene->DestroyEntity(entity);
                 }
             }
 
-            for (const auto& entry : m_Inactive)
+            for (const Entity entry : m_Inactive)
             {
-                if (Entity* entity = ResolveValidEntity(entry))
+                if (const Entity entity = ResolveValidEntity(entry))
                 {
-                    (void)m_Scene->DestroyEntity(*entity);
+                    (void)scene->DestroyEntity(entity);
                 }
             }
         }
@@ -307,7 +272,7 @@ namespace Engine
 
         for (auto it = m_Active.begin(); it != m_Active.end();)
         {
-            if (ResolveValidEntity({ it->first, it->second }) == nullptr)
+            if (!ResolveValidEntity(it->second))
             {
                 it = m_Active.erase(it);
                 ++removed;
@@ -318,8 +283,8 @@ namespace Engine
             }
         }
 
-        std::erase_if(m_Inactive, [this, &removed](const PooledEntry& entry) {
-            if (ResolveValidEntity(entry) == nullptr)
+        std::erase_if(m_Inactive, [this, &removed](const Entity entry) {
+            if (!ResolveValidEntity(entry))
             {
                 ++removed;
                 return true;
@@ -338,9 +303,9 @@ namespace Engine
         }
 
         std::size_t count = 0;
-        for (const auto& [handle, weakRef] : m_Active)
+        for (const auto& [handle, entry] : m_Active)
         {
-            if (ResolveValidEntity({ handle, weakRef }) != nullptr)
+            if (ResolveValidEntity(entry))
             {
                 ++count;
             }
@@ -356,9 +321,9 @@ namespace Engine
         }
 
         std::size_t count = 0;
-        for (const auto& entry : m_Inactive)
+        for (const Entity entry : m_Inactive)
         {
-            if (ResolveValidEntity(entry) != nullptr)
+            if (ResolveValidEntity(entry))
             {
                 ++count;
             }
@@ -379,6 +344,6 @@ namespace Engine
         }
 
         const auto it = m_Active.find(handle);
-        return it != m_Active.end() && ResolveValidEntity({ it->first, it->second }) != nullptr;
+        return it != m_Active.end() && ResolveValidEntity(it->second).IsValid();
     }
 }

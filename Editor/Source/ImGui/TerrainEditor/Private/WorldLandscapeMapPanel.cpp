@@ -79,35 +79,35 @@ void WorldLandscapeMapPanel::Draw()
 	}
 
 	auto& registry = scene->GetRegistry();
-	std::vector<Engine::Entity*> terrainEntities;
+	std::vector<Engine::Entity> terrainEntities;
 	auto view = registry.view<Engine::TerrainComponent>();
 	for (auto entityHandle : view)
 	{
-		if (Engine::Entity* ent = scene->FindEntity(entityHandle))
+		if (Engine::Entity ent = scene->FindEntity(entityHandle))
 			terrainEntities.push_back(ent);
 	}
 
 	if (terrainEntities.empty())
 	{
-		m_TargetEntity = nullptr;
+		m_TargetEntity = Engine::Entity::Null();
 		EditorUI::EmptyState("TerrainMap.NoTerrain");
 		ImGui::End();
 		return;
 	}
 
 	// 선택된 엔티티가 지형이면 자동 추적, 아니면 유효한 기존 대상 또는 첫 번째 지형 선택.
-	Engine::Entity* selected = SelectionManager::Get().GetPrimarySelectedEntity();
-	if (selected && selected->GetScene() == scene && registry.try_get<Engine::TerrainComponent>(selected->GetEntityHandle()))
+	const Engine::Entity selected = SelectionManager::Get().GetPrimarySelectedEntity();
+	if (selected && selected.GetScene() == scene && registry.try_get<Engine::TerrainComponent>(selected.GetEntityHandle()))
 		m_TargetEntity = selected;
 
-	const bool targetValid = m_TargetEntity && m_TargetEntity->GetScene() == scene &&
-		registry.try_get<Engine::TerrainComponent>(m_TargetEntity->GetEntityHandle()) != nullptr;
+	const bool targetValid = m_TargetEntity && m_TargetEntity.GetScene() == scene &&
+		registry.try_get<Engine::TerrainComponent>(m_TargetEntity.GetEntityHandle()) != nullptr;
 	if (!targetValid)
 		m_TargetEntity = terrainEntities.front();
 
-	const auto getEntityLabel = [&](Engine::Entity* ent) -> std::string
+	const auto getEntityLabel = [&](Engine::Entity ent) -> std::string
 		{
-			const auto* nameComp = registry.try_get<Engine::NameComponent>(ent->GetEntityHandle());
+			const auto* nameComp = registry.try_get<Engine::NameComponent>(ent.GetEntityHandle());
 			return nameComp ? Engine::Unicode::WideToUtf8(nameComp->name) : LOCAL("TerrainEditor.DefaultName");
 		};
 
@@ -129,10 +129,10 @@ void WorldLandscapeMapPanel::Draw()
 	if (m_ViewMode == 1)
 	{
 		// 대상 지형이 속한 랜드스케이프의 타일만 보인다(R1-4).
-		const entt::entity targetLandscape = Engine::TerrainUtility::FindOwningLandscape(registry, m_TargetEntity->GetEntityHandle());
-		std::vector<Engine::Entity*> landscapeTiles;
-		for (Engine::Entity* ent : terrainEntities)
-			if (Engine::TerrainUtility::FindOwningLandscape(registry, ent->GetEntityHandle()) == targetLandscape) landscapeTiles.push_back(ent);
+		const entt::entity targetLandscape = Engine::TerrainUtility::FindOwningLandscape(registry, m_TargetEntity.GetEntityHandle());
+		std::vector<Engine::Entity> landscapeTiles;
+		for (const Engine::Entity ent : terrainEntities)
+			if (Engine::TerrainUtility::FindOwningLandscape(registry, ent.GetEntityHandle()) == targetLandscape) landscapeTiles.push_back(ent);
 		DrawWorldTilePartitionView(scene, landscapeTiles);
 		ImGui::End();
 		return;
@@ -145,7 +145,7 @@ void WorldLandscapeMapPanel::Draw()
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		if (ImGui::BeginCombo("##TerrainMapTarget", currentLabel.c_str()))
 		{
-			for (Engine::Entity* ent : terrainEntities)
+			for (const Engine::Entity ent : terrainEntities)
 			{
 				const bool isSelected = ent == m_TargetEntity;
 				if (ImGui::Selectable(getEntityLabel(ent).c_str(), isSelected))
@@ -156,8 +156,8 @@ void WorldLandscapeMapPanel::Draw()
 		}
 	}
 
-	const auto* terrain = registry.try_get<Engine::TerrainComponent>(m_TargetEntity->GetEntityHandle());
-	const auto* worldTransform = registry.try_get<Engine::WorldTransformComponent>(m_TargetEntity->GetEntityHandle());
+	const auto* terrain = registry.try_get<Engine::TerrainComponent>(m_TargetEntity.GetEntityHandle());
+	const auto* worldTransform = registry.try_get<Engine::WorldTransformComponent>(m_TargetEntity.GetEntityHandle());
 	if (!terrain || !worldTransform)
 	{
 		ImGui::End();
@@ -345,19 +345,19 @@ void WorldLandscapeMapPanel::Draw()
 	ImGui::End();
 }
 
-void WorldLandscapeMapPanel::DrawWorldTilePartitionView(Engine::Scene* scene, const std::vector<Engine::Entity*>& terrainEntities)
+void WorldLandscapeMapPanel::DrawWorldTilePartitionView(Engine::Scene* scene, const std::vector<Engine::Entity>& terrainEntities)
 {
 	auto& registry = scene->GetRegistry();
 
 	// (TileX, TileZ) -> Entity 맵 구성 및 경계 산출
-	std::map<std::pair<int32, int32>, Engine::Entity*> tileGrid;
+	std::map<std::pair<int32, int32>, Engine::Entity> tileGrid;
 	int32 minTX = 0, maxTX = 0, minTZ = 0, maxTZ = 0;
 	bool first = true;
 	uint32 loadedCount = 0, proxyCount = 0, unloadedCount = 0, pinnedCount = 0;
 
-	for (Engine::Entity* ent : terrainEntities)
+	for (const Engine::Entity ent : terrainEntities)
 	{
-		const auto* tc = registry.try_get<Engine::TerrainComponent>(ent->GetEntityHandle());
+		const auto* tc = registry.try_get<Engine::TerrainComponent>(ent.GetEntityHandle());
 		if (!tc) continue;
 		tileGrid[{ tc->TileX, tc->TileZ }] = ent;
 		if (first)
@@ -385,8 +385,8 @@ void WorldLandscapeMapPanel::DrawWorldTilePartitionView(Engine::Scene* scene, co
 	ImGui::PopTextWrapPos();
 
 	// 선택 타일 제어 버튼 (Load / Unload / Pin / Sync All Seams)
-	auto* selectedTerrain = (m_TargetEntity && m_TargetEntity->GetScene() == scene)
-		? registry.try_get<Engine::TerrainComponent>(m_TargetEntity->GetEntityHandle())
+	auto* selectedTerrain = (m_TargetEntity && m_TargetEntity.GetScene() == scene)
+		? registry.try_get<Engine::TerrainComponent>(m_TargetEntity.GetEntityHandle())
 		: nullptr;
 
 	if (selectedTerrain)
@@ -412,8 +412,8 @@ void WorldLandscapeMapPanel::DrawWorldTilePartitionView(Engine::Scene* scene, co
 		if (EditorUI::TextButton("SyncAllSeams", "TerrainMap.SyncAllSeams", btnOpt))
 		{
 			uint32 synced = 0;
-			for (Engine::Entity* ent : terrainEntities)
-				synced += Engine::TerrainUtility::SyncSceneTerrainSeams(registry, ent->GetEntityHandle());
+			for (const Engine::Entity ent : terrainEntities)
+				synced += Engine::TerrainUtility::SyncSceneTerrainSeams(registry, ent.GetEntityHandle());
 			NotificationManager::Get().AddNotification(LOCAL("TerrainMap.Title"),
 				LOCAL_FMT("TerrainMap.SyncSeamsDone", synced), ELogLevel::Info, 2.5f);
 		}
@@ -436,9 +436,9 @@ void WorldLandscapeMapPanel::DrawWorldTilePartitionView(Engine::Scene* scene, co
 	SceneViewportPanel* viewport = FindPrimarySceneViewport();
 
 	// 새 타일은 랜드스케이프 격자에만 만든다. 랜드스케이프가 없는 지형은 + 칸을 보이지 않는다.
-	Engine::Entity* landscapeEntity = terrainEntities.empty() ? nullptr :
-		scene->FindEntity(Engine::TerrainUtility::FindOwningLandscape(registry, terrainEntities.front()->GetEntityHandle()));
-	const auto hasAdjacentTile = [&](int32 tx, int32 tz) -> Engine::Entity*
+	const Engine::Entity landscapeEntity = terrainEntities.empty() ? Engine::Entity::Null() :
+		scene->FindEntity(Engine::TerrainUtility::FindOwningLandscape(registry, terrainEntities.front().GetEntityHandle()));
+	const auto hasAdjacentTile = [&](int32 tx, int32 tz) -> Engine::Entity
 		{
 			static constexpr int32 dx[4] = { -1, 1, 0, 0 };
 			static constexpr int32 dz[4] = { 0, 0, -1, 1 };
@@ -447,7 +447,7 @@ void WorldLandscapeMapPanel::DrawWorldTilePartitionView(Engine::Scene* scene, co
 				auto it = tileGrid.find({ tx + dx[i], tz + dz[i] });
 				if (it != tileGrid.end()) return it->second;
 			}
-			return nullptr;
+			return Engine::Entity::Null();
 		};
 
 	for (int32 gz = gridMinZ; gz <= gridMaxZ; ++gz)
@@ -464,8 +464,8 @@ void WorldLandscapeMapPanel::DrawWorldTilePartitionView(Engine::Scene* scene, co
 			auto it = tileGrid.find({ gx, gz });
 			if (it != tileGrid.end())
 			{
-				Engine::Entity* tileEnt = it->second;
-				auto* tc = registry.try_get<Engine::TerrainComponent>(tileEnt->GetEntityHandle());
+				const Engine::Entity tileEnt = it->second;
+				auto* tc = registry.try_get<Engine::TerrainComponent>(tileEnt.GetEntityHandle());
 				const bool isSelected = (tileEnt == m_TargetEntity);
 
 				ImU32 fillCol = IM_COL32(60, 185, 95, 165);
@@ -497,7 +497,7 @@ void WorldLandscapeMapPanel::DrawWorldTilePartitionView(Engine::Scene* scene, co
 				const bool hovered = ImGui::IsItemHovered();
 				if (hovered && InputManager::Get().IsMouseButtonDoubleClicked(EMouseButton::Left) && viewport)
 				{
-					if (const auto* wt = registry.try_get<Engine::WorldTransformComponent>(tileEnt->GetEntityHandle()))
+					if (const auto* wt = registry.try_get<Engine::WorldTransformComponent>(tileEnt.GetEntityHandle()))
 					{
 						const float span = tc ? std::max(tc->Width, tc->Length) : 64.0f;
 						viewport->FocusWorldPoint(Engine::vec3(wt->worldMatrix[3]), std::clamp(span * 0.8f, 24.0f, 180.0f));
@@ -516,7 +516,7 @@ void WorldLandscapeMapPanel::DrawWorldTilePartitionView(Engine::Scene* scene, co
 
 				if (hovered)
 				{
-					const auto* nc = registry.try_get<Engine::NameComponent>(tileEnt->GetEntityHandle());
+					const auto* nc = registry.try_get<Engine::NameComponent>(tileEnt.GetEntityHandle());
 					const std::string nameStr = nc ? Engine::Unicode::WideToUtf8(nc->name) : LOCAL("TerrainEditor.DefaultName");
 					ImGui::SetTooltip("%s (%d, %d)\n%s", nameStr.c_str(), gx, gz, LOCAL_CSTR(stateKey));
 				}
@@ -528,7 +528,7 @@ void WorldLandscapeMapPanel::DrawWorldTilePartitionView(Engine::Scene* scene, co
 					try
 					{
 						SceneEditScope edit(Application::Get().GetEditHistory(), *scene, "History.Command.CreateEntity");
-						Engine::Entity& created = EntityFactory::CreateLandscapeTileEntity(scene, *landscapeEntity, gx, gz);
+						const Engine::Entity created = EntityFactory::CreateLandscapeTileEntity(scene, landscapeEntity, gx, gz);
 						auto& newTc = registry.get<Engine::TerrainComponent>(created.GetEntityHandle());
 						const std::size_t samples = static_cast<std::size_t>(newTc.Resolution + 1u) * (newTc.Resolution + 1u);
 						newTc.HeightData.assign(samples, 0.25f);
@@ -536,8 +536,8 @@ void WorldLandscapeMapPanel::DrawWorldTilePartitionView(Engine::Scene* scene, co
 						newTc.MarkHeightDirty();
 						newTc.IsDataDirty = true;
 						Engine::TerrainUtility::SyncSceneTerrainSeams(registry, created.GetEntityHandle());
-						m_TargetEntity = &created;
-						SelectionManager::Get().SetSelectedEntity(&created);
+						m_TargetEntity = created;
+						SelectionManager::Get().SetSelectedEntity(created);
 					}
 					catch (const std::exception& error)
 					{

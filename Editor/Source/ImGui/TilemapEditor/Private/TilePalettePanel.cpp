@@ -333,14 +333,14 @@ void TilePalettePanel::DrawPaletteGrid()
 void TilePalettePanel::DrawAutotileRules()
 {
 	auto* scene = Engine::SceneManager::Get().GetCurrentScene();
-	auto* entity = SelectionManager::Get().GetPrimarySelectedEntity();
-	if (!scene || !entity || entity->GetScene() != scene)
+	const auto entity = SelectionManager::Get().GetPrimarySelectedEntity();
+	if (!scene || !entity || entity.GetScene() != scene)
 	{
 		ImGui::TextWrapped("%s", LOCAL_CSTR("TilePalette.AutotileSelectTilemap"));
 		return;
 	}
 
-	const auto handle = entity->GetEntityHandle();
+	const auto handle = entity.GetEntityHandle();
 	auto* tilemap = scene->GetRegistry().try_get<Engine::TilemapComponent>(handle);
 	if (!tilemap)
 	{

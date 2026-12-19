@@ -91,16 +91,16 @@ bool SceneViewportPanel::HandleTilemapPainting(bool imageHovered)
 	Scene* activeScene = SceneManager::Get().GetCurrentScene();
 	if (!activeScene) return false;
 
-	Entity* targetEntity = SelectionManager::Get().GetPrimarySelectedEntity();
+	const Entity targetEntity = SelectionManager::Get().GetPrimarySelectedEntity();
 	auto& registry = activeScene->GetRegistry();
 
 	entt::entity tilemapEntity = entt::null;
 	Engine::TilemapComponent* tilemap = nullptr;
 	Engine::WorldTransformComponent* worldTransform = nullptr;
 
-	if (targetEntity && targetEntity->GetScene() == activeScene)
+	if (targetEntity && targetEntity.GetScene() == activeScene)
 	{
-		tilemapEntity = targetEntity->GetEntityHandle();
+		tilemapEntity = targetEntity.GetEntityHandle();
 		tilemap = registry.try_get<Engine::TilemapComponent>(tilemapEntity);
 		if (tilemap && !IsComponentEnabled(registry, tilemapEntity, *tilemap))
 		{

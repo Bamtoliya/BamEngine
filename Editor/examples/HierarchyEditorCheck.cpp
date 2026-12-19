@@ -33,9 +33,9 @@ namespace
     struct SceneRelease { void operator()(Engine::Scene* value) const { if (value) value->Release(); } };
     using ScenePtr = std::unique_ptr<Engine::Scene, SceneRelease>;
     bool Fail(const char* message) { std::cerr << message << '\n'; return false; }
-    Engine::Entity& Add(Engine::Scene& scene, glm::vec3 position = {}, const wchar_t* name = L"Entity")
+    Engine::Entity Add(Engine::Scene& scene, glm::vec3 position = {}, const wchar_t* name = L"Entity")
     {
-        auto& entity = scene.CreateEntity();
+        auto entity = scene.CreateEntity();
         const auto handle = entity.GetEntityHandle();
         auto& world = scene.GetRegistry();
         world.emplace<Engine::NameComponent>(handle, name);
@@ -56,7 +56,7 @@ namespace
     {
         ScenePtr scene(Engine::Scene::Create());
         scene->SetActive(true);
-        auto& entity = Add(*scene);
+        auto entity = Add(*scene);
         auto& world = scene->GetRegistry();
         const auto handle = entity.GetEntityHandle();
         world.emplace<Engine::FlagComponent>(handle);
@@ -68,41 +68,41 @@ namespace
         terrain.FoliageConfigHash = Engine::TerrainUtility::ComputeFoliageConfigHash(terrain);
 
         Editor::SelectionManager selection;
-        selection.SetSelectedEntity(&entity);
-        if (!selection.SelectFoliage(&entity, 0u, 11u, false) || !selection.GetSelectedEntities().empty() ||
-            !selection.SelectFoliage(&entity, 1u, 11u, true) || !selection.SelectFoliage(&entity, 0u, 11u, true) ||
+        selection.SetSelectedEntity(entity);
+        if (!selection.SelectFoliage(entity, 0u, 11u, false) || !selection.GetSelectedEntities().empty() ||
+            !selection.SelectFoliage(entity, 1u, 11u, true) || !selection.SelectFoliage(entity, 0u, 11u, true) ||
             selection.GetSelectedFoliage().size() != 2u)
             return Fail("Foliage selection must replace entities and add distinct instances without toggling.");
-        if (selection.SelectFoliage(&entity, 2u, 11u, false) || selection.SelectFoliage(&entity, 0u, 12u, false) ||
+        if (selection.SelectFoliage(entity, 2u, 11u, false) || selection.SelectFoliage(entity, 0u, 12u, false) ||
             selection.GetSelectedFoliage().size() != 2u)
             return Fail("Invalid or stale Foliage picks must not change the existing selection.");
         selection.SetPrimarySelectionLock(true);
-        if (selection.SelectFoliage(&entity, 0u, 11u, false) || selection.GetSelectedFoliage().size() != 2u)
+        if (selection.SelectFoliage(entity, 0u, 11u, false) || selection.GetSelectedFoliage().size() != 2u)
             return Fail("Selection lock must block Foliage changes.");
         selection.SetPrimarySelectionLock(false);
         terrain.IsFoliageDirty = true;
         if (!selection.GetSelectedFoliage().empty())
             return Fail("Dirty Foliage must invalidate temporary selection.");
         terrain.IsFoliageDirty = false;
-        if (!selection.SelectFoliage(&entity, 0u, 11u, false)) return Fail("Foliage reselection failed.");
+        if (!selection.SelectFoliage(entity, 0u, 11u, false)) return Fail("Foliage reselection failed.");
         ++terrain.FoliageGeneration;
         if (!selection.GetSelectedFoliage().empty())
             return Fail("Regenerated Foliage must invalidate the previous generation.");
-        if (!selection.SelectFoliage(&entity, 0u, 12u, false)) return Fail("New Foliage generation was not selectable.");
+        if (!selection.SelectFoliage(entity, 0u, 12u, false)) return Fail("New Foliage generation was not selectable.");
         terrain.FoliageLayers[0].Density += 1.0f;
         if (!selection.GetSelectedFoliage().empty())
             return Fail("Changed Foliage configuration must invalidate selection before regeneration.");
         terrain.FoliageConfigHash = Engine::TerrainUtility::ComputeFoliageConfigHash(terrain);
-        if (!selection.SelectFoliage(&entity, 0u, 12u, false)) return Fail("Valid Foliage configuration was not selectable.");
-        selection.SetSelectedEntity(&entity);
-        if (!selection.GetSelectedFoliage().empty() || selection.GetPrimarySelectedEntity() != &entity)
+        if (!selection.SelectFoliage(entity, 0u, 12u, false)) return Fail("Valid Foliage configuration was not selectable.");
+        selection.SetSelectedEntity(entity);
+        if (!selection.GetSelectedFoliage().empty() || selection.GetPrimarySelectedEntity() != entity)
             return Fail("Entity selection must clear temporary Foliage selection.");
-        if (!selection.SelectFoliage(&entity, 0u, 12u, false)) return Fail("Foliage reselection failed.");
+        if (!selection.SelectFoliage(entity, 0u, 12u, false)) return Fail("Foliage reselection failed.");
         world.get<Engine::FlagComponent>(handle).SetVisible(false);
         if (!selection.GetSelectedFoliage().empty())
             return Fail("Hiding terrain must invalidate its Foliage selection.");
         world.get<Engine::FlagComponent>(handle).SetVisible(true);
-        if (!selection.SelectFoliage(&entity, 0u, 12u, false)) return Fail("Visible Foliage reselection failed.");
+        if (!selection.SelectFoliage(entity, 0u, 12u, false)) return Fail("Visible Foliage reselection failed.");
         world.remove<Engine::TerrainComponent>(handle);
         if (!selection.GetSelectedFoliage().empty())
             return Fail("Removing terrain must invalidate its Foliage selection.");
@@ -123,7 +123,7 @@ namespace
         localization.SetCurrentLanguage(ELocalizationLanguage::English);
 
         ScenePtr scene(Engine::Scene::Create());
-        auto& entity = Add(*scene, {}, L"첫 이름");
+        auto entity = Add(*scene, {}, L"첫 이름");
         const auto handle = entity.GetEntityHandle();
         auto& world = scene->GetRegistry();
 
@@ -159,30 +159,30 @@ namespace
     bool CheckMoves()
     {
         ScenePtr scene(Engine::Scene::Create());
-        auto& parent = Add(*scene, { 10.0f, 2.0f, 0.0f });
-        auto& other = Add(*scene, { -4.0f, 0.0f, 0.0f });
-        auto& child = Add(*scene, { 3.0f, 0.0f, 0.0f });
-        auto& grandchild = Add(*scene, { 5.0f, 0.0f, 0.0f });
+        auto parent = Add(*scene, { 10.0f, 2.0f, 0.0f });
+        auto other = Add(*scene, { -4.0f, 0.0f, 0.0f });
+        auto child = Add(*scene, { 3.0f, 0.0f, 0.0f });
+        auto grandchild = Add(*scene, { 5.0f, 0.0f, 0.0f });
         auto& world = scene->GetRegistry();
         const auto p = parent.GetEntityHandle(), c = child.GetEntityHandle(), g = grandchild.GetEntityHandle();
-        if (scene->ReparentEntity(grandchild, &child) != Result::Success) return Fail("Initial parenting failed.");
+        if (scene->ReparentEntity(grandchild, child) != Result::Success) return Fail("Initial parenting failed.");
         Engine::TransformSystem::UpdateHierarchy(world);
         const auto original = world.get<Engine::WorldTransformComponent>(c).worldMatrix;
         const auto descendant = world.get<Engine::WorldTransformComponent>(g).worldMatrix;
-        if (scene->ReparentEntity(child, &parent) != Result::Success ||
+        if (scene->ReparentEntity(child, parent) != Result::Success ||
             world.get<Engine::HierarchyComponent>(c).parent != p ||
             world.get<Engine::HierarchyComponent>(p).children != std::vector{ c } ||
             !Near(original, world.get<Engine::WorldTransformComponent>(c).worldMatrix) ||
             !Near(descendant, world.get<Engine::WorldTransformComponent>(g).worldMatrix))
             return Fail("Parenting changed world pose or lost reciprocal links.");
-        if (scene->ReparentEntity(parent, &grandchild) != Result::Cycle ||
-            scene->ReparentEntity(child, &child) != Result::Cycle ||
+        if (scene->ReparentEntity(parent, grandchild) != Result::Cycle ||
+            scene->ReparentEntity(child, child) != Result::Cycle ||
             world.get<Engine::HierarchyComponent>(p).parent != entt::null)
             return Fail("A self or descendant cycle was accepted.");
-        if (scene->ReparentEntity(child, &parent) != Result::Unchanged ||
+        if (scene->ReparentEntity(child, parent) != Result::Unchanged ||
             world.get<Engine::HierarchyComponent>(p).children.size() != 1)
             return Fail("Repeated parenting duplicated a child.");
-        if (scene->ReparentEntity(child, &other) != Result::Success ||
+        if (scene->ReparentEntity(child, other) != Result::Success ||
             !world.get<Engine::HierarchyComponent>(p).children.empty() ||
             !Near(original, world.get<Engine::WorldTransformComponent>(c).worldMatrix))
             return Fail("Moving between parents failed.");
@@ -193,43 +193,43 @@ namespace
         ScenePtr restored(loaded);
         const auto childId = world.get<Engine::IDComponent>(c).id;
         const auto parentId = world.get<Engine::IDComponent>(other.GetEntityHandle()).id;
-        const auto restoredChild = restored->FindEntityById(childId)->GetEntityHandle();
+        const auto restoredChild = restored->FindEntityById(childId).GetEntityHandle();
         if (restored->GetRegistry().get<Engine::HierarchyComponent>(restoredChild).parent !=
-            restored->FindEntityById(parentId)->GetEntityHandle()) return Fail("Restored parent differs.");
+            restored->FindEntityById(parentId).GetEntityHandle()) return Fail("Restored parent differs.");
         if (scene->ReparentEntity(child) != Result::Success ||
             world.get<Engine::HierarchyComponent>(c).parent != entt::null ||
             !Near(original, world.get<Engine::WorldTransformComponent>(c).worldMatrix))
             return Fail("Moving to root changed the world pose.");
         ScenePtr second(Engine::Scene::Create());
-        auto& foreign = Add(*second);
-        if (scene->ReparentEntity(child, &foreign) != Result::InvalidEntity)
+        auto foreign = Add(*second);
+        if (scene->ReparentEntity(child, foreign) != Result::InvalidEntity)
             return Fail("Cross-scene parenting accepted an aliased handle.");
         world.get<Engine::TransformComponent>(p).scale = glm::vec3(0.0f);
         const auto local = world.get<Engine::TransformComponent>(c).GetLocalMatrix();
-        if (scene->ReparentEntity(child, &parent) != Result::InvalidTransform ||
+        if (scene->ReparentEntity(child, parent) != Result::InvalidTransform ||
             !Near(local, world.get<Engine::TransformComponent>(c).GetLocalMatrix()) ||
             world.get<Engine::HierarchyComponent>(c).parent != entt::null)
             return Fail("A singular parent changed the original.");
         world.get<Engine::TransformComponent>(p).scale = { 2.0f, 1.0f, 1.0f };
         if (!world.get<Engine::TransformComponent>(c).SetEulerRotation({ 0.0f, 0.0f, 45.0f })) return false;
-        if (scene->ReparentEntity(child, &parent) != Result::InvalidTransform)
+        if (scene->ReparentEntity(child, parent) != Result::InvalidTransform)
             return Fail("An unrepresentable shear was silently approximated.");
         world.get<Engine::TransformComponent>(p).scale = { -2.0f, 2.0f, 2.0f };
-        if (scene->ReparentEntity(child, &parent) != Result::Success)
+        if (scene->ReparentEntity(child, parent) != Result::Success)
             return Fail("A representable mirrored parent was rejected.");
         return true;
     }
     bool CheckGroupMoves()
     {
         ScenePtr scene(Engine::Scene::Create());
-        auto& oldParent = Add(*scene, { 2.0f, 3.0f, 0.0f });
-        auto& target = Add(*scene, { -4.0f, 8.0f, 0.0f });
-        auto& first = Add(*scene, { 5.0f, 1.0f, 0.0f });
-        auto& second = Add(*scene, { -2.0f, 1.0f, 0.0f });
-        auto& nested = Add(*scene, { 3.0f, -2.0f, 0.0f });
-        auto& invalid = Add(*scene);
-        if (scene->ReparentEntity(first, &oldParent) != Result::Success ||
-            scene->ReparentEntity(nested, &first) != Result::Success)
+        auto oldParent = Add(*scene, { 2.0f, 3.0f, 0.0f });
+        auto target = Add(*scene, { -4.0f, 8.0f, 0.0f });
+        auto first = Add(*scene, { 5.0f, 1.0f, 0.0f });
+        auto second = Add(*scene, { -2.0f, 1.0f, 0.0f });
+        auto nested = Add(*scene, { 3.0f, -2.0f, 0.0f });
+        auto invalid = Add(*scene);
+        if (scene->ReparentEntity(first, oldParent) != Result::Success ||
+            scene->ReparentEntity(nested, first) != Result::Success)
             return Fail("Could not prepare the grouped hierarchy.");
 
         auto& world = scene->GetRegistry();
@@ -241,15 +241,15 @@ namespace
         const auto parentOf = [&](entt::entity entity) { return world.get<Engine::HierarchyComponent>(entity).parent; };
         const auto childrenOf = [&](entt::entity entity) -> const auto& { return world.get<Engine::HierarchyComponent>(entity).children; };
         world.remove<Engine::WorldTransformComponent>(invalid.GetEntityHandle());
-        Engine::Entity* invalidGroup[] = { &first, &invalid };
-        Engine::Entity* group[] = { &first, &nested, &second, &first };
-        if (scene->ReparentEntities(invalidGroup, &target) != Result::InvalidTransform ||
-            scene->ReparentEntities(group, &nested) != Result::Cycle ||
+        Engine::Entity invalidGroup[] = { first, invalid };
+        Engine::Entity group[] = { first, nested, second, first };
+        if (scene->ReparentEntities(invalidGroup, target) != Result::InvalidTransform ||
+            scene->ReparentEntities(group, nested) != Result::Cycle ||
             parentOf(a) != p || !childrenOf(t).empty() || childrenOf(p) != std::vector{ a } ||
             !Near(firstWorld, world.get<Engine::WorldTransformComponent>(a).worldMatrix))
             return Fail("A rejected group partially changed the original hierarchy.");
 
-        if (scene->ReparentEntities(group, &target) != Result::Success ||
+        if (scene->ReparentEntities(group, target) != Result::Success ||
             parentOf(a) != t || parentOf(b) != t || parentOf(c) != a ||
             !childrenOf(p).empty() || childrenOf(t) != std::vector{ a, b } ||
             !Near(firstWorld, world.get<Engine::WorldTransformComponent>(a).worldMatrix) ||
@@ -257,7 +257,7 @@ namespace
             !Near(nestedWorld, world.get<Engine::WorldTransformComponent>(c).worldMatrix))
             return Fail("Group reparenting changed world poses or flattened selected descendants.");
 
-        if (scene->ReparentEntities(group, &target) != Result::Unchanged ||
+        if (scene->ReparentEntities(group, target) != Result::Unchanged ||
             scene->ReparentEntities(group) != Result::Success ||
             parentOf(a) != entt::null || parentOf(b) != entt::null || parentOf(c) != a ||
             !childrenOf(t).empty())
@@ -268,8 +268,8 @@ namespace
     bool CheckInvalidAndDepth()
     {
         ScenePtr scene(Engine::Scene::Create());
-        auto& first = Add(*scene);
-        auto& second = Add(*scene);
+        auto first = Add(*scene);
+        auto second = Add(*scene);
         auto& world = scene->GetRegistry();
         auto& relation = world.get<Engine::HierarchyComponent>(first.GetEntityHandle());
         relation.parent = second.GetEntityHandle();
@@ -291,14 +291,14 @@ namespace
         relation.children.clear();
         secondRelation.parent = entt::null;
         secondRelation.children.clear();
-        auto* parent = &first;
+        auto parent = first;
         for (int i = 1; i < 256; ++i)
         {
-            auto& child = Add(*scene);
-            world.get<Engine::HierarchyComponent>(child.GetEntityHandle()).parent = parent->GetEntityHandle();
-            world.get<Engine::HierarchyComponent>(parent->GetEntityHandle()).children.push_back(
+            auto child = Add(*scene);
+            world.get<Engine::HierarchyComponent>(child.GetEntityHandle()).parent = parent.GetEntityHandle();
+            world.get<Engine::HierarchyComponent>(parent.GetEntityHandle()).children.push_back(
                 child.GetEntityHandle());
-            parent = &child;
+            parent = child;
         }
         if (scene->ReparentEntity(second, parent) != Result::DepthLimit)
             return Fail("A move deeper than the scene archive limit was accepted.");
@@ -308,17 +308,17 @@ namespace
     {
         using OrderResult = Engine::SiblingReorderResult;
         ScenePtr scene(Engine::Scene::Create());
-        auto& parent = Add(*scene);
-        auto& first = Add(*scene, { 2.0f, 3.0f, 4.0f });
-        auto& middle = Add(*scene);
-        auto& last = Add(*scene);
-        auto& descendant = Add(*scene);
+        auto parent = Add(*scene);
+        auto first = Add(*scene, { 2.0f, 3.0f, 4.0f });
+        auto middle = Add(*scene);
+        auto last = Add(*scene);
+        auto descendant = Add(*scene);
         const auto p = parent.GetEntityHandle(), a = first.GetEntityHandle(), b = middle.GetEntityHandle();
         const auto c = last.GetEntityHandle(), d = descendant.GetEntityHandle();
-        if (scene->ReparentEntity(first, &parent) != Result::Success ||
-            scene->ReparentEntity(middle, &parent) != Result::Success ||
-            scene->ReparentEntity(last, &parent) != Result::Success ||
-            scene->ReparentEntity(descendant, &first) != Result::Success)
+        if (scene->ReparentEntity(first, parent) != Result::Success ||
+            scene->ReparentEntity(middle, parent) != Result::Success ||
+            scene->ReparentEntity(last, parent) != Result::Success ||
+            scene->ReparentEntity(descendant, first) != Result::Success)
             return Fail("Could not prepare the sibling hierarchy.");
 
         auto& world = scene->GetRegistry();
@@ -358,8 +358,8 @@ namespace
         int width, height;
         io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
         ScenePtr scene(Engine::Scene::Create());
-        auto& first = Add(*scene);
-        auto& second = Add(*scene);
+        auto first = Add(*scene);
+        auto second = Add(*scene);
         const auto a = first.GetEntityHandle(), b = second.GetEntityHandle();
         Editor::EntityHierarchyView view;
         float rowHeight = 0.0f, textHeight = 0.0f, renderedHeight = 0.0f, frameHeight = 0.0f;
@@ -391,7 +391,7 @@ namespace
         io.AddMouseButtonEvent(0, false);
         const auto dropped = frame(*scene);
         if (!dropped.Move || dropped.Move->Children != std::vector{ a } || dropped.Move->Anchor != a || dropped.Move->Target != b ||
-            scene->ReparentEntity(first, &second) != Result::Success)
+            scene->ReparentEntity(first, second) != Result::Success)
             return Fail("Native ImGui entity drag/drop did not produce the correct move.");
         frame(*scene, a);
         const float expanded = renderedHeight;
@@ -487,13 +487,13 @@ namespace
             return Fail("A group with a stale member was accepted.");
 
         ScenePtr siblings(Engine::Scene::Create());
-        auto& parent = Add(*siblings);
-        auto& firstChild = Add(*siblings);
-        auto& secondChild = Add(*siblings);
-        auto& target = Add(*siblings);
-        if (siblings->ReparentEntity(firstChild, &parent) != Result::Success ||
-            siblings->ReparentEntity(secondChild, &parent) != Result::Success ||
-            siblings->ReparentEntity(target, &parent) != Result::Success)
+        auto parent = Add(*siblings);
+        auto firstChild = Add(*siblings);
+        auto secondChild = Add(*siblings);
+        auto target = Add(*siblings);
+        if (siblings->ReparentEntity(firstChild, parent) != Result::Success ||
+            siblings->ReparentEntity(secondChild, parent) != Result::Success ||
+            siblings->ReparentEntity(target, parent) != Result::Success)
             return Fail("Could not prepare the sibling drag rows.");
         const auto firstHandle = firstChild.GetEntityHandle();
         const auto targetHandle = target.GetEntityHandle();
@@ -528,9 +528,9 @@ namespace
     bool CheckTree()
     {
         ScenePtr scene(Engine::Scene::Create());
-        auto& parent = Add(*scene);
-        auto& first = Add(*scene);
-        auto& second = Add(*scene);
+        auto parent = Add(*scene);
+        auto first = Add(*scene);
+        auto second = Add(*scene);
         auto& world = scene->GetRegistry();
         const auto p = parent.GetEntityHandle(), a = first.GetEntityHandle(), b = second.GetEntityHandle();
 

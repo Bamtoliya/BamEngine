@@ -151,9 +151,9 @@ void SpriteAnimationSystem::OnUpdate(entt::registry& registry, const vector<Scen
 
 		for (auto destroyEnt : toDestroy)
 		{
-			if (auto* entObj = scene->FindEntity(destroyEnt))
+			if (const Entity entObj = scene->FindEntity(destroyEnt))
 			{
-				(void)scene->DestroyEntity(*entObj);
+				(void)scene->DestroyEntity(entObj);
 			}
 		}
 	}

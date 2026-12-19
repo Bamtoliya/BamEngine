@@ -193,8 +193,8 @@ namespace
                 else
                 {
                     const auto value = values.entities.find(field.name);
-                    const auto* target = value == values.entities.end() ? nullptr : GetScene()->FindEntityById(value->second);
-                    if (target) lua_pushinteger(state, static_cast<lua_Integer>(entt::to_integral(target->GetEntityHandle())));
+                    const Entity target = value == values.entities.end() ? Entity::Null() : GetScene()->FindEntityById(value->second);
+                    if (target) lua_pushinteger(state, static_cast<lua_Integer>(entt::to_integral(target.GetEntityHandle())));
                     else lua_pushnil(state);
                 }
                 lua_setfield(state, -2, field.name.c_str());

@@ -3,55 +3,91 @@
 #include "Engine_API.h"
 #include "Macro.h"
 #include <entt/entity/entity.hpp>
-#include <memory>
+#include <cstdint>
+#include <functional>
+#include <type_traits>
 
 BEGIN(Engine)
 
 class Scene;
 
+struct SceneHandle
+{
+	std::uint32_t index = 0;
+	std::uint32_t generation = 0;
+
+	constexpr bool IsNull() const noexcept { return index == 0 || generation == 0; }
+	constexpr bool operator==(const SceneHandle&) const noexcept = default;
+};
+
+namespace SceneHandleRegistry
+{
+	ENGINE_API SceneHandle RegisterScene(Scene* scene) noexcept;
+	ENGINE_API void UnregisterScene(SceneHandle handle) noexcept;
+	ENGINE_API Scene* ResolveScene(SceneHandle handle) noexcept;
+}
+
 class ENGINE_API Entity
 {
-protected:
-	Entity() {}
-	Entity(entt::entity handle) : m_EntityHandle(handle) {}
-	Entity(entt::entity handle, Scene* scene) : m_EntityHandle(handle), m_Scene(scene) {}
 public:
-	using WeakRef = std::weak_ptr<Entity*>;
+	constexpr Entity() noexcept = default;
+	constexpr Entity(entt::entity handle, SceneHandle sceneHandle) noexcept
+		: m_EntityHandle(handle), m_SceneHandle(sceneHandle) {}
+	Entity(entt::entity handle, Scene* scene) noexcept;
 
-	Entity(const Entity&) = delete;
-	Entity& operator=(const Entity&) = delete;
+	constexpr Entity(const Entity&) noexcept = default;
+	constexpr Entity& operator=(const Entity&) noexcept = default;
+	constexpr Entity(Entity&&) noexcept = default;
+	constexpr Entity& operator=(Entity&&) noexcept = default;
+	~Entity() = default;
 
-	virtual ~Entity()
-	{
-		if (m_Observer) *m_Observer = nullptr;
-	}
+	[[nodiscard]] static constexpr Entity Null() noexcept { return Entity{}; }
 
-	WeakRef GetWeakRef()
-	{
-		if (!m_Observer) m_Observer = std::make_shared<Entity*>(this);
-		return m_Observer;
-	}
+	[[nodiscard]] bool IsValid() const noexcept;
+	[[nodiscard]] explicit operator bool() const noexcept { return IsValid(); }
+	[[nodiscard]] constexpr bool IsNull() const noexcept { return m_EntityHandle == entt::null || m_SceneHandle.IsNull(); }
 
-	static Entity* Resolve(const WeakRef& ref)
-	{
-		const auto observer = ref.lock();
-		return observer ? *observer : nullptr;
-	}
+	[[nodiscard]] constexpr entt::entity GetEntityHandle() const noexcept { return m_EntityHandle; }
+	[[nodiscard]] constexpr SceneHandle GetSceneHandle() const noexcept { return m_SceneHandle; }
+	[[nodiscard]] Scene* GetScene() const noexcept;
 
-	static Entity* Create(entt::entity handle, Scene* scene) { return new Entity(handle, scene); }
+	constexpr bool operator==(const Entity& other) const noexcept = default;
 
 	// Include Scene.h for these templates. Add requires an absent component, Get an existing one.
 	template<typename T, typename... Args>
-	T& AddComponent(Args&&... args);
+	T& AddComponent(Args&&... args) const;
 	template<typename T>
-	T& GetComponent();
+	T& GetComponent() const;
+	template<typename T>
+	T* TryGetComponent() const;
+	template<typename T>
+	bool HasComponent() const;
+	template<typename T>
+	void RemoveComponent() const;
 
-	entt::entity GetEntityHandle() const { return m_EntityHandle; }
-	Scene* GetScene() const { return m_Scene; }
 private:
 	entt::entity m_EntityHandle = entt::null;
-	Scene* m_Scene = nullptr;
-	std::shared_ptr<Entity*> m_Observer;
+	SceneHandle m_SceneHandle{};
 };
 
+using EntityHandle = Entity;
+
+static_assert(sizeof(EntityHandle) <= 16, "EntityHandle must be <= 16 bytes.");
+static_assert(std::is_trivially_copyable_v<EntityHandle>, "EntityHandle must be trivially copyable.");
+
 END
+
+namespace std
+{
+	template<>
+	struct hash<Engine::Entity>
+	{
+		size_t operator()(const Engine::Entity& entity) const noexcept
+		{
+			const uint64_t a = static_cast<uint64_t>(entt::to_integral(entity.GetEntityHandle()));
+			const auto scene = entity.GetSceneHandle();
+			const uint64_t b = (static_cast<uint64_t>(scene.index) << 32) | static_cast<uint64_t>(scene.generation);
+			return hash<uint64_t>{}(a ^ (b + 0x9e3779b97f4a7c15ULL + (a << 6) + (a >> 2)));
+		}
+	};
+}

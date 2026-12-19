@@ -331,7 +331,7 @@ namespace Editor
 		m_MaterialBallMesh = GetOrLoadMaterialBallPreviewMesh();
 
 		// 3. 프리뷰 대상 메쉬 엔티티 생성 (컴포넌트만 부착하면 위젯이 자동 렌더링)
-		auto& entity = m_Widget.CreateEntity(L"MaterialPreviewMesh");
+		const auto entity = m_Widget.CreateEntity(L"MaterialPreviewMesh");
 		m_MeshEntity = entity.GetEntityHandle();
 
 		auto& meshComp = m_Widget.GetRegistry().emplace<Engine::StaticMeshRendererComponent>(m_MeshEntity);
@@ -341,7 +341,7 @@ namespace Editor
 		// 3-1. 바닥 패널 엔티티 생성 (그림자·지면 맥락 확인용)
 		if (m_PlaneMesh.IsValid())
 		{
-			auto& floorEntity = m_Widget.CreateEntity(L"MaterialPreviewFloor");
+			const auto floorEntity = m_Widget.CreateEntity(L"MaterialPreviewFloor");
 			const auto floorHandle = floorEntity.GetEntityHandle();
 			if (auto* floorTransform = m_Widget.GetRegistry().try_get<Engine::TransformComponent>(floorHandle))
 			{

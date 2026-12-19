@@ -47,13 +47,13 @@ void EditorEditContext::OnBeforeReplay()
 	if (!m_SelectionManager)
 		return;
 
-	for (auto* entity : m_SelectionManager->GetSelectedEntities())
+	for (const auto entity : m_SelectionManager->GetSelectedEntities())
 	{
-		if (!entity || !entity->GetScene())
+		auto* scene = entity.GetScene();
+		if (!entity || !scene)
 			continue;
 
-		auto* scene = entity->GetScene();
-		const auto* id = scene->GetRegistry().try_get<Engine::IDComponent>(entity->GetEntityHandle());
+		const auto* id = scene->GetRegistry().try_get<Engine::IDComponent>(entity.GetEntityHandle());
 
 		if (id)
 			m_ReplaySelection.emplace_back(scene, id->id);
@@ -72,7 +72,7 @@ void EditorEditContext::OnAfterReplay()
 
 	for (const auto& [scene, id] : m_ReplaySelection)
 	{
-		if (auto* entity = scene->FindEntityById(id))
+		if (const auto entity = scene->FindEntityById(id))
 			m_SelectionManager->AddToEntitySelection(entity);
 	}
 

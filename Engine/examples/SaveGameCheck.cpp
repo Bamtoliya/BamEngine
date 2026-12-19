@@ -375,7 +375,7 @@ namespace
             return false;
         }
 
-        Entity& player = scene->CreateEntity();
+        Entity player = scene->CreateEntity();
         const auto playerHandle = player.GetEntityHandle();
 
         auto& tf = scene->AddComponent<TransformComponent>(player);

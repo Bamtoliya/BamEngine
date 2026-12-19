@@ -377,7 +377,7 @@ namespace bamtool
             return true;
         }
 
-        Engine::Entity* ResolveTargetEntity(Engine::Scene& scene, const JsonObject& opObj,
+        Engine::Entity ResolveTargetEntity(Engine::Scene& scene, const JsonObject& opObj,
             std::string_view idKey, std::string_view refKey,
             const std::unordered_map<std::string, std::uint64_t>& refMap,
             bool allowZero, std::uint64_t& outId, std::string& outCode, std::string& outMessage)
@@ -391,7 +391,7 @@ namespace bamtool
                 {
                     outCode = "UNKNOWN_ENTITY_REF";
                     outMessage = "Referenced entity ref '" + *refName + "' was not created by an earlier op.";
-                    return nullptr;
+                    return Engine::Entity::Null();
                 }
                 outId = iter->second;
             }
@@ -401,29 +401,29 @@ namespace bamtool
             }
             else if (allowZero)
             {
-                return nullptr;
+                return Engine::Entity::Null();
             }
             else
             {
                 outCode = "MISSING_FIELD";
                 outMessage = "Operation requires '" + std::string(idKey) + "' or '" + std::string(refKey) + "'.";
-                return nullptr;
+                return Engine::Entity::Null();
             }
 
             if (outId == 0)
             {
-                if (allowZero) return nullptr;
+                if (allowZero) return Engine::Entity::Null();
                 outCode = "INVALID_ENTITY";
                 outMessage = "Entity ID must be non-zero.";
-                return nullptr;
+                return Engine::Entity::Null();
             }
 
-            Engine::Entity* entity = scene.FindEntityById(outId);
-            if (entity == nullptr)
+            const Engine::Entity entity = scene.FindEntityById(outId);
+            if (!entity)
             {
                 outCode = "ENTITY_NOT_FOUND";
                 outMessage = "Entity with persistent ID " + std::to_string(outId) + " was not found.";
-                return nullptr;
+                return Engine::Entity::Null();
             }
 
             return entity;
@@ -743,7 +743,7 @@ namespace bamtool
 
             if (*opName == "create_entity")
             {
-                Engine::Entity* parent = nullptr;
+                Engine::Entity parent = Engine::Entity::Null();
                 std::uint64_t parentId = 0;
                 std::string errCode, errMsg;
                 if (FindField(opObj, "parentId") != nullptr || FindField(opObj, "parentRef") != nullptr)
@@ -752,7 +752,7 @@ namespace bamtool
                     if (!errCode.empty()) return emitFailure(std::move(errCode), std::move(errMsg), 2, i);
                 }
 
-                Engine::Entity& created = scene.CreateEntity();
+                const Engine::Entity created = scene.CreateEntity();
                 const entt::entity handle = created.GetEntityHandle();
                 const std::uint64_t newId = world.get<Engine::IDComponent>(handle).id;
 
@@ -761,9 +761,9 @@ namespace bamtool
                     created.AddComponent<Engine::NameComponent>(Engine::Unicode::Utf8ToWide(*name));
                 }
 
-                if (parent != nullptr)
+                if (parent)
                 {
-                    const entt::entity parentHandle = parent->GetEntityHandle();
+                    const entt::entity parentHandle = parent.GetEntityHandle();
                     const bool parentIsUI = world.any_of<Engine::RectTransformComponent>(parentHandle);
                     if (parentIsUI)
                     {
@@ -796,10 +796,10 @@ namespace bamtool
             {
                 std::uint64_t targetId = 0;
                 std::string errCode, errMsg;
-                Engine::Entity* target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false, targetId, errCode, errMsg);
+                const Engine::Entity target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false, targetId, errCode, errMsg);
                 if (!target) return emitFailure(std::move(errCode), std::move(errMsg), 2, i);
 
-                if (!scene.DestroyEntity(*target))
+                if (!scene.DestroyEntity(target))
                 {
                     return emitFailure("DELETE_ENTITY_FAILED", "Could not destroy entity " + std::to_string(targetId) + ".", 2, i);
                 }
@@ -808,14 +808,14 @@ namespace bamtool
             {
                 std::uint64_t targetId = 0;
                 std::string errCode, errMsg;
-                Engine::Entity* target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false, targetId, errCode, errMsg);
+                const Engine::Entity target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false, targetId, errCode, errMsg);
                 if (!target) return emitFailure(std::move(errCode), std::move(errMsg), 2, i);
 
                 std::uint64_t newParentId = 0;
-                Engine::Entity* newParent = ResolveTargetEntity(scene, opObj, "newParentId", "newParentRef", refMap, true, newParentId, errCode, errMsg);
+                const Engine::Entity newParent = ResolveTargetEntity(scene, opObj, "newParentId", "newParentRef", refMap, true, newParentId, errCode, errMsg);
                 if (!errCode.empty()) return emitFailure(std::move(errCode), std::move(errMsg), 2, i);
 
-                const auto reparent = scene.ReparentEntity(*target, newParent);
+                const auto reparent = scene.ReparentEntity(target, newParent);
                 if (reparent != Engine::EntityReparentResult::Success &&
                     reparent != Engine::EntityReparentResult::Unchanged)
                 {
@@ -827,7 +827,7 @@ namespace bamtool
             {
                 std::uint64_t targetId = 0;
                 std::string errCode, errMsg;
-                Engine::Entity* target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false, targetId, errCode, errMsg);
+                const Engine::Entity target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false, targetId, errCode, errMsg);
                 if (!target) return emitFailure(std::move(errCode), std::move(errMsg), 2, i);
 
                 const auto typeName = TryGetString(opObj, "type");
@@ -842,7 +842,7 @@ namespace bamtool
                     return emitFailure("UNKNOWN_COMPONENT", "Component type '" + *typeName + "' is not registered.", 2, i);
                 }
 
-                const entt::entity handle = target->GetEntityHandle();
+                const entt::entity handle = target.GetEntityHandle();
                 if (entry->Has != nullptr && entry->Has(world, handle))
                 {
                     return emitFailure("COMPONENT_ALREADY_EXISTS", "Entity already has component '" + *typeName + "'.", 2, i);
@@ -875,7 +875,7 @@ namespace bamtool
             {
                 std::uint64_t targetId = 0;
                 std::string errCode, errMsg;
-                Engine::Entity* target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false, targetId, errCode, errMsg);
+                const Engine::Entity target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false, targetId, errCode, errMsg);
                 if (!target) return emitFailure(std::move(errCode), std::move(errMsg), 2, i);
 
                 const auto typeName = TryGetString(opObj, "type");
@@ -890,7 +890,7 @@ namespace bamtool
                     return emitFailure("UNKNOWN_COMPONENT", "Component type '" + *typeName + "' is not registered.", 2, i);
                 }
 
-                const entt::entity handle = target->GetEntityHandle();
+                const entt::entity handle = target.GetEntityHandle();
                 if (entry->Has == nullptr || !entry->Has(world, handle))
                 {
                     return emitFailure("COMPONENT_NOT_FOUND", "Entity does not have component '" + *typeName + "'.", 2, i);
@@ -925,7 +925,7 @@ namespace bamtool
             {
                 std::uint64_t targetId = 0;
                 std::string errCode, errMsg;
-                Engine::Entity* target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false, targetId, errCode, errMsg);
+                const Engine::Entity target = ResolveTargetEntity(scene, opObj, "entityId", "entityRef", refMap, false, targetId, errCode, errMsg);
                 if (!target) return emitFailure(std::move(errCode), std::move(errMsg), 2, i);
 
                 const auto typeName = TryGetString(opObj, "type");
@@ -945,7 +945,7 @@ namespace bamtool
                     return emitFailure("UNKNOWN_COMPONENT", "Component type '" + *typeName + "' is not registered.", 2, i);
                 }
 
-                const entt::entity handle = target->GetEntityHandle();
+                const entt::entity handle = target.GetEntityHandle();
                 if (entry->Has == nullptr || !entry->Has(world, handle))
                 {
                     return emitFailure("COMPONENT_NOT_FOUND", "Entity does not have component '" + *typeName + "'.", 2, i);
@@ -965,7 +965,7 @@ namespace bamtool
                     return emitFailure("MISSING_FIELD", "instantiate_prefab requires string field 'uri'.", 2, i);
                 }
 
-                Engine::Entity* parent = nullptr;
+                Engine::Entity parent = Engine::Entity::Null();
                 std::uint64_t parentId = 0;
                 std::string errCode, errMsg;
                 if (FindField(opObj, "parentId") != nullptr || FindField(opObj, "parentRef") != nullptr)
@@ -975,15 +975,15 @@ namespace bamtool
                 }
 
                 archive::JsonArchive prefabReader;
-                Engine::Entity* instantiatedRoot = nullptr;
+                Engine::Entity instantiatedRoot = Engine::Entity::Null();
                 const std::wstring wideUri = Engine::Unicode::Utf8ToWide(*uri);
                 const auto result = Engine::PrefabFile::Instantiate(scene, prefabReader, wideUri, instantiatedRoot, parent);
-                if (result != Engine::EResult::Success || instantiatedRoot == nullptr)
+                if (result != Engine::EResult::Success || !instantiatedRoot)
                 {
                     return emitFailure("PREFAB_INSTANTIATE_FAILED", "Failed to instantiate prefab '" + *uri + "'.", 2, i);
                 }
 
-                const std::uint64_t rootId = world.get<Engine::IDComponent>(instantiatedRoot->GetEntityHandle()).id;
+                const std::uint64_t rootId = world.get<Engine::IDComponent>(instantiatedRoot.GetEntityHandle()).id;
                 if (const auto ref = TryGetString(opObj, "ref"); ref && !ref->empty())
                 {
                     refMap[*ref] = rootId;

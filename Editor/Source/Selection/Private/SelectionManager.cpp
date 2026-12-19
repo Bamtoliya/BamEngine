@@ -9,14 +9,15 @@
 
 namespace
 {
-	const TerrainComponent* GetValidFoliageOwner(Entity* entity, bool updateHierarchy = true)
+	const TerrainComponent* GetValidFoliageOwner(Entity entity, bool updateHierarchy = true)
 	{
-		if (!entity || !entity->GetScene() || !entity->GetScene()->IsActive()) return nullptr;
-		auto& scene = *entity->GetScene();
+		if (!entity) return nullptr;
+		Scene* scenePtr = entity.GetScene();
+		if (!scenePtr || !scenePtr->IsActive()) return nullptr;
+		auto& scene = *scenePtr;
 		auto& world = scene.GetRegistry();
-		const auto handle = entity->GetEntityHandle();
-		if (!world.valid(handle) || scene.FindEntity(handle) != entity ||
-			!IsComponentEnabled<TerrainComponent>(world, handle)) return nullptr;
+		const auto handle = entity.GetEntityHandle();
+		if (!scene.IsValidEntity(entity) || !IsComponentEnabled<TerrainComponent>(world, handle)) return nullptr;
 		const auto* terrain = world.try_get<TerrainComponent>(handle);
 		if (!terrain || terrain->IsFoliageDirty ||
 			terrain->FoliageConfigHash != TerrainUtility::ComputeFoliageConfigHash(*terrain)) return nullptr;
@@ -51,63 +52,62 @@ void SelectionManager::Free()
 #pragma endregion
 
 #pragma region Entity Selection
-vector<Entity*> SelectionManager::GetSelectedEntities()
+vector<Entity> SelectionManager::GetSelectedEntities()
 {
-	vector<Entity*> selected;
+	vector<Entity> selected;
 	selected.reserve(m_SelectedEntities.size());
 
-	for (const auto& ref : m_SelectedEntities)
-		if (auto* entity = Entity::Resolve(ref)) selected.push_back(entity);
+	for (const Entity entity : m_SelectedEntities)
+		if (entity.IsValid()) selected.push_back(entity);
 
 	return selected;
 }
 
-Entity* SelectionManager::GetPrimarySelectedEntity()
+Entity SelectionManager::GetPrimarySelectedEntity()
 {
 	for (auto it = m_SelectedEntities.rbegin(); it != m_SelectedEntities.rend(); ++it)
-		if (auto* entity = Entity::Resolve(*it)) return entity;
+		if (it->IsValid()) return *it;
 
-	return nullptr;
+	return Entity::Null();
 }
 
-void SelectionManager::ToggleSelection(Entity* entity)
+void SelectionManager::ToggleSelection(Entity entity)
 {
 	if (m_LockPrimarySeletion || !entity) return;
 
-	std::erase_if(m_SelectedEntities, [](const auto& ref) { return !Entity::Resolve(ref); });
-	const auto it = std::find_if(m_SelectedEntities.begin(), m_SelectedEntities.end(),
-		[entity](const auto& ref) { return Entity::Resolve(ref) == entity; });
+	std::erase_if(m_SelectedEntities, [](Entity ref) { return !ref.IsValid(); });
+	const auto it = std::find(m_SelectedEntities.begin(), m_SelectedEntities.end(), entity);
 
 	if (it != m_SelectedEntities.end())
 		m_SelectedEntities.erase(it);
 	else
-		m_SelectedEntities.push_back(entity->GetWeakRef());
+		m_SelectedEntities.push_back(entity);
 }
 
-void SelectionManager::SetSelectedEntity(Entity* entity)
+void SelectionManager::SetSelectedEntity(Entity entity)
 {
 	if (m_LockPrimarySeletion) return;
 
 	ClearSelection();
 	if (entity)
-		m_SelectedEntities.push_back(entity->GetWeakRef());
+		m_SelectedEntities.push_back(entity);
 }
 
-bool SelectionManager::IsEntitySelected(Entity* entity) const
+bool SelectionManager::IsEntitySelected(Entity entity) const
 {
 	if (!entity) return false;
 
 	return std::any_of(m_SelectedEntities.begin(), m_SelectedEntities.end(),
-		[entity](const auto& ref) { return Entity::Resolve(ref) == entity; });
+		[entity](Entity ref) { return ref == entity && ref.IsValid(); });
 }
 
-void SelectionManager::AddToSelection(Entity* entity)
+void SelectionManager::AddToSelection(Entity entity)
 {
 	if (!entity) return;
 
-	std::erase_if(m_SelectedEntities, [](const auto& ref) { return !Entity::Resolve(ref); });
+	std::erase_if(m_SelectedEntities, [](Entity ref) { return !ref.IsValid(); });
 	if (!IsEntitySelected(entity))
-		m_SelectedEntities.push_back(entity->GetWeakRef());
+		m_SelectedEntities.push_back(entity);
 }
 
 void SelectionManager::ClearSelection(bool force)
@@ -117,34 +117,34 @@ void SelectionManager::ClearSelection(bool force)
 	m_SelectedFoliage.clear();
 }
 
-bool SelectionManager::SelectFoliage(Entity* terrain, uint32 index, uint64 generation, bool additive)
+bool SelectionManager::SelectFoliage(Entity terrain, uint32 index, uint64 generation, bool additive)
 {
 	if (m_LockPrimarySeletion || !IsValidFoliageIndex(GetValidFoliageOwner(terrain), index, generation))
 		return false;
 	if (!additive) ClearSelection();
 	GetSelectedFoliage();
 	const auto found = std::find_if(m_SelectedFoliage.begin(), m_SelectedFoliage.end(),
-		[&](const FoliageRef& ref)
+		[&](const FoliageSelection& ref)
 		{
-			return Entity::Resolve(ref.terrain) == terrain && ref.index == index && ref.generation == generation;
+			return ref.terrain == terrain && ref.index == index && ref.generation == generation;
 		});
 	if (found == m_SelectedFoliage.end())
-		m_SelectedFoliage.push_back({ terrain->GetWeakRef(), index, generation });
+		m_SelectedFoliage.push_back({ terrain, index, generation });
 	return true;
 }
 
 vector<FoliageSelection> SelectionManager::GetSelectedFoliage()
 {
 	vector<FoliageSelection> selected;
-	std::unordered_map<Entity*, const TerrainComponent*> owners;
+	std::unordered_map<Entity, const TerrainComponent*> owners;
 	std::unordered_set<Scene*> updatedScenes;
 	for (auto it = m_SelectedFoliage.begin(); it != m_SelectedFoliage.end();)
 	{
-		Entity* entity = Entity::Resolve(it->terrain);
+		const Entity entity = it->terrain;
 		auto [owner, inserted] = owners.try_emplace(entity, nullptr);
 		if (inserted)
 		{
-			Scene* scene = entity ? entity->GetScene() : nullptr;
+			Scene* scene = entity.IsValid() ? entity.GetScene() : nullptr;
 			if (scene && scene->IsActive() && updatedScenes.insert(scene).second) scene->UpdateHierarchyFlags();
 			owner->second = GetValidFoliageOwner(entity, false);
 		}

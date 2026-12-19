@@ -66,9 +66,9 @@ namespace
 		{
 			// The existing sample can be opened without adding a component to its local scene file.
 			if (scene.GetName() != L"BaselineVerification") return {};
-			const auto* player = scene.FindEntityById(5);
+			const Engine::Entity player = scene.FindEntityById(5);
 			if (!player) return {};
-			binding.player = player->GetEntityHandle();
+			binding.player = player.GetEntityHandle();
 			binding.settings.TargetEntity.PersistentId = 56;
 			binding.timeline = Engine::TryGetEnabledComponent<Engine::ActionTimelineComponent>(world, binding.player);
 			if (!binding.timeline || binding.timeline->timelinePath !=
@@ -109,9 +109,9 @@ namespace
 		}
 	}
 
-	Engine::Entity& CreateHUDImage(Engine::Entity& canvas, entt::entity& id)
+	Engine::Entity CreateHUDImage(Engine::Entity canvas, entt::entity& id)
 	{
-		auto& image = canvas.GetScene()->CreateEntity();
+		const Engine::Entity image = canvas.GetScene()->CreateEntity();
 		id = image.GetEntityHandle();
 		image.AddComponent<Engine::FlagComponent>();
 		image.AddComponent<Engine::HierarchyComponent>().parent = canvas.GetEntityHandle();
@@ -128,7 +128,7 @@ namespace
 		state.player = binding.player;
 		state.requiredHits = binding.settings.RequiredHits;
 		state.usesGraphAttack = binding.settings.UseGraphAttackInput;
-		auto& canvas = scene.CreateEntity();
+		const Engine::Entity canvas = scene.CreateEntity();
 		state.canvas = canvas.GetEntityHandle();
 		canvas.AddComponent<Engine::FlagComponent>();
 		canvas.AddComponent<Engine::CanvasComponent>();
@@ -138,13 +138,13 @@ namespace
 		const Engine::f32 center = static_cast<Engine::f32>(state.requiredHits - 1) * 0.5f;
 		for (Engine::int32 index = 0; index < state.requiredHits; ++index)
 		{
-			auto& indicator = CreateHUDImage(canvas, state.indicators[index]);
+			const Engine::Entity indicator = CreateHUDImage(canvas, state.indicators[index]);
 			auto& rect = indicator.AddComponent<Engine::RectTransformComponent>();
 			rect.anchorMin = rect.anchorMax = glm::vec2(0.5f, 1.0f);
 			rect.anchoredPosition = glm::vec2((static_cast<Engine::f32>(index) - center) * stride, -52.0f);
 			rect.sizeDelta = glm::vec2(44.0f / 58.0f * stride, 16.0f);
 		}
-		auto& restart = CreateHUDImage(canvas, state.restartButton);
+		const Engine::Entity restart = CreateHUDImage(canvas, state.restartButton);
 		auto& restartRect = restart.AddComponent<Engine::RectTransformComponent>();
 		restartRect.anchorMin = restartRect.anchorMax = glm::vec2(0.5f, 1.0f);
 		restartRect.anchoredPosition = glm::vec2(center * stride + 22.0f / 58.0f * stride + 72.0f, -52.0f);
@@ -167,16 +167,16 @@ namespace
 		auto* timeline = world.try_get<Engine::ActionTimelineComponent>(state.player);
 		if (timeline && state.attackSerial == timeline->playSerial)
 			timeline->Stop();
-		if (auto* canvas = scene.FindEntity(state.canvas); canvas && !scene.DestroyEntity(*canvas))
+		if (const Engine::Entity canvas = scene.FindEntity(state.canvas); canvas && !scene.DestroyEntity(canvas))
 			BAM_LOG(Warn, "GameModule", "BaselineChallenge", "Could not remove the challenge HUD.");
 		world.ctx().erase<ChallengeState>();
 	}
 
 	bool IsTargetInRange(const Engine::Scene& scene, const ChallengeBinding& binding)
 	{
-		const auto* target = scene.FindEntityById(binding.settings.TargetEntity.PersistentId);
+		const Engine::Entity target = scene.FindEntityById(binding.settings.TargetEntity.PersistentId);
 		if (!target) return false;
-		const auto targetHandle = target->GetEntityHandle();
+		const auto targetHandle = target.GetEntityHandle();
 		const auto& world = scene.GetRegistry();
 		const auto* playerTransform = Engine::TryGetEnabledComponent<Engine::WorldTransformComponent>(world, binding.player);
 		const auto* targetTransform = Engine::TryGetEnabledComponent<Engine::WorldTransformComponent>(world, targetHandle);

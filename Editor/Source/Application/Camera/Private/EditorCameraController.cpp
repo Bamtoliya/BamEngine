@@ -33,7 +33,7 @@ bool EditorCameraController::Initialize(const std::wstring& name, const Engine::
     if (m_EditorScene == nullptr)
         return false;
 
-    Engine::Entity& entity = m_EditorScene->CreateEntity();
+    Engine::Entity entity = m_EditorScene->CreateEntity();
     m_CameraEntity = entity.GetEntityHandle();
 
     auto& nameComponent = m_EditorScene->AddComponent<Engine::NameComponent>(entity);
@@ -115,14 +115,14 @@ void EditorCameraController::SyncControlRotationFromTransform()
 
 // Editor/Source/Application/Camera/Private/EditorCameraController.cpp 203~243행 교체
 
-void EditorCameraController::FocusEntity(Engine::Entity* targetEntity)
+void EditorCameraController::FocusEntity(Engine::Entity targetEntity)
 {
-    if (targetEntity == nullptr) return;
-    Engine::Scene* scene = targetEntity->GetScene();
+    if (!targetEntity) return;
+    Engine::Scene* scene = targetEntity.GetScene();
     auto* transform = GetTransformComponent();
     if (scene == nullptr || transform == nullptr) return;
     auto& registry = scene->GetRegistry();
-    const entt::entity handle = targetEntity->GetEntityHandle();
+    const entt::entity handle = targetEntity.GetEntityHandle();
     if (!registry.valid(handle)) return;
     glm::mat4 targetWorld(1.0f);
     if (const auto* worldTransform = registry.try_get<Engine::WorldTransformComponent>(handle))
@@ -154,17 +154,17 @@ void EditorCameraController::FocusEntity(Engine::Entity* targetEntity)
     RefreshMatrices(); // 항상 뷰/투영 행렬 즉시 갱신
 }
 
-Engine::Entity* EditorCameraController::GetEntity() const
+Engine::Entity EditorCameraController::GetEntity() const
 {
     if (m_EditorScene == nullptr)
-        return nullptr;
+        return Engine::Entity::Null();
 
     return m_EditorScene->FindEntity(m_CameraEntity);
 }
 
 Engine::TransformComponent* EditorCameraController::GetTransformComponent() const
 {
-    if (GetEntity() == nullptr)
+    if (!GetEntity())
         return nullptr;
 
     return m_EditorScene->GetRegistry().try_get<Engine::TransformComponent>(m_CameraEntity);
@@ -172,7 +172,7 @@ Engine::TransformComponent* EditorCameraController::GetTransformComponent() cons
 
 Engine::CameraComponent* EditorCameraController::GetCameraComponent() const
 {
-    if (GetEntity() == nullptr)
+    if (!GetEntity())
         return nullptr;
 
     return m_EditorScene->GetRegistry().try_get<Engine::CameraComponent>(m_CameraEntity);
@@ -239,7 +239,7 @@ bool EditorCameraController::SetAspectRatio(Engine::f32 aspectRatio)
 
 void EditorCameraController::RefreshMatrices()
 {
-    if (GetEntity() == nullptr)
+    if (!GetEntity())
         return;
 
     auto& registry = m_EditorScene->GetRegistry();

@@ -108,8 +108,8 @@ namespace Engine
         {
             if (ref.PersistentId != 0)
             {
-                if (Entity* entity = scene.FindEntityById(ref.PersistentId))
-                    return entity->GetEntityHandle();
+                if (const Entity entity = scene.FindEntityById(ref.PersistentId))
+                    return entity.GetEntityHandle();
             }
             return FindNamedDescendant(scene.GetRegistry(), menuEntity, fallbackName);
         }
@@ -175,10 +175,10 @@ namespace Engine
             SyncSlider(world, ResolveWidget(scene, menuEntity, menu.voiceVolumeSlider, kVoiceSliderName), settings.VoiceVolume);
         }
 
-        Entity& CreateUIEntity(Scene& scene, entt::entity parent, std::string_view name,
+        Entity CreateUIEntity(Scene& scene, entt::entity parent, std::string_view name,
             const glm::vec2& position, const glm::vec2& size, std::int32_t zIndex)
         {
-            Entity& entity = scene.CreateEntity();
+            const Entity entity = scene.CreateEntity();
             auto& world = scene.GetRegistry();
             const entt::entity handle = entity.GetEntityHandle();
 
@@ -205,7 +205,7 @@ namespace Engine
             const glm::vec2& position, const glm::vec2& size, int fontPixels = 22,
             EUITextAlignment alignment = EUITextAlignment::Left)
         {
-            Entity& label = CreateUIEntity(scene, parent, name, position, size, 1);
+            const Entity label = CreateUIEntity(scene, parent, name, position, size, 1);
             auto& textComp = scene.GetRegistry().emplace<UITextComponent>(label.GetEntityHandle());
             textComp.text = std::string(text);
             textComp.useLocalization = !localeKey.empty();
@@ -220,7 +220,7 @@ namespace Engine
             std::string_view label, std::string_view localeKey,
             const glm::vec2& position, const glm::vec2& size, const glm::vec4& normalColor)
         {
-            Entity& entity = CreateUIEntity(scene, parent, name, position, size, 2);
+            const Entity entity = CreateUIEntity(scene, parent, name, position, size, 2);
             const entt::entity handle = entity.GetEntityHandle();
             auto& world = scene.GetRegistry();
 
@@ -247,7 +247,7 @@ namespace Engine
         SceneEntityReference CreateToggle(Scene& scene, entt::entity parent, std::string_view name,
             const glm::vec2& position, const glm::vec2& size)
         {
-            Entity& entity = CreateUIEntity(scene, parent, name, position, size, 2);
+            const Entity entity = CreateUIEntity(scene, parent, name, position, size, 2);
             const entt::entity handle = entity.GetEntityHandle();
             auto& world = scene.GetRegistry();
 
@@ -264,7 +264,7 @@ namespace Engine
         SceneEntityReference CreateSlider(Scene& scene, entt::entity parent, std::string_view name,
             const glm::vec2& position, const glm::vec2& size)
         {
-            Entity& entity = CreateUIEntity(scene, parent, name, position, size, 2);
+            const Entity entity = CreateUIEntity(scene, parent, name, position, size, 2);
             const entt::entity handle = entity.GetEntityHandle();
             auto& world = scene.GetRegistry();
 
@@ -284,7 +284,7 @@ namespace Engine
         SceneEntityReference CreateDropdown(Scene& scene, entt::entity parent, std::string_view name,
             const std::vector<std::string>& options, const glm::vec2& position, const glm::vec2& size, int zIndex)
         {
-            Entity& entity = CreateUIEntity(scene, parent, name, position, size, zIndex);
+            const Entity entity = CreateUIEntity(scene, parent, name, position, size, zIndex);
             const entt::entity handle = entity.GetEntityHandle();
             auto& world = scene.GetRegistry();
 
@@ -321,8 +321,8 @@ namespace Engine
                 }
             }
 
-            if (Entity* entity = scene.FindEntity(child))
-                (void)scene.DestroyEntity(*entity);
+            if (const Entity entity = scene.FindEntity(child))
+                (void)scene.DestroyEntity(entity);
         }
 
         std::string FormatBindingsLabel(const std::vector<std::string>& bindings)
@@ -436,7 +436,7 @@ namespace Engine
                     const float rowY = 8.0f + static_cast<float>(i) * rowStep;
                     const std::string displayLabel = multiMap ? (mapId + " - " + actionId) : actionId;
 
-                    Entity& labelEnt = CreateUIEntity(scene, listContainer,
+                    const Entity labelEnt = CreateUIEntity(scene, listContainer,
                         "KeyBindLabel_" + mapId + "_" + actionId,
                         { 16.0f, rowY }, { 320.0f, rowHeight }, 1);
                     auto& labelText = world.emplace<UITextComponent>(labelEnt.GetEntityHandle());
@@ -450,13 +450,13 @@ namespace Engine
                     const SceneEntityReference btnRef = CreateButton(scene, listContainer,
                         "KeyBindButton_" + mapId + "_" + actionId,
                         "", "", { 356.0f, rowY }, { 288.0f, rowHeight }, kKeyBindNormalColor);
-                    Entity* btnEnt = scene.FindEntityById(btnRef.PersistentId);
+                    const Entity btnEnt = scene.FindEntityById(btnRef.PersistentId);
 
                     menu->keyBindingRows.push_back({
                         mapId,
                         actionId,
                         labelEnt.GetEntityHandle(),
-                        btnEnt ? btnEnt->GetEntityHandle() : entt::null
+                        btnEnt ? btnEnt.GetEntityHandle() : entt::null
                     });
                 }
             }
@@ -471,11 +471,11 @@ namespace Engine
         }
     }
 
-    Entity* CreateInGameSettingsMenu(Scene& scene, const InGameSettingsMenuDesc& desc)
+    Entity CreateInGameSettingsMenu(Scene& scene, const InGameSettingsMenuDesc& desc)
     {
         using namespace UISettingsMenuDetail;
 
-        Entity& canvasEntity = scene.CreateEntity();
+        const Entity canvasEntity = scene.CreateEntity();
         auto& world = scene.GetRegistry();
         const entt::entity canvasHandle = canvasEntity.GetEntityHandle();
 
@@ -494,7 +494,7 @@ namespace Engine
         menu.bindingsFilePath = desc.bindingsFilePath;
 
         // 화면 전체 반투명 배경 (뒤쪽 입력 차단)
-        Entity& backdrop = CreateUIEntity(scene, canvasHandle, "Backdrop", { 0.0f, 0.0f }, desc.referenceResolution, 0);
+        const Entity backdrop = CreateUIEntity(scene, canvasHandle, "Backdrop", { 0.0f, 0.0f }, desc.referenceResolution, 0);
         {
             auto& bgImage = world.emplace<UIImageComponent>(backdrop.GetEntityHandle());
             bgImage.color = glm::vec4(0.04f, 0.05f, 0.07f, 0.65f);
@@ -504,7 +504,7 @@ namespace Engine
         // 중앙 설정 패널
         constexpr glm::vec2 panelSize{ 760.0f, 660.0f };
         const glm::vec2 panelPos = (desc.referenceResolution - panelSize) * 0.5f;
-        Entity& panel = CreateUIEntity(scene, canvasHandle, "SettingsPanel", panelPos, panelSize, 1);
+        const Entity panel = CreateUIEntity(scene, canvasHandle, "SettingsPanel", panelPos, panelSize, 1);
         const entt::entity panelHandle = panel.GetEntityHandle();
         {
             auto& panelImage = world.emplace<UIImageComponent>(panelHandle);
@@ -596,7 +596,7 @@ namespace Engine
             "Close", "UI_SETTINGS_CLOSE", { 580.0f, btnY }, { btnW, btnH }, { 0.38f, 0.26f, 0.26f, 1.0f });
 
         // 조작 키 리매핑 서브 패널 (초기 숨김, 기존 위젯 좌표/동작 비간섭)
-        Entity& controlsPanel = CreateUIEntity(scene, canvasHandle, kControlsPanelName, panelPos, panelSize, 20);
+        const Entity controlsPanel = CreateUIEntity(scene, canvasHandle, kControlsPanelName, panelPos, panelSize, 20);
         const entt::entity controlsPanelHandle = controlsPanel.GetEntityHandle();
         world.get<FlagComponent>(controlsPanelHandle).flags = EEntityFlag::None;
         menu.controlsPanel = SceneEntityReference{ world.get<IDComponent>(controlsPanelHandle).id };
@@ -609,7 +609,7 @@ namespace Engine
         CreateLabel(scene, controlsPanelHandle, "ControlsTitleLabel", "Key Bindings", "UI_SETTINGS_CONTROLS_TITLE",
             { 32.0f, 20.0f }, { 696.0f, 44.0f }, 30, EUITextAlignment::Center);
 
-        Entity& controlsList = CreateUIEntity(scene, controlsPanelHandle, kControlsListContainerName,
+        const Entity controlsList = CreateUIEntity(scene, controlsPanelHandle, kControlsListContainerName,
             { 40.0f, 84.0f }, { 680.0f, 480.0f }, 1);
         const entt::entity controlsListHandle = controlsList.GetEntityHandle();
         menu.controlsListContainer = SceneEntityReference{ world.get<IDComponent>(controlsListHandle).id };
@@ -629,7 +629,7 @@ namespace Engine
             "Back", "UI_SETTINGS_BACK", { 580.0f, btnY }, { btnW, btnH }, { 0.38f, 0.26f, 0.26f, 1.0f });
 
         UISettingsMenuSystem::SyncFromManager(scene, canvasHandle);
-        return &canvasEntity;
+        return canvasEntity;
     }
 
     UISettingsMenuSystem* UISettingsMenuSystem::Create(void*)

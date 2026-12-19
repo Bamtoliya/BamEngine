@@ -165,8 +165,8 @@ AnimationTimelinePanel::~AnimationTimelinePanel()
 	ClearPreviewVFX();
 	if (m_PreviewModelEntity && m_PreviewWidget.GetScene())
 	{
-		(void)m_PreviewWidget.GetScene()->DestroyEntity(*m_PreviewModelEntity);
-		m_PreviewModelEntity = nullptr;
+		(void)m_PreviewWidget.GetScene()->DestroyEntity(m_PreviewModelEntity);
+		m_PreviewModelEntity = Engine::Entity::Null();
 	}
 	m_PreviewWidget.Free();
 }
@@ -467,7 +467,7 @@ void AnimationTimelinePanel::ReleaseResourceDocument()
 Engine::AnimatorComponent* AnimationTimelinePanel::GetPreviewAnimator()
 {
 	if (!m_PreviewModelEntity || !m_PreviewWidget.GetScene()) return nullptr;
-	return Engine::TryGetEnabledComponent<Engine::AnimatorComponent>(m_PreviewWidget.GetRegistry(), m_PreviewModelEntity->GetEntityHandle());
+	return Engine::TryGetEnabledComponent<Engine::AnimatorComponent>(m_PreviewWidget.GetRegistry(), m_PreviewModelEntity.GetEntityHandle());
 }
 
 // 미리보기 재생이 처음으로 돌아가거나 멈추면 노티파이로 시작한 레이어를 모두 멈춘다.
@@ -492,14 +492,14 @@ void AnimationTimelinePanel::ClearPreviewVFX()
 	for (const auto& preview : m_PreviewVFXEntities)
 	{
 		if (!reg.valid(preview.Entity)) continue;
-		if (auto* owned = scene->FindEntity(preview.Entity)) (void)scene->DestroyEntity(*owned);
+		if (const auto owned = scene->FindEntity(preview.Entity)) (void)scene->DestroyEntity(owned);
 		else reg.destroy(preview.Entity);
 	}
 	for (const auto& held : m_PreviewHeldVFX)
 	{
 		if (reg.valid(held.Entity)) reg.destroy(held.Entity);
 	}
-	const entt::entity modelEntity = m_PreviewModelEntity ? m_PreviewModelEntity->GetEntityHandle() : entt::null;
+	const entt::entity modelEntity = m_PreviewModelEntity ? m_PreviewModelEntity.GetEntityHandle() : entt::null;
 	std::vector<entt::entity> strayVFX;
 	for (auto e : reg.view<Engine::CompositeVFXComponent>())
 	{
@@ -551,8 +551,8 @@ void AnimationTimelinePanel::SetupPreviewModel()
 
 	if (m_PreviewModelEntity)
 	{
-		(void)scene->DestroyEntity(*m_PreviewModelEntity);
-		m_PreviewModelEntity = nullptr;
+		(void)scene->DestroyEntity(m_PreviewModelEntity);
+		m_PreviewModelEntity = Engine::Entity::Null();
 	}
 
 	auto* model = m_TargetModel.Get();
@@ -563,7 +563,7 @@ void AnimationTimelinePanel::SetupPreviewModel()
 
 	if (Engine::ModelInstance::Instantiate(*scene, *model, matHandle, m_PreviewModelEntity) == Engine::EResult::Success)
 	{
-		m_PreviewWidget.SetModelFocusTarget(*m_PreviewModelEntity);
+		m_PreviewWidget.SetModelFocusTarget(m_PreviewModelEntity);
 	}
 }
 
@@ -776,11 +776,11 @@ void AnimationTimelinePanel::DrawNoModelHint() const
 
 void AnimationTimelinePanel::SyncFromSelectedEntity()
 {
-	auto* selectedEntity = SelectionManager::Get().GetPrimarySelectedEntity();
+	const auto selectedEntity = SelectionManager::Get().GetPrimarySelectedEntity();
 	if (!selectedEntity) return;
 
-	auto* scene = selectedEntity->GetScene();
-	const entt::entity handle = selectedEntity->GetEntityHandle();
+	auto* scene = selectedEntity.GetScene();
+	const entt::entity handle = selectedEntity.GetEntityHandle();
 	if (!scene || handle == entt::null || !scene->GetRegistry().valid(handle)) return;
 
 	auto& registry = scene->GetRegistry();
@@ -967,11 +967,11 @@ TimelineSocketTransform AnimationTimelinePanel::GetSocketWorldTransform(const st
 	if (m_PreviewModelEntity && m_PreviewWidget.GetScene())
 	{
 		const auto& reg = m_PreviewWidget.GetScene()->GetRegistry();
-		if (const auto* wt = reg.try_get<Engine::WorldTransformComponent>(m_PreviewModelEntity->GetEntityHandle()))
+		if (const auto* wt = reg.try_get<Engine::WorldTransformComponent>(m_PreviewModelEntity.GetEntityHandle()))
 		{
 			entityWorldMat = wt->worldMatrix;
 		}
-		else if (const auto* trans = reg.try_get<Engine::TransformComponent>(m_PreviewModelEntity->GetEntityHandle()))
+		else if (const auto* trans = reg.try_get<Engine::TransformComponent>(m_PreviewModelEntity.GetEntityHandle()))
 		{
 			entityWorldMat = trans->GetLocalMatrix();
 		}
@@ -1109,7 +1109,7 @@ void AnimationTimelinePanel::TriggerNotify(const Engine::AnimNotifyData& notify,
 				if (notify.AttachToSocket)
 				{
 					auto& attach = reg.emplace<Engine::SocketAttachmentComponent>(e);
-					attach.targetEntity = m_PreviewModelEntity ? m_PreviewModelEntity->GetEntityHandle() : entt::null;
+					attach.targetEntity = m_PreviewModelEntity ? m_PreviewModelEntity.GetEntityHandle() : entt::null;
 					attach.boneName = notify.SocketBoneName;
 					attach.offsetPosition = notify.OffsetPosition;
 					attach.offsetRotation = notify.OffsetRotation;
@@ -1149,7 +1149,7 @@ void AnimationTimelinePanel::Update(f32 dt)
 	Engine::AnimatorComponent* animator = nullptr;
 	if (m_PreviewModelEntity && m_PreviewWidget.GetScene())
 		animator = Engine::TryGetEnabledComponent<Engine::AnimatorComponent>(m_PreviewWidget.GetRegistry(),
-			m_PreviewModelEntity->GetEntityHandle());
+			m_PreviewModelEntity.GetEntityHandle());
 
 	auto* model = m_TargetModel.Get();
 	auto skeleton = model ? model->GetSkeleton() : Engine::ResourceHandle<Engine::Skeleton>();
@@ -1252,7 +1252,7 @@ void AnimationTimelinePanel::Update(f32 dt)
 			if (const auto* particle = Engine::TryGetEnabledComponent<Engine::ParticleEffectComponent>(reg, e);
 				particle && Engine::IsActionTimelineParticleFinished(*particle))
 			{
-				if (auto* owned = scene->FindEntity(e)) (void)scene->DestroyEntity(*owned);
+				if (const auto owned = scene->FindEntity(e)) (void)scene->DestroyEntity(owned);
 				it = m_PreviewVFXEntities.erase(it);
 				continue;
 			}

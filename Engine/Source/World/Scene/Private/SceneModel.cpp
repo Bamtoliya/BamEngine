@@ -99,47 +99,47 @@ namespace Engine
 	namespace ModelInstance
 	{
 		EResult Instantiate(Scene& scene, const Model& model,
-			const ResourceHandle<MaterialInterface>& material, Entity*& outRoot)
+			const ResourceHandle<MaterialInterface>& material, Entity& outRoot)
 		{
 			return scene.InstantiateModel(model, material, outRoot);
 		}
 
 		EResult InstantiateLinked(Scene& scene, const ResourceHandle<Model>& sourceModel,
-			const ResourceHandle<MaterialInterface>& material, Entity*& outRoot)
+			const ResourceHandle<MaterialInterface>& material, Entity& outRoot)
 		{
 			return scene.InstantiateLinkedModel(sourceModel, material, outRoot);
 		}
 
-		EResult RefreshLinkedParts(Scene& scene, const Entity& root, bool& changed)
+		EResult RefreshLinkedParts(Scene& scene, Entity root, bool& changed)
 		{
 			return scene.RefreshLinkedModelParts(root, changed);
 		}
 
-		EResult RestoreLinkedPartMaterial(Scene& scene, const Entity& part, bool& changed)
+		EResult RestoreLinkedPartMaterial(Scene& scene, Entity part, bool& changed)
 		{
 			return scene.RestoreLinkedModelPartMaterial(part, changed);
 		}
 
-		EResult RestoreLinkedPartMesh(Scene& scene, const Entity& part, bool& changed)
+		EResult RestoreLinkedPartMesh(Scene& scene, Entity part, bool& changed)
 		{
 			return scene.RestoreLinkedModelPartMesh(part, changed);
 		}
 
-		EResult ReplaceLinkedSkinnedPartMesh(Scene& scene, const Entity& part, const ResourceHandle<Mesh>& replacement)
+		EResult ReplaceLinkedSkinnedPartMesh(Scene& scene, Entity part, const ResourceHandle<Mesh>& replacement)
 		{
 			return scene.ReplaceLinkedSkinnedPartMesh(part, replacement);
 		}
 	}
 
-	EResult Scene::InstantiateModel(const Model& model, const ResourceHandle<MaterialInterface>& material, Entity*& outRoot)
+	EResult Scene::InstantiateModel(const Model& model, const ResourceHandle<MaterialInterface>& material, Entity& outRoot)
 	{
 		return InstantiateModelInternal(model, {}, material, outRoot);
 	}
 
 	EResult Scene::InstantiateLinkedModel(const ResourceHandle<Model>& sourceModel,
-		const ResourceHandle<MaterialInterface>& material, Entity*& outRoot)
+		const ResourceHandle<MaterialInterface>& material, Entity& outRoot)
 	{
-		outRoot = nullptr;
+		outRoot = Entity::Null();
 		const auto* model = sourceModel.Get();
 		if (!model)
 			return EResult::InvalidArgument;
@@ -147,26 +147,26 @@ namespace Engine
 		return InstantiateModelInternal(*model, sourceModel, material, outRoot);
 	}
 
-	EResult Scene::RefreshLinkedModelParts(const Entity& root, bool& changed)
+	EResult Scene::RefreshLinkedModelParts(Entity root, bool& changed)
 	{
 		return RefreshLinkedModelPartsInternal(root, entt::null, EModelPartRefresh::All, changed);
 	}
 
-	EResult Scene::RestoreLinkedModelPartMaterial(const Entity& part, bool& changed)
+	EResult Scene::RestoreLinkedModelPartMaterial(Entity part, bool& changed)
 	{
 		return RestoreLinkedModelPart(part, EModelPartRefresh::RestoreMaterial, changed);
 	}
 
-	EResult Scene::RestoreLinkedModelPartMesh(const Entity& part, bool& changed)
+	EResult Scene::RestoreLinkedModelPartMesh(Entity part, bool& changed)
 	{
 		return RestoreLinkedModelPart(part, EModelPartRefresh::RestoreMesh, changed);
 	}
 
-	EResult Scene::ReplaceLinkedSkinnedPartMesh(const Entity& part, const ResourceHandle<Mesh>& replacement)
+	EResult Scene::ReplaceLinkedSkinnedPartMesh(Entity part, const ResourceHandle<Mesh>& replacement)
 	{
 		auto& world = m_LocalRegistry;
 		const auto handle = part.GetEntityHandle();
-		if (part.GetScene() != this || !world.valid(handle))
+		if (!IsValidEntity(part))
 			return EResult::InvalidArgument;
 
 		auto* source = world.try_get<ModelSourceComponent>(handle);
@@ -196,9 +196,9 @@ namespace Engine
 	}
 
 	EResult Scene::InstantiateModelInternal(const Model& model, const ResourceHandle<Model>& sourceModel,
-		const ResourceHandle<MaterialInterface>& material, Entity*& outRoot)
+		const ResourceHandle<MaterialInterface>& material, Entity& outRoot)
 	{
-		outRoot = nullptr;
+		outRoot = Entity::Null();
 		if (!material.IsValid())
 			return EResult::InvalidArgument;
 		const auto skeleton = model.GetSkeleton();
@@ -340,10 +340,10 @@ namespace Engine
 				}
 			}
 		}
-		auto* root = FindEntity(rootHandle);
+		const Entity root = FindEntity(rootHandle);
 		if (!TransformSystem::UpdateHierarchy(world))
 		{
-			if (!DestroyEntity(*root))
+			if (!DestroyEntity(root))
 			{
 				ENGINE_LOG_ERROR("Model placement rollback failed.");
 				return EResult::Fail;
@@ -356,12 +356,12 @@ namespace Engine
 		return EResult::Success;
 	}
 
-	EResult Scene::RestoreLinkedModelPart(const Entity& part, EModelPartRefresh mode, bool& changed)
+	EResult Scene::RestoreLinkedModelPart(Entity part, EModelPartRefresh mode, bool& changed)
 	{
 		changed = false;
 		auto& world = m_LocalRegistry;
 		const auto partHandle = part.GetEntityHandle();
-		if (part.GetScene() != this || !world.valid(partHandle))
+		if (!IsValidEntity(part))
 			return EResult::InvalidArgument;
 
 		const auto* source = world.try_get<ModelSourceComponent>(partHandle);
@@ -378,11 +378,11 @@ namespace Engine
 
 			if (world.all_of<ModelInstanceComponent>(current))
 			{
-				const auto* root = FindEntity(current);
+				const Entity root = FindEntity(current);
 				if (!root)
 					return EResult::InvalidArgument;
 
-				return RefreshLinkedModelPartsInternal(*root, partHandle, mode, changed);
+				return RefreshLinkedModelPartsInternal(root, partHandle, mode, changed);
 			}
 
 			const auto* parent = world.try_get<ModelSourceComponent>(current);
@@ -393,13 +393,13 @@ namespace Engine
 		return EResult::InvalidArgument;
 	}
 
-	EResult Scene::RefreshLinkedModelPartsInternal(const Entity& root, entt::entity restorePart,
+	EResult Scene::RefreshLinkedModelPartsInternal(Entity root, entt::entity restorePart,
 		EModelPartRefresh mode, bool& changed)
 	{
 		changed = false;
 		auto& world = m_LocalRegistry;
 		const auto rootHandle = root.GetEntityHandle();
-		if (root.GetScene() != this || !world.valid(rootHandle))
+		if (!IsValidEntity(root))
 			return EResult::InvalidArgument;
 
 		const auto* instance = world.try_get<ModelInstanceComponent>(rootHandle);
@@ -676,8 +676,8 @@ namespace Engine
 				bool rolledBack = true;
 				for (auto it = created.rbegin(); it != created.rend(); ++it)
 				{
-					auto* entity = FindEntity(*it);
-					if (!entity || !DestroyEntity(*entity))
+					const Entity entity = FindEntity(*it);
+					if (!entity || !DestroyEntity(entity))
 						rolledBack = false;
 				}
 

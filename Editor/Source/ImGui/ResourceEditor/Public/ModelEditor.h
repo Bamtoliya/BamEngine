@@ -75,7 +75,7 @@ private:
 
 	// 3D 프리뷰 뷰포트 & 엔티티
 	PreviewViewportWidget m_PreviewWidget;
-	Engine::Entity* m_PreviewEntity = nullptr;
+	Engine::Entity m_PreviewEntity{};
 
 	// 리사이저블 분할 너비
 	float m_LeftPaneWidth = 420.0f;

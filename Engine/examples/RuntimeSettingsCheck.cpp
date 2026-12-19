@@ -298,20 +298,20 @@ int main()
 
         InGameSettingsMenuDesc menuDesc;
         menuDesc.settingsFilePath = (tempDir / "MenuRuntimeSettings.json").string();
-        Entity* menuRoot = CreateInGameSettingsMenu(*uiScene, menuDesc);
+        Entity menuRoot = CreateInGameSettingsMenu(*uiScene, menuDesc);
         if (!menuRoot)
         {
             std::cerr << "[RuntimeSettingsCheck] CreateInGameSettingsMenu failed.\n";
             return 20;
         }
-        const entt::entity menuHandle = menuRoot->GetEntityHandle();
+        const entt::entity menuHandle = menuRoot.GetEntityHandle();
         auto& uiWorld = uiScene->GetRegistry();
         const auto& menuComp = uiWorld.get<RuntimeSettingsMenuComponent>(menuHandle);
 
         auto resolve = [&](const SceneEntityReference& ref) -> entt::entity
         {
-            Entity* e = uiScene->FindEntityById(ref.PersistentId);
-            return e ? e->GetEntityHandle() : entt::null;
+            Entity e = uiScene->FindEntityById(ref.PersistentId);
+            return e ? e.GetEntityHandle() : entt::null;
         };
 
         const entt::entity resDrop = resolve(menuComp.resolutionDropdown);

@@ -138,8 +138,8 @@ namespace
 		int acquireCalls = 0;
 		int releaseCalls = 0;
 		EntityPool pool(scene.get(), nullptr,
-			[&](Entity&) { ++acquireCalls; },
-			[&](Entity&) { ++releaseCalls; });
+			[&](Entity) { ++acquireCalls; },
+			[&](Entity) { ++releaseCalls; });
 
 		if (!Expect(pool.IsSceneValid(), "Pool scene should be valid"))
 			return false;
@@ -148,9 +148,9 @@ namespace
 		if (!Expect(pool.GetAvailableCount() == 3 && pool.GetActiveCount() == 0, "Prewarm counts mismatch"))
 			return false;
 
-		Entity* e1 = pool.Acquire();
-		Entity* e2 = pool.Acquire();
-		if (!Expect(e1 != nullptr && e2 != nullptr && e1 != e2, "Acquire should return distinct entities"))
+		Entity e1 = pool.Acquire();
+		Entity e2 = pool.Acquire();
+		if (!Expect(e1 && e2 && e1 != e2, "Acquire should return distinct entities"))
 			return false;
 		if (!Expect(pool.GetActiveCount() == 2 && pool.GetAvailableCount() == 1 && acquireCalls == 2, "Acquire counts mismatch"))
 			return false;
@@ -164,7 +164,7 @@ namespace
 			return false;
 
 		// 외부 파괴 후 PruneInvalid 방어
-		scene->DestroyEntity(*e2);
+		scene->DestroyEntity(e2);
 		const std::size_t pruned = pool.PruneInvalid();
 		if (!Expect(pruned == 1 && pool.GetActiveCount() == 0, "PruneInvalid should remove externally destroyed entity"))
 			return false;
@@ -173,7 +173,7 @@ namespace
 		scene.reset();
 		if (!Expect(!pool.IsSceneValid(), "Pool should detect destroyed scene"))
 			return false;
-		if (!Expect(pool.Acquire() == nullptr, "Acquire after scene destruction must return nullptr"))
+		if (!Expect(!pool.Acquire(), "Acquire after scene destruction must return null entity"))
 			return false;
 
 		return true;

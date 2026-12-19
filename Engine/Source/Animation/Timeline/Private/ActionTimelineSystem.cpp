@@ -428,7 +428,7 @@ namespace
 	entt::entity SpawnTimelineEffectEntity(Scene& scene, entt::registry& world, const std::wstring& entityName,
 		const SocketWorldTransform& xform, const vec3& scale)
 	{
-		Entity& newEntity = scene.CreateEntity();
+		const Entity newEntity = scene.CreateEntity();
 		const entt::entity vfxEntity = newEntity.GetEntityHandle();
 
 		world.get_or_emplace<NameComponent>(vfxEntity).name = entityName;
@@ -635,7 +635,7 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const std::vector<
 
 			for (auto e : finishedVFX)
 			{
-				if (auto* ent = scene->FindEntity(e)) scene->DestroyEntity(*ent);
+				if (const Entity ent = scene->FindEntity(e)) (void)scene->DestroyEntity(ent);
 			}
 		}
 
@@ -1008,7 +1008,7 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const std::vector<
 
 			for (auto deadE : deadAttachments)
 			{
-				if (auto* ent = scene->FindEntity(deadE)) scene->DestroyEntity(*ent);
+				if (const Entity ent = scene->FindEntity(deadE)) (void)scene->DestroyEntity(ent);
 			}
 			for (auto staleE : staleAttachments)
 			{

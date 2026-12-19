@@ -374,7 +374,7 @@ namespace
 		}
 		return res ? header.ResourceType : Engine::EResourceType::Unknown;
 	}
-	bool InstantiatePrefabFromFile(const std::filesystem::path& path, Engine::Entity* parent = nullptr)
+	bool InstantiatePrefabFromFile(const std::filesystem::path& path, Engine::Entity parent = Engine::Entity::Null())
 	{
 		if (!Engine::SceneManager::IsCreated()) return false;
 		auto* currentScene = Engine::SceneManager::Get().GetCurrentScene();
@@ -382,7 +382,7 @@ namespace
 		auto& history = Application::Get().GetEditHistory();
 		auto before = history.Enabled() ? SceneEditSnapshot::Capture(*currentScene) : SceneEditSnapshot{};
 		archive::JsonArchive ar;
-		Engine::Entity* spawnedEntity = nullptr;
+		Engine::Entity spawnedEntity{};
 		const Engine::EResult result = Engine::PrefabFile::Instantiate(*currentScene, ar, path.wstring(), spawnedEntity, parent);
 		if (result == Engine::EResult::Success && spawnedEntity)
 		{

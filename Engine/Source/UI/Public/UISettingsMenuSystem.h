@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Delegate.h"
+#include "Entity.h"
 #include "System.h"
 #include "UIEventSystem.h"
 #include <cstdint>
@@ -12,8 +13,6 @@
 
 namespace Engine
 {
-    class Entity;
-
     struct InGameSettingsMenuDesc
     {
         std::string name = "InGameSettingsMenu";
@@ -26,7 +25,7 @@ namespace Engine
     };
 
     // RuntimeSettingsMenuComponent가 붙은 루트 Canvas 엔티티와 설정 UI 위젯 계층을 생성한다.
-    ENGINE_API Entity* CreateInGameSettingsMenu(Scene& scene, const InGameSettingsMenuDesc& desc = {});
+    ENGINE_API Entity CreateInGameSettingsMenu(Scene& scene, const InGameSettingsMenuDesc& desc = {});
 
     class ENGINE_API UISettingsMenuSystem final : public ISystem
     {

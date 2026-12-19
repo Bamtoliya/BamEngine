@@ -34,23 +34,23 @@ bool EntityClipboard::CopySelected(Engine::Scene* scene)
     if (!scene) return false;
 
     auto& selection = SelectionManager::Get();
-    std::vector<Engine::Entity*> selected;
+    std::vector<Engine::Entity> selected;
     std::unordered_set<entt::entity> selectedHandles;
-    for (auto* entity : selection.GetSelectedEntities())
+    for (const Engine::Entity entity : selection.GetSelectedEntities())
     {
-        if (entity && entity->GetScene() == scene)
+        if (entity && entity.GetScene() == scene)
         {
             selected.push_back(entity);
-            selectedHandles.insert(entity->GetEntityHandle());
+            selectedHandles.insert(entity.GetEntityHandle());
         }
     }
     if (selected.empty()) return false;
 
-    std::vector<Engine::Entity*> roots;
+    std::vector<Engine::Entity> roots;
     auto& registry = scene->GetRegistry();
-    for (auto* entity : selected)
+    for (const Engine::Entity entity : selected)
     {
-        entt::entity current = entity->GetEntityHandle();
+        entt::entity current = entity.GetEntityHandle();
         bool hasSelectedAncestor = false;
         while (true)
         {
@@ -68,10 +68,10 @@ bool EntityClipboard::CopySelected(Engine::Scene* scene)
     if (roots.empty()) return false;
 
     s_Clipboard.clear();
-    for (auto* root : roots)
+    for (const Engine::Entity root : roots)
     {
         uint64 parentId = 0;
-        const auto* hier = registry.try_get<Engine::HierarchyComponent>(root->GetEntityHandle());
+        const auto* hier = registry.try_get<Engine::HierarchyComponent>(root.GetEntityHandle());
         if (hier && hier->parent != entt::null)
         {
             const auto* idComp = registry.try_get<Engine::IDComponent>(hier->parent);
@@ -79,7 +79,7 @@ bool EntityClipboard::CopySelected(Engine::Scene* scene)
         }
 
         archive::JsonArchive ar;
-        if (scene->WritePrefabArchive(ar, *root))
+        if (scene->WritePrefabArchive(ar, root))
         {
             std::string json;
             if (ar.ToJson(json))
@@ -98,7 +98,7 @@ bool EntityClipboard::CopySelected(Engine::Scene* scene)
     return false;
 }
 
-bool EntityClipboard::Paste(Engine::Scene* scene, Engine::Entity* targetParent)
+bool EntityClipboard::Paste(Engine::Scene* scene, Engine::Entity targetParent)
 {
     if (!scene || s_Clipboard.empty()) return false;
     if (!PIEManager::Get().IsEditing()) return false;
@@ -106,19 +106,19 @@ bool EntityClipboard::Paste(Engine::Scene* scene, Engine::Entity* targetParent)
     auto& history = Application::Get().GetEditHistory();
     auto before = history.Enabled() ? SceneEditSnapshot::Capture(*scene) : SceneEditSnapshot{};
 
-    std::vector<Engine::Entity*> spawnedRoots;
+    std::vector<Engine::Entity> spawnedRoots;
     for (const auto& record : s_Clipboard)
     {
         archive::JsonArchive ar;
         if (!ar.Parse(record.SerializedJson)) continue;
 
-        Engine::Entity* effectiveParent = targetParent;
+        Engine::Entity effectiveParent = targetParent;
         if (!effectiveParent && record.OriginalParentId != 0)
         {
             effectiveParent = scene->FindEntityById(record.OriginalParentId);
         }
 
-        Engine::Entity* spawned = nullptr;
+        Engine::Entity spawned = Engine::Entity::Null();
         if (scene->InstantiatePrefabArchive(ar, spawned, effectiveParent) && spawned)
         {
             spawnedRoots.push_back(spawned);
@@ -134,7 +134,7 @@ bool EntityClipboard::Paste(Engine::Scene* scene, Engine::Entity* targetParent)
     if (before) history.Record(std::move(before), SceneEditSnapshot::Capture(*scene), "History.Command.PasteEntities");
 
     SelectionManager::Get().ClearSelection();
-    for (auto* entity : spawnedRoots)
+    for (const Engine::Entity entity : spawnedRoots)
     {
         SelectionManager::Get().AddToSelection(entity);
     }

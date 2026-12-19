@@ -213,8 +213,8 @@ namespace
 	std::vector<entt::entity> TerrainSelectionHandles()
 	{
 		std::vector<entt::entity> handles;
-		for (const auto* selected : SelectionManager::Get().GetSelectedEntities())
-			handles.push_back(selected->GetEntityHandle());
+		for (const auto selected : SelectionManager::Get().GetSelectedEntities())
+			handles.push_back(selected.GetEntityHandle());
 		return handles;
 	}
 
@@ -317,7 +317,7 @@ namespace
 	}
 }
 
-void TerrainEditor::DrawPalette(Engine::Scene& scene, Engine::Entity& targetEntity, Engine::TerrainComponent& terrain)
+void TerrainEditor::DrawPalette(Engine::Scene& scene, Engine::Entity targetEntity, Engine::TerrainComponent& terrain)
 {
 	if (m_Tool == ETerrainTool::Paint)
 	{
@@ -579,8 +579,8 @@ void TerrainEditor::DiscardWorldPreview()
 void TerrainEditor::OnBeforeSceneUnload()
 {
 	DiscardWorldPreview();
-	m_TargetEntity = nullptr;
-	m_TargetSplineEntity = nullptr;
+	m_TargetEntity = Engine::Entity::Null();
+	m_TargetSplineEntity = Engine::Entity::Null();
 	m_IsSculpting = false;
 }
 
@@ -685,21 +685,21 @@ void TerrainEditor::Draw()
 		auto& registry = scene->GetRegistry();
 
 		// 현재 선택된 엔티티가 TerrainComponent를 가지고 있으면 자동 추적
-		Engine::Entity* selected = SelectionManager::Get().GetPrimarySelectedEntity();
-		if (selected && selected->GetScene() == scene)
+		const Engine::Entity selected = SelectionManager::Get().GetPrimarySelectedEntity();
+		if (selected && selected.GetScene() == scene)
 		{
-			if (registry.try_get<Engine::TerrainComponent>(selected->GetEntityHandle()))
+			if (registry.try_get<Engine::TerrainComponent>(selected.GetEntityHandle()))
 			{
 				m_TargetEntity = selected;
 			}
 		}
 
-		auto* terrainComp = (m_TargetEntity && m_TargetEntity->GetScene() == scene) ?
-			registry.try_get<Engine::TerrainComponent>(m_TargetEntity->GetEntityHandle()) : nullptr;
+		auto* terrainComp = (m_TargetEntity && m_TargetEntity.GetScene() == scene) ?
+			registry.try_get<Engine::TerrainComponent>(m_TargetEntity.GetEntityHandle()) : nullptr;
 
 		if (terrainComp)
 		{
-			const auto* nameComp = registry.try_get<Engine::NameComponent>(m_TargetEntity->GetEntityHandle());
+			const auto* nameComp = registry.try_get<Engine::NameComponent>(m_TargetEntity.GetEntityHandle());
 			std::string nameStr = nameComp ? Engine::Unicode::WideToUtf8(nameComp->name) : LOCAL("TerrainEditor.DefaultName");
 			ImGui::PushTextWrapPos(0.0f);
 			ImGui::TextColored(ImVec4(0.3f, 0.8f, 1.0f, 1.0f), "%s", LOCAL_FMT("TerrainEditor.Target", nameStr).c_str());
@@ -738,7 +738,7 @@ void TerrainEditor::Draw()
 			if (EditorUI::TextButton("ToggleSculpt", "TerrainEditor.SculptOff", sculptBtnOpt)) m_IsSculpting = true;
 		}
 
-		const entt::entity targetHandle = m_TargetEntity->GetEntityHandle();
+		const entt::entity targetHandle = m_TargetEntity.GetEntityHandle();
 		const entt::entity landscapeEntity = Engine::TerrainUtility::FindOwningLandscape(registry, targetHandle);
 		auto* landscapeComp = landscapeEntity != entt::null ? registry.try_get<Engine::LandscapeComponent>(landscapeEntity) : nullptr;
 		const auto& activeLayers = landscapeComp ? landscapeComp->Layers : terrainComp->Layers;
@@ -1254,7 +1254,7 @@ void TerrainEditor::Draw()
 				}
 				else
 				{
-					DrawPalette(*scene, *m_TargetEntity, *terrainComp);
+					DrawPalette(*scene, m_TargetEntity, *terrainComp);
 				}
 				ImGui::Spacing();
 				ImGui::Separator();
@@ -1512,31 +1512,31 @@ void TerrainEditor::Draw()
 				m_ActiveTab = ETerrainEditorTab::Spline;
 				tabTooltip("Terrain.Tool.Spline");
 
-				std::vector<Engine::Entity*> splineEntities;
+				std::vector<Engine::Entity> splineEntities;
 				auto splineView = registry.view<Engine::SplineComponent, Engine::WorldTransformComponent>();
 				for (auto spHandle : splineView)
 				{
-					if (Engine::Entity* ent = scene->FindEntity(spHandle))
+					if (Engine::Entity ent = scene->FindEntity(spHandle))
 						splineEntities.push_back(ent);
 				}
 
 				if (splineEntities.empty())
 				{
-					m_TargetSplineEntity = nullptr;
+					m_TargetSplineEntity = Engine::Entity::Null();
 					ImGui::PushTextWrapPos(0.0f);
 					ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.NoSpline"));
 					ImGui::PopTextWrapPos();
 				}
 				else
 				{
-					const bool splineValid = m_TargetSplineEntity && m_TargetSplineEntity->GetScene() == scene &&
-						registry.all_of<Engine::SplineComponent, Engine::WorldTransformComponent>(m_TargetSplineEntity->GetEntityHandle());
+					const bool splineValid = m_TargetSplineEntity && m_TargetSplineEntity.GetScene() == scene &&
+						registry.all_of<Engine::SplineComponent, Engine::WorldTransformComponent>(m_TargetSplineEntity.GetEntityHandle());
 					if (!splineValid)
 						m_TargetSplineEntity = splineEntities.front();
 
-					const auto getSplineName = [&](Engine::Entity* ent) -> std::string
+					const auto getSplineName = [&](Engine::Entity ent) -> std::string
 						{
-							const auto* nc = registry.try_get<Engine::NameComponent>(ent->GetEntityHandle());
+							const auto* nc = registry.try_get<Engine::NameComponent>(ent.GetEntityHandle());
 							return nc ? Engine::Unicode::WideToUtf8(nc->name) : LOCAL("TerrainEditor.DefaultSplineName");
 						};
 
@@ -1547,7 +1547,7 @@ void TerrainEditor::Draw()
 						const std::string curSplineName = getSplineName(m_TargetSplineEntity);
 						if (ImGui::BeginCombo("##SplineTarget", curSplineName.c_str()))
 						{
-							for (Engine::Entity* ent : splineEntities)
+							for (const Engine::Entity ent : splineEntities)
 							{
 								const bool isSel = (ent == m_TargetSplineEntity);
 								if (ImGui::Selectable(getSplineName(ent).c_str(), isSel))
@@ -1610,8 +1610,8 @@ void TerrainEditor::Draw()
 					}
 
 					const auto* terrainTransform = registry.try_get<Engine::WorldTransformComponent>(targetHandle);
-					const auto* splineComp = registry.try_get<Engine::SplineComponent>(m_TargetSplineEntity->GetEntityHandle());
-					const auto* splineTransform = registry.try_get<Engine::WorldTransformComponent>(m_TargetSplineEntity->GetEntityHandle());
+					const auto* splineComp = registry.try_get<Engine::SplineComponent>(m_TargetSplineEntity.GetEntityHandle());
+					const auto* splineTransform = registry.try_get<Engine::WorldTransformComponent>(m_TargetSplineEntity.GetEntityHandle());
 					if (terrainTransform && splineComp && splineTransform)
 					{
 						if (EditorUI::TextButton("ApplySplineDeform", "TerrainEditor.ApplySplineDeform", fileActionOpt))
@@ -1639,7 +1639,7 @@ void TerrainEditor::Draw()
 						}
 						if (EditorUI::TextButton("CreateRiverWaterBody", "TerrainEditor.CreateRiverWaterBody", fileActionOpt))
 						{
-							const entt::entity splineHandle = m_TargetSplineEntity->GetEntityHandle();
+							const entt::entity splineHandle = m_TargetSplineEntity.GetEntityHandle();
 							const std::array<entt::entity, 1> targets{ splineHandle };
 							SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, targets);
 							auto& waterBody = registry.get_or_emplace<Engine::WaterBodyComponent>(splineHandle);

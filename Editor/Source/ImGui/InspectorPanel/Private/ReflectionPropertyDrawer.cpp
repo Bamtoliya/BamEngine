@@ -781,8 +781,8 @@ namespace
 	{
 		const auto* scene = Engine::SceneManager::Get().GetCurrentScene();
 		if (!scene) return false;
-		const auto* entity = scene->FindEntityById(candidate.PersistentId);
-		auto handle = entity ? entity->GetEntityHandle() : entt::null;
+		const auto entity = scene->FindEntityById(candidate.PersistentId);
+		auto handle = entity ? entity.GetEntityHandle() : entt::null;
 		if (!DrawInspectorEntityPicker(handle, canEdit, candidate.PersistentId != 0 && !entity)) return false;
 		const auto* id = scene->GetRegistry().try_get<Engine::IDComponent>(handle);
 		candidate.PersistentId = id ? id->id : 0;
@@ -1975,8 +1975,8 @@ namespace Editor
 					{
 						const auto* scene = Engine::SceneManager::Get().GetCurrentScene();
 						if (!scene) return false;
-						const auto* entity = scene->FindEntityById(candidate.PersistentId);
-						entt::entity handle = entity ? entity->GetEntityHandle() : entt::null;
+						const auto entity = scene->FindEntityById(candidate.PersistentId);
+						entt::entity handle = entity ? entity.GetEntityHandle() : entt::null;
 						if (!DrawInspectorEntityPicker(handle, canEdit, candidate.PersistentId != 0 && !entity)) return false;
 						const auto* id = scene->GetRegistry().try_get<Engine::IDComponent>(handle);
 						candidate.PersistentId = id ? id->id : 0;

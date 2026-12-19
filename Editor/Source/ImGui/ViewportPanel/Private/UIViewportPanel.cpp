@@ -29,8 +29,8 @@ namespace
     bool IsPrefabPreviewCanvas(const Engine::Scene* scene, entt::entity canvas)
     {
         if (!scene || scene != GetPrefabEditScene()) return false;
-        const auto* root = Editor::PrefabModeManager::Get().GetRootEntity();
-        return root && root->GetEntityHandle() != canvas;
+        const auto root = Editor::PrefabModeManager::Get().GetRootEntity();
+        return root && root.GetEntityHandle() != canvas;
     }
 
     ImVec2 ImPoint(const glm::vec2& point) { return ImVec2(point.x, point.y); }
@@ -143,7 +143,7 @@ void Editor::UIViewportPanel::SetTarget(Scene* scene, entt::entity canvas)
 void Editor::UIViewportPanel::ResolveTarget()
 {
     if (m_TargetScene && !HasTarget()) SetTarget(nullptr, entt::null);
-    Entity* selected = SelectionManager::Get().GetPrimarySelectedEntity();
+    const Entity selected = SelectionManager::Get().GetPrimarySelectedEntity();
     if (selected && selected != m_LastSelection)
     {
         // Compare wrappers from live registries before dereferencing a possibly stale selection pointer.
@@ -307,7 +307,7 @@ void Editor::UIViewportPanel::DrawOrderMenu()
     if (HasTarget())
     {
         auto& world = m_TargetScene->GetRegistry();
-        auto* primary = SelectionManager::Get().GetPrimarySelectedEntity();
+        const auto primary = SelectionManager::Get().GetPrimarySelectedEntity();
         for (const auto entity : world.view<IDComponent>())
             if (m_TargetScene->FindEntity(entity) == primary &&
                 UILayout::FindCanvas(world, entity) == m_TargetCanvas)
@@ -402,21 +402,21 @@ void Editor::UIViewportPanel::DrawCanvasMenu()
     auto* prefabScene = GetPrefabEditScene();
     if (ImGui::MenuItem(LOCAL_LABEL("Viewport.NewCanvas").c_str(), nullptr, false, current && !prefabScene))
     {
-        auto& canvas = EntityFactory::CreateCanvasEntity(current);
+        const auto canvas = EntityFactory::CreateCanvasEntity(current);
         SetTarget(current, canvas.GetEntityHandle());
-        SelectionManager::Get().SetSelectedEntity(&canvas);
+        SelectionManager::Get().SetSelectedEntity(canvas);
     }
-    Entity* parent = nullptr;
+    Entity parent{};
     if (HasTarget())
     {
         parent = IsPrefabPreviewCanvas(m_TargetScene, m_TargetCanvas)
             ? PrefabModeManager::Get().GetRootEntity() : m_TargetScene->FindEntity(m_TargetCanvas);
-        auto* selected = SelectionManager::Get().GetPrimarySelectedEntity();
-        if (selected && selected->GetScene() == m_TargetScene && FindLayout(selected->GetEntityHandle()))
+        const auto selected = SelectionManager::Get().GetPrimarySelectedEntity();
+        if (selected && selected.GetScene() == m_TargetScene && FindLayout(selected.GetEntityHandle()))
             parent = selected;
-        if (parent && TryGetEnabledComponent<UIScrollComponent>(m_TargetScene->GetRegistry(), parent->GetEntityHandle()))
+        if (parent && TryGetEnabledComponent<UIScrollComponent>(m_TargetScene->GetRegistry(), parent.GetEntityHandle()))
         {
-            const auto content = UIClipLayout::FindScrollContent(m_TargetScene->GetRegistry(), parent->GetEntityHandle());
+            const auto content = UIClipLayout::FindScrollContent(m_TargetScene->GetRegistry(), parent.GetEntityHandle());
             if (content != entt::null) parent = m_TargetScene->FindEntity(content);
         }
     }
@@ -425,8 +425,8 @@ void Editor::UIViewportPanel::DrawCanvasMenu()
     {
         try
         {
-            Entity& created = createFn();
-            SelectionManager::Get().SetSelectedEntity(&created);
+            const Entity created = createFn();
+            SelectionManager::Get().SetSelectedEntity(created);
         }
         catch (const std::exception& e)
         {
@@ -434,26 +434,26 @@ void Editor::UIViewportPanel::DrawCanvasMenu()
         }
     };
 
-    if (ImGui::MenuItem(LOCAL_LABEL("Viewport.AddImage").c_str(), nullptr, false, parent != nullptr) && parent)
-        safeCreate([&]() -> Entity& { return EntityFactory::CreateUIImageEntity(m_TargetScene, *parent); });
-    if (ImGui::MenuItem(LOCAL_LABEL("Viewport.AddButton").c_str(), nullptr, false, parent != nullptr) && parent)
-        safeCreate([&]() -> Entity& { return EntityFactory::CreateUIButtonEntity(m_TargetScene, *parent); });
-    if (ImGui::MenuItem(LOCAL_LABEL("Viewport.AddText").c_str(), nullptr, false, parent != nullptr) && parent)
+    if (ImGui::MenuItem(LOCAL_LABEL("Viewport.AddImage").c_str(), nullptr, false, parent.IsValid()) && parent)
+        safeCreate([&]() -> Entity { return EntityFactory::CreateUIImageEntity(m_TargetScene, parent); });
+    if (ImGui::MenuItem(LOCAL_LABEL("Viewport.AddButton").c_str(), nullptr, false, parent.IsValid()) && parent)
+        safeCreate([&]() -> Entity { return EntityFactory::CreateUIButtonEntity(m_TargetScene, parent); });
+    if (ImGui::MenuItem(LOCAL_LABEL("Viewport.AddText").c_str(), nullptr, false, parent.IsValid()) && parent)
     {
         const auto label = LOCAL("Viewport.NewTextLabel");
-        safeCreate([&]() -> Entity& { return EntityFactory::CreateUITextEntity(m_TargetScene, *parent, Engine::Unicode::Utf8ToWide(label), label); });
+        safeCreate([&]() -> Entity { return EntityFactory::CreateUITextEntity(m_TargetScene, parent, Engine::Unicode::Utf8ToWide(label), label); });
     }
-    if (ImGui::MenuItem(LOCAL_LABEL("Viewport.AddTextInput").c_str(), nullptr, false, parent != nullptr) && parent)
+    if (ImGui::MenuItem(LOCAL_LABEL("Viewport.AddTextInput").c_str(), nullptr, false, parent.IsValid()) && parent)
     {
         const auto label = LOCAL("Viewport.AddTextInput");
-        safeCreate([&]() -> Entity& { return EntityFactory::CreateUITextInputEntity(m_TargetScene, *parent, Engine::Unicode::Utf8ToWide(label)); });
+        safeCreate([&]() -> Entity { return EntityFactory::CreateUITextInputEntity(m_TargetScene, parent, Engine::Unicode::Utf8ToWide(label)); });
     }
-    if (ImGui::MenuItem(LOCAL_LABEL("Viewport.AddDropdown").c_str(), nullptr, false, parent != nullptr) && parent)
+    if (ImGui::MenuItem(LOCAL_LABEL("Viewport.AddDropdown").c_str(), nullptr, false, parent.IsValid()) && parent)
     {
         const auto label = LOCAL("Viewport.AddDropdown");
-        safeCreate([&]() -> Entity& { return EntityFactory::CreateUIDropdownEntity(m_TargetScene, *parent, Engine::Unicode::Utf8ToWide(label)); });
+        safeCreate([&]() -> Entity { return EntityFactory::CreateUIDropdownEntity(m_TargetScene, parent, Engine::Unicode::Utf8ToWide(label)); });
     }
-    if (ImGui::BeginMenu(LOCAL_LABEL("Viewport.UIPresets").c_str(), parent != nullptr))
+    if (ImGui::BeginMenu(LOCAL_LABEL("Viewport.UIPresets").c_str(), parent.IsValid()))
     {
         struct PresetMenuEntry { UIElementPreset preset; const char* labelKey; };
         static constexpr PresetMenuEntry presets[] = {
@@ -473,8 +473,8 @@ void Editor::UIViewportPanel::DrawCanvasMenu()
         {
             if (ImGui::MenuItem(LOCAL_LABEL(entry.labelKey).c_str()) && parent)
             {
-                safeCreate([&]() -> Entity& {
-                    return EntityFactory::CreateUIPreset(m_TargetScene, *parent, entry.preset,
+                safeCreate([&]() -> Entity {
+                    return EntityFactory::CreateUIPreset(m_TargetScene, parent, entry.preset,
                         Engine::Unicode::Utf8ToWide(LOCAL(entry.labelKey)));
                 });
             }
@@ -644,7 +644,7 @@ void Editor::UIViewportPanel::DrawSelection(ImDrawList* drawList)
     for (const auto& layout : m_Layouts)
     {
         if (!layout.visible) continue;
-        auto* wrapper = m_TargetScene->FindEntity(layout.entity);
+        const auto wrapper = m_TargetScene->FindEntity(layout.entity);
         if (std::find(selected.begin(), selected.end(), wrapper) == selected.end()) continue;
         ImVec2 screen[4];
         for (int corner = 0; corner < 4; ++corner)
@@ -745,7 +745,7 @@ void Editor::UIViewportPanel::HandleInput(bool hovered)
                 break;
             }
         }
-        auto* wrapper = hit ? m_TargetScene->FindEntity(hit->entity) : nullptr;
+        const auto wrapper = hit ? m_TargetScene->FindEntity(hit->entity) : Entity::Null();
         if (InputManager::Get().IsCtrlPressed())
         {
             if (wrapper) selection.ToggleEntitySelection(wrapper);

@@ -228,7 +228,7 @@ void InspectorPanel::Draw()
 		Application::Get().GetEditHistory().AllowShortcuts(ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows));
 
 		// 1. 타깃 엔티티 결정
-		Engine::Entity* targetEntity = nullptr;
+		Engine::Entity targetEntity{};
 		Engine::Scene* currentScene = SceneManager::Get().GetCurrentScene();
 
 		if (m_IsLocked && currentScene && m_LockedEntityId != 0)
@@ -244,11 +244,11 @@ void InspectorPanel::Draw()
 		if (!m_IsLocked && currentScene)
 		{
 			const auto& world = currentScene->GetRegistry();
-			for (auto* entity : SelectionManager::Get().GetSelectedEntities())
+			for (const auto entity : SelectionManager::Get().GetSelectedEntities())
 			{
-				if (!entity || entity->GetScene() != currentScene) continue;
+				if (!entity || entity.GetScene() != currentScene) continue;
 
-				const auto handle = entity->GetEntityHandle();
+				const auto handle = entity.GetEntityHandle();
 				if (!world.valid(handle) || currentScene->FindEntity(handle) != entity) continue;
 				if (std::find(targets.begin(), targets.end(), handle) == targets.end())
 					targets.push_back(handle);
@@ -256,14 +256,14 @@ void InspectorPanel::Draw()
 		}
 
 		if (!m_IsLocked)
-			targetEntity = targets.empty() ? nullptr : currentScene->FindEntity(targets.back());
+			targetEntity = targets.empty() ? Engine::Entity::Null() : currentScene->FindEntity(targets.back());
 
 		DrawHeaderBar(targetEntity, targets.size());
 
-		if (targetEntity != nullptr && targets.size() <= 1)
+		if (targetEntity && targets.size() <= 1)
 		{
-			DrawPrefabHeaderBar(*targetEntity);
-			DrawModelMaterialRefresh(*targetEntity);
+			DrawPrefabHeaderBar(targetEntity);
+			DrawModelMaterialRefresh(targetEntity);
 		}
 			
 
@@ -278,9 +278,9 @@ void InspectorPanel::Draw()
 				m_CurrentDisplayId = 0;
 				DrawCommonComponents(*currentScene, targets);
 			}
-			else if (targetEntity != nullptr)
+			else if (targetEntity)
 			{
-				const uint64 entityHandleId = static_cast<uint64>(targetEntity->GetEntityHandle());
+				const uint64 entityHandleId = static_cast<uint64>(targetEntity.GetEntityHandle());
 
 				// 엔티티가 바뀔 때 스크롤 복원
 				if (m_CurrentDisplayId != entityHandleId)
@@ -296,7 +296,7 @@ void InspectorPanel::Draw()
 					m_CurrentDisplayId = entityHandleId;
 				}
 
-				DrawEntityProperties(*targetEntity);
+				DrawEntityProperties(targetEntity);
 				m_LastScrollY = ImGui::GetScrollY();
 			}
 			else
@@ -314,7 +314,7 @@ void InspectorPanel::Draw()
 	DrawComponentPresetModal();
 }
 
-void InspectorPanel::DrawHeaderBar(Engine::Entity* currentEntity, std::size_t selectionCount)
+void InspectorPanel::DrawHeaderBar(Engine::Entity currentEntity, std::size_t selectionCount)
 {
 	const char* lockIcon = m_IsLocked ? ICON_FA_LOCK : ICON_FA_LOCK_OPEN;
 	const float btnSize = ImGui::GetFrameHeight();
@@ -326,10 +326,10 @@ void InspectorPanel::DrawHeaderBar(Engine::Entity* currentEntity, std::size_t se
 		EditorUI::TextEllipsis(LOCAL_FMT("Inspector.MultipleSelection", selectionCount).c_str(),
 			std::max(1.0f, ImGui::GetContentRegionAvail().x - btnSize - spacing));
 	}
-	else if (currentEntity != nullptr && currentEntity->GetScene() != nullptr)
+	else if (currentEntity && currentEntity.GetScene() != nullptr)
 	{
-		auto& world = currentEntity->GetScene()->GetRegistry();
-		const auto handle = currentEntity->GetEntityHandle();
+		auto& world = currentEntity.GetScene()->GetRegistry();
+		const auto handle = currentEntity.GetEntityHandle();
 
 		// 1. 활성/비활성 체크박스 (FlagComponent)
 		if (auto* flag = world.try_get<Engine::FlagComponent>(handle))
@@ -391,9 +391,9 @@ void InspectorPanel::DrawHeaderBar(Engine::Entity* currentEntity, std::size_t se
 	if (EditorUI::IconButton("InspectorLockBtn", lockIcon, m_IsLocked ? "Inspector.LockedTooltip" : "Inspector.UnlockedTooltip", lockOptions))
 	{
 		m_IsLocked = !m_IsLocked;
-		if (m_IsLocked && currentEntity && currentEntity->GetScene())
+		if (m_IsLocked && currentEntity && currentEntity.GetScene())
 		{
-			if (const auto* id = currentEntity->GetScene()->GetRegistry().try_get<Engine::IDComponent>(currentEntity->GetEntityHandle()))
+			if (const auto* id = currentEntity.GetScene()->GetRegistry().try_get<Engine::IDComponent>(currentEntity.GetEntityHandle()))
 				m_LockedEntityId = id->id;
 		}
 		else
@@ -412,7 +412,7 @@ static bool IsInvalidSplineClose(const Engine::SplineComponent& spline, bool was
 	return !wasClosed && spline.Closed && !spline.IsValid();
 }
 
-EResult InspectorPanel::SetSelectedEntity(Engine::Entity* entity)
+EResult InspectorPanel::SetSelectedEntity(Engine::Entity entity)
 {
 	SelectionManager::Get().SetSelectedEntity(entity);
 	return EResult::Success;
@@ -465,7 +465,7 @@ static bool TryInitializeAppendedSplinePoint(Engine::SplineComponent& spline)
 	return added.Position != last.Position && std::isfinite(added.RollDegrees);
 }
 
-void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
+void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 {
 	Engine::Scene* scene = entity.GetScene();
 
@@ -629,8 +629,8 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 		if (object.Is<Engine::EventBindingComponent>())
 			eventGraphTags = [scene, &world, handle](Engine::EEventBindingKind kind, std::uint64_t targetId)
 			{
-				const auto* target = targetId != 0 ? scene->FindEntityById(targetId) : nullptr;
-				const auto entity = targetId == 0 ? handle : target ? target->GetEntityHandle() : entt::null;
+				const auto target = targetId != 0 ? scene->FindEntityById(targetId) : Engine::Entity::Null();
+				const auto entity = targetId == 0 ? handle : target ? target.GetEntityHandle() : entt::null;
 				return Engine::EventBindingSystem::GetTargetCandidates(kind, &world, entity);
 			};
 		const EventBindingGraphTagsScope eventGraphTagsScope(eventGraphTags ? &eventGraphTags : nullptr);
@@ -1351,7 +1351,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity& entity)
 }
 
 #pragma region Add Component
-void InspectorPanel::DrawAddComponentButton(Engine::Entity& entity)
+void InspectorPanel::DrawAddComponentButton(Engine::Entity entity)
 {
 	Engine::Scene* scene = entity.GetScene();
 
@@ -1369,7 +1369,7 @@ void InspectorPanel::DrawAddComponentButton(Engine::Entity& entity)
 	DrawAddComponentPopup(entity);
 }
 
-void InspectorPanel::DrawAddComponentPopup(Engine::Entity& entity)
+void InspectorPanel::DrawAddComponentPopup(Engine::Entity entity)
 {
 	auto* scene = entity.GetScene();
 	const auto handle = entity.GetEntityHandle();

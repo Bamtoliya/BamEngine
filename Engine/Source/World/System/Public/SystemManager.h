@@ -22,14 +22,25 @@ public:
 	void LateUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt);
 	void Submit(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt);
 
+	// 현재 스레드에서 실행 중인 World / SystemManager의 Update 페이즈 마스크를 스코프 단위로 격리한다.
+	class ENGINE_API ScopedUpdatePhaseMask final
+	{
+	public:
+		explicit ScopedUpdatePhaseMask(uint8 phaseMask) noexcept;
+		~ScopedUpdatePhaseMask() noexcept;
+		ScopedUpdatePhaseMask(const ScopedUpdatePhaseMask&) = delete;
+		ScopedUpdatePhaseMask& operator=(const ScopedUpdatePhaseMask&) = delete;
+	private:
+		bool m_HadPrevious = false;
+		uint8 m_PreviousMask = static_cast<uint8>(ESystemPhase::All);
+	};
+
 	// 마지막 Update의 페이즈 마스크. 에디터 실시간 프리뷰(Presentation만)와 게임 실행(Gameplay 포함)을 구분할 때 쓴다.
 	uint8 GetUpdatePhaseMask() const { return m_UpdatePhaseMask; }
 
-	// OnUpdate를 직접 호출할 때도 마지막 Update의 실행 범위를 지킨다. 독립 실행에서는 마스크 제한이 없다.
-	[[nodiscard]] static bool IsGameplayUpdateAllowed()
-	{
-		return !IsCreated() || (Get().GetUpdatePhaseMask() & static_cast<uint8>(ESystemPhase::Gameplay)) != 0;
-	}
+	// OnUpdate를 직접 호출할 때도 마지막 Update의 실행 범위를 지킨다.
+	// 다중 World 병렬 틱 중에는 현재 스레드의 ScopedUpdatePhaseMask가 우선한다.
+	[[nodiscard]] static bool IsGameplayUpdateAllowed() noexcept;
 
 #if BAM_EDITOR
 	void RequestUpdateTiming() { m_UpdateTimingRequested = true; }
