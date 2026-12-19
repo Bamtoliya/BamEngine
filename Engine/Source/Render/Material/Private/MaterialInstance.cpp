@@ -10,7 +10,7 @@
 #pragma region Constructor&Destructor
 EResult MaterialInstance::Initialize(void* arg)
 {
-	if (IsFailure(__super::Initialize(arg))) return EResult::Fail;
+	if (IsFailure(MaterialInterface::Initialize(arg))) return EResult::Fail;
 	CAST_DESC
 	m_BaseMaterialHandle = desc->BaseMaterialHandle;
 	return EResult::Success;
@@ -58,7 +58,7 @@ void MaterialInstance::Free()
 {
 	m_CachedBaseMaterialPtr = nullptr;
 	m_CachedBaseConstantVersion = 0;
-	__super::Free();
+	MaterialInterface::Free();
 }
 #pragma endregion
 

@@ -4,6 +4,8 @@
 #if !defined(__EMSCRIPTEN__)
 #include "SDLGPURHI.h"
 #include "VulkanRHI.h"
+#else
+#include "WebGPURHI.h"
 #endif
 #if defined(_WIN32)
 #include "DirectX12RHI.h"
@@ -41,6 +43,11 @@ EResult Renderer::Initialize(void* arg)
 #if defined(_WIN32)
 	case ERHIType::DirectX12:
 		m_RHI = DirectX12RHI::Create(desc->rhiDesc);
+		break;
+#endif
+#if defined(__EMSCRIPTEN__)
+	case ERHIType::WebGPU:
+		m_RHI = WebGPURHI::Create(desc->rhiDesc);
 		break;
 #endif
 	default:

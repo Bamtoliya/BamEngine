@@ -5,7 +5,7 @@
 #pragma region Constructor&Destructor
 EResult Sprite::Initialize(void* arg)
 {
-	if (IsFailure(__super::Initialize(arg))) return EResult::Fail;
+	if (IsFailure(Resource::Initialize(arg))) return EResult::Fail;
 
 	CAST_DESC
 	if (desc->texture)

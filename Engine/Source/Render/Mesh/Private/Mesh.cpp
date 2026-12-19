@@ -42,7 +42,7 @@ namespace
 #pragma region Constructor&Destructor
 EResult Mesh::Initialize(void* arg)
 {
-	if (IsFailure(__super::Initialize(arg))) return EResult::Fail;
+	if (IsFailure(Resource::Initialize(arg))) return EResult::Fail;
 	CAST_DESC
 
 	RHI* rhi = GetResourceUploadRHI();

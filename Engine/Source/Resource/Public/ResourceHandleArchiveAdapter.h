@@ -643,6 +643,12 @@ namespace archive_resource
                         isNull = true;
                         return {};
                     }
+#elif defined(__EMSCRIPTEN__)
+                    ENGINE_LOG_WARN("Wasm: unresolved resource loaded as empty handle: property={} key=\"{}\" path=\"{}\"",
+                        key, Engine::Unicode::WideToUtf8(assetKey), Engine::Unicode::WideToUtf8(assetPath));
+                    candidate.Reset();
+                    isNull = true;
+                    return {};
 #endif
                     return { archive::ArchiveErrorCode::InvalidValue, "ResourceReference" };
                 }

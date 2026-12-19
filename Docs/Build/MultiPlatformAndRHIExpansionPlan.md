@@ -120,13 +120,13 @@ SDL GPU는 이 계획에서 새로 투자하지 않는다. Metal은 SDL GPU를 �
 
 | 단계 | 내용 | 완료 기준 |
 |---|---|---|
-| W0 | 툴체인 준비. emsdk 활성화, Tint 확보(Dawn 빌드 등) 또는 Slang WGSL 직접 출력 PoC로 대체 | `Tools/WebGPUProbe`가 브라우저에서 WebGPU 초기화에 성공 |
-| W1 | 패널 배관(Preview): `EClientPlatform`(또는 `BuildTarget`)에 Web 항목, `Web`일 때 `cmake -S Client/Web`으로 `site/`를 출력 폴더에 복사. `.exe` 표시와 `.exe` 이름 검증은 Windows일 때만 적용. `Client/Web/CMakeLists.txt`에 외부 프로젝트 루트 인자 추가 | 패널에서 Web 선택 후 내보내면 `site`가 생기고 브라우저에 JS 프리뷰가 보임. Windows 내보내기는 달라지지 않음 |
-| W2 | 툴체인 감지와 로컬 서버 UX: `EMSDK`/설정 경로의 `emcc` 존재, Tint 유무 검사. 없으면 안내 문구와 비활성 버튼. "로컬 서버 시작" 버튼이 `localhost`로 서버를 열고 브라우저를 연다 | 툴체인이 없을 때 이유가 보이고 있을 때 서버가 열림 |
-| W3 | Engine을 Emscripten 정적 라이브러리로 컴파일. 호스트 `ReflectionGenerator`를 먼저 빌드해 인자로 전달 | `Engine` 정적 라이브러리 빌드가 오류 없이 끝남. **서드파티(Physics, 모델 로더, SDL3)의 Wasm 포팅 가능 여부를 여기서 판정** |
-| W4 | WebGPU RHI 최소: 디바이스, canvas surface, 버퍼·텍스처·샘플러, WGSL 셰이더, 파이프라인, draw. 컴퓨트·레이트레이싱·Deferred 제외 | 큐브 한 장이 canvas에 나옴(`WebGPUProbe` 확장으로 확인) |
-| W5 | Wasm Client 호스트(`Client/Source/Web/WebMain.cpp`), 에셋 전달(`--preload-file`), 입력 | M1: 패널의 Web(Wasm)으로 내보낸 샘플 씬이 브라우저에서 렌더링되고 WASD에 반응 |
-| W6 이후 | `.bampak`과 fetch 스트리밍, 프로젝트 모듈 정적 링크, 모델·애니메이션, 오디오, Deferred, pthread 재검토 | M1 이후 |
+| W0 | 툴체인 준비. emsdk 활성화, Tint 확보(Dawn 빌드 등) 또는 Slang WGSL 직접 출력 PoC로 대체 | **검증 완료 (2026-12-19)** — `Tools/WebGPUProbe` 브라우저 WebGPU 삼각형 렌더 확인 |
+| W1 | 패널 배관(Preview): `EClientPlatform`(또는 `BuildTarget`)에 Web 항목, `Web`일 때 `cmake -S Client/Web`으로 `site/`를 출력 폴더에 복사. `.exe` 표시와 `.exe` 이름 검증은 Windows일 때만 적용. `Client/Web/CMakeLists.txt`에 외부 프로젝트 루트 인자 추가 | **완료** (`web-preview` 타깃 및 외부 프로젝트 루트 인자 반영) |
+| W2 | 툴체인 감지와 로컬 서버 UX: `EMSDK`/설정 경로의 `emcc` 존재, Tint/Slang·호스트 `ReflectionGenerator` 검사. 없으면 안내 문구와 비활성 버튼. "로컬 서버 시작" 버튼이 `localhost`로 서버를 열고 브라우저를 연다 | **검증 완료 (2026-12-19)** — Windows `Editor` 빌드, `Web (WebGPU Wasm)` 내보내기 및 `127.0.0.1:8765` 로컬 서버 브라우저 실행 확인 |
+| W3 | Engine을 Emscripten 정적 라이브러리로 컴파일. 호스트 `ReflectionGenerator`를 먼저 빌드해 인자로 전달 | **검증 완료 (2026-12-19)** — `wasm-emscripten-release` `libEngine.a`(57.1 MB) 빌드 통과 |
+| W4 | WebGPU RHI 최소: 디바이스, canvas surface, 버퍼·텍스처·샘플러, WGSL 셰이더, 파이프라인, draw. 컴퓨트·레이트레이싱·Deferred 제외 | **검증 완료 (2026-12-19)** — `WebGPURHI` 구현 및 `Tools/WebGPUCube` 브라우저 3D 큐브 렌더 확인 |
+| W5 | Wasm Client 호스트(`Client/Source/Web/WebMain.cpp`), 에셋 전달(`--preload-file`), 입력 | **검증 완료 (2026-12-19)** — `Client.html`에서 `BuildSmokeTest.bamscene.json` 로드·렌더 및 WASD/마우스 조작 확인 (M1 달성) |
+| W6 이후 | `.bampak`과 fetch 스트리밍, 프로젝트 모듈 정적 링크, 모델·애니메이션, 오디오, Deferred, pthread 재검토 | **W6-1 검증 완료 / W6-2 코드 구현 완료 (2026-12-19)** — `.bampak` 의존성 패키징·HTTP `fetch` 스트리밍·텍스처 포워드 렌더(`NatureValley.bamscene.json`) 확인. 레거시 `Assets/` URI·`SkinnedMeshRendererComponent`·`TerrainComponent` 확장 구현(빌드·브라우저 검증 대기) |
 
 ### 위험과 결정
 
@@ -153,10 +153,10 @@ SDL GPU는 이 계획에서 새로 투자하지 않는다. Metal은 SDL GPU를 �
 
 | 단계 | 내용 | 완료 기준 |
 |---|---|---|
-| S0 | `slangc` 설치본의 라이선스와 vcpkg 포트 유무 확인(미확인 항목) | 기록 |
-| S1 | 저장소 밖 임시 폴더에서 CLI PoC. 대상: `fullscreenQuadVS`, `postprocess_tonemappingPS`, `lightingPS`(또는 `tiledLightCullingCS`)를 DXIL, SPIR-V, WGSL로. **WGSL 직접 출력 품질을 가장 먼저 본다.** 별도로 RTCS(RayQuery)도 시험 | 3개 셰이더 × 3개 타깃 성공표 |
-| S2 | 바인딩 게이트: `space/register`를 그대로 유지하고 새 SPIR-V를 `ReflectSPIRV`로 덤프해 기존과 (set, binding, type, 크기)를 diff | 3개 완전 일치. 불일치면 도입 중단 |
-| S3 | cbuffer 게이트: `MaterialConstants`와 `LightingPassData`(624B)의 오프셋·총 크기를 HLSL과 비교 | 동일 |
+| S0 | `slangc` 설치본의 라이선스와 vcpkg 포트 유무 확인(미확인 항목) | **검증 완료 (2026-12-19)** — `Tools/Slang/bin/slangc.exe` (`2025.23.2`, Apache-2.0 WITH LLVM-exception, vcpkg `shader-slang`) |
+| S1 | 저장소 밖 임시 폴더에서 CLI PoC. 대상: `fullscreenQuadVS`, `postprocess_tonemappingPS`, `lightingPS`(또는 `tiledLightCullingCS`)를 DXIL, SPIR-V, WGSL로. **WGSL 직접 출력 품질을 가장 먼저 본다.** 별도로 RTCS(RayQuery)도 시험 | **검증 완료 (2026-12-19)** — DXIL/SPIR-V 8/8 통과, 포워드 4종 WGSL 통과 (`Tools/Scripts/run_slang_poc.ps1`) |
+| S2 | 바인딩 게이트: `space/register`를 그대로 유지하고 새 SPIR-V를 `ReflectSPIRV`로 덤프해 기존과 (set, binding, type, 크기)를 diff | **검증 완료 (2026-12-19)** — `-D __spirv__=1` 전달 시 8/8 완전 일치 |
+| S3 | cbuffer 게이트: `MaterialConstants`와 `LightingPassData`(624B)의 오프셋·총 크기를 HLSL과 비교 | **검증 완료 (2026-12-19)** — 4/4 오프셋·총 크기 완전 일치 |
 | S4 이후 | 엔진 통합(1개 셰이더), 빌드 통합, 이주 순서, 셰이더 그래프, 패키징 | S0~S3 통과와 필요성이 확정된 뒤에만 진행 |
 
 S4 이후의 상세(요지): `ShaderCompiler.cpp`에 `.slang` 분기와 `slangc` 탐색 추가, 캐시 키에 컴파일러 이름·버전·RHI·define·의존 파일 포함, 같은 이름의 `.hlsl`과 `.slang` 공존 금지, 후처리 PS부터 한 셰이더당 커밋 1개로 이주, 셰이더 그래프 emitter는 HLSL 출력 유지, Client는 사전 컴파일 산출물만 사용. `slangc` 설치는 DXC와 동일하게 개발자 설치와 캐시 변수(`SLANGC_COMPILER`)를 추천한다.

@@ -145,3 +145,9 @@ BuildProfile,PackagePreviousPackage,Previous package: {},이전 패키지: {}
 BuildProfile,PackagePreviousRestored,Previous package restored.,이전 패키지를 복원했습니다.
 BuildProfile,PackagePreviousRestoreFailed,Could not restore previous package. It is available at: {},이전 패키지를 복원할 수 없습니다. 보관 위치: {}
 BuildProfile,PackageExportSection,Package export,패키지 내보내기
+BuildProfile,TargetWebWasm,Web (WebGPU Wasm),Web (WebGPU Wasm)
+BuildProfile,WebToolchain,Web Toolchain,웹 툴체인
+BuildProfile,WebToolchainMissingTooltip,"Emscripten (emcc) and host ReflectionGenerator are required for Web (Wasm) builds.","Web (Wasm) 빌드에는 Emscripten(emcc)과 호스트 ReflectionGenerator가 필요합니다."
+BuildProfile,StartLocalServer,Start Local Server,로컬 서버 시작
+BuildProfile,StopLocalServer,Stop Local Server,로컬 서버 중지
+BuildProfile,LocalServerRunning,Server: http://127.0.0.1:8765,서버 실행 중: http://127.0.0.1:8765

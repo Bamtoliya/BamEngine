@@ -1,4 +1,19 @@
 ﻿#include "ShaderReflection.h"
+
+#if defined(__EMSCRIPTEN__)
+
+ShaderReflectionInfo ReflectSPIRV(const std::vector<std::uint8_t>&)
+{
+    return {};
+}
+
+ShaderReflectionInfo ReflectShaderFile(const std::wstring&)
+{
+    return {};
+}
+
+#else
+
 #include <spirv_cross_c.h>
 #include <cstddef>
 #include <filesystem>
@@ -338,3 +353,5 @@ ShaderReflectionInfo ReflectShaderFile(const std::wstring& spirvPath)
 
     return ReflectSPIRV(bytecode);
 }
+
+#endif

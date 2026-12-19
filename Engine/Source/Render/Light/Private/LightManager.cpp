@@ -36,7 +36,7 @@ EResult LightManager::Initialize(void* arg)
 
 void LightManager::Free()
 {
-	__super::Free();
+	Base::Free();
 
 	for (auto& buffer : m_LightBuffers)
 		Safe_Release(buffer);

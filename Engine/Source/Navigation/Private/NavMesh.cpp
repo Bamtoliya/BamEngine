@@ -61,7 +61,7 @@ namespace
 	{
 		size_t operator()(const UndirectedEdgeKey& e) const noexcept
 		{
-			return (static_cast<size_t>(e.a) << 32) ^ static_cast<size_t>(e.b);
+			return std::hash<uint64>{}((static_cast<uint64>(e.a) << 32) | static_cast<uint64>(e.b));
 		}
 	};
 

@@ -2,6 +2,25 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-19] Slang PoC (S0~S3) · Emscripten/WebGPU RHI(W0, W3~W5) · 에디터 Web(Wasm) 내보내기 UX(W2)
+
+- **Slang PoC (`Tools/Scripts/run_slang_poc.ps1`, S0~S3)**:
+  - `slangc` 2025.23.2 (Apache-2.0 WITH LLVM-exception, vcpkg `shader-slang`) 기준으로 DXIL/SPIR-V 8종 통과(`spirv-val=OK`), 포워드/후처리 4종(`fullscreenQuadVS`, `defaultVS`, `defaultPS`, `postprocess_tonemappingPS`) WGSL 직접 출력 통과.
+  - `-D __spirv__=1` 전달 시 SPIR-V 바인딩 8/8 일치(S2), `MaterialConstants`(64B)/`LightingPassData`(656B) 레이아웃 4/4 일치(S3).
+- **Emscripten 정적 빌드 및 호환성 정비 (`CMakePresets.json`, `vcpkg.json`, `Engine/`, W0/W3)**:
+  - `wasm-emscripten-base/debug/release` 프리셋 구성, `spirv-cross` Emscripten 제외 및 `ShaderReflection` 스텁화, `Engine_Includes.h` 플랫폼 가드, MSVC `__super::` 13개 파일 제거, `NavigationSystem`/`AIDecisionSystem` `FAILED()` → `IsFailure()`, `NavMesh.cpp` 32비트 해시 시프트 수정, `Logger.cpp` `localtime_r`, `PlatformPath.cpp` `IsSubpathOf` 포팅, `GraphGameplayLibrary.cpp` `Network` 가드, `ResourcePreloader.cpp` 단일 스레드 Wasm 가드 적용.
+- **최소 `WebGPURHI` 및 Wasm Client (`Engine/Source/Render/RHI/Platform/WebGPU/`, `Tools/WebGPUCube/`, `Client/Source/Web/WebMain.cpp`, W4/W5)**:
+  - `WebGPURHI`, `WebGPUBuffer`, `WebGPUTexture`, `WebGPUSampler`, `WebGPUShader`, `WebGPUPipeline` 구현 (`--use-port=emdawnwebgpu`, Asyncify 미사용 콜백 초기화, Group 0 동적 상수 버퍼 링).
+  - `Tools/WebGPUCube`에서 회전 3D 컬러 큐브 렌더 확인, `Client.html`에서 `--preload-file`로 `BuildSmokeTest.bamscene.json` 로드·렌더 및 WASD/마우스 조작 확인(M1 달성).
+- **에디터 Web(Wasm) 내보내기·툴체인 감지·로컬 서버 UX (`BuildTarget.h`, `ClientBuildJob.h/.cpp`, `BuildProfilePanel.h/.cpp`, `Editor.BuildProfile.csv`, W2)**:
+  - `web-wasm` 빌드 타깃, `DetectWebToolchain`(`emcc`, `ReflectionGenerator.exe`, `slangc`, `python`), `RunCMake`의 `EMSDK`/`PATH` 자동 주입, 내보낸 `site/` 대상 `127.0.0.1:8765` 로컬 서버 시작/중지 및 브라우저 실행 버튼을 추가했다.
+- **W6 확장 (`.bampak` HTTP `fetch` 스트리밍 · 텍스처/스킨드/지형 포워드 렌더, `WebGPUShader.cpp`, `ResourceHandleArchiveAdapter.h`, `PakArchive.cpp`, `ClientBuildJob.cpp`, `WebMain.cpp`)**:
+  - `BuildWebWasmPakArchives`가 시작 씬으로부터 `Project://`, `Engine://`, 레거시 `Assets/`/`Resources/` 의존성을 BFS 수집해 `Content/Engine.bampak`, `Content/Project.bampak`, `Config/WebManifest.json`을 생성하고, `WebMain.cpp`가 `emscripten_async_wget_data`로 `.bampak`을 받아 `PakMountManager::MountPak`으로 마운트한다.
+  - `WebMain.cpp` 포워드 파이프라인을 텍스처 샘플링(`baseColorTex`), `SkinnedMeshRendererComponent`, `TerrainComponent` 높이맵/스플랫 정점 컬러 메시 생성·렌더까지 확장했다.
+- **검증 상태**:
+  - **검증 완료 (사용자 실측 및 브라우저 확인)**: Slang PoC (`S0~S3`), `Tools/WebGPUProbe` (`W0`), `Engine` 정적 라이브러리 `libEngine.a` (`W3`), `Tools/WebGPUCube` (`W4`), Wasm `Client.html` (`BuildSmokeTest`, `W5`), Windows `GenerateLocalization`/`Editor`/`Client` 빌드 및 에디터 `Web (WebGPU Wasm)` 내보내기·로컬 서버 실행 (`W2`), `NatureValley.bamscene.json` `.bampak` HTTP `fetch` 스트리밍·마운트·렌더 (`W6-1`).
+  - **미검증**: 레거시 `Assets/` URI `.bampak` 재패키징 및 `SkinnedMeshRendererComponent`·`TerrainComponent` 확장 렌더 (`W6-2` 빌드·브라우저 확인 대기).
+
 ### [2026-12-19] 에셋·패키징 파이프라인 잔여 마감 (임포트 예약 충돌 차단 · 선택 모델 재임포트 · CommitPreparedModel 일괄 롤백 · 작업 트리 정리)
 
 - **작업 트리 정리 및 문서 현행화 (`SceneArchiveCheck.cpp`, `DevelopmentPriorities.md`)**:

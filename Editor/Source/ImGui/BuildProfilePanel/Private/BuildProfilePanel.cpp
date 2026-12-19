@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <exception>
 #include <shellapi.h>
+#include <SDL3/SDL_process.h>
 #include "Application.h"
 #include "SceneDocument.h"
 #include "PIEManager.h"
@@ -28,8 +29,14 @@ BuildProfilePanel::BuildProfilePanel()
     m_Open = false;
 }
 
+BuildProfilePanel::~BuildProfilePanel()
+{
+    StopLocalWebServer();
+}
+
 EResult BuildProfilePanel::OnInitialize(void*)
 {
+    RefreshWebToolchain();
     const auto& settings = EditorSettingsService::Get();
     const auto& profile = settings.GetWorkspace().BuildProfile;
     const auto& startup = profile.StartupScene.empty() ? settings.GetProjectSettings().StartupScenePath : profile.StartupScene;
@@ -370,12 +377,16 @@ void BuildProfilePanel::DrawHeaderBar()
     const bool exporting = m_ClientBuild.IsExport();
     const auto totalScenes = GetTotalSceneCount();
 
-    const bool canExport = !running && !m_StartupScene.empty() && !m_OutputDirectory.empty() &&
+    const auto& currentTarget = FindBuildTarget(m_BuildTargetId);
+    const bool webToolchainBlocked = currentTarget.IsWebWasm && !m_WebToolchain.IsReadyForWasmBuild();
+    const bool canExport = !running && !webToolchainBlocked && !m_StartupScene.empty() && !m_OutputDirectory.empty() &&
         !m_PackageDirectoryName.empty() && !m_ProgramName.empty();
 
     // 1. 핵심 액션 버튼 줄
     EditorUI::TextButtonOptions buildClientOpt;
-    buildClientOpt.Enabled = !running;
+    buildClientOpt.Enabled = !running && !webToolchainBlocked;
+    if (webToolchainBlocked)
+        buildClientOpt.TooltipKey = "BuildProfile.WebToolchainMissingTooltip";
     if (EditorUI::TextButton("BuildClient", "BuildProfile.BuildClient", buildClientOpt))
     {
         m_ClientBuild.Start(projectRoot, std::nullopt, m_ShippingBuild, m_BuildTargetId);
@@ -388,7 +399,9 @@ void BuildProfilePanel::DrawHeaderBar()
     exportOpt.SameLine = true;
     exportOpt.Enabled = canExport;
     exportOpt.Style = EditorUI::EButtonStyle::Primary;
-    if (!canExport && !running)
+    if (webToolchainBlocked)
+        exportOpt.TooltipKey = "BuildProfile.WebToolchainMissingTooltip";
+    else if (!canExport && !running)
         exportOpt.TooltipKey = "BuildProfile.BuildAndExportTooltipMissing";
     if (EditorUI::TextButton("BuildAndExport", "BuildProfile.BuildAndExport", exportOpt))
     {
@@ -454,6 +467,26 @@ void BuildProfilePanel::DrawHeaderBar()
             const auto result = ShellExecuteW(nullptr, L"open", exportedDirectory.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
             if (reinterpret_cast<INT_PTR>(result) <= 32)
                 EDITOR_LOG_WARN("Could not open exported folder: {}", Engine::Unicode::WideToUtf8(exportedDirectory.wstring()));
+        }
+
+        std::error_code siteEc;
+        const bool hasWasmHtml = std::filesystem::is_regular_file(exportedDirectory / "Client.html", siteEc);
+        const bool hasPreviewHtml = std::filesystem::is_regular_file(exportedDirectory / "index.html", siteEc);
+        if (hasWasmHtml || hasPreviewHtml)
+        {
+            EditorUI::TextButtonOptions serverOpt;
+            serverOpt.SameLine = true;
+            if (m_LocalServerProcess)
+            {
+                if (EditorUI::TextButton("HeaderStopLocalServer", "BuildProfile.StopLocalServer", serverOpt))
+                    StopLocalWebServer();
+            }
+            else
+            {
+                serverOpt.Enabled = m_WebToolchain.HasPython;
+                if (EditorUI::TextButton("HeaderStartLocalServer", "BuildProfile.StartLocalServer", serverOpt))
+                    StartLocalWebServer(exportedDirectory, hasWasmHtml ? "Client.html" : "index.html");
+            }
         }
     }
 
@@ -523,14 +556,15 @@ void BuildProfilePanel::DrawHeaderBar()
             ImGui::TextDisabled("%s", LOCAL_CSTR("EditorCommon.None"));
         else
         {
-            const std::string exeName = m_ProgramName + ".exe";
+            const auto& activeTarget = FindBuildTarget(m_BuildTargetId);
+            const std::string exeName = m_ProgramName + std::string(activeTarget.ExecutableExtension);
             ImGui::TextUnformatted(exeName.c_str());
             if (!m_OutputDirectory.empty() && !m_PackageDirectoryName.empty())
             {
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal))
                 {
                     const auto fullExe = Engine::Unicode::WideToUtf8(m_OutputDirectory.generic_wstring()) + "/" +
-                        m_PackageDirectoryName + "/" + m_ProgramName + ".exe";
+                        m_PackageDirectoryName + "/" + exeName;
                     ImGui::SetTooltip("%s", fullExe.c_str());
                 }
             }
@@ -938,6 +972,7 @@ void BuildProfilePanel::DrawPackagingOptions()
                 if (ImGui::Selectable(label.c_str(), selected))
                 {
                     m_BuildTargetId = std::string(target.Id);
+                    if (target.IsWebWasm) RefreshWebToolchain();
                     SaveSelection();
                 }
                 if (selected)
@@ -947,6 +982,32 @@ void BuildProfilePanel::DrawPackagingOptions()
             ImGui::EndCombo();
         }
         ImGui::EndDisabled();
+
+        if (currentTarget.IsWebWasm)
+        {
+            EditorUI::PropertyRow("BuildProfile.WebToolchain");
+            auto drawToolBadge = [](const char* name, bool ok)
+            {
+                if (ok)
+                    ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "[OK] %s", name);
+                else
+                    ImGui::TextColored(ImVec4(0.95f, 0.42f, 0.35f, 1.0f), "[Missing] %s", name);
+            };
+            drawToolBadge("emcc (EMSDK)", m_WebToolchain.HasEmscripten);
+            ImGui::SameLine();
+            drawToolBadge("ReflectionGenerator", m_WebToolchain.HasReflectionGenerator);
+            drawToolBadge("slangc", m_WebToolchain.HasSlang);
+            ImGui::SameLine();
+            drawToolBadge("python", m_WebToolchain.HasPython);
+            if (!m_WebToolchain.IsReadyForWasmBuild())
+            {
+                ImGui::TextColored(ImVec4(0.95f, 0.42f, 0.35f, 1.0f), "%s", LOCAL_CSTR("BuildProfile.WebToolchainMissingTooltip"));
+            }
+            if (m_LocalServerProcess)
+            {
+                ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "%s", LOCAL_CSTR("BuildProfile.LocalServerRunning"));
+            }
+        }
 
         EditorUI::PropertyRow("BuildProfile.RenderPipelineProfile");
         const auto& profile = EditorSettingsService::Get().GetProjectSettings().RenderPipelineProfilePath;
@@ -1290,6 +1351,50 @@ void BuildProfilePanel::DrawReplacePackageDialog()
     else
         ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
+}
+
+void BuildProfilePanel::RefreshWebToolchain()
+{
+    m_WebToolchain = DetectWebToolchain(Engine::PlatformPath::GetEngineRoot());
+}
+
+void BuildProfilePanel::StartLocalWebServer(const std::filesystem::path& siteDir, const char* entryHtml)
+{
+    StopLocalWebServer();
+
+    const std::string portStr = std::to_string(m_LocalServerPort);
+    const std::string dirStr = Engine::Unicode::WideToUtf8(siteDir.wstring());
+    const bool hasPython = SearchPathW(nullptr, L"python.exe", nullptr, 0, nullptr, nullptr) > 0;
+    const char* exe = hasPython ? "python" : "py";
+    const char* args[] = { exe, "-m", "http.server", portStr.c_str(), "--bind", "127.0.0.1", "--directory", dirStr.c_str(), nullptr };
+
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    if (!props) return;
+    const bool ok = SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, args)
+        && SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
+    m_LocalServerProcess = ok ? SDL_CreateProcessWithProperties(props) : nullptr;
+    SDL_DestroyProperties(props);
+
+    if (!m_LocalServerProcess)
+    {
+        EDITOR_LOG_WARN("Failed to start local web server: {}", SDL_GetError());
+        return;
+    }
+
+    m_LocalServerDirectory = siteDir;
+    const std::wstring url = L"http://127.0.0.1:" + std::to_wstring(m_LocalServerPort) + L"/" + Engine::Unicode::Utf8ToWide(entryHtml);
+    (void)ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+void BuildProfilePanel::StopLocalWebServer()
+{
+    if (m_LocalServerProcess)
+    {
+        SDL_KillProcess(m_LocalServerProcess, true);
+        SDL_DestroyProcess(m_LocalServerProcess);
+        m_LocalServerProcess = nullptr;
+    }
+    m_LocalServerDirectory.clear();
 }
 
 END

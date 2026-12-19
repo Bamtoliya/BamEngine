@@ -1,0 +1,155 @@
+#pragma once
+
+#if defined(__EMSCRIPTEN__)
+
+#include "RHI.h"
+#include <functional>
+#include <string>
+#include <vector>
+#include <webgpu/webgpu.h>
+
+BEGIN(Engine)
+
+class WebGPUBuffer;
+class WebGPUTexture;
+class WebGPUSampler;
+
+class ENGINE_API WebGPURHI final : public RHI
+{
+public:
+	using DeviceReadyCallback = std::function<void(bool)>;
+
+private:
+	WebGPURHI() = default;
+	virtual ~WebGPURHI() = default;
+	virtual EResult Initialize(void* arg) override;
+
+public:
+	static WebGPURHI* Create(void* arg);
+	virtual void Free() override;
+
+public:
+	void SetOnDeviceReady(DeviceReadyCallback callback);
+	bool IsDeviceReady() const { return m_DeviceReady; }
+	bool HasDeviceFailed() const { return m_DeviceFailed; }
+
+	WGPUInstance GetInstance() const { return m_Instance; }
+	WGPUSurface GetSurface() const { return m_Surface; }
+	WGPUAdapter GetAdapter() const { return m_Adapter; }
+	WGPUDevice GetDevice() const { return m_Device; }
+	WGPUQueue GetQueue() const { return m_Queue; }
+	WGPUBindGroupLayout GetDefaultBindGroupLayout() const { return m_DefaultBindGroupLayout; }
+	WGPUPipelineLayout GetDefaultPipelineLayout() const { return m_DefaultPipelineLayout; }
+	ETextureFormat GetSwapChainFormat() const { return m_SwapChainFormat; }
+	WGPUTextureFormat GetNativeSwapChainFormat() const { return m_NativeSwapChainFormat; }
+
+public:
+	virtual EResult Resize(uint32 width, uint32 height) override;
+	virtual EResult BeginFrame() override;
+	virtual EResult EndFrame() override;
+
+public:
+	virtual RHIBuffer* CreateBuffer(void* data, uint32 size, uint32 stride, ERHIBufferType type) override;
+	virtual RHIBuffer* CreateVertexBuffer(void* data, uint32 size, uint32 stride) override;
+	virtual RHIBuffer* CreateIndexBuffer(void* data, uint32 size, uint32 stride) override;
+	virtual RHITexture* CreateTextureFromFile(const char* filename) override;
+	virtual RHITexture* CreateTextureFromFile(const wchar* filename) override;
+	virtual RHITexture* CreateTexture(const RHITextureDesc& desc) override;
+	virtual RHITexture* CreateTextureFromNativeHandle(void* nativeHandle) override;
+	virtual EResult UploadTextureData(RHITexture* texture, const RHITextureDesc& desc, uint32 dstX = 0, uint32 dstY = 0) override;
+	virtual RHIPipeline* CreatePipeline(const RHIPipelineDesc& desc) override;
+	virtual RHISampler* CreateSampler(const SamplerDesc& desc) override;
+	virtual RHIShader* CreateShader(const RHIShaderDesc& desc) override;
+
+public:
+	virtual EResult BindRenderTarget(RHITexture* renderTarget, RHITexture* depthStencil) override;
+	virtual EResult BindTextureSampler(RHITexture* texture, RHISampler* sampler, uint32 slot) override;
+	virtual EResult BindRenderTargets(uint32 count, RHITexture** renderTargets, RHITexture* depthStencil) override;
+	virtual EResult BindShader(RHIShader* shader) override;
+	virtual EResult BindPipeline(RHIPipeline* pipeline) override;
+	virtual EResult BindSampler(RHISampler* sampler) override;
+	virtual EResult BindConstantBuffer(RHIBuffer* buffer, uint32 slot) override { return RHI::BindConstantBuffer(buffer, slot); }
+	virtual EResult BindConstantBuffer(const void* data, uint32 size, uint32 slot) override;
+
+public:
+	virtual EResult ClearRenderTarget(RHITexture* renderTarget, vec4 color) override;
+	virtual EResult ClearDepthStencil(RHITexture* depthStencil, f32 depth, uint8 stencil) override;
+
+public:
+	virtual EResult Draw(uint32 count) override;
+	virtual EResult DrawIndexed(uint32 count) override;
+	virtual EResult DrawInstanced(uint32 vertexCountPerInstance, uint32 instanceCount, uint32 startVertexLocation = 0, uint32 startInstanceLocation = 0) override;
+	virtual EResult DrawIndexedInstanced(uint32 indexCountPerInstance, uint32 instanceCount, uint32 startIndexLocation = 0, int32 baseVertexLocation = 0, uint32 startInstanceLocation = 0) override;
+	virtual EResult DrawTexture(RHITexture* texture) override;
+
+public:
+	virtual EResult SetClearColor(vec4 color) override;
+	virtual EResult SetViewport(int32 x, int32 y, uint32 width, uint32 height) override;
+	virtual EResult SetScissorRect(uint32 left, uint32 top, uint32 right, uint32 bottom) override;
+	virtual void* GetNativeRHI() const override { return m_Device; }
+	virtual void* GetWindowHandle() const override { return const_cast<char*>(m_CanvasSelector.c_str()); }
+
+private:
+	static void OnAdapterReady(WGPURequestAdapterStatus status, WGPUAdapter adapter, WGPUStringView message, void* userdata1, void* userdata2);
+	static void OnDeviceReady(WGPURequestDeviceStatus status, WGPUDevice device, WGPUStringView message, void* userdata1, void* userdata2);
+	void HandleAdapterReady(WGPURequestAdapterStatus status, WGPUAdapter adapter);
+	void HandleDeviceReady(WGPURequestDeviceStatus status, WGPUDevice device);
+	void FailDeviceInit();
+
+	bool EnsureRenderPassOpen();
+	void EndActiveRenderPass();
+	bool PrepareDrawState();
+	void ReleaseFrameBindGroups();
+
+private:
+	std::string m_CanvasSelector = "#canvas";
+	WGPUInstance m_Instance = nullptr;
+	WGPUSurface m_Surface = nullptr;
+	WGPUAdapter m_Adapter = nullptr;
+	WGPUDevice m_Device = nullptr;
+	WGPUQueue m_Queue = nullptr;
+
+	WGPUBindGroupLayout m_DefaultBindGroupLayout = nullptr;
+	WGPUPipelineLayout m_DefaultPipelineLayout = nullptr;
+
+	ETextureFormat m_SwapChainFormat = ETextureFormat::B8G8R8A8_UNORM;
+	WGPUTextureFormat m_NativeSwapChainFormat = WGPUTextureFormat_BGRA8Unorm;
+	WebGPUTexture* m_BackBufferTexture = nullptr;
+
+	WebGPUBuffer* m_FallbackConstantBuffer = nullptr;
+	WebGPUTexture* m_FallbackTexture = nullptr;
+	WebGPUSampler* m_FallbackSampler = nullptr;
+	RHISampler* m_CurrentSampler = nullptr;
+	RHISampler* m_SlotSamplers[MAX_TEXTURE_SLOTS] = { nullptr };
+
+	WGPUCommandEncoder m_ActiveEncoder = nullptr;
+	WGPURenderPassEncoder m_ActiveRenderPass = nullptr;
+	WGPUTexture m_CurrentSurfaceTexture = nullptr;
+	std::vector<WGPUBindGroup> m_FrameBindGroups;
+
+	bool m_PendingColorClear = false;
+	vec4 m_ClearColor = { 0.0f, 0.0f, 0.0f, 1.0f };
+	bool m_PendingDepthClear = false;
+	f32 m_ClearDepth = 1.0f;
+	uint8 m_ClearStencil = 0;
+
+	bool m_HasViewport = false;
+	int32 m_ViewportX = 0;
+	int32 m_ViewportY = 0;
+	uint32 m_ViewportWidth = 0;
+	uint32 m_ViewportHeight = 0;
+
+	bool m_HasScissor = false;
+	uint32 m_ScissorLeft = 0;
+	uint32 m_ScissorTop = 0;
+	uint32 m_ScissorRight = 0;
+	uint32 m_ScissorBottom = 0;
+
+	bool m_DeviceReady = false;
+	bool m_DeviceFailed = false;
+	DeviceReadyCallback m_OnDeviceReady;
+};
+
+END
+
+#endif

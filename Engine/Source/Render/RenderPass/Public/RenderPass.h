@@ -19,7 +19,7 @@ private:
 	EResult Initialize(void* arg = nullptr);
 public:
 	static RenderPass* Create(void* arg = nullptr);
-	virtual void Free() override { __super::Free(); }
+	virtual void Free() override { Base::Free(); }
 #pragma endregion
 
 #pragma region Getter

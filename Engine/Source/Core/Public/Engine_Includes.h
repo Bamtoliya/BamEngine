@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(__EMSCRIPTEN__)
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -115,7 +115,7 @@ using namespace glm;
 #endif
 
 // DirectX 12
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(__EMSCRIPTEN__)
 #include <directx/d3d12.h>
 #include <dxgi1_6.h>
 #include <wrl.h>
@@ -151,7 +151,7 @@ namespace filesystem = std::filesystem;
 using std::array, std::atomic, std::deque, std::error_code, std::function, std::map, std::numeric_limits;
 using std::pair, std::set, std::shared_lock, std::span, std::unique_lock, std::unordered_map, std::variant, std::vector;
 
-#if defined(_DEBUG)
+#if defined(_DEBUG) && defined(_WIN32) && !defined(__EMSCRIPTEN__)
 #define _CRTDBG_MAP_ALLOC
 #include <stdlib.h>
 #include <crtdbg.h>

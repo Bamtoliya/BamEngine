@@ -463,6 +463,10 @@ namespace Engine
 
     void ResourcePreloader::Start(std::span<const ResourceReference> references)
     {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+        (void)references;
+        return;
+#endif
         auto& state = *m_State;
         if (state.Active || !state.Workers.empty() || references.empty() || !ResourceManager::IsCreated()) return;
 
@@ -599,6 +603,10 @@ namespace Engine
 
     void ResourcePreloader::LoadBlocking(std::span<const ResourceReference> references)
     {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+        (void)references;
+        return;
+#endif
         if (!ResourceManager::IsCreated()) return;
 
         auto& manager = ResourceManager::Get();

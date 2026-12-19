@@ -12,7 +12,7 @@
 
 EResult Model::Initialize(void* arg)
 {
-    if (const EResult result = __super::Initialize(arg); result != EResult::Success)
+    if (const EResult result = Resource::Initialize(arg); result != EResult::Success)
         return result;
     CAST_DESC
     m_Nodes = desc->Nodes;

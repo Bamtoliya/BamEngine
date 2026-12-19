@@ -80,6 +80,11 @@ endif()
 
 add_subdirectory(Engine)
 
+if(EMSCRIPTEN)
+    add_subdirectory(Tools/WebGPUCube)
+    add_subdirectory(Client)
+endif()
+
 if(NOT EMSCRIPTEN)
     add_subdirectory(Tools/Converters/ModelConverter)
     add_subdirectory(Tools/Converters/TextureConverter)

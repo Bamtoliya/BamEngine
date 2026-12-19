@@ -17,7 +17,7 @@ void PipelineManager::Free()
 	ClearPipelineCache();
 	Safe_Release(m_DefaultPipeline);
 	Safe_Release(m_RHI);
-	__super::Free();
+	Base::Free();
 }
 #pragma endregion
 

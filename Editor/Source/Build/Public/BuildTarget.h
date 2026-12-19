@@ -26,6 +26,9 @@ namespace Editor
         std::span<const wchar_t* const> RequiredBuildOutputs;
         bool IsSupportedOnCurrentHost = false;
         bool IsWebPreview = false;
+        bool IsWebWasm = false;
+
+        constexpr bool IsWebTarget() const noexcept { return IsWebPreview || IsWebWasm; }
     };
 
     namespace BuildTargetDetail
@@ -47,7 +50,7 @@ namespace Editor
             L"Client", L"libEngine.so", L"libGameModule.so"
         };
 
-        inline constexpr std::array<BuildTarget, 4> AllTargets = {{
+        inline constexpr std::array<BuildTarget, 5> AllTargets = {{
             {
                 "windows-x64",
                 "BuildProfile.TargetWindowsX64",
@@ -70,6 +73,7 @@ namespace Editor
 #else
                 false,
 #endif
+                false,
                 false
             },
             {
@@ -90,6 +94,28 @@ namespace Editor
                 {},
                 {},
                 true,
+                true,
+                false
+            },
+            {
+                "web-wasm",
+                "BuildProfile.TargetWebWasm",
+                "WebWasm",
+                "wasm-emscripten-release",
+                "",
+                "wasm-emscripten-release",
+                "wasm-emscripten-release",
+                "BamEngine-Web-Wasm",
+                "Client",
+                ".html",
+                "",
+                "wgsl",
+                L".bam-web-wasm",
+                L"Client.html",
+                {},
+                {},
+                true,
+                false,
                 true
             },
             {
@@ -114,6 +140,7 @@ namespace Editor
 #else
                 false,
 #endif
+                false,
                 false
             },
             {
@@ -133,6 +160,7 @@ namespace Editor
                 L"Client",
                 {},
                 {},
+                false,
                 false,
                 false
             }

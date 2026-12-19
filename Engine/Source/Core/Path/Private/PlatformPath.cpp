@@ -154,8 +154,7 @@ namespace Engine
             auto normBase = PlatformPath::Normalize(base);
             auto rel = normPath.lexically_relative(normBase);
             if (rel.empty()) return false;
-            const auto nativeStr = rel.native();
-            if (nativeStr.starts_with(L"..") || rel.is_absolute()) return false;
+            if (rel.is_absolute() || *rel.begin() == "..") return false;
             return true;
         }
 

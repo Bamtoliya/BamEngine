@@ -87,7 +87,7 @@ void RaytracingSceneManager::Free()
 
 	m_RequestedScenes.clear();
 	Safe_Release(m_RHI);
-	__super::Free();
+	Base::Free();
 }
 #pragma endregion
 

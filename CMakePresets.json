@@ -183,6 +183,45 @@
         "VCPKG_TARGET_TRIPLET": "x64-windows",
         "CMAKE_POLICY_DEFAULT_CMP0167": "OLD"
       }
+    },
+    {
+      "name": "wasm-emscripten-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/out/build/${presetName}",
+      "installDir": "${sourceDir}/out/install/${presetName}",
+      "cacheVariables": {
+        "CMAKE_MAKE_PROGRAM": "C:/Program Files/Microsoft Visual Studio/18/Community/Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja/ninja.exe",
+        "CMAKE_TOOLCHAIN_FILE": "I:/vcpkg/scripts/buildsystems/vcpkg.cmake",
+        "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": "I:/BamtoliyaGithub/emsdk/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+        "VCPKG_MANIFEST_MODE": "ON",
+        "VCPKG_TARGET_TRIPLET": "wasm32-emscripten",
+        "VCPKG_HOST_TRIPLET": "x64-windows",
+        "REFLECTION_BUILD_GENERATOR": "OFF",
+        "REFLECTION_GENERATOR_EXECUTABLE": "${sourceDir}/out/build/x64-ninja-debug/bin/ReflectionGenerator.exe",
+        "REFLECTION_CLANG_RESOURCE_DIR": "${sourceDir}/Projects/Reflection/dependencies/llvm-20.1.8/lib/clang/20",
+        "BAMENGINE_WITH_EDITOR": "OFF",
+        "BAMENGINE_BUILD_REFLECTION_CHECK": "OFF",
+        "BAMENGINE_BUILD_GRAPH_CHECK": "OFF",
+        "ARCHIVE_BUILD_EXAMPLE": "OFF",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      }
+    },
+    {
+      "name": "wasm-emscripten-debug",
+      "displayName": "Wasm Emscripten Debug",
+      "inherits": "wasm-emscripten-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "wasm-emscripten-release",
+      "displayName": "Wasm Emscripten Release",
+      "inherits": "wasm-emscripten-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     }
   ],
   "buildPresets": [
@@ -210,6 +249,14 @@
       "name": "x64-ninja-release",
       "configurePreset": "x64-ninja-release",
       "inherits": "windows-ninja-build-base"
+    },
+    {
+      "name": "wasm-emscripten-debug",
+      "configurePreset": "wasm-emscripten-debug"
+    },
+    {
+      "name": "wasm-emscripten-release",
+      "configurePreset": "wasm-emscripten-release"
     }
   ],
   "testPresets": [

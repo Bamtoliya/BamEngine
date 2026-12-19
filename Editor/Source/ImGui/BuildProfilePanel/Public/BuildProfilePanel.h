@@ -5,6 +5,8 @@
 #include "AssetReferenceValidator.h"
 #include "ClientBuildJob.h"
 
+struct SDL_Process;
+
 BEGIN(Editor)
 
 enum class EBuildProfileCategory
@@ -21,6 +23,7 @@ class BuildProfilePanel final : public IImGui
 {
 public:
     BuildProfilePanel();
+    ~BuildProfilePanel();
     EResult OnInitialize(void*) override;
     void SelectStartupScene(const std::filesystem::path& path);
     void SaveSelection();
@@ -51,6 +54,9 @@ private:
     void DrawBamPakSummary() const;
     void DrawReplacePackageDialog();
     void StartExport(ClientPackageRequest request);
+    void RefreshWebToolchain();
+    void StartLocalWebServer(const std::filesystem::path& siteDir, const char* entryHtml);
+    void StopLocalWebServer();
 
     std::size_t GetTotalSceneCount() const;
     std::string GetSceneUriAt(std::size_t index) const;
@@ -81,6 +87,10 @@ private:
     ClientBuildJob m_ClientBuild;
     bool m_ScrollBuildLogToEnd = false;
     std::string m_BuildLogText;
+    WebToolchainStatus m_WebToolchain;
+    SDL_Process* m_LocalServerProcess = nullptr;
+    std::filesystem::path m_LocalServerDirectory;
+    uint16 m_LocalServerPort = 8765;
 };
 
 END

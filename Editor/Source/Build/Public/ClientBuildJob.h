@@ -75,6 +75,21 @@ namespace Editor
     [[nodiscard]] std::optional<ClientPackageManifest> ReadClientPackageManifestSummary(
         const std::filesystem::path& packageDirectory);
 
+    struct WebToolchainStatus
+    {
+        bool HasEmscripten = false;
+        bool HasSlang = false;
+        bool HasReflectionGenerator = false;
+        bool HasPython = false;
+        std::filesystem::path EmsdkRoot;
+        std::filesystem::path EmscriptenDir;
+        std::filesystem::path EmscriptenToolchainFile;
+        std::filesystem::path ReflectionGeneratorPath;
+        bool IsReadyForWasmBuild() const noexcept { return HasEmscripten && HasReflectionGenerator; }
+    };
+
+    WebToolchainStatus DetectWebToolchain(const std::filesystem::path& engineRoot);
+
     class ClientBuildJob final
     {
     public:

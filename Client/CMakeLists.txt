@@ -2,8 +2,34 @@
 
 set(CLIENT_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Source")
 
+if(EMSCRIPTEN)
+    set(BAM_WEB_PROJECT_ROOT "${CMAKE_SOURCE_DIR}" CACHE PATH "Project root for Wasm Client")
+    set(BAM_WEB_STARTUP_SCENE "Scenes/BuildSmokeTest.bamscene.json" CACHE STRING "Startup scene relative to project Assets directory")
+    file(REAL_PATH "${BAM_WEB_STARTUP_SCENE}" _bam_web_scene_file BASE_DIRECTORY "${BAM_WEB_PROJECT_ROOT}/Assets")
+    if(NOT EXISTS "${_bam_web_scene_file}" OR IS_DIRECTORY "${_bam_web_scene_file}")
+        message(FATAL_ERROR "Wasm Client startup scene not found: ${_bam_web_scene_file}")
+    endif()
+
+    add_executable(Client "${CLIENT_SOURCE_DIR}/Web/WebMain.cpp")
+    target_link_libraries(Client PRIVATE BamEngine)
+    target_link_options(Client PRIVATE
+        -sALLOW_MEMORY_GROWTH=1
+        -sASSERTIONS=1
+        --preload-file "${_bam_web_scene_file}@/assets/StartupScene.bamscene.json"
+    )
+    set_target_properties(Client PROPERTIES
+        FOLDER "Applications"
+        UNITY_BUILD OFF
+        SUFFIX ".html"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/site"
+    )
+    return()
+endif()
+
 file(GLOB_RECURSE CLIENT_HEADERS CONFIGURE_DEPENDS "${CLIENT_SOURCE_DIR}/*.h")
 file(GLOB_RECURSE CLIENT_SOURCES CONFIGURE_DEPENDS "${CLIENT_SOURCE_DIR}/*.cpp")
+list(FILTER CLIENT_HEADERS EXCLUDE REGEX "/Web/")
+list(FILTER CLIENT_SOURCES EXCLUDE REGEX "/Web/")
 
 add_executable(Client ${CLIENT_HEADERS} ${CLIENT_SOURCES})
 

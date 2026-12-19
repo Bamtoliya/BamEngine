@@ -1019,6 +1019,13 @@ std::string PakMountManager::ToPakUri(const std::filesystem::path& pathOrUri)
             return found;
     }
 
+    if (relStr.size() > 7 && ToLowerStr(relStr.substr(0, 7)) == "assets/")
+    {
+        const std::string stripped = relStr.substr(7);
+        if (auto found = tryCandidate("Project://" + stripped); !found.empty())
+            return found;
+    }
+
     return {};
 }
 

@@ -43,7 +43,10 @@
       "name": "spirv-tools",
       "platform": "!emscripten"
     },
-    "spirv-cross",
+    {
+      "name": "spirv-cross",
+      "platform": "!emscripten"
+    },
     {
       "name": "efsw",
       "platform": "!emscripten"

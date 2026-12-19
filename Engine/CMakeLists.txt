@@ -115,6 +115,9 @@ if(EMSCRIPTEN)
     if(BAMENGINE_BUILD_WGSL_SHADERS)
         message(FATAL_ERROR "Generate WGSL shader sidecars with a host build, not the Emscripten toolchain.")
     endif()
+else()
+    list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/Render/RHI/Platform/WebGPU/")
+    list(FILTER ENGINE_INLINE EXCLUDE REGEX "/Render/RHI/Platform/WebGPU/")
 endif()
 
 # 소스 목록 취합 및 필터 폴더(Tree) 구조 생성
@@ -253,8 +256,6 @@ target_link_libraries(Engine
         SDL3::SDL3
         glm::glm
         lz4::lz4
-    PRIVATE
-        spirv-cross-c
 )
 
 if(MSVC AND WIN32 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$" AND CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -282,7 +283,7 @@ endif()
 if(NOT EMSCRIPTEN)
     target_compile_definitions(Engine PRIVATE BAMENGINE_HAS_LUA=1)
     target_include_directories(Engine PRIVATE ${LUA_INCLUDE_DIR})
-    target_link_libraries(Engine PRIVATE ${LUA_LIBRARIES})
+    target_link_libraries(Engine PRIVATE ${LUA_LIBRARIES} spirv-cross-c)
     target_link_libraries(Engine PUBLIC
         Vulkan::Vulkan
         glslang::glslang
@@ -336,6 +337,8 @@ if(WIN32)
         target_compile_definitions(Engine PUBLIC BAMENGINE_WITH_FSR=0)
     endif()
 elseif(EMSCRIPTEN)
+    target_compile_options(Engine PUBLIC --use-port=emdawnwebgpu)
+    target_link_options(Engine PUBLIC --use-port=emdawnwebgpu)
     target_link_libraries(Engine PUBLIC
         $<$<CONFIG:Debug>:${CMAKE_SOURCE_DIR}/ThirdParty/FMOD/lib/w32/fmodL_wasm.a>
         $<$<CONFIG:Debug>:${CMAKE_SOURCE_DIR}/ThirdParty/FMOD/lib/w32/fmodL_bindings.a>

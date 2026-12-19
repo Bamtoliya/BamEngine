@@ -140,7 +140,7 @@ void InputManager::Free()
 		SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
 		m_GamepadSubsystemInitialized = false;
 	}
-	__super::Free();
+	Base::Free();
 }
 #pragma endregion
 

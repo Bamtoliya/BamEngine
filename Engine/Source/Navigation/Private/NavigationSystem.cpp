@@ -291,7 +291,7 @@ bool NavigationSystem::IsExternallyControlled(const entt::registry& world, entt:
 NavigationSystem* NavigationSystem::Create(void* arg)
 {
 	NavigationSystem* instance = new NavigationSystem();
-	if (FAILED(instance->Initialize(arg)))
+	if (IsFailure(instance->Initialize(arg)))
 	{
 		Safe_Release(instance);
 		return nullptr;

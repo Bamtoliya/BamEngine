@@ -6,4 +6,7 @@ target_include_directories(EngineShaderReflection PRIVATE
     "${ENGINE_SOURCE_DIR}/Render/Shader/Public"
 )
 # TARGET_OBJECTS carries only objects. Engine links the SPIRV-Cross runtime itself.
-target_link_libraries(EngineShaderReflection PRIVATE Reflection::Runtime spirv-cross-c)
+target_link_libraries(EngineShaderReflection PRIVATE Reflection::Runtime)
+if(NOT EMSCRIPTEN)
+    target_link_libraries(EngineShaderReflection PRIVATE spirv-cross-c)
+endif()

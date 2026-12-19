@@ -116,7 +116,7 @@ EResult AIDecisionSystem::Initialize(void* arg)
 AIDecisionSystem* AIDecisionSystem::Create(void* arg)
 {
 	AIDecisionSystem* instance = new AIDecisionSystem();
-	if (FAILED(instance->Initialize(arg)))
+	if (IsFailure(instance->Initialize(arg)))
 	{
 		Safe_Release(instance);
 		return nullptr;

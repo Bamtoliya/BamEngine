@@ -60,7 +60,7 @@ void SamplerManager::Free()
 	m_Samplers.clear();
 	Safe_Release(m_DefaultSampler);
 	Safe_Release(m_RHI);
-	__super::Free();
+	Base::Free();
 }
 #pragma endregion
 

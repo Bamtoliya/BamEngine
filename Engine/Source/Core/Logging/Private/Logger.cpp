@@ -205,7 +205,12 @@ ENGINE_API void Logger::Write(ELogLevel level, std::string_view source, std::str
 
     std::tm localTime{};
 
-    if (::localtime_s(&localTime, &time) != 0)
+#if defined(_WIN32)
+    const bool timeConverted = (::localtime_s(&localTime, &time) == 0);
+#else
+    const bool timeConverted = (::localtime_r(&time, &localTime) != nullptr);
+#endif
+    if (!timeConverted)
     {
         std::fputs("[Logger] Failed to convert local time.\n", stderr);
         return;

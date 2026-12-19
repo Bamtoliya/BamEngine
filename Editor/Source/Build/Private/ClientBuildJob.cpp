@@ -2,10 +2,12 @@
 #include "BuildTarget.h"
 #include "ClientPackage.h"
 #include "Functions.h"
+#include "PakArchive.h"
 #include "PlatformPath.h"
 #include "ProjectDescriptor.h"
 
 #include <fmt/format.h>
+#include <glaze/json.hpp>
 #include <SDL3/SDL_process.h>
 #include <SDL3/SDL_iostream.h>
 #include <SDL3/SDL_timer.h>
@@ -18,7 +20,201 @@
 #include <exception>
 #include <fstream>
 #include <memory>
+#include <queue>
+#include <unordered_set>
 #include <utility>
+
+namespace Editor
+{
+    struct WebWasmManifest
+    {
+        std::string startupSceneUri;
+        std::vector<std::string> paks;
+    };
+}
+
+namespace
+{
+
+    std::string ToLowerAsciiStr(std::string_view text)
+    {
+        std::string out(text);
+        for (char& ch : out)
+        {
+            if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+        }
+        return out;
+    }
+
+    bool IsSkippedWebShaderUri(std::string_view uri)
+    {
+        const std::string lower = ToLowerAsciiStr(uri);
+        return lower.ends_with(".hlsl") || lower.ends_with(".hlsli") || lower.ends_with(".cso") || lower.ends_with(".spv");
+    }
+
+    bool IsScannableAssetUri(std::string_view uri)
+    {
+        const std::string lower = ToLowerAsciiStr(uri);
+        return lower.ends_with(".json") || lower.ends_with(".bammat") || lower.ends_with(".bammatinst") ||
+            lower.ends_with(".bammodel") || lower.ends_with(".bamscene") || lower.ends_with(".bamsprite") ||
+            lower.ends_with(".bameffect") || lower.ends_with(".bamvfx") || lower.ends_with(".bamterrainlayer");
+    }
+
+    void ScanEmbeddedUris(const std::string& content, std::queue<std::string>& pending,
+        std::unordered_set<std::string>& visited)
+    {
+        struct PrefixRule
+        {
+            std::string_view match;
+            std::string_view replaceWith;
+            bool requireExtension;
+        };
+        constexpr PrefixRule rules[] = {
+            { "Project://", "Project://", false },
+            { "Engine://", "Engine://", false },
+            { "Assets/", "Project://", true },
+            { "Resources/", "Engine://", true }
+        };
+
+        for (const auto& rule : rules)
+        {
+            std::size_t pos = 0;
+            while ((pos = content.find(rule.match, pos)) != std::string::npos)
+            {
+                std::size_t end = pos + rule.match.size();
+                while (end < content.size())
+                {
+                    const unsigned char uch = static_cast<unsigned char>(content[end]);
+                    if (uch < 0x20 || uch == 0x7F || uch >= 0x80 ||
+                        uch == '"' || uch == '\'' || uch == '\\' ||
+                        uch == ',' || uch == '}' || uch == ']')
+                    {
+                        break;
+                    }
+                    ++end;
+                }
+                std::string suffix = content.substr(pos + rule.match.size(), end - (pos + rule.match.size()));
+                std::replace(suffix.begin(), suffix.end(), '\\', '/');
+                if (!suffix.empty() && suffix.back() != '/')
+                {
+                    const std::string uri = std::string(rule.replaceWith) + suffix;
+                    const bool hasExt = suffix.find('.') != std::string::npos;
+                    if ((!rule.requireExtension || hasExt) && !IsSkippedWebShaderUri(uri))
+                    {
+                        const std::string lower = ToLowerAsciiStr(uri);
+                        if (visited.insert(lower).second)
+                        {
+                            pending.push(std::move(uri));
+                        }
+                    }
+                }
+                pos = end;
+            }
+        }
+    }
+
+    void BuildWebWasmPakArchives(const std::filesystem::path& projectRoot, const std::filesystem::path& engineRoot,
+        const std::filesystem::path& startupScene, const std::filesystem::path& destinationDir,
+        const Editor::ClientBuildJob::OutputCallback& onOutput)
+    {
+        std::error_code ec;
+        const auto assetRoot = Engine::PlatformPath::GetProjectAssetRoot();
+        const auto relScene = std::filesystem::relative(startupScene, assetRoot, ec);
+        if (ec || relScene.empty()) return;
+
+        const std::string startupSceneUri = "Project://" + Engine::Unicode::WideToUtf8(relScene.generic_wstring());
+        const auto engineResRoot = engineRoot / "Engine" / "Resources";
+
+        Engine::PakWriter projectWriter;
+        Engine::PakWriter engineWriter;
+        std::queue<std::string> pending;
+        std::unordered_set<std::string> visited;
+
+        visited.insert(ToLowerAsciiStr(startupSceneUri));
+        pending.push(startupSceneUri);
+
+        while (!pending.empty())
+        {
+            const std::string uri = std::move(pending.front());
+            pending.pop();
+
+            bool isProject = false;
+            std::filesystem::path physicalPath;
+            if (uri.starts_with("Project://"))
+            {
+                isProject = true;
+                physicalPath = assetRoot / std::filesystem::path(Engine::Unicode::Utf8ToWide(uri.substr(10)));
+            }
+            else if (uri.starts_with("Engine://"))
+            {
+                physicalPath = engineResRoot / std::filesystem::path(Engine::Unicode::Utf8ToWide(uri.substr(9)));
+            }
+            else
+            {
+                continue;
+            }
+
+            ec.clear();
+            if (!std::filesystem::is_regular_file(physicalPath, ec) || ec) continue;
+
+            Engine::PakWriter& writer = isProject ? projectWriter : engineWriter;
+            (void)writer.AddFile(uri, physicalPath, Engine::EPakPayloadFormat::Raw, Engine::EPakCompression::None);
+
+            if (IsScannableAssetUri(uri))
+            {
+                std::ifstream file(physicalPath, std::ios::binary);
+                if (file.is_open())
+                {
+                    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+                    ScanEmbeddedUris(text, pending, visited);
+                }
+            }
+        }
+
+        const auto contentDir = destinationDir / "Content";
+        const auto configDir = destinationDir / "Config";
+        std::filesystem::create_directories(contentDir, ec);
+        std::filesystem::create_directories(configDir, ec);
+
+        Editor::WebWasmManifest manifest;
+        manifest.startupSceneUri = startupSceneUri;
+
+        if (engineWriter.GetEntryCount() > 0)
+        {
+            const auto enginePakPath = contentDir / "Engine.bampak";
+            if (engineWriter.WriteToFile(enginePakPath) == Engine::EResult::Success)
+            {
+                manifest.paks.push_back("Content/Engine.bampak");
+                if (onOutput)
+                {
+                    onOutput(fmt::format("[Web BamPak] Content/Engine.bampak ({} entries, {} bytes)\n",
+                        engineWriter.GetEntryCount(), std::filesystem::file_size(enginePakPath, ec)));
+                }
+            }
+        }
+
+        if (projectWriter.GetEntryCount() > 0)
+        {
+            const auto projectPakPath = contentDir / "Project.bampak";
+            if (projectWriter.WriteToFile(projectPakPath) == Engine::EResult::Success)
+            {
+                manifest.paks.push_back("Content/Project.bampak");
+                if (onOutput)
+                {
+                    onOutput(fmt::format("[Web BamPak] Content/Project.bampak ({} entries, {} bytes)\n",
+                        projectWriter.GetEntryCount(), std::filesystem::file_size(projectPakPath, ec)));
+                }
+            }
+        }
+
+        std::string manifestJson;
+        if (!glz::write<glz::opts{ .prettify = true }>(manifest, manifestJson))
+        {
+            std::ofstream out(configDir / "WebManifest.json", std::ios::binary | std::ios::trunc);
+            out << manifestJson;
+        }
+    }
+}
 
 namespace
 {
@@ -59,13 +255,39 @@ namespace
     }
 
     bool RunCMake(const char** args, const std::string& workingDirectory,
-        const Editor::ClientBuildJob::OutputCallback& onOutput)
+        const Editor::ClientBuildJob::OutputCallback& onOutput,
+        const std::filesystem::path& prependPath = {},
+        const std::filesystem::path& emsdkRoot = {})
     {
         const auto properties = SDL_CreateProperties();
         if (!properties)
         {
             if (onOutput) onOutput(SDL_GetError());
             return false;
+        }
+
+        SDL_Environment* childEnv = nullptr;
+        if (!prependPath.empty() || !emsdkRoot.empty())
+        {
+            childEnv = SDL_CreateEnvironment(true);
+            if (childEnv)
+            {
+                if (!prependPath.empty())
+                {
+                    const std::string addPath = Engine::Unicode::WideToUtf8(prependPath.wstring());
+                    const char* oldPath = SDL_GetEnvironmentVariable(childEnv, "PATH");
+                    const std::string newPath = (oldPath && oldPath[0] != '\0')
+                        ? (addPath + ";" + oldPath)
+                        : addPath;
+                    SDL_SetEnvironmentVariable(childEnv, "PATH", newPath.c_str(), true);
+                }
+                if (!emsdkRoot.empty())
+                {
+                    const std::string emsdkUtf8 = Engine::Unicode::WideToUtf8(emsdkRoot.wstring());
+                    SDL_SetEnvironmentVariable(childEnv, "EMSDK", emsdkUtf8.c_str(), true);
+                }
+                SDL_SetPointerProperty(properties, SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER, childEnv);
+            }
         }
 
         const bool configured = SDL_SetPointerProperty(properties, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, args)
@@ -75,6 +297,7 @@ namespace
         std::unique_ptr<SDL_Process, decltype(&SDL_DestroyProcess)> process(
             configured ? SDL_CreateProcessWithProperties(properties) : nullptr, &SDL_DestroyProcess);
         SDL_DestroyProperties(properties);
+        if (childEnv) SDL_DestroyEnvironment(childEnv);
 
         if (!process)
         {
@@ -142,6 +365,68 @@ namespace
 
 namespace Editor
 {
+    WebToolchainStatus DetectWebToolchain(const std::filesystem::path& engineRoot)
+    {
+        WebToolchainStatus status;
+        std::error_code ec;
+
+        auto checkEmsdkRoot = [&](const std::filesystem::path& root)
+        {
+            if (root.empty()) return false;
+            const auto toolchain = root / "upstream" / "emscripten" / "cmake" / "Modules" / "Platform" / "Emscripten.cmake";
+            const auto emccBat = root / "upstream" / "emscripten" / "emcc.bat";
+            const auto emccExe = root / "upstream" / "emscripten" / "emcc.exe";
+            const auto emccBin = root / "upstream" / "emscripten" / "emcc";
+            if (std::filesystem::is_regular_file(toolchain, ec) &&
+                (std::filesystem::is_regular_file(emccBat, ec) ||
+                 std::filesystem::is_regular_file(emccExe, ec) ||
+                 std::filesystem::is_regular_file(emccBin, ec)))
+            {
+                status.HasEmscripten = true;
+                status.EmsdkRoot = root;
+                status.EmscriptenDir = root / "upstream" / "emscripten";
+                status.EmscriptenToolchainFile = toolchain;
+                return true;
+            }
+            return false;
+        };
+
+        if (const wchar_t* emsdkEnv = _wgetenv(L"EMSDK"))
+        {
+            (void)checkEmsdkRoot(std::filesystem::path(emsdkEnv));
+        }
+        if (!status.HasEmscripten && !engineRoot.empty())
+        {
+            (void)checkEmsdkRoot(engineRoot.parent_path() / "emsdk");
+        }
+
+        if (!engineRoot.empty())
+        {
+            const auto slangPath = engineRoot / "Tools" / "Slang" / "bin" / "slangc.exe";
+            status.HasSlang = std::filesystem::is_regular_file(slangPath, ec);
+            if (!status.HasSlang)
+            {
+                status.HasSlang = SearchPathW(nullptr, L"slangc.exe", nullptr, 0, nullptr, nullptr) > 0;
+            }
+
+            for (const char* preset : { "x64-ninja-debug", "x64-release", "x64-debug" })
+            {
+                const auto candidate = engineRoot / "out" / "build" / preset / "bin" / "ReflectionGenerator.exe";
+                if (std::filesystem::is_regular_file(candidate, ec))
+                {
+                    status.HasReflectionGenerator = true;
+                    status.ReflectionGeneratorPath = candidate;
+                    break;
+                }
+            }
+        }
+
+        status.HasPython =
+            SearchPathW(nullptr, L"python.exe", nullptr, 0, nullptr, nullptr) > 0 ||
+            SearchPathW(nullptr, L"py.exe", nullptr, 0, nullptr, nullptr) > 0;
+        return status;
+    }
+
     ClientBuildJob::~ClientBuildJob()
     {
         if (m_WorkerThread.joinable())
@@ -178,7 +463,7 @@ namespace Editor
         try
         {
             const auto& target = FindBuildTarget(targetId);
-            auto input = (package && !target.IsWebPreview) ? PrepareClientPackageInput(projectRoot, *package) : ClientPackageInput{};
+            auto input = (package && !target.IsWebTarget()) ? PrepareClientPackageInput(projectRoot, *package) : ClientPackageInput{};
             m_WorkerThread = std::thread([this, projectRoot, shipping, targetId = std::move(targetId), package = std::move(package), input = std::move(input)] {
                 Result res;
                 try
@@ -370,6 +655,133 @@ namespace Editor
                 const auto siteUtf8 = Engine::Unicode::WideToUtf8(siteDir.wstring());
                 onOutput("\nWeb Preview site: " + siteUtf8 + "\n");
                 onOutput("Run locally: py -m http.server 8765 --bind 127.0.0.1 --directory \"" + siteUtf8 + "\"\n");
+            }
+
+            result.Success = true;
+            return result;
+        }
+
+        if (target.IsWebWasm)
+        {
+            const auto toolchain = DetectWebToolchain(engineRoot);
+            if (!toolchain.IsReadyForWasmBuild())
+            {
+                result.ErrorMessage = "Web (Wasm) toolchain incomplete: ";
+                if (!toolchain.HasEmscripten) result.ErrorMessage += "EMSDK/emcc missing; ";
+                if (!toolchain.HasReflectionGenerator) result.ErrorMessage += "host ReflectionGenerator.exe missing.";
+                return result;
+            }
+
+            const std::string presetStr(target.CMakePreset);
+            const auto projectRootArg = "-DBAM_WEB_PROJECT_ROOT=" + Engine::Unicode::WideToUtf8(projectRoot.wstring());
+            const auto toolchainArg = "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=" + Engine::Unicode::WideToUtf8(toolchain.EmscriptenToolchainFile.generic_wstring());
+            const auto refGenArg = "-DREFLECTION_GENERATOR_EXECUTABLE=" + Engine::Unicode::WideToUtf8(toolchain.ReflectionGeneratorPath.generic_wstring());
+            std::string startupSceneArg;
+            if (package && !package->StartupScene.empty())
+            {
+                std::error_code ec;
+                const auto assetRoot = Engine::PlatformPath::GetProjectAssetRoot();
+                const auto relScene = std::filesystem::relative(package->StartupScene, assetRoot, ec);
+                if (!ec && !relScene.empty())
+                    startupSceneArg = "-DBAM_WEB_STARTUP_SCENE=" + Engine::Unicode::WideToUtf8(relScene.generic_wstring());
+            }
+
+            std::vector<const char*> wasmConfigArgs = {
+                cmake.c_str(),
+                "--preset", presetStr.c_str(),
+                "-B", buildDirectory.c_str(),
+                projectRootArg.c_str(),
+                toolchainArg.c_str(),
+                refGenArg.c_str()
+            };
+            if (!startupSceneArg.empty())
+                wasmConfigArgs.push_back(startupSceneArg.c_str());
+            wasmConfigArgs.push_back(nullptr);
+
+            if (onOutput) onOutput("[Web (Wasm) configure]\n");
+            if (!RunCMake(wasmConfigArgs.data(), workingDirectory, onOutput, toolchain.EmscriptenDir, toolchain.EmsdkRoot))
+                return result;
+
+            const char* wasmBuildArgs[] = {
+                cmake.c_str(),
+                "--build", buildDirectory.c_str(),
+                "--target", "Client",
+                nullptr
+            };
+            if (onOutput) onOutput("[Web (Wasm) build Client]\n");
+            if (!RunCMake(wasmBuildArgs, workingDirectory, onOutput, toolchain.EmscriptenDir, toolchain.EmsdkRoot))
+                return result;
+
+            const auto siteDir = engineBuildPath / "site";
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(siteDir / "Client.html", ec))
+            {
+                result.ErrorMessage = "Web (Wasm) output (site/Client.html) was not generated.";
+                return result;
+            }
+
+            if (package)
+            {
+                try
+                {
+                    const auto destination = InspectClientPackageDestination(projectRoot, *package);
+                    if (destination.Directory != package->Destination.Directory ||
+                        destination.ExistingPackage != package->Destination.ExistingPackage)
+                    {
+                        if (onOutput) onOutput("Export destination changed after selection. Start the export again.\n");
+                        return result;
+                    }
+
+                    std::filesystem::create_directories(destination.Directory, ec);
+                    if (ec)
+                    {
+                        result.ErrorMessage = "Could not create Web (Wasm) export directory: " + ec.message();
+                        return result;
+                    }
+
+                    for (const char* fileName : { "Client.html", "Client.js", "Client.wasm", "Client.data" })
+                    {
+                        const auto srcFile = siteDir / fileName;
+                        if (std::filesystem::is_regular_file(srcFile, ec))
+                        {
+                            std::filesystem::copy_file(srcFile, destination.Directory / fileName,
+                                std::filesystem::copy_options::overwrite_existing, ec);
+                            if (ec)
+                            {
+                                result.ErrorMessage = std::string("Could not copy ") + fileName + ": " + ec.message();
+                                return result;
+                            }
+                        }
+                    }
+
+                    std::ofstream marker(destination.Directory / target.PackageMarker, std::ios::binary | std::ios::trunc);
+                    marker << "BamEngine Web Wasm\n";
+
+                    if (!package->StartupScene.empty())
+                    {
+                        BuildWebWasmPakArchives(projectRoot, engineRoot, package->StartupScene, destination.Directory, onOutput);
+                    }
+
+                    result.ExportedDirectory = destination.Directory;
+
+                    if (onOutput)
+                    {
+                        const auto exportUtf8 = Engine::Unicode::WideToUtf8(destination.Directory.wstring());
+                        onOutput("\n[Web (Wasm) Exported]\nOutput: " + exportUtf8 + "\n");
+                        onOutput("Open locally: http://127.0.0.1:8765/Client.html\n");
+                    }
+                }
+                catch (const std::exception& error)
+                {
+                    if (onOutput) onOutput(std::string(error.what()) + "\n");
+                    return result;
+                }
+            }
+            else if (onOutput)
+            {
+                const auto siteUtf8 = Engine::Unicode::WideToUtf8(siteDir.wstring());
+                onOutput("\nWeb (Wasm) site: " + siteUtf8 + "\n");
+                onOutput("Open locally: http://127.0.0.1:8765/Client.html\n");
             }
 
             result.Success = true;

@@ -102,7 +102,7 @@ namespace
 #pragma region Constructor&Destructor
 EResult Shader::Initialize(void* arg)
 {
-	if (IsFailure(__super::Initialize(arg))) return EResult::Fail;
+	if (IsFailure(Resource::Initialize(arg))) return EResult::Fail;
 	CAST_DESC
 	
 	m_ShaderType = desc->shaderType;

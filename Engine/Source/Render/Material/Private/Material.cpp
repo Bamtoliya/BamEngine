@@ -10,7 +10,7 @@
 #pragma region Cosntructor&Destructor
 EResult Material::Initialize(void* arg)
 {
-	if (IsFailure(__super::Initialize(arg))) return EResult::Fail;
+	if (IsFailure(MaterialInterface::Initialize(arg))) return EResult::Fail;
 	CAST_DESC
 	m_VertexShaderHandle = desc->VertexShaderHandle;
 	m_PixelShaderHandle = desc->PixelShaderHandle;
@@ -42,7 +42,7 @@ Material* Material::Create(void* arg)
 }
 void Material::Free()
 {
-	__super::Free();
+	MaterialInterface::Free();
 }
 #pragma endregion
 
@@ -50,7 +50,7 @@ void Material::Free()
 #pragma region Bind
 EResult Material::Bind(uint32 slot)
 {
-	return __super::Bind(slot);
+	return MaterialInterface::Bind(slot);
 }
 #pragma endregion
 

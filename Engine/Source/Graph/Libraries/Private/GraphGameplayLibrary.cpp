@@ -366,11 +366,11 @@ namespace Engine
 	}
 
 	// ── Network RPC & Diagnostics ──
+#if !defined(__EMSCRIPTEN__)
 	namespace
 	{
 		bool DispatchGraphRpc(int64 netId, const std::string& rpcName, const std::string& payloadText, Network::ERpcTarget target)
 		{
-#if !defined(__EMSCRIPTEN__)
 			if (netId <= 0 || rpcName.empty() || !SystemManager::IsCreated()) return false;
 			auto* netSystem = SystemManager::Get().GetSystem<NetworkSystem>();
 			if (!netSystem) return false;
@@ -382,24 +382,32 @@ namespace Engine
 			msg.senderClientId = netSystem->GetDriver().GetLocalClientId();
 			msg.payload.assign(payloadText.begin(), payloadText.end());
 			return netSystem->SendRpc(msg);
-#else
-			(void)netId;
-			(void)rpcName;
-			(void)payloadText;
-			(void)target;
-			return false;
-#endif
 		}
 	}
+#endif
 
 	bool GraphGameplayLibrary::SendServerRpc(int64 netId, const std::string& rpcName, const std::string& payloadText)
 	{
+#if !defined(__EMSCRIPTEN__)
 		return DispatchGraphRpc(netId, rpcName, payloadText, Network::ERpcTarget::Server);
+#else
+		(void)netId;
+		(void)rpcName;
+		(void)payloadText;
+		return false;
+#endif
 	}
 
 	bool GraphGameplayLibrary::SendMulticastRpc(int64 netId, const std::string& rpcName, const std::string& payloadText)
 	{
+#if !defined(__EMSCRIPTEN__)
 		return DispatchGraphRpc(netId, rpcName, payloadText, Network::ERpcTarget::Multicast);
+#else
+		(void)netId;
+		(void)rpcName;
+		(void)payloadText;
+		return false;
+#endif
 	}
 
 	bool GraphGameplayLibrary::IsNetworkServer()
