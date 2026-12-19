@@ -6,6 +6,7 @@
 #include "Logger.h"
 #include "NameComponent.h"
 #include "RHI.h"
+#include "ReSTIRManager.h"
 #include "Renderer.h"
 #include "RuntimeLifecycleHooks.h"
 #include "Scene.h"
@@ -123,6 +124,19 @@ namespace Engine
             {
                 if (Renderer::IsCreated())
                     Renderer::Get().SetRenderThreadEnabled(std::get<bool>(val));
+            },
+            .Owner = owner
+        });
+
+        // 6. r.ReSTIR.Enabled: ReSTIR DI / ReSTIR GI Spatiotemporal Reservoir Resampling 토글
+        console.RegisterVariable({
+            .Name = "r.ReSTIR.Enabled",
+            .Description = "Enable ReSTIR DI and ReSTIR GI spatiotemporal reservoir resampling.",
+            .DefaultValue = ReSTIRManager::IsGlobalEnabled(),
+            .Flags = ECVarFlags::Archive,
+            .OnChanged = [](const CVarValue& val)
+            {
+                ReSTIRManager::SetGlobalEnabled(std::get<bool>(val));
             },
             .Owner = owner
         });

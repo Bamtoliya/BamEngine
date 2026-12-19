@@ -159,6 +159,8 @@ void Mesh::Free()
 	++m_GeometryVersion;
 	m_RaycastBVH = {};
 	m_RaycastBVHVersion = 0;
+	m_MeshletData.Clear();
+	m_MeshletDataVersion = 0;
 	for (auto& buffer : m_VertexBuffers)
 	{
 		Safe_Release(buffer);
@@ -329,6 +331,15 @@ const MeshRaycastBVH& Mesh::GetRaycastBVH() const
 		result.Triangles.push_back(primitive.Triangle);
 
 	return publish();
+}
+const MeshletData& Mesh::GetMeshletData() const
+{
+	RequireResident();
+	if (m_MeshletDataVersion == m_GeometryVersion) return m_MeshletData;
+
+	m_MeshletData = MeshletBuilder::BuildFromMesh(*this);
+	m_MeshletDataVersion = m_GeometryVersion;
+	return m_MeshletData;
 }
 f32 Mesh::GetUVDensity() const
 {

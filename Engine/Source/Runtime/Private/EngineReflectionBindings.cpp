@@ -238,6 +238,7 @@ bool ReflectionRegistry::PopulateEngineReflection()
         archive_graph::RegisterValueCodec(m_Codecs) &&
         m_Codecs.Register<glm::vec2>(archive_glm::WriteVec2, archive_glm::ReadVec2) &&
         m_Codecs.Register<glm::vec3>(archive_glm::WriteVec3, archive_glm::ReadVec3) &&
+        m_Codecs.Register<glm::dvec3>(archive_glm::WriteDVec3, archive_glm::ReadDVec3) &&
         m_Codecs.Register<glm::vec4>(archive_glm::WriteVec4, archive_glm::ReadVec4) &&
         m_Codecs.Register<glm::quat>(archive_glm::WriteQuat, archive_glm::ReadQuat) &&
         m_Codecs.Register<glm::mat4>(archive_glm::WriteMat4, archive_glm::ReadMat4) &&
@@ -259,6 +260,8 @@ bool ReflectionRegistry::RegisterComponentOperations()
     append.template operator()<FlagComponent>("STRUCT_FLAG", "CATEGORY_CORE");
     append.template operator()<TransformComponent>("STRUCT_TRANSFORM", "CATEGORY_CORE",
         &AddSpatialComponent<TransformComponent>);
+    append.template operator()<LargeWorldPositionComponent>("STRUCT_LARGE_WORLD_POSITION", "CATEGORY_CORE",
+        &AddSpatialComponent<LargeWorldPositionComponent>);
     append.template operator()<NavMeshLinkComponent>("STRUCT_NAV_MESH_LINK", "CATEGORY_NAVIGATION",
         &AddSpatialComponent<NavMeshLinkComponent>);
     append.template operator()<CameraComponent>("STRUCT_CAMERA", "CATEGORY_RENDER",

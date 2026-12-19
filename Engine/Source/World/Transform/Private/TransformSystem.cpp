@@ -85,6 +85,7 @@ ComponentAccessDesc TransformSystem::GetAccessDesc() const
         .Read<HierarchyComponent>()
         .Write<TransformComponent>()
         .Write<WorldTransformComponent>()
+        .Write<LargeWorldPositionComponent>()
         .AllowParallel(true);
 }
 
@@ -254,7 +255,33 @@ bool TransformSystem::UpdateHierarchy(entt::registry& registry)
             return true;
         };
 
-    if (canReuseHierarchy()) return true;
+    const auto syncLargeWorldPositions = [&registry]()
+        {
+            const auto* lwpStorage = std::as_const(registry).storage<LargeWorldPositionComponent>();
+            if (!lwpStorage || lwpStorage->empty())
+                return;
+
+            const LargeWorldOrigin activeOrigin = GetWorldOrigin(registry);
+            for (auto [entity, lwp] : registry.view<LargeWorldPositionComponent>().each())
+            {
+                if (!lwp.SyncFromLocalTransform)
+                    continue;
+                if (const auto* cache = registry.try_get<WorldTransformComponent>(entity))
+                {
+                    lwp.WorldPosition = activeOrigin.ToWorldDouble(glm::vec3(cache->worldMatrix[3]));
+                }
+                else if (const auto* tr = registry.try_get<TransformComponent>(entity))
+                {
+                    lwp.WorldPosition = activeOrigin.ToWorldDouble(tr->position);
+                }
+            }
+        };
+
+    if (canReuseHierarchy())
+    {
+        syncLargeWorldPositions();
+        return true;
+    }
     thread_local std::vector<Node> nodes;
     nodes.resize(count);
     for (auto [entity, transform] : registry.view<TransformComponent>().each())
@@ -346,6 +373,7 @@ bool TransformSystem::UpdateHierarchy(entt::registry& registry)
     }
 
     hierarchyState.Valid = true;
+    syncLargeWorldPositions();
     return true;
 }
 
@@ -403,4 +431,31 @@ bool TransformSystem::UpdateWorld(TransformComponent& transform, const glm::mat4
 bool TransformSystem::UpdateRootWorld(TransformComponent& transform, WorldTransformComponent& worldTransform)
 {
     return UpdateWorld(transform, glm::mat4(1.0f), worldTransform);
+}
+
+glm::dvec3 TransformSystem::GetWorldPositionDouble(
+    const entt::registry& registry,
+    entt::entity entity,
+    const glm::dvec3& origin)
+{
+    return Engine::GetWorldPositionDouble(registry, entity, origin);
+}
+
+bool TransformSystem::SetWorldPositionDouble(
+    entt::registry& registry,
+    entt::entity entity,
+    const glm::dvec3& worldPos,
+    const glm::dvec3& origin)
+{
+    return Engine::SetWorldPositionDouble(registry, entity, worldPos, origin);
+}
+
+bool TransformSystem::ShiftWorldOrigin(Scene& scene, const glm::dvec3& newOrigin)
+{
+    return Engine::ShiftWorldOrigin(scene, newOrigin);
+}
+
+bool TransformSystem::ShiftWorldOrigin(entt::registry& registry, const glm::dvec3& newOrigin)
+{
+    return Engine::ShiftWorldOrigin(registry, newOrigin);
 }

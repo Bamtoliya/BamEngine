@@ -65,6 +65,59 @@ namespace Engine
             return true;
         }
 
+        // Double-precision LWC helpers preserving float32 TransformComponent::position compatibility.
+        [[nodiscard]]
+        glm::dvec3 GetWorldPositionDouble(const glm::dvec3& worldOrigin = glm::dvec3(0.0)) const noexcept
+        {
+            return worldOrigin + glm::dvec3(
+                static_cast<double>(position.x),
+                static_cast<double>(position.y),
+                static_cast<double>(position.z));
+        }
+
+        [[nodiscard]]
+        bool SetWorldPositionDouble(const glm::dvec3& worldPos, const glm::dvec3& worldOrigin = glm::dvec3(0.0))
+        {
+            if (!std::isfinite(worldPos.x) || !std::isfinite(worldPos.y) || !std::isfinite(worldPos.z) ||
+                !std::isfinite(worldOrigin.x) || !std::isfinite(worldOrigin.y) || !std::isfinite(worldOrigin.z))
+            {
+                return false;
+            }
+
+            const glm::dvec3 delta = worldPos - worldOrigin;
+            return SetLocalPosition(glm::vec3(
+                static_cast<float>(delta.x),
+                static_cast<float>(delta.y),
+                static_cast<float>(delta.z)));
+        }
+
+        [[nodiscard]]
+        glm::dmat4 GetLocalMatrixDouble() const
+        {
+            const glm::dquat q = ToDouble(rotation);
+            const double qLen = glm::length(q);
+            const glm::dquat normQ = (std::isfinite(qLen) && qLen > 1.0e-12)
+                ? (q / qLen)
+                : glm::dquat::wxyz(1.0, 0.0, 0.0, 0.0);
+            glm::dmat4 mat = glm::mat4_cast(normQ) * glm::scale(glm::dmat4(1.0), glm::dvec3(scale));
+            mat[3] = glm::dvec4(
+                static_cast<double>(position.x),
+                static_cast<double>(position.y),
+                static_cast<double>(position.z),
+                1.0);
+            return mat;
+        }
+
+        [[nodiscard]]
+        glm::dmat4 GetWorldMatrixDouble(const glm::dvec3& worldOrigin = glm::dvec3(0.0)) const
+        {
+            glm::dmat4 mat = GetLocalMatrixDouble();
+            mat[3][0] += worldOrigin.x;
+            mat[3][1] += worldOrigin.y;
+            mat[3][2] += worldOrigin.z;
+            return mat;
+        }
+
         [[nodiscard]]
         bool SetLocalScale(const glm::vec3& value)
         {

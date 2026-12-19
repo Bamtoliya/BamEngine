@@ -2,6 +2,8 @@
 
 #include "ComponentEnable.h"
 #include "FlagComponent.h"
+#include "HierarchyComponent.h"
+#include "LargeWorldCoordinates.h"
 #include "LightComponent.h"
 #include "Mesh.h"
 #include "MeshWinding.h"
@@ -10,6 +12,7 @@
 #include "ResourceManager.h"
 #include "Scene.h"
 #include "StaticMeshRendererComponent.h"
+#include "TransformComponent.h"
 #include "WorldTransformComponent.h"
 
 #include <algorithm>
@@ -31,12 +34,30 @@ namespace
 		return static_cast<uint64>(std::bit_cast<uint32>(v));
 	}
 
+	inline uint64 SnapshotHashDouble(f64 v) noexcept
+	{
+		return std::bit_cast<uint64>(v);
+	}
+
 	inline uint64 SnapshotHashVec3(const vec3& v) noexcept
 	{
 		uint64 h = SnapshotHashFloat(v.x);
 		h = SnapshotHashCombine64(h, SnapshotHashFloat(v.y));
 		h = SnapshotHashCombine64(h, SnapshotHashFloat(v.z));
 		return h;
+	}
+
+	inline uint64 SnapshotHashDVec3(const glm::dvec3& v) noexcept
+	{
+		uint64 h = SnapshotHashDouble(v.x);
+		h = SnapshotHashCombine64(h, SnapshotHashDouble(v.y));
+		h = SnapshotHashCombine64(h, SnapshotHashDouble(v.z));
+		return h;
+	}
+
+	inline bool SnapshotIsNonZeroDVec3(const glm::dvec3& v) noexcept
+	{
+		return v.x != 0.0 || v.y != 0.0 || v.z != 0.0;
 	}
 
 	inline uint64 SnapshotHashMat4(const mat4& m) noexcept
@@ -60,6 +81,10 @@ void RenderSceneSnapshot::Reset(uint64 frameIndex, f32 deltaTime, f64 totalTime)
 	TotalTime = totalTime;
 	++SnapshotRevision;
 
+	CameraWorldPosition = glm::dvec3(0.0);
+	WorldOrigin = glm::dvec3(0.0);
+	UseCameraRelativeRendering = false;
+
 	GlobalMaterialParams.fill(vec4(0.0f));
 	WorldStamps.clear();
 	WorldStampRefillRate = 0.0f;
@@ -82,6 +107,38 @@ void RenderSceneSnapshot::Reset(uint64 frameIndex, f32 deltaTime, f64 totalTime)
 
 void RenderSceneSnapshot::ExtractFromRegistry(const entt::registry& registry, uint32 sceneId, const Scene* sceneKey)
 {
+	// Resolve effective double-precision world origin & camera world position for LWC extraction.
+	glm::dvec3 effectiveOrigin = WorldOrigin;
+	if (!SnapshotIsNonZeroDVec3(effectiveOrigin))
+	{
+		if (const auto* ctxOrigin = registry.ctx().find<LargeWorldOrigin>())
+		{
+			effectiveOrigin = ctxOrigin->Origin;
+			if (SnapshotIsNonZeroDVec3(effectiveOrigin))
+				WorldOrigin = effectiveOrigin;
+		}
+	}
+
+	glm::dvec3 effectiveCameraWorldPos = CameraWorldPosition;
+	if (!UseCameraRelativeRendering && !SnapshotIsNonZeroDVec3(effectiveCameraWorldPos))
+	{
+		for (const auto& cam : ViewportCameras)
+		{
+			if (cam.HasCameraWorldPosition || SnapshotIsNonZeroDVec3(cam.CameraWorldPosition))
+			{
+				effectiveCameraWorldPos = cam.CameraWorldPosition;
+				if (!SnapshotIsNonZeroDVec3(effectiveOrigin) && SnapshotIsNonZeroDVec3(cam.WorldOrigin))
+				{
+					effectiveOrigin = cam.WorldOrigin;
+					WorldOrigin = effectiveOrigin;
+				}
+				break;
+			}
+		}
+	}
+
+	const bool hasNonZeroOrigin = SnapshotIsNonZeroDVec3(effectiveOrigin);
+
 	// 1. Lights
 	const entt::entity atmosphereSun = ReadSceneCelestialLighting(registry).Sun;
 	auto lightView = registry.view<const LightComponent>();
@@ -155,7 +212,35 @@ void RenderSceneSnapshot::ExtractFromRegistry(const entt::registry& registry, ui
 				static_cast<uint32>(light.AttenuationMode));
 			if (const auto* wt = registry.try_get<WorldTransformComponent>(entity))
 			{
-				item.GpuLight.Position = vec3(wt->worldMatrix[3]);
+				const auto* lwp = registry.try_get<LargeWorldPositionComponent>(entity);
+				const bool useLwc = UseCameraRelativeRendering || (lwp != nullptr) || hasNonZeroOrigin;
+				if (useLwc)
+				{
+					if (lwp && !lwp->SyncFromLocalTransform)
+					{
+						const glm::dvec3 relPos = lwp->WorldPosition - effectiveCameraWorldPos;
+						item.GpuLight.Position = vec3(
+							static_cast<f32>(relPos.x),
+							static_cast<f32>(relPos.y),
+							static_cast<f32>(relPos.z));
+					}
+					else
+					{
+						const glm::dvec3 originToCam = effectiveOrigin - effectiveCameraWorldPos;
+						const glm::dvec3 relPos = glm::dvec3(
+							static_cast<double>(wt->worldMatrix[3][0]),
+							static_cast<double>(wt->worldMatrix[3][1]),
+							static_cast<double>(wt->worldMatrix[3][2])) + originToCam;
+						item.GpuLight.Position = vec3(
+							static_cast<f32>(relPos.x),
+							static_cast<f32>(relPos.y),
+							static_cast<f32>(relPos.z));
+					}
+				}
+				else
+				{
+					item.GpuLight.Position = vec3(wt->worldMatrix[3]);
+				}
 				const vec3 forward = vec3(wt->worldMatrix[2]);
 				const f32 lenSq = glm::dot(forward, forward);
 				item.GpuLight.Direction = (lenSq > 1e-12f) ? (forward * (1.0f / std::sqrt(lenSq))) : vec3(0.0f, -1.0f, 0.0f);
@@ -188,7 +273,45 @@ void RenderSceneSnapshot::ExtractFromRegistry(const entt::registry& registry, ui
 		SnapshotMeshItem meshItem{};
 		meshItem.SceneId = sceneId;
 		meshItem.EntityId = static_cast<uint32>(entt::to_integral(entity));
-		meshItem.WorldMatrix = worldTransform.worldMatrix;
+
+		const auto* lwp = registry.try_get<LargeWorldPositionComponent>(entity);
+		const bool useLwc = UseCameraRelativeRendering || (lwp != nullptr) || hasNonZeroOrigin;
+		if (useLwc)
+		{
+			if (lwp && !lwp->SyncFromLocalTransform)
+			{
+				const auto* tr = registry.try_get<TransformComponent>(entity);
+				const auto* hier = registry.try_get<HierarchyComponent>(entity);
+				const bool isRoot = (hier == nullptr || hier->parent == entt::null);
+				const bool trHasRotationOrScale = (tr != nullptr) &&
+					(tr->rotation != glm::quat::wxyz(1.0f, 0.0f, 0.0f, 0.0f) || tr->scale != glm::vec3(1.0f));
+				if (tr != nullptr && isRoot && trHasRotationOrScale)
+				{
+					meshItem.WorldMatrix = LargeWorldOrigin::ToCameraRelativeMatrix(
+						lwp->WorldPosition, tr->rotation, tr->scale, effectiveCameraWorldPos);
+				}
+				else
+				{
+					glm::dmat4 worldMatDouble(worldTransform.worldMatrix);
+					worldMatDouble[3] = glm::dvec4(lwp->WorldPosition, 1.0);
+					meshItem.WorldMatrix = LargeWorldOrigin::ToCameraRelativeMatrix(
+						worldMatDouble, effectiveCameraWorldPos);
+				}
+			}
+			else
+			{
+				const glm::dvec3 originToCamera = effectiveOrigin - effectiveCameraWorldPos;
+				glm::dmat4 relMat(worldTransform.worldMatrix);
+				relMat[3][0] = static_cast<double>(worldTransform.worldMatrix[3][0]) + originToCamera.x;
+				relMat[3][1] = static_cast<double>(worldTransform.worldMatrix[3][1]) + originToCamera.y;
+				relMat[3][2] = static_cast<double>(worldTransform.worldMatrix[3][2]) + originToCamera.z;
+				meshItem.WorldMatrix = glm::mat4(relMat);
+			}
+		}
+		else
+		{
+			meshItem.WorldMatrix = worldTransform.worldMatrix;
+		}
 		meshItem.MeshHandle = meshComp.meshHandle;
 		meshItem.MaterialHandle = meshComp.materialHandle;
 		meshItem.CustomData = meshComp.customData;
@@ -336,6 +459,9 @@ uint64 RenderSceneSnapshot::ComputeContentHash() const noexcept
 	uint64 h = 0xCBF29CE484222325ull;
 	h = SnapshotHashCombine64(h, FrameIndex);
 	h = SnapshotHashCombine64(h, SnapshotHashFloat(DeltaTime));
+	h = SnapshotHashCombine64(h, SnapshotHashDVec3(CameraWorldPosition));
+	h = SnapshotHashCombine64(h, SnapshotHashDVec3(WorldOrigin));
+	h = SnapshotHashCombine64(h, UseCameraRelativeRendering ? 1ull : 0ull);
 	h = SnapshotHashCombine64(h, static_cast<uint64>(ViewportCameras.size()));
 	h = SnapshotHashCombine64(h, static_cast<uint64>(ExtractedMeshes.size()));
 	h = SnapshotHashCombine64(h, static_cast<uint64>(Lights.size()));

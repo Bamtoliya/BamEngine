@@ -2,6 +2,22 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-19] 대규모 구조 개편 Stage 4 완료 (`Q6-A` Meshlet/Hi-Z/VisibilityBuffer · `Q6-B` Virtual Shadow Maps · `Q6-C` ReSTIR GI/DI · `Q6-D` LWC & World Partition)
+
+- **`Q6-A` Meshlet + GPU 2-Pass Hi-Z Occlusion + Visibility Buffer (`Engine/CMake/Dependencies.cmake`, `Engine/CMakeLists.txt`, `Mesh.h/.cpp`, `MeshletBuilder.h/.cpp`, `VisibilityBufferRenderer.h/.cpp`, `visibilityBuffer.hlsli`, `hizDownsampleCS.hlsl`, `meshletCullCS.hlsl`, `visibilityBufferResolveCS.hlsl`, `MeshletVisibilityCheck.cpp`)**:
+  - `meshoptimizer` v1.0(`meshopt_buildMeshlets` + `meshopt_computeMeshletBounds`, 64V/124T/coneWeight 0.25) 기반 `MeshletBuilder` 및 `Mesh::GetMeshletData()` 지연 캐시를 구현했다.
+  - Conservative max-depth `HiZPyramid`, 2-Pass Frustum/Cone/Hi-Z Occlusion Culling(`EvaluatePass1CPU`/`EvaluatePass2CPU` + `meshletCullCS.hlsl`), 32/64-bit Visibility ID 코덱, Material Resolve(`visibilityBufferResolveCS.hlsl`), RenderGraph 2.0 AsyncCompute 패스 스케줄링 및 `MeshletVisibilityCheck` CTest를 추가했다.
+- **`Q6-B` Virtual Shadow Maps (`VirtualShadowMapManager.h/.cpp`, `virtualShadowMap.hlsli`, `vsmMarkPagesCS.hlsl`, `vsmResolveShadowCS.hlsl`, `VSMCheck.cpp`)**:
+  - 16K 가상 주소 공간(128×128 페이지 × 128px), O(1) LRU 물리 페이지 풀(최대 예산 강제), 텍셀 스냅 기반 디렉셔널 클립맵(256m+), 다중 Spot/Point 로컬 가상 맵, `InvalidateWorldBounds` 부분 무효화, RenderGraph 2.0 AsyncCompute 페이지 마킹/리졸브 및 `VSMCheck` CTest를 구현했다.
+- **`Q6-C` ReSTIR GI / ReSTIR DI (`ReSTIRManager.h/.cpp`, `restirCommon.hlsli`, `restirDiTemporalCS.hlsl`, `restirDiSpatialCS.hlsl`, `restirGiResampleCS.hlsl`, `restirCompositeCS.hlsl`, `ConsoleBindings.cpp`, `ReSTIRCheck.cpp`)**:
+  - C++/HLSL ABI 일치 `ReSTIRDIReservoir`(32B)/`ReSTIRGIReservoir`(64B)/`ReSTIRParams`(256B), RIS 초기 샘플링 + 모션/깊이/법선 리젝션 + Talbot/Pairwise Unbiased MIS 리샘플링, Pure-Compute GI(스크린스페이스 + Probe GI), `r.ReSTIR.Enabled` CVar 및 `ReSTIRCheck` CTest를 구현했다.
+- **`Q6-D` Large World Coordinates & World Partition (`LargeWorldCoordinates.h/.cpp`, `WorldPartitionManager.h/.cpp`, `TransformComponent.h`, `TransformSystem.h/.cpp`, `WorldComponents.h`, `GlmArchiveAdapter.h`, `EngineReflectionBindings.cpp`, `RenderSceneSnapshot.h/.cpp`, `LWCWorldPartitionCheck.cpp`)**:
+  - 기존 `TransformComponent::position`(`glm::vec3`) 100% 하위 호환을 유지한 채 `LargeWorldOrigin`, `LargeWorldPositionComponent`(`glm::dvec3`), `ShiftWorldOrigin`, `RenderSceneSnapshot` Camera-Relative 배정밀도 행렬 변환(50km+ 지터 `< 1e-4m`)을 구현했다.
+  - `WorldPartitionManager`(256m 셀 그리드, `LoadRadius`/`UnloadRadius` 히스테리시스, `HLODRadius` 프록시·`FlagComponent` 가시성 전환, `SceneManager` 스트리밍 연동) 및 `LWCWorldPartitionCheck` CTest를 추가했다.
+- **검증 상태**:
+  - **정적 확인 완료**: `Tools/BuildShaders.py --check-only --targets dxil spirv wgsl --spirv-val` (**DXIL 160/160, SPIR-V 160/160 `spirv-val=OK`, WGSL 147/147, FAIL=0**), `audit_architecture.py` (SCC **0**, `Engine->Editor` **0**, 엣지 140), `audit_layer_boundaries.py` (회귀 0), `audit_localization.py` (Missing/Untranslated/Duplicate 0건).
+  - **미검증 (사용자 일괄 빌드·테스트 대기)**: `GenerateLocalization`, Debug/Release 전체 빌드 및 Stage 1~4 신규 CTest(`SystemSchedulerCheck`, `EditorHistoryPerfCheck`, `EditorViewModelCheck`, `PhysicsJoltCheck`, `PhysicsBox2DCheck`, `SizeMapLayoutCheck`, `TimelineProfilerModelCheck`, `GraphEditorCommonCheck`, `RHIExplicit2Check`, `RenderGraphCheck`, `RenderPipelineThreadCheck`, `BinaryDDCCheck`, `UnifiedWaterCheck`, `MeshletVisibilityCheck`, `VSMCheck`, `ReSTIRCheck`, `LWCWorldPartitionCheck`) + 기존 CTest + 실환경 GPU/에디터 검증.
+
 ### [2026-12-19] 대규모 구조 개편 Stage 3 완료 (`Q3-A` Explicit RHI 2.0 · `Q3-B` Bindless/RG 2.0 · `Q3-C` Render Thread · `Q4-B` Binary DDC/PSO Prewarm/Streaming · `#43 Water` U0~U4)
 
 - **`Q3-A` Explicit RHI 2.0 (`RHICommandList.h/.cpp`, `RHI.h/.cpp`, `RHIFrameMetrics.h`, `DirectX12ExplicitRHI.h/.cpp`, `DirectX12RHI.h/.cpp`, `VulkanExplicitRHI.h/.cpp`, `VulkanRHI.h/.cpp`, `VulkanPipeline.cpp`, `EditorBridgeTelemetry.cpp`, `RHIExplicit2Check.cpp`)**:

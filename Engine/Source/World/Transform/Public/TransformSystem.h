@@ -27,5 +27,18 @@ public:
 	static bool TryAssignLocalMatrix(TransformComponent& candidate, const glm::dmat4& local);
 	static bool TryCommitTransform(entt::registry& registry, entt::entity entity, TransformComponent candidate);
 	static bool TrySetAbsolute(entt::registry& registry, entt::entity entity, ETransformAbsolute flags);
+
+	// Dual-precision Large World Coordinates helpers.
+	[[nodiscard]] static glm::dvec3 GetWorldPositionDouble(
+		const entt::registry& registry,
+		entt::entity entity,
+		const glm::dvec3& origin = glm::dvec3(0.0));
+	static bool SetWorldPositionDouble(
+		entt::registry& registry,
+		entt::entity entity,
+		const glm::dvec3& worldPos,
+		const glm::dvec3& origin = glm::dvec3(0.0));
+	static bool ShiftWorldOrigin(Scene& scene, const glm::dvec3& newOrigin);
+	static bool ShiftWorldOrigin(entt::registry& registry, const glm::dvec3& newOrigin);
 };
 END

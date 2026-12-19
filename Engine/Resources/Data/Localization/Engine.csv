@@ -2314,3 +2314,6 @@
 ,UI_SETTINGS_UNBOUND,Unbound,지정 안 됨
 ,UI_SETTINGS_VOICE_VOLUME,Voice Volume,음성 음량
 ,UI_SETTINGS_VSYNC,VSync,수직 동기화
+,STRUCT_LARGE_WORLD_POSITION,Large World Position,대세계 배정밀도 위치
+,PROP_WORLD_POSITION,World Position (Double),월드 위치 (배정밀도)
+,PROP_SYNC_FROM_LOCAL_TRANSFORM,Sync From Local Transform,로컬 트랜스폼에서 동기화

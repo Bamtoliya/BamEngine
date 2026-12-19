@@ -8,6 +8,7 @@
 #include "FlagComponent.h"
 #include "TransformComponent.h"
 #include "WorldTransformComponent.h"
+#include "LargeWorldCoordinates.h"
 #include "HierarchyComponent.h"
 #include "PrefabInstanceComponent.h"
 #include "ModelInstanceComponent.h"

@@ -3,6 +3,7 @@
 #include "RHIBuffer.h"
 #include "Resource.h"
 #include "Vertex.h"
+#include "MeshletBuilder.h"
 #include <array>
 #include <vector>
 
@@ -139,6 +140,7 @@ public:
 	virtual const std::vector<InputLayoutDesc>& GetInputLayoutDescs() const;
 	bool IsDynamic() const { RequireResident(); return HasFlag(m_Flags, EMeshFlag::Dynamic); }
 	const MeshRaycastBVH& GetRaycastBVH() const;
+	const MeshletData& GetMeshletData() const;
 	// 로컬 길이 1에 해당하는 평균 UV 길이. UV가 없거나 계산할 수 없으면 0.
 	f32 GetUVDensity() const;
 public:
@@ -191,6 +193,8 @@ private:
 	uint64 m_GeometryVersion = 1;
 	mutable MeshRaycastBVH m_RaycastBVH;
 	mutable uint64 m_RaycastBVHVersion = 0;
+	mutable MeshletData m_MeshletData;
+	mutable uint64 m_MeshletDataVersion = 0;
 	mutable f32 m_UVDensity = -1.0f; // 음수면 아직 계산하지 않음
 
 #pragma region Variable

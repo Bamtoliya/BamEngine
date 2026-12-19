@@ -50,6 +50,25 @@ namespace archive_glm
         return {};
     }
 
+    [[nodiscard]] inline archive::ArchiveResult WriteDVec3(archive::IArchive& ar, std::string_view key, const glm::dvec3& value)
+    {
+        return ar.WriteArray(key, std::array<double, 3>{ value.x, value.y, value.z });
+    }
+
+    [[nodiscard]] inline archive::ArchiveResult ReadDVec3(const archive::IArchive& ar, std::string_view key, glm::dvec3& value)
+    {
+        std::array<double, 3> components{};
+        const auto result = ar.ReadArray(key, components);
+
+        if (!result)
+        {
+            return result;
+        }
+
+        value = glm::dvec3{ components[0], components[1], components[2] };
+        return {};
+    }
+
     [[nodiscard]] inline archive::ArchiveResult WriteQuat(archive::IArchive& ar, std::string_view key, const glm::quat& value)
     {
         return ar.WriteArray(key, std::array<float, 4>{ value.x, value.y, value.z, value.w });

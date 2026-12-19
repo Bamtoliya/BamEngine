@@ -260,6 +260,8 @@ target_link_libraries(Engine
         SDL3::SDL3
         glm::glm
         lz4::lz4
+    PRIVATE
+        meshoptimizer::meshoptimizer
 )
 
 if(MSVC AND WIN32 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$" AND CMAKE_SIZEOF_VOID_P EQUAL 8)

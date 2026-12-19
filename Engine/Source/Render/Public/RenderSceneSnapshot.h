@@ -58,6 +58,9 @@ struct SnapshotCameraItem
 	Scene* UIScene = nullptr;
 	entt::entity UICanvas = entt::null;
 	bool FilterUICanvas = false;
+	glm::dvec3 CameraWorldPosition{ 0.0, 0.0, 0.0 };
+	glm::dvec3 WorldOrigin{ 0.0, 0.0, 0.0 };
+	bool HasCameraWorldPosition = false;
 };
 
 struct SnapshotMeshItem
@@ -245,6 +248,11 @@ struct ENGINE_API RenderSceneSnapshot
 	f64 TotalTime = 0.0;
 	uint32 SnapshotRevision = 0u;
 
+	// Large World Coordinates (LWC) double-precision camera/origin reference for Camera-Relative rendering.
+	glm::dvec3 CameraWorldPosition{ 0.0, 0.0, 0.0 };
+	glm::dvec3 WorldOrigin{ 0.0, 0.0, 0.0 };
+	bool UseCameraRelativeRendering = false;
+
 	std::array<vec4, CameraBuffer::MaxGlobalMaterialParams> GlobalMaterialParams{};
 	std::vector<SnapshotWorldStamp> WorldStamps;
 	f32 WorldStampRefillRate = 0.0f;
@@ -264,6 +272,13 @@ struct ENGINE_API RenderSceneSnapshot
 
 	// 버퍼 용량을 유지하며 다음 프레임 추출용으로 초기화한다.
 	void Reset(uint64 frameIndex, f32 deltaTime, f64 totalTime);
+
+	void SetCameraRelativeOrigin(const glm::dvec3& cameraWorldPos, const glm::dvec3& worldOrigin = glm::dvec3(0.0)) noexcept
+	{
+		CameraWorldPosition = cameraWorldPos;
+		WorldOrigin = worldOrigin;
+		UseCameraRelativeRendering = true;
+	}
 
 	// 단일 레지스트리 또는 활성 씬 목록에서 라이트·메시·대기·포스트프로세스 스냅샷을 추출한다.
 	void ExtractFromRegistry(const entt::registry& registry, uint32 sceneId = 1u, const Scene* sceneKey = nullptr);

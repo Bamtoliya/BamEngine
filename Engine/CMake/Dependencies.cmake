@@ -6,6 +6,7 @@ find_package(glm CONFIG REQUIRED)
 find_package(EnTT CONFIG REQUIRED)
 find_package(stb REQUIRED)
 find_package(lz4 CONFIG REQUIRED)
+find_package(meshoptimizer CONFIG REQUIRED)
 
 if(NOT EMSCRIPTEN)
     find_package(spirv_cross_core CONFIG REQUIRED)
