@@ -107,15 +107,24 @@ if(BUILD_TESTING)
 endif()
 
 if(BAMENGINE_WITH_GAMEPLAY_PACK)
-    add_executable(GameplayCommonCheck examples/GameplayCommonCheck.cpp)
-    target_link_libraries(GameplayCommonCheck PRIVATE BamEngine)
-    set_target_properties(GameplayCommonCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
-    if(MSVC)
-        target_compile_options(GameplayCommonCheck PRIVATE /utf-8 /Zc:preprocessor)
-    endif()
-    if(BUILD_TESTING)
-        add_test(NAME GameplayCommonCheck COMMAND GameplayCommonCheck)
-    endif()
+    foreach(gameplay_check IN ITEMS
+        GameplayCommonCheck
+        SmartObjectCheck
+        GameplayAbilityCheck
+        RpgSystemsCheck
+        DialogueRuntimeCheck
+    )
+        add_executable(${gameplay_check} examples/${gameplay_check}.cpp)
+        target_include_directories(${gameplay_check} PRIVATE "${CMAKE_SOURCE_DIR}/Projects/Plugins/BamGameplay/Public")
+        target_link_libraries(${gameplay_check} PRIVATE BamEngine)
+        set_target_properties(${gameplay_check} PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+        if(MSVC)
+            target_compile_options(${gameplay_check} PRIVATE /utf-8 /Zc:preprocessor)
+        endif()
+        if(BUILD_TESTING)
+            add_test(NAME ${gameplay_check} COMMAND ${gameplay_check})
+        endif()
+    endforeach()
 endif()
 
 add_executable(BlendTree2DCheck examples/BlendTree2DCheck.cpp)

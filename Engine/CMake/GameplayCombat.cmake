@@ -4,6 +4,10 @@ set(ENGINE_GAMEPLAY_COMBAT_SOURCES
     "${CMAKE_SOURCE_DIR}/Projects/Plugins/BamGameplay/Private/StrategyRpgHelpers.cpp"
     "${CMAKE_SOURCE_DIR}/Projects/Plugins/BamGameplay/Private/GameplayCombatSystem.cpp"
     "${CMAKE_SOURCE_DIR}/Projects/Plugins/BamGameplay/Private/ThirdPersonControllerSystem.cpp"
+    "${CMAKE_SOURCE_DIR}/Projects/Plugins/BamGameplay/Private/SmartObjectSystem.cpp"
+    "${CMAKE_SOURCE_DIR}/Projects/Plugins/BamGameplay/Private/GameplayAbilitySystem.cpp"
+    "${CMAKE_SOURCE_DIR}/Projects/Plugins/BamGameplay/Private/RpgInventoryEquipmentQuest.cpp"
+    "${CMAKE_SOURCE_DIR}/Projects/Plugins/BamGameplay/Private/DialogueRuntime.cpp"
 )
 
 if(BAMENGINE_WITH_GAMEPLAY_PACK)

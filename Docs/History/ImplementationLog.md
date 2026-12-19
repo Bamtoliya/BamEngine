@@ -2,6 +2,20 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-19] P2 고효율 MVP 확장 Batch 2 (`AF-60/FP-12`, `FP-03`, `AF-61/62/63`, `AF-64`)
+
+- **계층 경계(`LAY-01`) 준수**: 4개 게임플레이 트랙 전체를 `Projects/Plugins/BamGameplay/Public|Private/`에 구현하고 `Engine/CMake/GameplayCombat.cmake` (`BAM_WITH_GAMEPLAY_PACK`)에 연결했다.
+- **AF-60 / FP-12 상호작용 확장 & SmartObject 예약 (`SmartObjectSystem.h/.cpp`, `SmartObjectCheck.cpp`)**:
+  - `HoldInteractionState`(진행률/취소/완료), 거리·`GameplayTagQuery` 후보 선별 `SelectBestInteractionCandidate`, 세대 번호(`generation`) 기반 `SmartObjectReservationHandle`·스레드 안전 `SmartObjectRegistry`(경합 1개 성공, lease 만료, `UnregisterObject` 자동 무효화)를 구현했다.
+- **FP-03 Ability / Effect 경량 MVP (`GameplayAbilitySystem.h/.cpp`, `GameplayAbilityCheck.cpp`)**:
+  - `AttributeSet`(add/mul 모디파이어·클램프), `GameplayEffectSpec`(`Instant`/`Duration`/`Infinite`, `TagOwnerToken` 기반 다중 소유 태그 refcount, 주기적 틱, 스택 정책), `GameplayAbilitySpec`(비용·쿨다운·필수/차단 계층 태그 쿼리·취소 태그), `AbilitySystemComponent`(`HealthComponent` 양방향 동기화)를 구현했다.
+- **AF-61/62/63 Inventory · Equipment · Quest 소유권/저장 경계 (`RpgInventoryEquipmentQuest.h/.cpp`, `RpgSystemsCheck.cpp`)**:
+  - 정적 전역 상태 대신 플레이어/세이브 단위 `RpgPlayerState`를 도입하고, `TransactionalInventory`(원자적 `MoveSlot`/`SplitStack`/`MergeStack`, `InventoryDeltaEvent`), `EquipmentManager`(`GameplayTagQuery` 조건, 공간 부족/스왑 실패 시 완전 롤백, 외형·스탯 분리), `TransactionalQuestLog`(선행 조건·분기 선택·보상 지급 멱등성 `TryClaimReward`), `archive::JsonArchive` 왕복 및 손상 JSON 롤백을 구현했다.
+- **AF-64 Dialogue 런타임 MVP (`DialogueRuntime.h/.cpp`, `DialogueRuntimeCheck.cpp`)**:
+  - `DialogueGraphAsset` JSON 왕복 및 `DialogueSession`(조건 콜백 + `GameplayTagQuery` 선택지 필터, 커맨드 화이트리스트 및 미등록 커맨드 `rejectedCommands` 차단, yield/resume 및 상태 저장/재개 왕복·오류 시 상태 보존)을 구현했다.
+- **검증 상태**:
+  - **검증 완료**: 사용자 `x64-ninja-debug` `Engine` 빌드 완료 및 6개 CTest(`SmartObjectCheck`, `GameplayAbilityCheck`, `RpgSystemsCheck`, `DialogueRuntimeCheck`, `GameplayCommonCheck`, `GameplayTagCheck`) 전체 통과 보고.
+
 ### [2026-12-19] Core 공용 유틸리티 통합 리팩터링 (`MathUtil.h`, `Functions.h`, `Unicode` / `PathToUtf8`)
 
 - **신규 `Engine/Source/Core/Public/MathUtil.h` · `StringUtil.h` 및 `Functions.h` 보강 (`Core` Fan-Out 0 유지)**:
