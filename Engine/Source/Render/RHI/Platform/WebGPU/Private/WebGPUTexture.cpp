@@ -8,6 +8,32 @@ BEGIN(Engine)
 
 namespace
 {
+	bool IsBlockCompressedFormat(ETextureFormat format, uint32& outBlockBytes)
+	{
+		switch (format)
+		{
+		case ETextureFormat::BC1_RGBA_UNORM:
+		case ETextureFormat::BC1_RGBA_UNORM_SRGB:
+		case ETextureFormat::BC4_R_UNORM:
+			outBlockBytes = 8u;
+			return true;
+		case ETextureFormat::BC2_RGBA_UNORM:
+		case ETextureFormat::BC2_RGBA_UNORM_SRGB:
+		case ETextureFormat::BC3_RGBA_UNORM:
+		case ETextureFormat::BC3_RGBA_UNORM_SRGB:
+		case ETextureFormat::BC5_RG_UNORM:
+		case ETextureFormat::BC6H_RGB_UFLOAT:
+		case ETextureFormat::BC6H_RGB_FLOAT:
+		case ETextureFormat::BC7_RGBA_UNORM:
+		case ETextureFormat::BC7_RGBA_UNORM_SRGB:
+			outBlockBytes = 16u;
+			return true;
+		default:
+			outBlockBytes = 0u;
+			return false;
+		}
+	}
+
 	uint32 GetBytesPerPixel(ETextureFormat format)
 	{
 		switch (format)
@@ -69,6 +95,18 @@ WGPUTextureFormat WebGPUTexture::ToWGPUFormat(ETextureFormat format)
 	case ETextureFormat::R8G8B8A8_UNORM_SRGB: return WGPUTextureFormat_RGBA8UnormSrgb;
 	case ETextureFormat::B8G8R8A8_UNORM: return WGPUTextureFormat_BGRA8Unorm;
 	case ETextureFormat::B8G8R8A8_UNORM_SRGB: return WGPUTextureFormat_BGRA8UnormSrgb;
+	case ETextureFormat::BC1_RGBA_UNORM: return WGPUTextureFormat_BC1RGBAUnorm;
+	case ETextureFormat::BC1_RGBA_UNORM_SRGB: return WGPUTextureFormat_BC1RGBAUnormSrgb;
+	case ETextureFormat::BC2_RGBA_UNORM: return WGPUTextureFormat_BC2RGBAUnorm;
+	case ETextureFormat::BC2_RGBA_UNORM_SRGB: return WGPUTextureFormat_BC2RGBAUnormSrgb;
+	case ETextureFormat::BC3_RGBA_UNORM: return WGPUTextureFormat_BC3RGBAUnorm;
+	case ETextureFormat::BC3_RGBA_UNORM_SRGB: return WGPUTextureFormat_BC3RGBAUnormSrgb;
+	case ETextureFormat::BC4_R_UNORM: return WGPUTextureFormat_BC4RUnorm;
+	case ETextureFormat::BC5_RG_UNORM: return WGPUTextureFormat_BC5RGUnorm;
+	case ETextureFormat::BC6H_RGB_UFLOAT: return WGPUTextureFormat_BC6HRGBUfloat;
+	case ETextureFormat::BC6H_RGB_FLOAT: return WGPUTextureFormat_BC6HRGBFloat;
+	case ETextureFormat::BC7_RGBA_UNORM: return WGPUTextureFormat_BC7RGBAUnorm;
+	case ETextureFormat::BC7_RGBA_UNORM_SRGB: return WGPUTextureFormat_BC7RGBAUnormSrgb;
 	case ETextureFormat::R16G16B16A16_FLOAT: return WGPUTextureFormat_RGBA16Float;
 	case ETextureFormat::R32_FLOAT: return WGPUTextureFormat_R32Float;
 	case ETextureFormat::R32G32_FLOAT: return WGPUTextureFormat_RG32Float;
@@ -91,6 +129,18 @@ ETextureFormat WebGPUTexture::FromWGPUFormat(WGPUTextureFormat format)
 	case WGPUTextureFormat_RGBA8UnormSrgb: return ETextureFormat::R8G8B8A8_UNORM_SRGB;
 	case WGPUTextureFormat_BGRA8Unorm: return ETextureFormat::B8G8R8A8_UNORM;
 	case WGPUTextureFormat_BGRA8UnormSrgb: return ETextureFormat::B8G8R8A8_UNORM_SRGB;
+	case WGPUTextureFormat_BC1RGBAUnorm: return ETextureFormat::BC1_RGBA_UNORM;
+	case WGPUTextureFormat_BC1RGBAUnormSrgb: return ETextureFormat::BC1_RGBA_UNORM_SRGB;
+	case WGPUTextureFormat_BC2RGBAUnorm: return ETextureFormat::BC2_RGBA_UNORM;
+	case WGPUTextureFormat_BC2RGBAUnormSrgb: return ETextureFormat::BC2_RGBA_UNORM_SRGB;
+	case WGPUTextureFormat_BC3RGBAUnorm: return ETextureFormat::BC3_RGBA_UNORM;
+	case WGPUTextureFormat_BC3RGBAUnormSrgb: return ETextureFormat::BC3_RGBA_UNORM_SRGB;
+	case WGPUTextureFormat_BC4RUnorm: return ETextureFormat::BC4_R_UNORM;
+	case WGPUTextureFormat_BC5RGUnorm: return ETextureFormat::BC5_RG_UNORM;
+	case WGPUTextureFormat_BC6HRGBUfloat: return ETextureFormat::BC6H_RGB_UFLOAT;
+	case WGPUTextureFormat_BC6HRGBFloat: return ETextureFormat::BC6H_RGB_FLOAT;
+	case WGPUTextureFormat_BC7RGBAUnorm: return ETextureFormat::BC7_RGBA_UNORM;
+	case WGPUTextureFormat_BC7RGBAUnormSrgb: return ETextureFormat::BC7_RGBA_UNORM_SRGB;
 	case WGPUTextureFormat_RGBA16Float: return ETextureFormat::R16G16B16A16_FLOAT;
 	case WGPUTextureFormat_R32Float: return ETextureFormat::R32_FLOAT;
 	case WGPUTextureFormat_RG32Float: return ETextureFormat::R32G32_FLOAT;
@@ -139,10 +189,17 @@ EResult WebGPUTexture::Initialize(const RHITextureDesc& desc)
 	m_NativeFormat = ToWGPUFormat(desc.format);
 	if (m_NativeFormat == WGPUTextureFormat_Undefined) return EResult::InvalidArgument;
 
+	uint32 blockBytes = 0;
+	const bool isBC = IsBlockCompressedFormat(desc.format, blockBytes);
+	if (isBC && !webgpuRHI->SupportsTextureCompressionBC()) return EResult::NotImplemented;
+
+	const uint32 width = isBC ? std::max(4u, (desc.width + 3u) & ~3u) : std::max(1u, desc.width);
+	const uint32 height = isBC ? std::max(4u, (desc.height + 3u) & ~3u) : std::max(1u, desc.height);
+
 	WGPUTextureDescriptor textureDesc = WGPU_TEXTURE_DESCRIPTOR_INIT;
 	textureDesc.usage = ToWGPUTextureUsage(desc.usage);
 	textureDesc.dimension = ToWGPUDimension(desc.dimension);
-	textureDesc.size = { std::max(1u, desc.width), std::max(1u, desc.height), std::max(1u, desc.depth) };
+	textureDesc.size = { width, height, std::max(1u, desc.depth) };
 	textureDesc.format = m_NativeFormat;
 	textureDesc.mipLevelCount = std::max(1u, desc.mipLevels);
 	textureDesc.sampleCount = static_cast<uint32>(desc.sampleCount);
@@ -198,11 +255,29 @@ EResult WebGPUTexture::UploadData(const RHITextureDesc& desc, uint32 dstX, uint3
 	auto* webgpuRHI = static_cast<WebGPURHI*>(m_RHI);
 	if (!webgpuRHI || !webgpuRHI->GetQueue()) return EResult::Fail;
 
-	const uint32 width = std::max(1u, desc.width);
-	const uint32 height = std::max(1u, desc.height);
-	const uint32 bpp = GetBytesPerPixel(desc.format);
-	const uint32 bytesPerRow = width * bpp;
-	const uint32 dataSize = desc.dataSize > 0 ? desc.dataSize : bytesPerRow * height;
+	const uint32 rawWidth = std::max(1u, desc.width);
+	const uint32 rawHeight = std::max(1u, desc.height);
+	uint32 blockBytes = 0;
+	uint32 bytesPerRow = 0;
+	uint32 rowsPerImage = rawHeight;
+	uint32 dataSize = desc.dataSize;
+	WGPUExtent3D extent = { rawWidth, rawHeight, 1 };
+
+	if (IsBlockCompressedFormat(desc.format, blockBytes))
+	{
+		const uint32 blocksX = (rawWidth + 3u) / 4u;
+		const uint32 blocksY = (rawHeight + 3u) / 4u;
+		bytesPerRow = blocksX * blockBytes;
+		rowsPerImage = blocksY;
+		if (dataSize == 0) dataSize = bytesPerRow * blocksY;
+		extent = { blocksX * 4u, blocksY * 4u, 1 };
+	}
+	else
+	{
+		const uint32 bpp = GetBytesPerPixel(desc.format);
+		bytesPerRow = rawWidth * bpp;
+		if (dataSize == 0) dataSize = bytesPerRow * rawHeight;
+	}
 
 	WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
 	dst.texture = m_Texture;
@@ -213,9 +288,8 @@ EResult WebGPUTexture::UploadData(const RHITextureDesc& desc, uint32 dstX, uint3
 	WGPUTexelCopyBufferLayout layout = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
 	layout.offset = 0;
 	layout.bytesPerRow = bytesPerRow;
-	layout.rowsPerImage = height;
+	layout.rowsPerImage = rowsPerImage;
 
-	WGPUExtent3D extent = { width, height, 1 };
 	wgpuQueueWriteTexture(webgpuRHI->GetQueue(), &dst, desc.data, dataSize, &layout, &extent);
 	return EResult::Success;
 }

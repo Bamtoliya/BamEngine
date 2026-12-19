@@ -7,6 +7,7 @@
 #include "WebGPUShader.h"
 #include "WebGPUTexture.h"
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <stb_image.h>
 #include <vector>
@@ -19,6 +20,15 @@ namespace
 	{
 		if (!wide) return {};
 		return std::filesystem::path(wide).string();
+	}
+
+	void OnUncapturedError(WGPUDevice const*, WGPUErrorType type, WGPUStringView message, void*, void*)
+	{
+		std::printf("[WebGPU Error type=%d] %.*s\n",
+			static_cast<int>(type),
+			static_cast<int>(message.length),
+			message.data ? message.data : "");
+		std::fflush(stdout);
 	}
 }
 
@@ -101,11 +111,22 @@ void WebGPURHI::HandleAdapterReady(WGPURequestAdapterStatus status, WGPUAdapter 
 	}
 
 	m_Adapter = adapter;
+	m_SupportsTextureCompressionBC = (wgpuAdapterHasFeature(m_Adapter, WGPUFeatureName_TextureCompressionBC) != 0);
+
+	WGPUDeviceDescriptor deviceDesc = WGPU_DEVICE_DESCRIPTOR_INIT;
+	deviceDesc.uncapturedErrorCallbackInfo.callback = &OnUncapturedError;
+	WGPUFeatureName requiredFeatures[1] = { WGPUFeatureName_TextureCompressionBC };
+	if (m_SupportsTextureCompressionBC)
+	{
+		deviceDesc.requiredFeatureCount = 1;
+		deviceDesc.requiredFeatures = requiredFeatures;
+	}
+
 	WGPURequestDeviceCallbackInfo deviceCb = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
 	deviceCb.mode = WGPUCallbackMode_AllowSpontaneous;
 	deviceCb.callback = &WebGPURHI::OnDeviceReady;
 	deviceCb.userdata1 = this;
-	wgpuAdapterRequestDevice(m_Adapter, nullptr, deviceCb);
+	wgpuAdapterRequestDevice(m_Adapter, &deviceDesc, deviceCb);
 }
 
 void WebGPURHI::HandleDeviceReady(WGPURequestDeviceStatus status, WGPUDevice device)
@@ -145,7 +166,10 @@ void WebGPURHI::HandleDeviceReady(WGPURequestDeviceStatus status, WGPUDevice dev
 	config.height = m_SwapChainHeight;
 	wgpuSurfaceConfigure(m_Surface, &config);
 
-	WGPUBindGroupLayoutEntry entries[4] = {
+	WGPUBindGroupLayoutEntry entries[7] = {
+		WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+		WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
+		WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
 		WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
 		WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
 		WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT,
@@ -157,16 +181,19 @@ void WebGPURHI::HandleDeviceReady(WGPURequestDeviceStatus status, WGPUDevice dev
 	entries[1].binding = 1;
 	entries[1].visibility = WGPUShaderStage_Vertex | WGPUShaderStage_Fragment;
 	entries[1].buffer.type = WGPUBufferBindingType_Uniform;
-	entries[2].binding = 2;
-	entries[2].visibility = WGPUShaderStage_Fragment;
-	entries[2].texture.sampleType = WGPUTextureSampleType_Float;
-	entries[2].texture.viewDimension = WGPUTextureViewDimension_2D;
-	entries[3].binding = 3;
-	entries[3].visibility = WGPUShaderStage_Fragment;
-	entries[3].sampler.type = WGPUSamplerBindingType_Filtering;
+	for (uint32 slot = 0; slot < 4u; ++slot)
+	{
+		entries[2 + slot].binding = 2 + slot;
+		entries[2 + slot].visibility = WGPUShaderStage_Fragment;
+		entries[2 + slot].texture.sampleType = WGPUTextureSampleType_Float;
+		entries[2 + slot].texture.viewDimension = WGPUTextureViewDimension_2D;
+	}
+	entries[6].binding = 6;
+	entries[6].visibility = WGPUShaderStage_Fragment;
+	entries[6].sampler.type = WGPUSamplerBindingType_Filtering;
 
 	WGPUBindGroupLayoutDescriptor bglDesc = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
-	bglDesc.entryCount = 4;
+	bglDesc.entryCount = 7;
 	bglDesc.entries = entries;
 	m_DefaultBindGroupLayout = wgpuDeviceCreateBindGroupLayout(m_Device, &bglDesc);
 
@@ -396,20 +423,26 @@ EResult WebGPURHI::BindRenderTargets(uint32 count, RHITexture** renderTargets, R
 {
 	EndActiveRenderPass();
 
+	const uint32 newCount = std::min(count, static_cast<uint32>(MAX_RENDER_TARGET_COUNT));
+	for (uint32 i = 0; i < newCount; ++i)
+	{
+		if (renderTargets && renderTargets[i]) Safe_AddRef(renderTargets[i]);
+	}
+	Safe_AddRef(depthStencil);
+
 	for (uint32 i = 0; i < MAX_RENDER_TARGET_COUNT; ++i)
 	{
 		Safe_Release(m_CurrentRenderTargets[i]);
+		m_CurrentRenderTargets[i] = nullptr;
 	}
-	m_CurrentRenderTargetCount = std::min(count, static_cast<uint32>(MAX_RENDER_TARGET_COUNT));
-	for (uint32 i = 0; i < m_CurrentRenderTargetCount; ++i)
+	m_CurrentRenderTargetCount = newCount;
+	for (uint32 i = 0; i < newCount; ++i)
 	{
 		m_CurrentRenderTargets[i] = renderTargets ? renderTargets[i] : nullptr;
-		Safe_AddRef(m_CurrentRenderTargets[i]);
 	}
 
 	Safe_Release(m_CurrentDepthStencil);
 	m_CurrentDepthStencil = depthStencil;
-	Safe_AddRef(m_CurrentDepthStencil);
 	return EResult::Success;
 }
 
@@ -481,6 +514,7 @@ EResult WebGPURHI::BindConstantBuffer(const void* data, uint32 size, uint32 slot
 	state.buffer = ringBuffer;
 	state.offset = m_DynamicBufferCursor;
 	state.isDynamic = true;
+	m_ConstantBufferSizes[slot] = alignedSize;
 	m_DynamicBufferCursor += alignedSize;
 	return EResult::Success;
 }
@@ -507,14 +541,33 @@ bool WebGPURHI::EnsureRenderPassOpen()
 	if (m_ActiveRenderPass) return true;
 	if (!m_ActiveEncoder) return false;
 
-	auto* rt = static_cast<WebGPUTexture*>(m_CurrentRenderTargetCount > 0 ? m_CurrentRenderTargets[0] : m_BackBuffer);
-	if (!rt || !rt->GetWGPUTextureView()) return false;
-
-	WGPURenderPassColorAttachment colorAttachment = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
-	colorAttachment.view = rt->GetWGPUTextureView();
-	colorAttachment.loadOp = m_PendingColorClear ? WGPULoadOp_Clear : WGPULoadOp_Load;
-	colorAttachment.storeOp = WGPUStoreOp_Store;
-	colorAttachment.clearValue = { m_ClearColor.r, m_ClearColor.g, m_ClearColor.b, m_ClearColor.a };
+	std::vector<WGPURenderPassColorAttachment> colorAttachments;
+	if (m_CurrentRenderTargetCount > 0)
+	{
+		colorAttachments.reserve(m_CurrentRenderTargetCount);
+		for (uint32 i = 0; i < m_CurrentRenderTargetCount; ++i)
+		{
+			auto* rt = static_cast<WebGPUTexture*>(m_CurrentRenderTargets[i]);
+			if (!rt || !rt->GetWGPUTextureView()) return false;
+			WGPURenderPassColorAttachment att = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+			att.view = rt->GetWGPUTextureView();
+			att.loadOp = m_PendingColorClear ? WGPULoadOp_Clear : WGPULoadOp_Load;
+			att.storeOp = WGPUStoreOp_Store;
+			att.clearValue = { m_ClearColor.r, m_ClearColor.g, m_ClearColor.b, m_ClearColor.a };
+			colorAttachments.push_back(att);
+		}
+	}
+	else
+	{
+		auto* rt = static_cast<WebGPUTexture*>(m_BackBuffer);
+		if (!rt || !rt->GetWGPUTextureView()) return false;
+		WGPURenderPassColorAttachment att = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+		att.view = rt->GetWGPUTextureView();
+		att.loadOp = m_PendingColorClear ? WGPULoadOp_Clear : WGPULoadOp_Load;
+		att.storeOp = WGPUStoreOp_Store;
+		att.clearValue = { m_ClearColor.r, m_ClearColor.g, m_ClearColor.b, m_ClearColor.a };
+		colorAttachments.push_back(att);
+	}
 
 	WGPURenderPassDepthStencilAttachment depthAttachment = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
 	auto* ds = static_cast<WebGPUTexture*>(m_CurrentDepthStencil);
@@ -528,8 +581,8 @@ bool WebGPURHI::EnsureRenderPassOpen()
 	}
 
 	WGPURenderPassDescriptor passDesc = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
-	passDesc.colorAttachmentCount = 1;
-	passDesc.colorAttachments = &colorAttachment;
+	passDesc.colorAttachmentCount = colorAttachments.size();
+	passDesc.colorAttachments = colorAttachments.data();
 	passDesc.depthStencilAttachment = hasDepth ? &depthAttachment : nullptr;
 
 	m_ActiveRenderPass = wgpuCommandEncoderBeginRenderPass(m_ActiveEncoder, &passDesc);
@@ -561,11 +614,13 @@ bool WebGPURHI::PrepareDrawState()
 
 	auto* cb0 = static_cast<WebGPUBuffer*>(m_ConstantBuffers[0].buffer ? m_ConstantBuffers[0].buffer : m_FallbackConstantBuffer);
 	auto* cb1 = static_cast<WebGPUBuffer*>(m_ConstantBuffers[1].buffer ? m_ConstantBuffers[1].buffer : m_FallbackConstantBuffer);
-	auto* tex0 = static_cast<WebGPUTexture*>(m_CurrentTextures[0] ? m_CurrentTextures[0] : m_FallbackTexture);
 	auto* samp0 = static_cast<WebGPUSampler*>(
 		m_SlotSamplers[0] ? m_SlotSamplers[0] : (m_CurrentSampler ? m_CurrentSampler : m_FallbackSampler));
 
-	WGPUBindGroupEntry entries[4] = {
+	WGPUBindGroupEntry entries[7] = {
+		WGPU_BIND_GROUP_ENTRY_INIT,
+		WGPU_BIND_GROUP_ENTRY_INIT,
+		WGPU_BIND_GROUP_ENTRY_INIT,
 		WGPU_BIND_GROUP_ENTRY_INIT,
 		WGPU_BIND_GROUP_ENTRY_INIT,
 		WGPU_BIND_GROUP_ENTRY_INIT,
@@ -574,26 +629,59 @@ bool WebGPURHI::PrepareDrawState()
 	entries[0].binding = 0;
 	entries[0].buffer = cb0->GetWGPUBuffer();
 	entries[0].offset = m_ConstantBuffers[0].buffer ? m_ConstantBuffers[0].offset : 0;
-	entries[0].size = cb0->GetWGPUBuffer() == m_DynamicConstantBuffers[0]->GetNativeHandle()
-		? m_ConstantBufferAlignment
+	entries[0].size = (m_ConstantBuffers[0].buffer && m_ConstantBuffers[0].isDynamic && m_ConstantBufferSizes[0] > 0)
+		? m_ConstantBufferSizes[0]
 		: cb0->GetAlignedSize();
 
 	entries[1].binding = 1;
 	entries[1].buffer = cb1->GetWGPUBuffer();
 	entries[1].offset = m_ConstantBuffers[1].buffer ? m_ConstantBuffers[1].offset : 0;
-	entries[1].size = cb1->GetWGPUBuffer() == m_DynamicConstantBuffers[0]->GetNativeHandle()
-		? m_ConstantBufferAlignment
+	entries[1].size = (m_ConstantBuffers[1].buffer && m_ConstantBuffers[1].isDynamic && m_ConstantBufferSizes[1] > 0)
+		? m_ConstantBufferSizes[1]
 		: cb1->GetAlignedSize();
 
-	entries[2].binding = 2;
-	entries[2].textureView = tex0->GetWGPUTextureView();
+	for (uint32 slot = 0; slot < 4u; ++slot)
+	{
+		RHITexture* boundTex = m_CurrentTextures[slot];
+		if (boundTex)
+		{
+			if (boundTex == m_CurrentDepthStencil)
+			{
+				boundTex = nullptr;
+			}
+			else if (m_CurrentRenderTargetCount > 0)
+			{
+				for (uint32 rtIdx = 0; rtIdx < m_CurrentRenderTargetCount; ++rtIdx)
+				{
+					if (boundTex == m_CurrentRenderTargets[rtIdx])
+					{
+						boundTex = nullptr;
+						break;
+					}
+				}
+			}
+			else if (boundTex == m_BackBuffer)
+			{
+				boundTex = nullptr;
+			}
+		}
 
-	entries[3].binding = 3;
-	entries[3].sampler = samp0->GetWGPUSampler();
+		auto* tex = static_cast<WebGPUTexture*>(boundTex ? boundTex : m_FallbackTexture);
+		WGPUTextureView view = tex ? tex->GetWGPUTextureView() : nullptr;
+		if (!view && m_FallbackTexture)
+		{
+			view = m_FallbackTexture->GetWGPUTextureView();
+		}
+		entries[2 + slot].binding = 2 + slot;
+		entries[2 + slot].textureView = view;
+	}
+
+	entries[6].binding = 6;
+	entries[6].sampler = samp0->GetWGPUSampler();
 
 	WGPUBindGroupDescriptor bgDesc = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
 	bgDesc.layout = m_DefaultBindGroupLayout;
-	bgDesc.entryCount = 4;
+	bgDesc.entryCount = 7;
 	bgDesc.entries = entries;
 
 	const WGPUBindGroup bindGroup = wgpuDeviceCreateBindGroup(m_Device, &bgDesc);

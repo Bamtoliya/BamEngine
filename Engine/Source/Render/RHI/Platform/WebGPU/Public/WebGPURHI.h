@@ -32,6 +32,7 @@ public:
 	void SetOnDeviceReady(DeviceReadyCallback callback);
 	bool IsDeviceReady() const { return m_DeviceReady; }
 	bool HasDeviceFailed() const { return m_DeviceFailed; }
+	bool SupportsTextureCompressionBC() const { return m_SupportsTextureCompressionBC; }
 
 	WGPUInstance GetInstance() const { return m_Instance; }
 	WGPUSurface GetSurface() const { return m_Surface; }
@@ -121,6 +122,7 @@ private:
 	WebGPUSampler* m_FallbackSampler = nullptr;
 	RHISampler* m_CurrentSampler = nullptr;
 	RHISampler* m_SlotSamplers[MAX_TEXTURE_SLOTS] = { nullptr };
+	uint32 m_ConstantBufferSizes[MAX_CONSTANT_BUFFER_SLOTS] = { 0 };
 
 	WGPUCommandEncoder m_ActiveEncoder = nullptr;
 	WGPURenderPassEncoder m_ActiveRenderPass = nullptr;
@@ -147,6 +149,7 @@ private:
 
 	bool m_DeviceReady = false;
 	bool m_DeviceFailed = false;
+	bool m_SupportsTextureCompressionBC = false;
 	DeviceReadyCallback m_OnDeviceReady;
 };
 
