@@ -2,7 +2,7 @@
 #include "ComponentEnable.h"
 #include "FlagComponent.h"
 #include "OceanWavesComponent.h"
-#include "WindComponent.h"
+#include "PhysicsDomainHooks.h"
 
 #include <algorithm>
 
@@ -112,17 +112,11 @@ namespace Engine::WaterSurface
 
             if (resolved.UseSceneWind)
             {
-                for (auto [entity, wind] : registry->view<const WindComponent>().each())
+                vec2 windDir{};
+                if (const auto& renderHooks = PhysicsDomainHooks::GetRenderHooks();
+                    renderHooks.SampleSceneWindDirection && renderHooks.SampleSceneWindDirection(*registry, windDir))
                 {
-                    const auto* flag = registry->try_get<FlagComponent>(entity);
-                    const bool active = !flag || (flag->IsActiveInHierarchy() && !HasFlag(flag->effectiveFlags, EEntityFlag::Dead));
-                    if (!active || !IsComponentEnabled(*registry, entity, wind))
-                        continue;
-
-                    const f32 lenSq = glm::dot(wind.Direction, wind.Direction);
-                    if (std::isfinite(lenSq) && lenSq > 1.0e-8f)
-                        resolved.WindDirection = wind.Direction * glm::inversesqrt(lenSq);
-                    break;
+                    resolved.WindDirection = windDir;
                 }
             }
         }

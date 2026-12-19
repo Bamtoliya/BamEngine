@@ -64,49 +64,65 @@ EResult Runtime::Initialize(void* arg)
 			return EResult::Fail;
 		};
 
-	const auto create = []<typename T, typename... Args>(T * &target, Args&&... args)
+	const auto createSingleton = []<typename T, typename... Args>(T*& target, Args&&... args)
 	{
 		target = T::Create(std::forward<Args>(args)...);
 		return target != nullptr;
 	};
 
-	if (!create(m_ReflectionRegistry)) return fail("ReflectionRegistry");
-	if (!create(m_ModuleManager)) return fail("ModuleManager");
-	if (!create(m_TimeManager)) return fail("TimeManager");
-	if (!create(m_InputManager)) return fail("InputManager");
-	if (!create(m_AudioManager)) return fail("AudioManager");
-	if (!create(m_ResourceManager)) return fail("ResourceManager");
-	if (!create(m_ResourceStreamer)) return fail("ResourceStreamer");
-	if (!create(m_SceneManager)) return fail("SceneManager");
-	if (!create(m_SystemManager)) return fail("SystemManager");
-	if (!create(m_LocalizationManager)) return fail("LocalizationManager");
-	if (!create(m_RenderTargetManager)) return fail("RenderTargetManager");
-	if (!create(m_RenderPassManager)) return fail("RenderPassManager");
+	const auto createOwnedService = []<typename T, typename... Args>(T*& target, Args&&... args)
+	{
+		target = T::CreateInstance(std::forward<Args>(args)...);
+		if (!target)
+			return false;
+		T::BindActiveInstance(target);
+		return true;
+	};
 
-	if (!create(m_Renderer, &rendererDesc)) return fail("Renderer");
+	if (!createSingleton(m_ReflectionRegistry)) return fail("ReflectionRegistry");
+	if (!createOwnedService(m_ModuleManager)) return fail("ModuleManager");
+	if (!createOwnedService(m_TimeManager)) return fail("TimeManager");
+	if (!createOwnedService(m_InputManager)) return fail("InputManager");
+	if (!createOwnedService(m_AudioManager)) return fail("AudioManager");
+	if (!createSingleton(m_ResourceManager)) return fail("ResourceManager");
+	if (!createOwnedService(m_ResourceStreamer)) return fail("ResourceStreamer");
+	if (!createOwnedService(m_SceneManager)) return fail("SceneManager");
+	if (!createOwnedService(m_SystemManager)) return fail("SystemManager");
+	if (!createSingleton(m_LocalizationManager)) return fail("LocalizationManager");
+	if (!createOwnedService(m_RenderTargetManager)) return fail("RenderTargetManager");
+	if (!createOwnedService(m_RenderPassManager)) return fail("RenderPassManager");
+
+	if (!createOwnedService(m_Renderer, &rendererDesc)) return fail("Renderer");
 
 	PipelineManagerDesc pipelineDesc = {};
 	pipelineDesc.rhi = m_Renderer->GetRHI();
-	if (!create(m_PipelineManager, &pipelineDesc)) return fail("PipelineManager");
+	if (!createOwnedService(m_PipelineManager, &pipelineDesc)) return fail("PipelineManager");
 
-	if (!create(m_SamplerManager, m_Renderer->GetRHI())) return fail("SamplerManager");
+	if (!createOwnedService(m_SamplerManager, m_Renderer->GetRHI())) return fail("SamplerManager");
 
 	LightManagerDesc lightDesc = {};
 	lightDesc.RHI = m_Renderer->GetRHI();
-	if (!create(m_LightManager, &lightDesc)) return fail("LightManager");
+	if (!createOwnedService(m_LightManager, &lightDesc)) return fail("LightManager");
 
 	RaytracingSceneManagerDesc raytracingDesc = {};
 	raytracingDesc.RHI = m_Renderer->GetRHI();
-	if (!create(m_RaytracingSceneManager, &raytracingDesc)) return fail("RaytracingSceneManager");
+	if (!createOwnedService(m_RaytracingSceneManager, &raytracingDesc)) return fail("RaytracingSceneManager");
 
 #if BAM_EDITOR
-	if (!create(m_PickingManager)) return fail("PickingManager");
+	if (!createOwnedService(m_PickingManager)) return fail("PickingManager");
 #endif
 
-	if (!RuntimeSettingsManager::IsCreated())
-		RuntimeSettingsManager::Create();
 	if (RuntimeSettingsManager::IsCreated())
-		RuntimeSettingsManager::Get().BindRuntime(m_TimeManager, m_LocalizationManager, m_AudioManager, m_Renderer->GetRHI());
+	{
+		m_RuntimeSettingsManager = &RuntimeSettingsManager::Get();
+		m_OwnsRuntimeSettings = false;
+	}
+	else if (createOwnedService(m_RuntimeSettingsManager))
+	{
+		m_OwnsRuntimeSettings = true;
+	}
+	if (m_RuntimeSettingsManager)
+		m_RuntimeSettingsManager->BindRuntime(m_TimeManager, m_LocalizationManager, m_AudioManager, m_Renderer->GetRHI());
 
 	SyncContext();
 	RegisterDefaultRuntimeFeatureHooks(m_LifecycleHooks);
@@ -148,6 +164,7 @@ void Runtime::SyncContext()
 #else
 	m_Context.Picking = nullptr;
 #endif
+	m_Context.RuntimeSettings = m_RuntimeSettingsManager;
 	m_Context.ProjectRoot = &m_ProjectRoot;
 	m_Context.AssetRoot = &m_AssetRoot;
 	m_Context.EngineResourceRoot = &m_EngineResourceRoot;
@@ -169,12 +186,35 @@ void Runtime::ConfigurePaths(const RUNTIMEDESC& desc)
 		m_EngineResourceRoot.is_absolute() ? m_EngineResourceRoot : m_ProjectRoot / m_EngineResourceRoot);
 }
 
+namespace
+{
+	template<typename T>
+	void ReleaseOwnedService(T*& ptr)
+	{
+		if (!ptr)
+			return;
+		T* raw = ptr;
+		ptr = nullptr;
+		if (raw->Release() == 0)
+			T::UnbindActiveInstance(raw);
+	}
+}
+
 void Runtime::Free()
 {
 	UnregisterRuntimeConsoleBindings(this);
-	if (RuntimeSettingsManager::IsCreated())
-		RuntimeSettingsManager::Get().UnbindRuntime();
-	RuntimeSettingsManager::Destroy();
+	if (m_RuntimeSettingsManager)
+		m_RuntimeSettingsManager->UnbindRuntime();
+	if (m_OwnsRuntimeSettings)
+	{
+		ReleaseOwnedService(m_RuntimeSettingsManager);
+		m_OwnsRuntimeSettings = false;
+	}
+	else
+	{
+		m_RuntimeSettingsManager = nullptr;
+		RuntimeSettingsManager::Destroy();
+	}
 	ReleaseServices();
 	m_LifecycleHooks.RunShutdown();
 	m_LifecycleHooks.Clear();
@@ -186,15 +226,15 @@ void Runtime::ReleaseServices()
 {
 	m_Context = {};
 	ReleaseWorldServices();
-	Safe_Destroy(m_TimeManager);
-	Safe_Destroy(m_InputManager);
+	ReleaseOwnedService(m_TimeManager);
+	ReleaseOwnedService(m_InputManager);
 	Safe_Destroy(m_LocalizationManager);
 
 	// GPU 리소스를 해제하는 동안 Renderer와 RHI가 살아 있어야 한다.
 	if (m_ResourceManager)
 		IBLManager::Get().Free();
 	Safe_Destroy(m_ResourceManager);
-	Safe_Destroy(m_AudioManager);
+	ReleaseOwnedService(m_AudioManager);
 	ReleaseRenderingServices();
 	Safe_Destroy(m_ReflectionRegistry);
 }
@@ -204,50 +244,50 @@ void Runtime::ReleaseWorldServices()
 	// 씬 참조와 비동기 파일 작업을 먼저 정리한다.
 	if (m_Renderer)
 		m_Renderer->ClearAllRenderQueues();
-	Safe_Destroy(m_ResourceStreamer);
+	ReleaseOwnedService(m_ResourceStreamer);
 #if BAM_EDITOR
-	Safe_Destroy(m_PickingManager);
+	ReleaseOwnedService(m_PickingManager);
 #endif
 
 	// 모듈 코드는 씬 정리까지, SystemManager는 모듈 언로드까지 필요하다.
-	Safe_Destroy(m_SceneManager);
-	Safe_Destroy(m_ModuleManager);
-	Safe_Destroy(m_SystemManager);
+	ReleaseOwnedService(m_SceneManager);
+	ReleaseOwnedService(m_ModuleManager);
+	ReleaseOwnedService(m_SystemManager);
 }
 
 void Runtime::ReleaseRenderingServices()
 {
 	// 가속 구조 관리자는 메시 정점·인덱스 버퍼 참조를 보유하므로 RHI보다 먼저 해제한다.
-	Safe_Destroy(m_RaytracingSceneManager);
-	Safe_Destroy(m_LightManager);
-	Safe_Destroy(m_SamplerManager);
-	Safe_Destroy(m_PipelineManager);
-	Safe_Destroy(m_RenderTargetManager);
-	Safe_Destroy(m_RenderPassManager);
-	Safe_Destroy(m_Renderer);
+	ReleaseOwnedService(m_RaytracingSceneManager);
+	ReleaseOwnedService(m_LightManager);
+	ReleaseOwnedService(m_SamplerManager);
+	ReleaseOwnedService(m_PipelineManager);
+	ReleaseOwnedService(m_RenderTargetManager);
+	ReleaseOwnedService(m_RenderPassManager);
+	ReleaseOwnedService(m_Renderer);
 }
 #pragma endregion
 
 #pragma region Loop
 void Runtime::FixedUpdate(f32 dt)
 {
-	SystemManager::Get().FixedUpdate(m_GlobalRegistry, SceneManager::Get().GetActiveScenes(), dt);
+	m_SystemManager->FixedUpdate(m_GlobalRegistry, m_SceneManager->GetActiveScenes(), dt);
 	if (m_InputManager) m_InputManager->ConsumeFixedStepActions();
 }
 void Runtime::Update(f32 dt, bool updateInput, uint8 phaseMask)
 {
-	if (updateInput) InputManager::Get().Update(dt);
-	auto& systems = SystemManager::Get();
+	if (updateInput && m_InputManager) m_InputManager->Update(dt);
+	auto& systems = *m_SystemManager;
 #if BAM_EDITOR
 	const bool measure = systems.IsUpdateTimingRequested();
 	using Clock = std::chrono::steady_clock;
 	const auto audioStart = measure ? Clock::now() : Clock::time_point{};
 #endif
-	AudioManager::Get().Update(dt);
+	if (m_AudioManager) m_AudioManager->Update(dt);
 #if BAM_EDITOR
 	const auto scenesStart = measure ? Clock::now() : Clock::time_point{};
 #endif
-	const auto& activeScenes = SceneManager::Get().GetActiveScenes();
+	const auto& activeScenes = m_SceneManager->GetActiveScenes();
 #if BAM_EDITOR
 	if (measure)
 	{
@@ -262,7 +302,7 @@ void Runtime::Update(f32 dt, bool updateInput, uint8 phaseMask)
 }
 void Runtime::LateUpdate(f32 dt)
 {
-	const auto activeScenes = SceneManager::Get().GetActiveScenes();
+	const auto activeScenes = m_SceneManager->GetActiveScenes();
 
 	for (Scene* scene : activeScenes)
 	{
@@ -270,14 +310,14 @@ void Runtime::LateUpdate(f32 dt)
 			scene->UpdateHierarchyFlags();
 	}
 
-	SystemManager::Get().LateUpdate(m_GlobalRegistry, activeScenes, dt);
+	m_SystemManager->LateUpdate(m_GlobalRegistry, activeScenes, dt);
 }
 EResult Runtime::Render(f32 dt)
 {
 	if (m_ResourceManager)
 		m_ResourceManager->FlushDeferredDeletes();
 
-	auto& renderer = Renderer::Get();
+	auto& renderer = *m_Renderer;
 	auto* rhi = renderer.GetRHI();
 
 	if (!rhi)
@@ -285,15 +325,14 @@ EResult Runtime::Render(f32 dt)
 
 	rhi->BeginMetricsFrame();
 #if BAM_EDITOR
-	auto& picking = PickingManager::Get();
-	picking.BeginFrame();
+	if (m_PickingManager) m_PickingManager->BeginFrame();
 #endif
 
 	// 실패로 일찍 반환할 때도 이번 렌더 시도의 통계를 확정합니다.
-	const auto finish = [&rhi](EResult result)
+	const auto finish = [this, &rhi](EResult result)
 		{
 #if BAM_EDITOR
-			PickingManager::Get().EndFrame(result == EResult::Success);
+			if (m_PickingManager) m_PickingManager->EndFrame(result == EResult::Success);
 #endif
 			rhi->EndMetricsFrame(result == EResult::Success);
 			
@@ -311,7 +350,7 @@ EResult Runtime::Render(f32 dt)
 	// 업로드를 이번 프레임 명령에 기록하고, 이어지는 제출에서 다음 요청을 모은다.
 	if (m_ResourceStreamer) m_ResourceStreamer->Update();
 
-	SystemManager::Get().Submit(m_GlobalRegistry, SceneManager::Get().GetActiveScenes(), dt);
+	m_SystemManager->Submit(m_GlobalRegistry, m_SceneManager->GetActiveScenes(), dt);
 
 	const EResult renderResult = renderer.Render(dt);
 	const EResult endResult = renderer.EndFrame();

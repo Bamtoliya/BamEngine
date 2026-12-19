@@ -7,7 +7,15 @@
 BEGIN(Engine)
 class ENGINE_API RenderTargetManager final : public Base
 {
-	DECLARE_SINGLETON(RenderTargetManager)
+	NO_COPY(RenderTargetManager)
+public:
+	static RenderTargetManager* CreateInstance(void* arg = nullptr);
+	static void BindActiveInstance(RenderTargetManager* instance) noexcept;
+	static void UnbindActiveInstance(RenderTargetManager* instance) noexcept;
+	static RenderTargetManager* Create(void* arg = nullptr);
+	static RenderTargetManager& Get();
+	static int32_t Destroy();
+	static bool IsCreated() noexcept;
 #pragma region Constructor&Destructor
 private:
 	RenderTargetManager() {}

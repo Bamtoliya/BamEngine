@@ -1,6 +1,7 @@
 #pragma once
 
 #include "EditorBridgeServer.h"
+#include "EditorBridgeViewModel.h"
 
 #include <filesystem>
 #include <memory>
@@ -78,6 +79,7 @@ namespace Editor
         BridgeRpcResponse HandleTerrainPaintLayer(const BridgeJsonObject& params);
 
         EditorBridgeServer m_Server;
+        EditorBridgeViewModel m_ViewModel;
         std::unique_ptr<EditorBridgeTelemetry> m_Telemetry;
         std::filesystem::path m_ActiveProjectRoot;
         bool m_StartFailedForCurrentConfig = false;

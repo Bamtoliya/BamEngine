@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "AnimationTimelineViewModel.h"
 #include "ResourceEditorInterface.h"
 #include "ShortcutTypes.h"
 #include "Model.h"
@@ -277,6 +278,7 @@ private:
 		float TestRemaining = -1.0f; // 즉시 발동 테스트: 남은 실제 시간(초). 음수면 타임라인 기준
 	};
 	std::vector<PreviewHeldVFX> m_PreviewHeldVFX;
+	AnimationTimelineViewModel m_ViewModel;
 
 
 	std::string m_CurrentAssetPath;

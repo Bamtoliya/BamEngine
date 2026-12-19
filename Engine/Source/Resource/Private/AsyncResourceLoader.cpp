@@ -1,4 +1,5 @@
 ﻿#include "AsyncResourceLoader.h"
+#include "EngineServiceSlot.h"
 #include "JobSystem.h"
 #include "ResourceManager.h"
 #include "PlatformPath.h"
@@ -20,7 +21,24 @@ namespace
 	}
 }
 
-IMPLEMENT_SINGLETON(AsyncResourceLoader)
+namespace { Engine::EngineServiceSlot<AsyncResourceLoader> s_AsyncResourceLoaderSlot; }
+
+AsyncResourceLoader* AsyncResourceLoader::CreateInstance(void* arg)
+{
+	auto* instance = new AsyncResourceLoader();
+	if (IsFailure(instance->Initialize(arg)))
+	{
+		delete instance;
+		return nullptr;
+	}
+	return instance;
+}
+void AsyncResourceLoader::BindActiveInstance(AsyncResourceLoader* instance) noexcept { s_AsyncResourceLoaderSlot.Bind(instance); }
+void AsyncResourceLoader::UnbindActiveInstance(AsyncResourceLoader* instance) noexcept { s_AsyncResourceLoaderSlot.Unbind(instance); }
+AsyncResourceLoader* AsyncResourceLoader::Create(void* arg) { return s_AsyncResourceLoaderSlot.CreateOrGetActive([arg]() { return CreateInstance(arg); }); }
+AsyncResourceLoader& AsyncResourceLoader::Get() { return s_AsyncResourceLoaderSlot.GetRequired(); }
+int32_t AsyncResourceLoader::Destroy() { return s_AsyncResourceLoaderSlot.DestroyActive(); }
+bool AsyncResourceLoader::IsCreated() noexcept { return s_AsyncResourceLoaderSlot.IsBound(); }
 
 AsyncResourceLoader::AsyncResourceLoader() = default;
 

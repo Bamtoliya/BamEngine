@@ -5,7 +5,26 @@
 #include <algorithm>
 #include <cmath>
 
-IMPLEMENT_SINGLETON(AudioManager)
+#include "EngineServiceSlot.h"
+
+namespace { Engine::EngineServiceSlot<AudioManager> s_AudioManagerSlot; }
+
+AudioManager* AudioManager::CreateInstance(void* arg)
+{
+	auto* instance = new AudioManager();
+	if (IsFailure(instance->Initialize(arg)))
+	{
+		delete instance;
+		return nullptr;
+	}
+	return instance;
+}
+void AudioManager::BindActiveInstance(AudioManager* instance) noexcept { s_AudioManagerSlot.Bind(instance); }
+void AudioManager::UnbindActiveInstance(AudioManager* instance) noexcept { s_AudioManagerSlot.Unbind(instance); }
+AudioManager* AudioManager::Create(void* arg) { return s_AudioManagerSlot.CreateOrGetActive([arg]() { return CreateInstance(arg); }); }
+AudioManager& AudioManager::Get() { return s_AudioManagerSlot.GetRequired(); }
+int32_t AudioManager::Destroy() { return s_AudioManagerSlot.DestroyActive(); }
+bool AudioManager::IsCreated() noexcept { return s_AudioManagerSlot.IsBound(); }
 
 #define FMOD_CHECK(expr) \
 	do { \

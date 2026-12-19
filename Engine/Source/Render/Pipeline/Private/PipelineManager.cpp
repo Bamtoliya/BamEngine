@@ -1,6 +1,24 @@
 ﻿#include "PipelineManager.h"
+#include "EngineServiceSlot.h"
 
-IMPLEMENT_SINGLETON(PipelineManager)
+namespace { Engine::EngineServiceSlot<PipelineManager> s_PipelineManagerSlot; }
+
+PipelineManager* PipelineManager::CreateInstance(void* arg)
+{
+	auto* instance = new PipelineManager();
+	if (IsFailure(instance->Initialize(arg)))
+	{
+		delete instance;
+		return nullptr;
+	}
+	return instance;
+}
+void PipelineManager::BindActiveInstance(PipelineManager* instance) noexcept { s_PipelineManagerSlot.Bind(instance); }
+void PipelineManager::UnbindActiveInstance(PipelineManager* instance) noexcept { s_PipelineManagerSlot.Unbind(instance); }
+PipelineManager* PipelineManager::Create(void* arg) { return s_PipelineManagerSlot.CreateOrGetActive([arg]() { return CreateInstance(arg); }); }
+PipelineManager& PipelineManager::Get() { return s_PipelineManagerSlot.GetRequired(); }
+int32_t PipelineManager::Destroy() { return s_PipelineManagerSlot.DestroyActive(); }
+bool PipelineManager::IsCreated() noexcept { return s_PipelineManagerSlot.IsBound(); }
 
 #pragma region Constructor&Destructor
 

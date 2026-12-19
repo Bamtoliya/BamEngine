@@ -5,7 +5,7 @@
 #include "SceneEntityReference.h"
 #include "EntityReferenceWalker.h"
 #include "WorldComponents.h"
-#include "NavigationSystem.h"
+#include "SceneDomainHooks.h"
 #include "NativeScriptComponent.h"
 #include "NativeScriptSystem.h"
 #include "Adapters/GlmArchiveAdapter.h"
@@ -53,8 +53,8 @@ Scene* Scene::Create(void* arg)
 
 void Scene::Free()
 {
-	NavigationSystem::RemoveSceneNavGrid(this);
-	NavigationSystem::RemoveSceneNavMesh(this);
+	if (const auto& navHooks = SceneDomainHooks::GetNavigationHooks(); navHooks.OnSceneDestroyed)
+		navHooks.OnSceneDestroyed(this);
 	ClearEntities();
 	if (!m_SceneHandle.IsNull())
 	{

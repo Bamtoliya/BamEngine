@@ -9,9 +9,11 @@
 #include "WorldComponents.h"
 #include "ComponentEnable.h"
 #include "MaterialInterface.h"
+#include "RenderDomainHooks.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <vector>
 
 namespace Engine
@@ -212,5 +214,118 @@ namespace Engine
 		if (!material || !material->HasParameter("Absorption") || !TerrainUtility::SampleSceneHeightWorld(registry, worldX, worldZ, ground))
 			return 1.0f;
 		return WaterSurface::DepthWaveScale(spectrum, restLevel - ground.WorldY);
+	}
+
+	namespace
+	{
+		bool IsWaterEntityActive(const entt::registry& registry, entt::entity entity)
+		{
+			const auto* flag = registry.try_get<FlagComponent>(entity);
+			return !flag || (flag->IsActiveInHierarchy() && !HasFlag(flag->effectiveFlags, EEntityFlag::Dead));
+		}
+
+		struct RenderTerrainWaterHooksAutoRegister
+		{
+			RenderTerrainWaterHooksAutoRegister()
+			{
+				RenderTerrainWaterHooks hooks{};
+				hooks.SampleTerrainHeightWorld = [](const entt::registry& world, f32 worldX, f32 worldZ, f32& outWorldY) -> bool
+				{
+					TerrainSurfaceSample sample{};
+					if (!TerrainUtility::SampleSceneHeightWorld(world, worldX, worldZ, sample))
+						return false;
+					outWorldY = sample.WorldY;
+					return true;
+				};
+				hooks.SampleWaterAt = [](const entt::registry& world, f32 worldX, f32 worldZ, f32 time, RenderWaterSample& outSample) -> bool
+				{
+					WaterQueryResult query{};
+					if (!WaterQuery::SampleAt(world, worldX, worldZ, time, query))
+						return false;
+					outSample.HasWater = query.HasWater;
+					outSample.WaterHeight = query.WaterHeight;
+					outSample.TerrainHeight = query.TerrainHeight;
+					return true;
+				};
+				hooks.FindTerrainOrWaterBodyMaterial = [](const entt::registry& world) -> const MaterialInterface*
+				{
+					auto isWaterMat = [](const MaterialInterface* mat) -> bool
+					{
+						return mat && mat->HasParameter("Absorption") && mat->HasParameter("Backscattering");
+					};
+					for (auto [entity, body] : world.view<const WaterBodyComponent>().each())
+					{
+						if (IsComponentEnabled(world, entity, body) && isWaterMat(body.WaterMaterial.Get()))
+							return body.WaterMaterial.Get();
+					}
+					for (auto [entity, terrain] : world.view<const TerrainComponent>().each())
+					{
+						if (IsComponentEnabled(world, entity, terrain) && isWaterMat(terrain.WaterMaterial.Get()))
+							return terrain.WaterMaterial.Get();
+					}
+					return nullptr;
+				};
+				hooks.TryEvaluateTerrainOrWaterBodySurface = [](
+					const entt::registry& registry,
+					const vec3& cameraPosition,
+					const WaterSurface::OceanSpectrum& spectrum,
+					const std::function<bool(const MaterialInterface*, const Mesh*, const mat4&, bool, f32, f32, f32)>& tryWaterSurface) -> bool
+				{
+					std::optional<WaterQueryResult> slopedWater;
+					for (auto [entity, body, transform] : registry.view<const WaterBodyComponent, const WorldTransformComponent>().each())
+					{
+						if (!body.CachedMesh || !IsComponentEnabled(registry, entity, body) || !IsWaterEntityActive(registry, entity))
+							continue;
+						const bool waves = body.BodyType == EWaterBodyType::Ocean && body.UseOceanWaves;
+						f32 restLevel = transform.worldMatrix[3].y;
+						if (body.BodyType == EWaterBodyType::River || body.BodyType == EWaterBodyType::ShallowWater)
+						{
+							if (!slopedWater)
+							{
+								WaterQueryResult query{};
+								slopedWater = WaterQuery::SampleAt(registry, cameraPosition.x, cameraPosition.z, 0.0f, query) ? query : WaterQueryResult{};
+							}
+							if (!slopedWater->HasWater)
+								continue;
+							restLevel = slopedWater->WaterHeight;
+						}
+						BoundingBox skirtBounds;
+						if (body.CachedSkirtMesh &&
+							BoundingBox(body.CachedSkirtMesh->GetMin(), body.CachedSkirtMesh->GetMax()).TryTransformToAABB(transform.worldMatrix, skirtBounds) &&
+							cameraPosition.y < skirtBounds.min.y)
+							continue;
+						const f32 waveScale = waves ? WaterQuery::BodyWaveScale(registry, body, spectrum, restLevel, cameraPosition.x, cameraPosition.z) : 1.0f;
+						if (tryWaterSurface(body.WaterMaterial.Get(), body.CachedMesh.get(), transform.worldMatrix, waves, restLevel, 0.0f, waveScale))
+							return true;
+					}
+
+					for (auto [entity, terrain, transform] : registry.view<const TerrainComponent, const WorldTransformComponent>().each())
+					{
+						const MaterialInterface* material = terrain.WaterMaterial.Get();
+						if (!material || !material->HasParameter("Absorption") || !IsComponentEnabled(registry, entity, terrain) || !IsWaterEntityActive(registry, entity))
+							continue;
+						if (!slopedWater)
+						{
+							WaterQueryResult query{};
+							slopedWater = WaterQuery::SampleAt(registry, cameraPosition.x, cameraPosition.z, 0.0f, query) ? query : WaterQueryResult{};
+						}
+						if (!slopedWater->HasWater)
+							break;
+						const auto tryPainted = [&](const Mesh* mesh)
+						{
+							return tryWaterSurface(material, mesh, transform.worldMatrix, false, slopedWater->WaterHeight, 0.0f, 1.0f);
+						};
+						if (terrain.SingleWaterMesh && tryPainted(terrain.SingleWaterMesh.get()))
+							return true;
+						for (const auto& chunk : terrain.Chunks)
+							if (chunk.WaterMesh && tryPainted(chunk.WaterMesh.get()))
+								return true;
+					}
+					return false;
+				};
+				RenderDomainHooks::SetTerrainWaterHooks(hooks);
+			}
+		};
+		RenderTerrainWaterHooksAutoRegister g_RenderTerrainWaterHooksAutoRegister;
 	}
 }

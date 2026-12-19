@@ -5,7 +5,26 @@
 #include "InputActionSettings.h"
 #include "Logger.h"
 
-IMPLEMENT_SINGLETON(InputManager)
+#include "EngineServiceSlot.h"
+
+namespace { Engine::EngineServiceSlot<InputManager> s_InputManagerSlot; }
+
+InputManager* InputManager::CreateInstance(void* arg)
+{
+	auto* instance = new InputManager();
+	if (IsFailure(instance->Initialize(arg)))
+	{
+		delete instance;
+		return nullptr;
+	}
+	return instance;
+}
+void InputManager::BindActiveInstance(InputManager* instance) noexcept { s_InputManagerSlot.Bind(instance); }
+void InputManager::UnbindActiveInstance(InputManager* instance) noexcept { s_InputManagerSlot.Unbind(instance); }
+InputManager* InputManager::Create(void* arg) { return s_InputManagerSlot.CreateOrGetActive([arg]() { return CreateInstance(arg); }); }
+InputManager& InputManager::Get() { return s_InputManagerSlot.GetRequired(); }
+int32_t InputManager::Destroy() { return s_InputManagerSlot.DestroyActive(); }
+bool InputManager::IsCreated() noexcept { return s_InputManagerSlot.IsBound(); }
 
 #pragma region Helper
 namespace InputBindingDetail

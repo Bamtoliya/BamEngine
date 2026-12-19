@@ -9,14 +9,11 @@
 #include "FlagComponent.h"
 #include "HierarchyComponent.h"
 #include "ColliderComponent.h"
-#include "Mesh.h"
-#include "TerrainComponent.h"
+#include "PhysicsDomainHooks.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/norm.hpp>
 #include <algorithm>
 #include <cmath>
-#include "AnimatorComponent.h"
-#include "AnimationSceneQuery.h"
 
 namespace
 {
@@ -269,23 +266,23 @@ bool KinematicCharacterSystem::SweepCharacterContact(const Scene& scene, const C
         {
             if (meshShape->HasMesh())
             {
-                if (auto* mesh = meshShape->MeshHandle.Get())
+                const auto& renderHooks = PhysicsDomainHooks::GetRenderHooks();
+                HitResult tempHit{};
+                const vec3 bottomCenter = sweepOrigin + kcc.Center - vec3(0.0f, kcc.Height * 0.5f - kcc.Radius, 0.0f);
+                const Ray sweepRay(bottomCenter, direction);
+                const f32 meshRayDist = closestDist + kcc.Radius * 2.0f;
+                if (renderHooks.RaycastMeshHandle &&
+                    renderHooks.RaycastMeshHandle(meshShape->MeshHandle, sweepRay, colliderWorld, tempHit, meshRayDist) &&
+                    tempHit.hasHit)
                 {
-                    HitResult tempHit{};
-                    const vec3 bottomCenter = sweepOrigin + kcc.Center - vec3(0.0f, kcc.Height * 0.5f - kcc.Radius, 0.0f);
-                    const Ray sweepRay(bottomCenter, direction);
-                    const f32 meshRayDist = closestDist + kcc.Radius * 2.0f;
-                    if (Collision::Raycast(sweepRay, *mesh, colliderWorld, tempHit, meshRayDist) && tempHit.hasHit)
+                    const f32 approach = -glm::dot(tempHit.normal, direction);
+                    if (approach > GroundContactTolerance)
                     {
-                        const f32 approach = -glm::dot(tempHit.normal, direction);
-                        if (approach > GroundContactTolerance)
+                        const f32 separation = glm::dot(tempHit.normal, bottomCenter - tempHit.point) - kcc.Radius;
+                        tempHit.distance = (separation < 0.0f) ? 0.0f : (separation / approach);
+                        if (std::isfinite(tempHit.distance) && tempHit.distance < closestDist)
                         {
-                            const f32 separation = glm::dot(tempHit.normal, bottomCenter - tempHit.point) - kcc.Radius;
-                            tempHit.distance = (separation < 0.0f) ? 0.0f : (separation / approach);
-                            if (std::isfinite(tempHit.distance) && tempHit.distance < closestDist)
-                            {
-                                recordHit(entity, tempHit);
-                            }
+                            recordHit(entity, tempHit);
                         }
                     }
                 }
@@ -443,8 +440,9 @@ void KinematicCharacterSystem::UpdateCharacter(Scene& scene, entt::entity entity
     if (world.valid(kcc.GroundEntity))
     {
         const auto* collider = TryGetEnabledComponent<ColliderComponent>(world, kcc.GroundEntity);
+        const auto& terrainHooks = PhysicsDomainHooks::GetTerrainHooks();
         const bool supportsCharacter = (collider && collider->GetSettings().Enabled && !collider->GetSettings().IsTrigger) ||
-            TryGetEnabledComponent<TerrainComponent>(world, kcc.GroundEntity);
+            (terrainHooks.IsTerrainEntity && terrainHooks.IsTerrainEntity(world, kcc.GroundEntity));
         if (!supportsCharacter) kcc.GroundEntity = entt::null;
     }
     const bool wasSliding = !kcc.IsGrounded && world.valid(kcc.GroundEntity) &&
@@ -858,44 +856,8 @@ void KinematicCharacterSystem::UpdateCharacter(Scene& scene, entt::entity entity
     // 8. 애니메이터 파라미터 자동 주입 (Locomotion)
     if (kcc.AutoUpdateAnimator)
     {
-        AnimatorComponent* animator = nullptr;
-        if (kcc.TargetAnimatorEntity != entt::null && world.valid(kcc.TargetAnimatorEntity))
-        {
-            animator = TryGetEnabledComponent<AnimatorComponent>(world, kcc.TargetAnimatorEntity);
-        }
-        if (!animator)
-        {
-            // 자기 자신, 없으면 자식 계층(모델 루트)에서 찾는다.
-            const entt::entity animatorEntity = FindAnimatorEntityInHierarchy(world, entity);
-            if (animatorEntity != entt::null) animator = &world.get<AnimatorComponent>(animatorEntity);
-        }
-
-        if (animator)
-        {
-            const f32 horizontalSpeed = glm::length(vec2(kcc.Velocity.x, kcc.Velocity.z));
-            if (!kcc.SpeedParamName.empty())
-            {
-                animator->SetFloat(kcc.SpeedParamName, horizontalSpeed);
-            }
-            if (!kcc.IsGroundedParamName.empty())
-            {
-                animator->SetBool(kcc.IsGroundedParamName, kcc.IsGrounded);
-            }
-            if (justJumped && !kcc.JumpParamName.empty())
-            {
-                animator->SetTrigger(kcc.JumpParamName);
-            }
-
-            if (kcc.ScalePlayRateWithSpeed && horizontalSpeed > 0.1f)
-            {
-                const f32 baseSpeed = kcc.IsRunning ? kcc.RunSpeed : kcc.WalkSpeed;
-                animator->playRate = std::clamp(horizontalSpeed / std::max(baseSpeed, 0.1f), kcc.MinPlayRate, kcc.MaxPlayRate);
-            }
-            else
-            {
-                animator->playRate = 1.0f;
-            }
-        }
+        if (const auto& animHooks = PhysicsDomainHooks::GetAnimatorHooks(); animHooks.UpdateCharacterAnimator)
+            animHooks.UpdateCharacterAnimator(world, entity, kcc, justJumped);
     }
 }
 

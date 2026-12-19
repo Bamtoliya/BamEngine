@@ -16,9 +16,8 @@
 #include "SceneEnvironment.h"
 #include "Shader.h"
 #include "SkyAtmosphereComponent.h"
-#include "TerrainComponent.h"
 #include "TimeManager.h"
-#include "WaterBodyComponent.h"
+#include "RenderDomainHooks.h"
 #include "WorldTransformComponent.h"
 #include <algorithm>
 #include <cmath>
@@ -102,15 +101,11 @@ namespace
 		};
 		if (volume && isWaterMat(volume->WaterMaterial.Get()))
 			return volume->WaterMaterial.Get();
-		for (auto [entity, body] : world.view<const Engine::WaterBodyComponent>().each())
+		if (const auto& terrainWaterHooks = Engine::RenderDomainHooks::GetTerrainWaterHooks();
+			terrainWaterHooks.FindTerrainOrWaterBodyMaterial)
 		{
-			if (Engine::IsComponentEnabled(world, entity, body) && isWaterMat(body.WaterMaterial.Get()))
-				return body.WaterMaterial.Get();
-		}
-		for (auto [entity, terrain] : world.view<const Engine::TerrainComponent>().each())
-		{
-			if (Engine::IsComponentEnabled(world, entity, terrain) && isWaterMat(terrain.WaterMaterial.Get()))
-				return terrain.WaterMaterial.Get();
+			if (const auto* mat = terrainWaterHooks.FindTerrainOrWaterBodyMaterial(world); isWaterMat(mat))
+				return mat;
 		}
 		auto fallback = Engine::ResourceManager::Get().GetResourceHandle<Engine::MaterialInterface>(L"Engine://Material/WaterMaterial.bammat.json");
 		return isWaterMat(fallback.Get()) ? fallback.Get() : nullptr;

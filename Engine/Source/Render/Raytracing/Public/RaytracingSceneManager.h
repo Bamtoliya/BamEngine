@@ -28,7 +28,16 @@ struct MaterialConstants;
 // - 새 BLAS는 프레임 예산 안에서만 빌드한다. 대기 중이거나 실패한 캐스터와 TLAS 빌드에 실패한 씬도 섀도맵이 담당한다.
 class ENGINE_API RaytracingSceneManager : public Base
 {
-	DECLARE_SINGLETON(RaytracingSceneManager)
+	NO_COPY(RaytracingSceneManager)
+public:
+	static RaytracingSceneManager* CreateInstance(void* arg = nullptr);
+	static void BindActiveInstance(RaytracingSceneManager* instance) noexcept;
+	static void UnbindActiveInstance(RaytracingSceneManager* instance) noexcept;
+	static RaytracingSceneManager* Create(void* arg = nullptr);
+	static RaytracingSceneManager& Get();
+	static int32_t Destroy();
+	static bool IsCreated() noexcept;
+private:
 	using DESC = RaytracingSceneManagerDesc;
 #pragma region Constructor&Destructor
 private:

@@ -9,3 +9,10 @@ Prefab,RevertAll,Revert All,원본 상태로 되돌리기 (Revert All)
 Prefab,SaveAs,Save As Prefab...,프리팹으로 저장...
 Prefab,Select,Select,선택
 Prefab,Unpack,Unpack Prefab,프리팹 연결 해제 (Unpack)
+Prefab,OverrideCount,{} Overrides,오버라이드 {}개
+Prefab,NoOverrides,No property overrides.,오버라이드된 속성이 없습니다.
+Prefab,RevertProperty,Revert Property,이 속성 되돌리기
+Prefab,ApplyProperty,Apply to Prefab,원본 프리팹에 적용
+Prefab,PropertyReverted,Reverted property '{}' to prefab value.,속성 '{}'을(를) 원본 프리팹 값으로 되돌렸습니다.
+Prefab,PropertyApplied,Applied property '{}' to prefab asset.,속성 '{}'을(를) 원본 프리팹에 적용했습니다.
+Prefab,PropertyApplyFailed,Failed to apply property '{}' to prefab asset.,속성 '{}'을(를) 원본 프리팹에 적용하지 못했습니다.

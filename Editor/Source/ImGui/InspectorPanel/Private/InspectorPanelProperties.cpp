@@ -1,0 +1,1034 @@
+#include "InspectorPanelInternal.h"
+
+static bool IsInvalidSplineClose(const Engine::SplineComponent& spline, bool wasClosed)
+{
+	return !wasClosed && spline.Closed && !spline.IsValid();
+}
+
+static bool TryInitializeAppendedSplinePoint(Engine::SplineComponent& spline)
+{
+	auto& points = spline.Points;
+	if (points.empty() || points.size() > Engine::SplineComponent::MaxControlPoints)
+		return false;
+
+	const size_t oldCount = points.size() - 1;
+	if (oldCount == 0)
+		return true;
+
+	auto& added = points.back();
+	const auto& last = points[oldCount - 1];
+
+	if (spline.Closed && oldCount >= 3)
+	{
+		std::array<glm::vec3, Engine::SplineComponent::MaxControlPoints> positions{};
+		for (size_t i = 0; i < oldCount; ++i)
+			positions[i] = points[i].Position;
+
+		const double parameter = 1.0 - 0.5 / static_cast<double>(oldCount);
+		const auto previousPositions = std::span<const glm::vec3>(positions.data(), oldCount);
+		Engine::SplineSample sample;
+		if (!Engine::SplineCurve::Evaluate(previousPositions, true, parameter, sample))
+			return false;
+
+		added.Position = sample.Position;
+		added.RollDegrees = std::lerp(last.RollDegrees, points.front().RollDegrees, 0.5f);
+		return std::isfinite(added.RollDegrees);
+	}
+
+	glm::dvec3 step(0.0, 0.0, 1.0);
+	if (oldCount >= 2 && last.Position != points[oldCount - 2].Position)
+		step = glm::dvec3(last.Position) - glm::dvec3(points[oldCount - 2].Position);
+
+	const glm::dvec3 position = glm::dvec3(last.Position) + step;
+	const double limit = (std::numeric_limits<float>::max)();
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		if (!std::isfinite(position[axis]) || std::abs(position[axis]) > limit)
+			return false;
+	}
+
+	added.Position = glm::vec3(position);
+	added.RollDegrees = last.RollDegrees;
+	return added.Position != last.Position && std::isfinite(added.RollDegrees);
+}
+
+void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
+{
+	Engine::Scene* scene = entity.GetScene();
+
+	if (scene == nullptr)
+	{
+		EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.NoScene"));
+		return;
+	}
+
+	auto& world = scene->GetRegistry();
+	const entt::entity handle = entity.GetEntityHandle();
+
+	if (!world.valid(handle))
+	{
+		EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.EntityUnavailable"));
+		return;
+	}
+
+	auto& entityEditState = GetReflectionEntityEditState(world, handle);
+
+	const auto* registry = Engine::ReflectionRegistry::IsCreated() ?
+		&Engine::ReflectionRegistry::Get().GetRegistry() : nullptr;
+
+	ImGui::TextUnformatted(LOCAL_CSTR("Inspector.Components"));
+	ImGui::Separator();
+	const std::string entityId = std::to_string(entt::to_integral(entity.GetEntityHandle()));
+
+	ImGui::PushID(static_cast<const void*>(scene));
+	ImGui::PushID(entityId.c_str());
+
+	std::size_t componentCount = 0;
+	bool refreshWorldMatrices = false;
+	bool anyChanged = false;
+	bool componentEnableChanged = false;
+	const std::array targets{ handle };
+	auto& history = Application::Get().GetEditHistory();
+
+	const bool cacheValid = m_CachedSnapshot && m_CachedEntity == handle &&
+		m_CachedScene == scene && m_CachedRevision == history.Revision();
+
+	if (!cacheValid && history.Enabled())
+	{
+		m_CachedSnapshot = SceneEditSnapshot::Capture(*scene, targets);
+		m_CachedEntity = handle;
+		m_CachedScene = scene;
+		m_CachedRevision = history.Revision();
+		m_LastPropertyJsonCache.clear();
+	}
+	else if (!history.Enabled())
+	{
+		m_CachedSnapshot = {};
+		m_CachedEntity = entt::null;
+		m_CachedScene = nullptr;
+		m_CachedRevision = 0;
+		m_LastPropertyJsonCache.clear();
+	}
+
+	SceneEditSnapshot before = m_CachedSnapshot;
+	ImGui::BeginDisabled(!history.Enabled() || !before);
+
+	// Resolve prefab override baseline once per selected entity frame (cached by path + mtime).
+	entt::entity prefabRootHandle = entt::null;
+	std::wstring prefabAssetPath;
+	uint64 prefabLocalId = 0;
+	const bool isPrefabInstance = PrefabOverrideDiffCache::ResolvePrefabLocalId(
+		*scene, handle, prefabRootHandle, prefabAssetPath, prefabLocalId);
+	std::vector<PrefabPropertyOverride> entityOverrides;
+	if (isPrefabInstance)
+		GetPrefabOverrideDiffCache().CollectEntityOverrides(*scene, handle, prefabAssetPath, entityOverrides, prefabLocalId);
+	std::string lastDiffProperty;
+	entt::id_type lastDiffComponentId = 0;
+	std::string lastDiffBeforeJson;
+	std::string lastDiffAfterJson;
+	bool multipleDiffProperties = false;
+
+	struct ReflectedItem
+	{
+		const reflection::TypeInfo* type = nullptr;
+		reflection::ObjectView object;
+	};
+	std::vector<ReflectedItem> items;
+
+	const auto result = scene->ForEachReflectedComponent(entity,
+		[&](const reflection::TypeInfo& type, const reflection::ObjectView& object)
+		{
+			if (!ReflectionPropertyDrawer::IsVisible(type)) return true;
+			if (object.Is<Engine::NameComponent>() || object.Is<Engine::IDComponent>()) return true;
+			items.push_back({ &type, object });
+			return true;
+		});
+
+	// 엔티티의 컴포넌트 표시 순서(ComponentOrder) 동기화 및 정렬
+	auto& order = entityEditState.ComponentOrder;
+	std::erase_if(order, [&](const std::string& name)
+		{
+			return std::ranges::none_of(items, [&](const auto& item) { return item.type->QualifiedName == name; });
+		});
+	for (const auto& item : items)
+	{
+		if (std::ranges::find(order, item.type->QualifiedName) == order.end())
+			order.push_back(item.type->QualifiedName);
+	}
+	std::ranges::sort(items, [&](const auto& a, const auto& b)
+		{
+			const auto itA = std::ranges::find(order, a.type->QualifiedName);
+			const auto itB = std::ranges::find(order, b.type->QualifiedName);
+			return itA < itB;
+		});
+
+	std::string componentToRemove;
+	std::string componentToSavePreset;
+	std::string componentToApplyPreset;
+	for (std::size_t i = 0; i < items.size(); ++i)
+	{
+		const auto& [typePtr, object] = items[i];
+		const auto& type = *typePtr;
+		++componentCount;
+
+		const auto* entry = Engine::ReflectionRegistry::Get().FindComponent(std::string_view(type.QualifiedName));
+		const bool isPresettable = entry != nullptr && ComponentPresetService::IsComponentPresettable(*entry);
+
+		// 헤더바에서만 띄울 컨텍스트 메뉴 람다 정의
+		auto drawHeaderMenu = [&]()
+			{
+				const bool isRemovable = !object.Is<Engine::TransformComponent>();
+				if (ImGui::MenuItem(LOCAL_LABEL("Inspector.MoveUp").c_str(), nullptr, false, i > 0))
+				{
+					std::swap(order[i], order[i - 1]);
+				}
+				if (ImGui::MenuItem(LOCAL_LABEL("Inspector.MoveDown").c_str(), nullptr, false, i + 1 < items.size()))
+				{
+					std::swap(order[i], order[i + 1]);
+				}
+				ImGui::Separator();
+				if (ImGui::MenuItem(LOCAL_LABEL("Preset.SaveMenu").c_str(), nullptr, false, isPresettable))
+				{
+					componentToSavePreset = type.QualifiedName;
+				}
+				if (ImGui::MenuItem(LOCAL_LABEL("Preset.ApplyMenu").c_str(), nullptr, false, isPresettable))
+				{
+					componentToApplyPreset = type.QualifiedName;
+				}
+				ImGui::Separator();
+				if (ImGui::MenuItem(LOCAL_LABEL("Inspector.RemoveComponent").c_str(), nullptr, false, isRemovable))
+				{
+					componentToRemove = type.QualifiedName;
+				}
+			};
+
+		Engine::TransformComponent* transform = nullptr;
+		if (object.Is<Engine::TransformComponent>() && !object.IsReadOnly())
+			transform = scene->GetRegistry().try_get<Engine::TransformComponent>(handle);
+
+		if (transform != nullptr)
+		{
+			const glm::quat previousRotation = transform->rotation;
+			const glm::vec3 previousEuler = transform->eulerRotation;
+			if (!transform->SynchronizeRotation())
+				EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.RotationRestored"));
+			refreshWorldMatrices |= transform->rotation != previousRotation || transform->eulerRotation != previousEuler;
+		}
+
+		auto& componentSettings = entityEditState.Components[type.QualifiedName];
+		componentSettings.LastEditedProperty.clear();
+		componentSettings.OverriddenProperties.clear();
+		componentSettings.OnRevertOverride = {};
+		componentSettings.OnApplyOverride = {};
+		if (isPrefabInstance)
+		{
+			for (const auto& ov : entityOverrides)
+			{
+				if (ov.ComponentTypeId == entry->StorageId)
+					componentSettings.OverriddenProperties.insert(ov.PropertyPath);
+			}
+			componentSettings.OnRevertOverride = [scene, handle, prefabAssetPath, compId = entry->StorageId, prefabLocalId](const std::string& propName)
+			{
+				if (GetPrefabOverrideDiffCache().RevertProperty(*scene, handle, prefabAssetPath, compId, propName,
+						&Application::Get().GetEditHistory(), prefabLocalId))
+				{
+					NotificationManager::Get().AddNotification(
+						LOCAL("ResourceType.Prefab"), LOCAL_FMT("Prefab.PropertyReverted", propName), ELogLevel::Info, 3.0f);
+				}
+			};
+			componentSettings.OnApplyOverride = [scene, handle, prefabAssetPath, compId = entry->StorageId, prefabLocalId](const std::string& propName)
+			{
+				if (GetPrefabOverrideDiffCache().ApplyPropertyToPrefab(*scene, handle, prefabAssetPath, compId, propName, prefabLocalId))
+				{
+					NotificationManager::Get().AddNotification(
+						LOCAL("ResourceType.Prefab"), LOCAL_FMT("Prefab.PropertyApplied", propName), ELogLevel::Info, 3.0f);
+				}
+				else
+				{
+					NotificationManager::Get().AddNotification(
+						LOCAL("ResourceType.Prefab"), LOCAL_FMT("Prefab.PropertyApplyFailed", propName), ELogLevel::Error, 4.0f);
+				}
+			};
+		}
+		bool changed = false;
+		std::optional<bool> requestedEnable;
+		ComponentHeaderActions headerActions;
+		headerActions.DrawMenu = drawHeaderMenu;
+
+		// 본 이름 프로퍼티는 이 컴포넌트가 묶인 모델의 스켈레톤에서 고른다. 소켓 부착은 대상 엔티티의 스켈레톤을 쓴다.
+		const Engine::Skeleton* boneSkeleton = nullptr;
+		if (object.Is<Engine::AnimatorComponent>() || type.QualifiedName == "Engine::AnimationIKComponent")
+			boneSkeleton = FindEntitySkeleton(world, handle);
+		else if (const auto* socket = world.try_get<Engine::SocketAttachmentComponent>(handle); socket && object.Is<Engine::SocketAttachmentComponent>())
+			boneSkeleton = FindEntitySkeleton(world, socket->targetEntity);
+		const BoneNameSkeletonScope boneNameScope(boneSkeleton);
+		// 이벤트 바인딩의 Graph·Script 대상 후보는 대상 엔티티(targetEntity, 0이면 이 엔티티)의 그래프·스크립트에서 고른다.
+		std::function<std::vector<std::string>(Engine::EEventBindingKind, std::uint64_t)> eventGraphTags;
+		if (object.Is<Engine::EventBindingComponent>())
+			eventGraphTags = [scene, &world, handle](Engine::EEventBindingKind kind, std::uint64_t targetId)
+			{
+				const auto target = targetId != 0 ? scene->FindEntityById(targetId) : Engine::Entity::Null();
+				const auto entity = targetId == 0 ? handle : target ? target.GetEntityHandle() : entt::null;
+				return Engine::EventBindingSystem::GetTargetCandidates(kind, &world, entity);
+			};
+		const EventBindingGraphTagsScope eventGraphTagsScope(eventGraphTags ? &eventGraphTags : nullptr);
+		if (entry)
+		{
+			headerActions.Enabled = entry->IsEnabled(world, handle);
+			if (!entry->CanDisable()) headerActions.EnableTooltipKey = "Inspector.ComponentAlwaysEnabled";
+			headerActions.EnableProperty = entry->FindEnableProperty();
+			if (entry->CanDisable() && !object.IsReadOnly() &&
+				(!headerActions.EnableProperty ||
+					!componentSettings.ReadOnlyProperties.contains(headerActions.EnableProperty->Name)))
+				headerActions.SetEnabled = [&](bool enabled) { requestedEnable = enabled; };
+		}
+
+		const auto drawCollider = [&]<typename T>()
+		{
+			auto& current = world.get<T>(handle);
+			T candidate = current;
+			if (!ReflectionPropertyDrawer::DrawObject(type, reflection::ObjectView::From(candidate),
+				registry, &componentSettings, &headerActions)) return false;
+			if (!TryCommitInspectorCollider(current, std::move(candidate)))
+			{
+				EditorUI::TextWrappedDisabled(LocalizeInspectorText("Inspector.InvalidValue").c_str());
+				return false;
+			}
+			return true;
+		};
+		const auto drawUI = [&]<typename T>()
+		{
+			auto& current = world.get<T>(handle);
+			T candidate = current;
+			if (!ReflectionPropertyDrawer::DrawObject(type, reflection::ObjectView::From(candidate),
+				registry, &componentSettings, &headerActions)) return false;
+			if (!Engine::UILayout::IsValid(candidate))
+			{
+				EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.LayoutRejected"));
+				return false;
+			}
+			const T previous = current;
+			current = candidate;
+			const auto canvas = Engine::UILayout::FindCanvas(world, handle);
+			std::vector<Engine::UIElementLayout> layouts;
+			if (canvas != entt::null && !Engine::UILayout::Build(world, canvas, layouts))
+			{
+				current = previous;
+				EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.CanvasInvalidated"));
+				return false;
+			}
+			return true;
+		};
+
+		if (transform)
+		{
+			auto candidate = *transform;
+			// 랜드스케이프 타일 Transform은 격자에서 계산되므로 읽기 전용으로 보인다(R1-2). 저장되는 편집 상태는 건드리지 않는다.
+			auto tileSettings = componentSettings;
+			const bool landscapeTile = Engine::TerrainUtility::IsLandscapeTile(world, handle);
+			if (landscapeTile) tileSettings.ReadOnlyProperties.insert({ "position", "eulerRotation", "scale", "absolute" });
+			if (ReflectionPropertyDrawer::DrawObject(type, reflection::ObjectView::From(candidate),
+				registry, landscapeTile ? &tileSettings : &componentSettings, &headerActions))
+			{
+				changed = TransformPropertyEditor::ApplyCandidate(world, handle, candidate);
+				if (!changed) EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.TransformRejected"));
+			}
+		}
+		else if (object.Is<Engine::CanvasComponent>()) changed = drawUI.operator() < Engine::CanvasComponent > ();
+		else if (object.Is<Engine::RectTransformComponent>()) changed = drawUI.operator() < Engine::RectTransformComponent > ();
+		else if (object.Is<Engine::UIImageComponent>()) changed = drawUI.operator() < Engine::UIImageComponent > ();
+		else if (object.Is<Engine::UIButtonComponent>()) changed = drawUI.operator() < Engine::UIButtonComponent > ();
+		else if (object.Is<Engine::UITextComponent>()) changed = drawUI.operator() < Engine::UITextComponent > ();
+		else if (object.Is<Engine::ColliderComponent>()) changed = drawCollider.operator() < Engine::ColliderComponent > ();
+		else if (object.Is<Engine::Collider2DComponent>()) changed = drawCollider.operator() < Engine::Collider2DComponent > ();
+		else if (object.Is<Engine::AudioSourceComponent>())
+		{
+			bool isOpen = false;
+			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &componentSettings, &headerActions, &isOpen);
+			if (isOpen)
+			{
+				auto& audioSource = world.get<Engine::AudioSourceComponent>(handle);
+				ImGui::Spacing();
+				if (audioSource.IsPlaying())
+				{
+					ImGui::TextColored(ImVec4(0.2f, 0.9f, 0.2f, 1.f), "%s", LOCAL_CSTR("AudioPreview.Playing"));
+					ImGui::SameLine();
+					if (ImGui::Button(LOCAL_LABEL("EditorCommon.Stop").c_str())) audioSource.Stop();
+					ImGui::SameLine();
+					if (ImGui::Button(LOCAL_LABEL("EditorCommon.Pause").c_str())) audioSource.Pause();
+				}
+				else
+				{
+					ImGui::TextDisabled("%s", LOCAL_CSTR("AudioPreview.Stopped"));
+					ImGui::SameLine();
+					if (ImGui::Button(LOCAL_LABEL("EditorCommon.Play").c_str())) audioSource.Play();
+				}
+			}
+		}
+		else if (object.Is<Engine::SpriteAnimationComponent>())
+		{
+			bool isOpen = false;
+			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &componentSettings, &headerActions, &isOpen);
+			if (isOpen)
+			{
+			auto& anim = world.get<Engine::SpriteAnimationComponent>(handle);
+			auto* renderer = world.try_get<Engine::SpriteRendererComponent>(handle);
+			ImGui::Spacing();
+			ImGui::Separator();
+			const int frameCount = static_cast<int>(anim.frames.size());
+			if (frameCount <= 0)
+			{
+				EditorUI::TextWrappedDisabled(LOCAL_CSTR("SpriteAnimation.NoFrames"));
+			}
+			else
+			{
+				// 1. 타임라인 프레임 슬라이더
+				int currentFrame = anim.currentFrameIndex;
+				ImGui::AlignTextToFramePadding();
+				ImGui::Text("%s", LOCAL_CSTR("SpriteAnimation.Timeline"));
+				ImGui::SameLine();
+				ImGui::SetNextItemWidth(-FLT_MIN); // 남은 가용 폭을 100% 꽉 채움
+				const std::string sliderLabel = fmt::format("{} / {}", currentFrame + 1, frameCount);
+				if (ImGui::SliderInt("##AnimTimelineSlider", &currentFrame, 0, frameCount - 1, sliderLabel.c_str()))
+				{
+					anim.SetFrame(currentFrame);
+					if (renderer&& currentFrame >= 0 && currentFrame < frameCount)
+						renderer->spriteHandle = anim.frames[currentFrame];
+					changed = true;
+				}
+				// 2. 에디터 뷰포트 실시간 미리보기 재생 컨트롤
+				static bool s_EditorPreviewActive = false;
+				static entt::entity s_PreviewEntity = entt::null;
+				const bool isPreviewing = (s_EditorPreviewActive && s_PreviewEntity == handle);
+				EditorUI::ToolbarLayout playbackToolbar;
+				if (isPreviewing)
+				{
+					const float dt = ImGui::GetIO().DeltaTime;
+					const float fps = anim.framesPerSecond > 0.0f ? anim.framesPerSecond : 12.0f;
+					const float frameDuration = std::max(1.0f / fps, 0.001f);
+					anim.elapsedTime += dt * std::abs(anim.playRate);
+					while (anim.elapsedTime >= frameDuration)
+					{
+						anim.elapsedTime -= frameDuration;
+						anim.currentFrameIndex = (anim.currentFrameIndex + 1) % frameCount;
+						if (renderer) renderer->spriteHandle = anim.frames[anim.currentFrameIndex];
+					}
+					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.2f, 0.9f, 0.2f, 1.0f));
+					playbackToolbar.Text(LOCAL_CSTR("SpriteAnimation.Previewing"), false);
+					ImGui::PopStyleColor();
+
+					if (playbackToolbar.Button("SpriteAnimation.Pause", ICON_FA_PAUSE, "SpriteAnimation.Pause"))
+						s_EditorPreviewActive = false;
+
+					if (playbackToolbar.Button("SpriteAnimation.Stop", ICON_FA_STOP, "SpriteAnimation.Stop"))
+					{
+						s_EditorPreviewActive = false;
+						anim.SetFrame(0);
+						if (renderer && !anim.frames.empty()) renderer->spriteHandle = anim.frames[0];
+					}
+				}
+				else
+				{
+					playbackToolbar.Text(LOCAL_CSTR("SpriteAnimation.Stopped"));
+
+					if (playbackToolbar.Button("SpriteAnimation.Preview", ICON_FA_PLAY, "SpriteAnimation.Preview"))
+					{
+						s_EditorPreviewActive = true;
+						s_PreviewEntity = handle;
+					}
+
+					if (playbackToolbar.Button("SpriteAnimation.Reset", ICON_FA_ROTATE_LEFT, "SpriteAnimation.Reset"))
+					{
+						anim.SetFrame(0);
+						if (renderer && !anim.frames.empty()) renderer->spriteHandle = anim.frames[0];
+					}
+				}
+				if (!renderer)
+				{
+					ImGui::Spacing();
+					EditorUI::TextWrappedColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), LOCAL_CSTR("SpriteAnimation.MissingRendererWarning"));
+				}
+			}
+			}
+		}
+		else if (object.Is<Engine::AnimatorComponent>())
+		{
+			componentSettings.HiddenProperties.insert("controllerPath");
+			bool isOpen = false;
+			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &componentSettings, &headerActions, &isOpen);
+			if (isOpen)
+			{
+			auto& animator = world.get<Engine::AnimatorComponent>(handle);
+			auto findSkinnedRenderer = [&](auto& self, entt::entity cur) -> Engine::SkinnedMeshRendererComponent*
+				{
+					if (auto* sr = world.try_get<Engine::SkinnedMeshRendererComponent>(cur)) return sr;
+					const auto* hier = world.try_get<Engine::HierarchyComponent>(cur);
+					if (!hier) return nullptr;
+					for (entt::entity child : hier->children)
+					{
+						if (!world.valid(child)) continue;
+						if (auto* sr = self(self, child)) return sr;
+					}
+					return nullptr;
+				};
+			auto* skinnedRenderer = findSkinnedRenderer(findSkinnedRenderer, handle);
+			auto* clip = animator.currentClip.Get();
+			auto* skeleton = skinnedRenderer ? skinnedRenderer->skeletonHandle.Get() : nullptr;
+			ImGui::Spacing();
+			ImGui::Separator();
+
+			// ── Animator Controller 에셋 선택 UI ──
+			ImGui::Text("%s", LOCAL_CSTR("Animator.ControllerPath"));
+			std::string pickedController;
+			if (Editor::DrawInspectorAssetPathPicker(animator.controllerPath, pickedController, AnimatorControllerPicker))
+			{
+				if (pickedController.empty())
+				{
+					animator.ClearController();
+					changed = true;
+				}
+				else if (animator.LoadController(pickedController))
+				{
+					changed = true;
+				}
+				else
+				{
+					NotificationManager::Get().AddNotification(LOCAL("Animator.ControllerPath"), LOCAL("ResourcePicker.Rejected"), ELogLevel::Warn);
+				}
+			}
+			ImGui::Spacing();
+
+			// ▼▼▼ 여기에 삽입 (1004번 라인) ▼▼▼
+			if (animator.runtimeState.HasStateMachine())
+			{
+				ImGui::Spacing();
+				ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "%s", LOCAL_CSTR("Animator.StateMachine"));
+				const std::string curStateText = std::string(LOCAL_CSTR("Animator.CurrentState")) + ": " + animator.runtimeState.GetCurrentStateName();
+				EditorUI::TextEllipsis(curStateText.c_str());
+
+				if (animator.runtimeState.IsTransitioning())
+				{
+					const float progress = animator.runtimeState.GetTransitionProgress();
+					ImGui::ProgressBar(progress, ImVec2(-1.0f, 0.0f), fmt::format("{:.1f}%", progress * 100.0f).c_str());
+				}
+
+				ImGui::Spacing();
+				ImGui::TextDisabled("%s", LOCAL_CSTR("Animator.Parameters"));
+				auto& params = animator.runtimeState.GetParameters().GetAll();
+				if (EditorUI::BeginPropertyTable("AnimatorRuntimeParameterFields", EditorUI::InspectorPropertyTableStyle()))
+				{
+					for (auto& [paramName, paramData] : params)
+					{
+						ImGui::PushID(paramName.c_str());
+						EditorUI::PropertyLabel(paramName.c_str());
+						EditorUI::PropertyValue();
+						ImGui::SetNextItemWidth(-FLT_MIN);
+						switch (paramData.type)
+						{
+						case Engine::EAnimatorParamType::Float:
+							if (ImGui::DragFloat("##Value", &paramData.floatValue, 0.05f)) changed = true;
+							break;
+						case Engine::EAnimatorParamType::Int:
+							if (ImGui::DragInt("##Value", &paramData.intValue)) changed = true;
+							break;
+						case Engine::EAnimatorParamType::Bool:
+							if (ImGui::Checkbox("##Value", &paramData.boolValue)) changed = true;
+							break;
+						case Engine::EAnimatorParamType::Trigger:
+						{
+							EditorUI::TextButtonOptions triggerOptions;
+							triggerOptions.FullWidth = true;
+							if (EditorUI::TextButton("AnimatorTrigger", "Animator.Trigger", triggerOptions))
+							{
+								animator.SetTrigger(paramName);
+								changed = true;
+							}
+							break;
+						}
+						}
+						ImGui::PopID();
+					}
+					EditorUI::EndPropertyTable();
+				}
+				ImGui::Separator();
+			}
+
+			if (!clip)
+			{
+				EditorUI::TextWrappedDisabled(LOCAL_CSTR("Animator.NoClipAssigned"));
+			}
+			else
+			{
+				const float tps = clip->GetTicksPerSecond() > 0.0 ? static_cast<float>(clip->GetTicksPerSecond()) : 25.0f;
+				const float durationSec = static_cast<float>(clip->GetDuration() / tps);
+				// 1. 타임라인 시간 슬라이더
+				float currentTime = animator.currentTime;
+				ImGui::AlignTextToFramePadding();
+				ImGui::Text("%s", LOCAL_CSTR("Animator.Timeline"));
+				ImGui::SameLine();
+				ImGui::SetNextItemWidth(-FLT_MIN); // 남은 가용 폭을 100% 꽉 채움
+				const std::string sliderLabel = fmt::format("{:.2f}s / {:.2f}s", currentTime, durationSec);
+				if (ImGui::SliderFloat("##AnimTimeSlider", &currentTime, 0.0f, durationSec, sliderLabel.c_str()))
+				{
+					animator.currentTime = currentTime;
+					if (skeleton)
+					{
+						Engine::AnimationEvaluator::EvaluateSkinningMatrices(*clip, *skeleton,
+							animator.currentTime, animator.finalBoneMatrices);
+					}
+					changed = true;
+				}
+				// 2. 에디터 뷰포트 실시간 미리보기 재생 컨트롤
+				static bool s_AnimatorPreviewActive = false;
+				static entt::entity s_AnimatorPreviewEntity = entt::null;
+				const bool isPreviewing = (s_AnimatorPreviewActive && s_AnimatorPreviewEntity == handle);
+				EditorUI::ToolbarLayout playbackToolbar;
+				if (isPreviewing)
+				{
+					const float dt = ImGui::GetIO().DeltaTime;
+					animator.currentTime += dt * animator.playRate;
+					if (durationSec > 0.0f && animator.isLooping)
+						animator.currentTime = std::fmod(animator.currentTime, durationSec);
+					if (skeleton)
+					{
+						Engine::AnimationEvaluator::EvaluateSkinningMatrices(*clip, *skeleton,
+							animator.currentTime, animator.finalBoneMatrices);
+					}
+					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.2f, 0.9f, 0.2f, 1.0f));
+					playbackToolbar.Text(LOCAL_CSTR("Animator.Previewing"), false);
+					ImGui::PopStyleColor();
+
+					if (playbackToolbar.Button("Animator.Pause", ICON_FA_PAUSE, "Animator.Pause"))
+						s_AnimatorPreviewActive = false;
+
+					if (playbackToolbar.Button("Animator.Stop", ICON_FA_STOP, "Animator.Stop"))
+					{
+						s_AnimatorPreviewActive = false;
+						animator.currentTime = 0.0f;
+						if (skeleton)
+						{
+							Engine::AnimationEvaluator::EvaluateSkinningMatrices(*clip, *skeleton,
+								0.0f, animator.finalBoneMatrices);
+						}
+					}
+				}
+				else
+				{
+					playbackToolbar.Text(LOCAL_CSTR("Animator.Stopped"));
+
+					if (playbackToolbar.Button("Animator.Preview", ICON_FA_PLAY, "Animator.Preview"))
+					{
+						s_AnimatorPreviewActive = true;
+						s_AnimatorPreviewEntity = handle;
+					}
+
+					if (playbackToolbar.Button("Animator.Reset", ICON_FA_ROTATE_LEFT, "Animator.Reset"))
+					{
+						animator.currentTime = 0.0f;
+						if (skeleton)
+						{
+							Engine::AnimationEvaluator::EvaluateSkinningMatrices(*clip, *skeleton,
+								0.0f, animator.finalBoneMatrices);
+						}
+					}
+				}
+				if (!skinnedRenderer || !skeleton)
+				{
+					ImGui::Spacing();
+					EditorUI::TextWrappedColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), LOCAL_CSTR("Animator.MissingRendererWarning"));
+				}
+			}
+			}
+		}
+		else if (object.Is<Engine::ParticleEmitterComponent>())
+		{
+			bool isOpen = false;
+			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &componentSettings, &headerActions, &isOpen);
+			if (isOpen)
+			{
+			auto& emitter = world.get<Engine::ParticleEmitterComponent>(handle);
+			ImGui::Spacing();
+			ImGui::Separator();
+
+			// 실시간 활성 파티클 수 표시
+			ImGui::Text("%s: %zu / %u", LOCAL_CSTR("Particle.ActiveCount"), emitter.particles.size(), emitter.maxParticles);
+
+			// 재생 제어 툴바
+			EditorUI::ToolbarLayout playbackToolbar;
+			if (playbackToolbar.Button("Particle.Play", ICON_FA_PLAY, "Particle.Play"))
+			{
+				emitter.Play();
+			}
+
+			if (playbackToolbar.Button("Particle.Pause", ICON_FA_PAUSE, "Particle.Pause"))
+			{
+				emitter.Pause();
+			}
+
+			if (playbackToolbar.Button("Particle.Stop", ICON_FA_STOP, "Particle.Stop"))
+			{
+				emitter.Stop();
+			}
+
+			if (playbackToolbar.Button("Particle.Reset", ICON_FA_ROTATE_LEFT, "Particle.Reset"))
+			{
+				emitter.Reset();
+			}
+			}
+		}
+		else if (object.Is<Engine::ActionTimelineComponent>())
+		{
+			componentSettings.HiddenProperties.insert("timelineAsset");
+			componentSettings.HiddenProperties.insert("timelinePath");
+			bool isOpen = false;
+			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &componentSettings, &headerActions, &isOpen);
+			if (isOpen)
+			{
+			auto& timeline = world.get<Engine::ActionTimelineComponent>(handle);
+			ImGui::Spacing();
+			ImGui::Separator();
+
+			// 1. 에셋 파일 브라우저 UI
+			ImGui::Text("%s", LOCAL_CSTR("Timeline.AssetFile"));
+			std::string pickedTimeline;
+			if (Editor::DrawInspectorAssetPathPicker(timeline.timelinePath, pickedTimeline, ActionTimelinePicker))
+			{
+				timeline.timelinePath = std::move(pickedTimeline);
+				changed = true;
+			}
+
+			// 2. 재생 / 프리뷰 제어 툴바
+			ImGui::Spacing();
+			EditorUI::ToolbarLayout playbackToolbar;
+			const bool isEditing = !PIEManager::IsCreated() || PIEManager::Get().IsEditing();
+			if (isEditing)
+			{
+				const bool canPreview = !timeline.timelinePath.empty() && AnimationTimelinePanel::GetActivePanel() != nullptr;
+				ImGui::BeginDisabled(!canPreview);
+				if (playbackToolbar.Button("Timeline.PreviewPlay", ICON_FA_PLAY, "Timeline.PreviewPlay"))
+				{
+					if (auto* panel = AnimationTimelinePanel::GetActivePanel())
+						panel->RequestPreviewPlayback(Engine::Utf8ToPath(timeline.timelinePath));
+				}
+				ImGui::EndDisabled();
+				if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+					ImGui::SetTooltip("%s", LOCAL_CSTR(canPreview ? "Timeline.PreviewPlayTooltip" : "Timeline.PreviewNoAssetTooltip"));
+			}
+			else
+			{
+				if (playbackToolbar.Button("Particle.Play", ICON_FA_PLAY, "Particle.Play"))
+				{
+					timeline.Play();
+				}
+
+				if (playbackToolbar.Button("Particle.Pause", ICON_FA_PAUSE, "Particle.Pause"))
+				{
+					timeline.Pause();
+				}
+
+				// 끝까지 재생한 세션은 이어서 재생할 구간이 없다. 길이는 종료 정책에 따라 달라지므로 시간 대신 완료 표시로 판정한다.
+				const bool canResume = !timeline.isPlaying && (timeline.isLooping || !timeline.playbackCompleted);
+				ImGui::BeginDisabled(!canResume);
+				if (playbackToolbar.Button("Timeline.Resume", ICON_FA_PLAY, "EditorCommon.Resume"))
+				{
+					timeline.Resume();
+				}
+				ImGui::EndDisabled();
+
+				if (playbackToolbar.Button("Particle.Stop", ICON_FA_STOP, "Particle.Stop"))
+				{
+					timeline.Stop();
+				}
+
+				ImGuiTextBuffer elapsedText;
+				elapsedText.appendf(LOCAL_CSTR("Inspector.ElapsedSeconds"), timeline.currentTime);
+				playbackToolbar.Text(elapsedText.c_str());
+			}
+
+			// 타임라인 편집기는 경로 필드 더블클릭으로 연다(미저장 확인을 거치는 공용 리소스 편집기 경로).
+			}
+		}
+		else if (object.Is<Engine::GraphBindingComponent>())
+		{
+			// 경로 문자열 입력 대신 로직 그래프만 보여주는 피커를 쓴다. 고른 경로는 가상 URI로 저장되어 이동·이름 변경 시 참조 갱신 대상이 된다.
+			componentSettings.HiddenProperties.insert("graphFile");
+			bool isOpen = false;
+			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &componentSettings, &headerActions, &isOpen);
+			if (isOpen)
+			{
+				auto& binding = world.get<Engine::GraphBindingComponent>(handle);
+				ImGui::Text("%s", LOCAL_CSTR("PROP_GRAPH_FILE"));
+				std::string pickedGraph;
+				if (Editor::DrawInspectorAssetPathPicker(Engine::Unicode::WideToUtf8(binding.graphFile), pickedGraph, LogicGraphPicker))
+				{
+					binding.graphFile = Engine::Unicode::Utf8ToWide(pickedGraph);
+					changed = true;
+				}
+			}
+		}
+		else if (object.Is<Engine::AIControllerComponent>())
+		{
+			// 경로 문자열 대신 상태 머신·Behavior Tree 에셋만 보여주는 피커를 쓴다. 인스턴스를 만들 수 없는 에셋은 받지 않는다.
+			componentSettings.HiddenProperties.insert("decisionAssetPath");
+			bool isOpen = false;
+			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &componentSettings, &headerActions, &isOpen);
+			if (isOpen)
+			{
+				auto& controller = world.get<Engine::AIControllerComponent>(handle);
+				ImGui::Text("%s", LOCAL_CSTR("PROP_AI_DECISION_ASSET"));
+				std::string pickedAsset;
+				if (Editor::DrawInspectorAssetPathPicker(controller.decisionAssetPath, pickedAsset, AIDecisionPicker))
+				{
+					if (pickedAsset.empty() || CanInstantiateAIDecisionAsset(pickedAsset))
+					{
+						controller.decisionAssetPath = pickedAsset;
+						changed = true;
+					}
+					else
+					{
+						NotificationManager::Get().AddNotification(LOCAL("PROP_AI_DECISION_ASSET"), LOCAL("ResourcePicker.Rejected"), ELogLevel::Warn);
+					}
+				}
+				DrawAIControllerRuntime(controller.runtime);
+			}
+		}
+		else if (object.Is<Engine::SplineComponent>())
+		{
+			auto& spline = world.get<Engine::SplineComponent>(handle);
+			const auto previousPoints = spline.Points;
+			const bool previousClosed = spline.Closed;
+			const bool wasValid = spline.IsValid();
+
+			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &componentSettings, &headerActions);
+
+			int addedIndex = -1;
+			if (spline.Points.size() == previousPoints.size() + 1)
+			{
+				if (TryInitializeAppendedSplinePoint(spline))
+				{
+					addedIndex = static_cast<int>(spline.Points.size() - 1);
+				}
+				else
+				{
+					spline.Points.pop_back();
+					changed = spline.Points != previousPoints || spline.Closed != previousClosed;
+					NotificationManager::Get().AddNotification(
+						LOCAL("STRUCT_SPLINE"), LOCAL("Spline.PointEditRejected"), ELogLevel::Warn);
+				}
+			}
+			if (IsInvalidSplineClose(spline, previousClosed))
+			{
+				spline.Closed = previousClosed;
+				changed = spline.Points != previousPoints;
+				NotificationManager::Get().AddNotification(
+					LOCAL("STRUCT_SPLINE"), LOCAL("Spline.InvalidData"), ELogLevel::Warn);
+			}
+			if (wasValid && spline.Points.size() < previousPoints.size() && !spline.IsValid())
+			{
+				spline.Points = previousPoints;
+				changed = spline.Closed != previousClosed;
+				NotificationManager::Get().AddNotification(
+					LOCAL("STRUCT_SPLINE"), LOCAL("Spline.InvalidData"), ELogLevel::Warn);
+			}
+			if (changed)
+			{
+				int editedIndex = -1;
+				bool structureChanged = previousPoints.size() != spline.Points.size();
+
+				if (!structureChanged)
+				{
+					for (size_t i = 0; i < spline.Points.size(); ++i)
+					{
+						if (previousPoints[i] == spline.Points[i])
+							continue;
+
+						if (editedIndex >= 0)
+						{
+							structureChanged = true;
+							break;
+						}
+
+						editedIndex = static_cast<int>(i);
+					}
+				}
+
+				if (auto* viewport = SceneViewportPanel::GetActiveSceneViewport())
+				{
+					if (addedIndex >= 0)
+						viewport->SelectSplinePoint(scene, handle, addedIndex);
+					else if (structureChanged)
+						viewport->SelectSplinePoint(scene, handle, -1);
+					else if (editedIndex >= 0)
+						viewport->SelectSplinePoint(scene, handle, editedIndex);
+				}
+			}
+
+			if (!spline.IsValid())
+				ImGui::TextWrapped("%s", LOCAL_CSTR("Spline.InvalidData"));
+		}
+		else if (auto* source = world.try_get<Engine::ModelSourceComponent>(handle);
+			source && source->isMeshAttachment && object.Is<Engine::SkinnedMeshRendererComponent>())
+		{
+			auto& current = world.get<Engine::SkinnedMeshRendererComponent>(handle);
+			auto candidate = current;
+			auto settings = componentSettings;
+			settings.ReadOnlyProperties.insert("skeletonHandle");
+
+			if (ReflectionPropertyDrawer::DrawObject(type, reflection::ObjectView::From(candidate),
+				registry, &settings, &headerActions))
+			{
+				if (candidate.meshHandle != current.meshHandle &&
+					scene->ReplaceLinkedSkinnedPartMesh(entity, candidate.meshHandle) != Engine::EResult::Success)
+				{
+					EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.SkinnedPartMeshRejected"));
+				}
+				else
+				{
+					if (candidate.materialHandle != current.materialHandle)
+						source->useModelMaterial = false;
+					current.materialHandle = std::move(candidate.materialHandle);
+					current.castShadow = candidate.castShadow;
+					changed = true;
+				}
+			}
+		}
+		else if (auto* source = world.try_get<Engine::ModelSourceComponent>(handle);
+			source && source->isMeshAttachment &&
+			(object.Is<Engine::SkinnedMeshRendererComponent>() || object.Is<Engine::StaticMeshRendererComponent>()))
+			{
+				auto& material = object.Is<Engine::SkinnedMeshRendererComponent>()
+					? world.get<Engine::SkinnedMeshRendererComponent>(handle).materialHandle
+					: world.get<Engine::StaticMeshRendererComponent>(handle).materialHandle;
+
+				const auto previousMaterial = material;
+				changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &componentSettings, &headerActions);
+				if (changed && material != previousMaterial)
+					source->useModelMaterial = false;
+}
+		else if (object.Is<Engine::TerrainComponent>() && Engine::TerrainUtility::IsLandscapeTile(world, handle))
+		{
+			// 공유 설정은 부모 랜드스케이프가 소유한다. 타일에서는 TileX·TileZ 등 타일 고유 값만 편집한다(R1-2).
+			auto settings = componentSettings;
+			for (const char* name : Engine::TerrainUtility::GetLandscapeOwnedTerrainProperties()) settings.ReadOnlyProperties.insert(name);
+			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &settings, &headerActions);
+		}
+		else
+			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &componentSettings, &headerActions);
+
+		if (requestedEnable && entry->SetEnabled(world, handle, *requestedEnable))
+		{
+			componentEnableChanged = true;
+			changed = true;
+		}
+		if (changed && object.Is<Engine::CameraComponent>()) world.get<Engine::CameraComponent>(handle).InvalidateCache();
+		if (changed && object.Is<Engine::LightComponent>()) world.get<Engine::LightComponent>(handle).InvalidateCache();
+		anyChanged |= changed;
+		if (changed && !componentSettings.LastEditedProperty.empty() && !componentEnableChanged && componentToRemove.empty())
+		{
+			std::string afterJson;
+			if (PropertyDiffCommand::CapturePropertyJson(*scene, handle, entry->StorageId, componentSettings.LastEditedProperty, afterJson))
+			{
+				if (lastDiffProperty.empty())
+				{
+					lastDiffComponentId = entry->StorageId;
+					lastDiffProperty = componentSettings.LastEditedProperty;
+					lastDiffAfterJson = std::move(afterJson);
+				}
+				else if (lastDiffComponentId != entry->StorageId || lastDiffProperty != componentSettings.LastEditedProperty)
+				{
+					multipleDiffProperties = true;
+				}
+			}
+		}
+
+		if (changed && transform != nullptr)
+		{
+			if (!transform->SynchronizeRotation()) EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.RotationRejected"));
+			refreshWorldMatrices = true;
+		}
+	}
+
+	// 컴포넌트 삭제 실행 (Undo/Redo 지원)
+	if (!componentToRemove.empty())
+	{
+		const auto* entry = Engine::ReflectionRegistry::Get().FindComponent(componentToRemove);
+		if (entry && entry->Remove)
+		{
+			entry->Remove(world, handle);
+			anyChanged = true;
+		}
+	}
+	if (!componentToSavePreset.empty())
+	{
+		if (const auto* entry = Engine::ReflectionRegistry::Get().FindComponent(componentToSavePreset))
+			SaveComponentPreset(entity, *entry);
+	}
+	if (!componentToApplyPreset.empty())
+	{
+		if (const auto* entry = Engine::ReflectionRegistry::Get().FindComponent(componentToApplyPreset))
+			OpenApplyComponentPreset(entity, *entry);
+	}
+	DrawAddComponentButton(entity);
+	ImGui::EndDisabled();
+
+	ImGui::PopID();
+	ImGui::PopID();
+
+	if (refreshWorldMatrices)
+	{
+		Engine::TransformSystem::UpdateHierarchy(scene->GetRegistry());
+	}
+	if (anyChanged)
+	{
+		const auto* idComp = world.try_get<Engine::IDComponent>(handle);
+		const bool canUsePropertyDiff = !componentEnableChanged && componentToRemove.empty() &&
+			!multipleDiffProperties && !lastDiffProperty.empty() && lastDiffComponentId != 0 &&
+			idComp && idComp->id != 0 && !lastDiffAfterJson.empty();
+		if (canUsePropertyDiff)
+		{
+			// Single-property edit path: record compact PropertyDiff instead of a full scene snapshot.
+			// Fall back to snapshot only if we have no baseline cached value to diff against.
+			const std::string cacheKey = std::to_string(lastDiffComponentId) + ":" + lastDiffProperty;
+			auto& cachedBeforeJson = m_LastPropertyJsonCache[cacheKey];
+			if (!cachedBeforeJson.empty() && cachedBeforeJson != lastDiffAfterJson)
+			{
+				history.RecordPropertyDiff(*scene, idComp->id, lastDiffComponentId, lastDiffProperty,
+					cachedBeforeJson, lastDiffAfterJson, "History.Command.EditProperty", true);
+				cachedBeforeJson = lastDiffAfterJson;
+			}
+			else
+			{
+				auto after = SceneEditSnapshot::Capture(*scene, targets);
+				history.Record(std::move(before), after, "History.Command.EditProperties", true);
+				m_CachedSnapshot = std::move(after);
+				cachedBeforeJson = lastDiffAfterJson;
+			}
+		}
+		else
+		{
+			auto after = SceneEditSnapshot::Capture(*scene, targets);
+			history.Record(std::move(before), after, "History.Command.EditProperties", !componentEnableChanged);
+			m_CachedSnapshot = std::move(after);
+		}
+		m_CachedRevision = history.Revision();
+
+		auto& prefabMode = PrefabModeManager::Get();
+		if (prefabMode.IsInPrefabMode() && prefabMode.GetPrefabScene() == scene)
+			prefabMode.MarkDirty();
+	}
+
+	if (result == Engine::ComponentVisitResult::InvalidEntity)
+	{
+		EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.EntityUnavailable"));
+	}
+	else if (result == Engine::ComponentVisitResult::NotInitialized)
+	{
+		EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.ReflectionUnavailable"));
+	}
+	else if (componentCount == 0)
+	{
+		EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.NoReflectedComponents"));
+	}
+}
+
+#pragma region Add Component

@@ -1,21 +1,21 @@
 ﻿#include "AnimationSceneQuery.h"
 #include "ComponentEnable.h"
 #include "HierarchyComponent.h"
-#include "SkinnedMeshRendererComponent.h"
 #include "Skeleton.h"
 #include "AnimatorComponent.h"
 
 namespace
 {
+    Engine::EntitySkeletonResolverFn s_EntitySkeletonResolver = nullptr;
+
     const Engine::Skeleton* FindSkeleton(const entt::registry& world, entt::entity root, bool enabledOnly)
     {
         if (!world.valid(root)) return nullptr;
 
-        const auto* skinned = enabledOnly ? Engine::TryGetEnabledComponent<Engine::SkinnedMeshRendererComponent>(world, root)
-            : world.try_get<Engine::SkinnedMeshRendererComponent>(root);
-        if (skinned)
+        if (s_EntitySkeletonResolver)
         {
-            if (const auto* skeleton = skinned->skeletonHandle.Get()) return skeleton;
+            if (const auto* skeleton = s_EntitySkeletonResolver(world, root, enabledOnly))
+                return skeleton;
         }
 
         const auto* hierarchy = world.try_get<Engine::HierarchyComponent>(root);
@@ -28,6 +28,11 @@ namespace
 
         return nullptr;
     }
+}
+
+void Engine::SetEntitySkeletonResolver(EntitySkeletonResolverFn fn) noexcept
+{
+    s_EntitySkeletonResolver = fn;
 }
 
 const Skeleton* Engine::FindSkeletonInHierarchy(const entt::registry& world, entt::entity root)

@@ -1,5 +1,5 @@
 #include "DeferredSceneRenderer.h"
-#include "CompositeVFXSystem.h"
+#include "RenderDomainHooks.h"
 #include "DecalCollector.h"
 #include "DeferredProfileShaders.h"
 #include "Mesh.h"
@@ -145,7 +145,8 @@ void Engine::DeferredSceneRenderer::SubmitDecalPass(const CameraBuffer& sceneCam
 	{
 		if (!source) continue;
 		CollectDecalComponents(*source, m_Decals);
-		CompositeVFXSystem::CollectDecals(*source, m_Decals);
+		if (const auto& vfxHooks = Engine::RenderDomainHooks::GetVFXHooks(); vfxHooks.CollectDecals)
+			vfxHooks.CollectDecals(*source, m_Decals);
 	}
 	if (m_Decals.empty())
 		return disable();

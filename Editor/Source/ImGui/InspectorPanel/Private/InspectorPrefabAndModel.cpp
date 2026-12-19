@@ -1,5 +1,6 @@
 #include "InspectorPanel.h"
 #include "Application.h"
+#include "EditorDesignTokens.h"
 #include "EditorUI.h"
 #include "Entity.h"
 #include "ModelInstance.h"
@@ -8,6 +9,7 @@
 #include "PrefabFile.h"
 #include "PrefabInstanceComponent.h"
 #include "PrefabModeManager.h"
+#include "PrefabOverrideDiff.h"
 #include "RenderComponents.h"
 #include "Scene.h"
 #include "SceneManager.h"
@@ -69,9 +71,77 @@ void InspectorPanel::DrawPrefabHeaderBar(Engine::Entity entity)
 	if (toolbar.Button("PrefabOverrides", ICON_FA_CARET_DOWN, "Prefab.Overrides"))
 		ImGui::OpenPopup("PrefabOverridesPopup");
 
+	auto& overrideCache = GetPrefabOverrideDiffCache();
+	uint64 localPrefabEntityId = 1;
+	entt::entity resolvedRoot = entt::null;
+	std::wstring resolvedPrefabPath;
+	if (!PrefabOverrideDiffCache::ResolvePrefabLocalId(*scene, handle, resolvedRoot, resolvedPrefabPath, localPrefabEntityId))
+		localPrefabEntityId = isRoot ? 1 : 0;
+
+	std::vector<PrefabPropertyOverride> overrides;
+	if (localPrefabEntityId != 0)
+		overrideCache.CollectEntityOverrides(*scene, handle, prefabComp->prefabAssetPath, overrides, localPrefabEntityId);
+
 	if (ImGui::BeginPopup("PrefabOverridesPopup"))
 	{
 		ImGui::TextDisabled("%s", LOCAL_CSTR("Prefab.OverridesHeader"));
+		ImGui::Separator();
+
+		const bool canEditScene = Application::Get().GetEditHistory().Enabled();
+		if (overrides.empty())
+		{
+			ImGui::TextDisabled("%s", LOCAL_CSTR("Prefab.NoOverrides"));
+		}
+		else
+		{
+			ImGui::TextColored(EditorDesignTokens::Colors::PrefabOverrideAccent,
+				"%s", LOCAL_FMT("Prefab.OverrideCount", overrides.size()).c_str());
+			for (std::size_t idx = 0; idx < overrides.size(); ++idx)
+			{
+				const auto& ov = overrides[idx];
+				ImGui::PushID(static_cast<int>(idx));
+				const ImVec2 rowMin = ImGui::GetCursorScreenPos();
+				const float barW = EditorDesignTokens::Spacing::OverrideBarWidth;
+				ImGui::Indent(barW + 4.0f);
+				const std::string label = ov.ComponentName + "." + ov.PropertyPath;
+				const ImVec2 labelPos = ImGui::GetCursorScreenPos();
+				const ImU32 accentCol = ImGui::GetColorU32(EditorDesignTokens::Colors::PrefabOverrideAccent);
+				ImGui::TextColored(EditorDesignTokens::Colors::PrefabOverrideAccent, "%s", label.c_str());
+				// Faux-bold pass (0.5px horizontal offset) so overridden labels stand out without a separate bold atlas.
+				ImGui::GetWindowDrawList()->AddText(ImVec2(labelPos.x + 0.5f, labelPos.y), accentCol, label.c_str());
+				const ImVec2 rowMax = ImVec2(rowMin.x + barW, ImGui::GetItemRectMax().y);
+				ImGui::GetWindowDrawList()->AddRectFilled(rowMin, rowMax, accentCol);
+				if (ImGui::BeginPopupContextItem("OverrideItemMenu"))
+				{
+					if (ImGui::MenuItem(LOCAL_CSTR("Prefab.RevertProperty"), nullptr, false, canEditScene))
+					{
+						if (overrideCache.RevertProperty(*scene, handle, prefabComp->prefabAssetPath,
+								ov.ComponentTypeId, ov.PropertyPath, &Application::Get().GetEditHistory(), localPrefabEntityId))
+						{
+							NotificationManager::Get().AddNotification(
+								LOCAL("ResourceType.Prefab"), LOCAL_FMT("Prefab.PropertyReverted", ov.PropertyPath), ELogLevel::Info, 3.0f);
+						}
+					}
+					if (ImGui::MenuItem(LOCAL_CSTR("Prefab.ApplyProperty")))
+					{
+						if (overrideCache.ApplyPropertyToPrefab(*scene, handle, prefabComp->prefabAssetPath,
+								ov.ComponentTypeId, ov.PropertyPath, localPrefabEntityId))
+						{
+							NotificationManager::Get().AddNotification(
+								LOCAL("ResourceType.Prefab"), LOCAL_FMT("Prefab.PropertyApplied", ov.PropertyPath), ELogLevel::Info, 3.0f);
+						}
+						else
+						{
+							NotificationManager::Get().AddNotification(
+								LOCAL("ResourceType.Prefab"), LOCAL_FMT("Prefab.PropertyApplyFailed", ov.PropertyPath), ELogLevel::Error, 4.0f);
+						}
+					}
+					ImGui::EndPopup();
+				}
+				ImGui::Unindent(barW + 4.0f);
+				ImGui::PopID();
+			}
+		}
 		ImGui::Separator();
 
 		// 1. Apply All: 현재 인스턴스의 변경사항을 원본 .bamprefab.json에 덮어쓰기
@@ -81,14 +151,16 @@ void InspectorPanel::DrawPrefabHeaderBar(Engine::Entity entity)
 			const Engine::EResult res = Engine::PrefabFile::Save(*scene, ar, prefabComp->prefabAssetPath, rootEntity);
 
 			if (res == Engine::EResult::Success)
+			{
+				overrideCache.Invalidate(prefabComp->prefabAssetPath);
 				NotificationManager::Get().AddNotification(LOCAL("ResourceType.Prefab"), LOCAL_FMT("Notification.PrefabApplied", prefabFileName), ELogLevel::Info, 3.0f);
+			}
 			else
 				NotificationManager::Get().AddNotification(LOCAL("ResourceType.Prefab"), LOCAL_FMT("Notification.PrefabSaveFailed", prefabFileName), ELogLevel::Error, 4.0f);
 		}
 
 		// 2. Revert All: 원본 파일에서 다시 인스턴스화하여 현재 인스턴스 복원.
 		// 기존 트리를 삭제하면 이 프레임의 targetEntity가 무효가 되므로 여기서는 요청만 남긴다.
-		const bool canEditScene = Application::Get().GetEditHistory().Enabled();
 		if (ImGui::MenuItem((std::string(ICON_FA_ROTATE_LEFT " ") + LOCAL("Prefab.RevertAll")).c_str(), nullptr, false, canEditScene))
 		{
 			if (const auto* id = world.try_get<Engine::IDComponent>(rootHandle))

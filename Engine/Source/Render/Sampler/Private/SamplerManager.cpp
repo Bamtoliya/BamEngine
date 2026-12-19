@@ -1,8 +1,36 @@
 ﻿#pragma once
 
 #include "SamplerManager.h"
+#include "EngineServiceSlot.h"
 
-IMPLEMENT_SINGLETON(SamplerManager)
+namespace { Engine::EngineServiceSlot<SamplerManager> s_SamplerManagerSlot; }
+
+SamplerManager* SamplerManager::CreateInstance(void* arg)
+{
+	auto* instance = new SamplerManager();
+	if (IsFailure(instance->Initialize(arg)))
+	{
+		delete instance;
+		return nullptr;
+	}
+	return instance;
+}
+SamplerManager* SamplerManager::CreateInstance(RHI* rhi, void* arg)
+{
+	auto* instance = new SamplerManager(rhi);
+	if (IsFailure(instance->Initialize(arg)))
+	{
+		Safe_Release(instance);
+		return nullptr;
+	}
+	return instance;
+}
+void SamplerManager::BindActiveInstance(SamplerManager* instance) noexcept { s_SamplerManagerSlot.Bind(instance); }
+void SamplerManager::UnbindActiveInstance(SamplerManager* instance) noexcept { s_SamplerManagerSlot.Unbind(instance); }
+SamplerManager* SamplerManager::Create(void* arg) { return s_SamplerManagerSlot.CreateOrGetActive([arg]() { return CreateInstance(arg); }); }
+SamplerManager& SamplerManager::Get() { return s_SamplerManagerSlot.GetRequired(); }
+int32_t SamplerManager::Destroy() { return s_SamplerManagerSlot.DestroyActive(); }
+bool SamplerManager::IsCreated() noexcept { return s_SamplerManagerSlot.IsBound(); }
 
 #pragma region Constructor&Destructor
 EResult SamplerManager::Initialize(void* arg)
@@ -40,16 +68,7 @@ EResult SamplerManager::Initialize(void* arg)
 }
 SamplerManager* SamplerManager::Create(RHI* rhi, void* arg)
 {
-	if (m_instance) return m_instance;
-
-	SamplerManager* instance = new SamplerManager(rhi);
-	if (IsFailure(instance->Initialize(arg)))
-	{
-		Safe_Release(instance);
-		return nullptr;
-	}
-	m_instance = instance;
-	return instance;
+	return s_SamplerManagerSlot.CreateOrGetActive([rhi, arg]() { return CreateInstance(rhi, arg); });
 }
 void SamplerManager::Free()
 {

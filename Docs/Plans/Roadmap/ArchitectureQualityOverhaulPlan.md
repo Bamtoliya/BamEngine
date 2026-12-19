@@ -199,8 +199,8 @@ BamEngine은 이미 DX12/Vulkan/SDLGPU/WebGPU RHI, RenderGraph, DXR 인라인 Ra
 - [ ] **`Q1` 코어 척추**:
   - [x] `Engine/Source/` 내 분산 `std::thread` / `std::async` 직접 생성 **0건**(`JobSystem` 100% 통합, 2026-12-19 Debug + Release 빌드·CTest 검증 완료).
   - [x] `Entity` 힙 할당(`new Entity`, `virtual ~Entity()`, `shared_ptr<Entity*>`) **0건**(`sizeof(EntityHandle) <= 16B`, `std::is_trivially_copyable_v == true`, 2026-12-19 `EntityHandleCheck` 포함 Debug + Release 빌드·CTest 검증 완료).
-  - `audit_architecture.py` 전체(`.cpp` 포함) 순환 SCC **15개 모듈 → 0개** (예외 발생 시 최대 2모듈 이하로 사유·해소 계획 명시).
-  - Engine 싱글턴 수 **23개 → 5개 이하**.
+  - [x] `audit_architecture.py` 전체(`.cpp` 포함) 순환 SCC **15개 모듈 → 0개** *(2026-12-19 정적 감사 통과: 0개, 엣지 148→140; 빌드·CTest 일괄 검증 대기)*.
+  - [x] Engine 싱글턴 수 **23개 → 5개 이하** *(2026-12-19 코드 적용·정적 확인 완료: `DECLARE_SINGLETON` 4개 + `JobSystem`; 빌드·CTest 일괄 검증 대기)*.
   - [x] 다중 `World` 동시 생성·업데이트·파괴 CTest(`MultiWorldIsolationCheck`, 2개 이상 독립 월드 병렬 틱 + 호스트 페이즈 마스크 격리·상호 무간섭, 2026-12-19 Debug + Release 빌드·CTest 검증 완료).
 - [ ] **`Q2` Jolt Physics(3D) + Box2D v3(2D)**:
   - 기존 물리/내비게이션/게임플레이/부력 CTest 전수 통과 + 신규 `PhysicsJoltCheck` / `PhysicsBox2DCheck` 통과.

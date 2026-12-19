@@ -34,6 +34,7 @@ public:
 public:
 	virtual void OnUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) override;
 	virtual void OnSubmit(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) override;
+	virtual ComponentAccessDesc GetAccessDesc() const override;
 
 	// 독립 씬(프리뷰 뷰포트 등)용 시뮬레이션 및 렌더링 제출 정적 함수
 	static void SimulateSceneParticles(Scene* scene, f32 dt);

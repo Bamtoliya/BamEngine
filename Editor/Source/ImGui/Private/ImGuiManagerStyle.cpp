@@ -1,7 +1,12 @@
 #include "ImGuiManager.h"
 #include "ConfigManager.h"
+#include "EditorDesignTokens.h"
 #include "EditorSettingsService.h"
 #include "EditorStyleArchive.h"
+#include "IconsFontAwesome7.h"
+#include "PlatformPath.h"
+#include "Functions.h"
+#include "imgui_freetype.h"
 #include <archive/JsonArchive.h>
 #include <algorithm>
 #include <cmath>
@@ -10,79 +15,182 @@ void ImGuiManager::SetUIScale(float scale)
 {
 	if (!std::isfinite(scale))
 		return;
-	m_UIScale = std::clamp(scale, 0.5f, 3.0f);
+	m_UIScale = EditorDesignTokens::NormalizeUIScale(scale);
 	ImGuiStyle& style = ImGui::GetStyle();
 	style = m_BaseStyle;
-	style.ScaleAllSizes(m_UIScale);
-	float fontSize = 18.0f;
+	style.ScaleAllSizes(m_UIScale * m_DisplayScale);
+	float fontSize = m_FontSize;
 	if (EditorSettingsService::IsCreated())
 		fontSize = EditorSettingsService::Get().GetPreferences().FontSize;
 	UpdateFontScale(fontSize);
 }
 
+void ImGuiManager::ApplyDisplayScale(float displayScale)
+{
+	const float normalized = EditorDesignTokens::NormalizeDpiScale(displayScale);
+	if (std::fabs(normalized - m_DisplayScale) < 0.01f)
+		return;
+	m_DisplayScale = normalized;
+	SetUIScale(m_UIScale);
+
+	const auto metrics = EditorDesignTokens::ComputeMetrics(m_FontSize, m_UIScale, m_DisplayScale);
+	if (std::fabs(metrics.FontPixelSize - m_LoadedFontPixelSize) >= 0.5f)
+		m_PendingFontRebuild = true;
+}
+
 void ImGuiManager::UpdateFontScale(float fontSize)
 {
-	const float baseSize = 18.0f;
-	const float fontRatio = (fontSize >= 10.0f && fontSize <= 48.0f) ? (fontSize / baseSize) : 1.0f;
-	ImGui::GetIO().FontGlobalScale = m_UIScale * fontRatio; // 실시간 폰트 크기 즉각 반영
+	if (fontSize >= EditorDesignTokens::FontSize::Min && fontSize <= EditorDesignTokens::FontSize::Max)
+		m_FontSize = fontSize;
+	const float bakedBase = (m_LoadedFontPixelSize > 0.0f)
+		? (m_LoadedFontPixelSize / m_DisplayScale) : EditorDesignTokens::FontSize::Base;
+	const float fontRatio = (m_FontSize >= EditorDesignTokens::FontSize::Min && m_FontSize <= EditorDesignTokens::FontSize::Max)
+		? (m_FontSize / bakedBase) : 1.0f;
+	ImGuiStyle& style = ImGui::GetStyle();
+	style.FontScaleMain = m_UIScale * fontRatio;
+	style.FontScaleDpi = 1.0f;
+}
+
+void ImGuiManager::RebuildFonts(float fontSize)
+{
+	if (fontSize >= EditorDesignTokens::FontSize::Min && fontSize <= EditorDesignTokens::FontSize::Max)
+		m_FontSize = fontSize;
+
+	ImGuiIO& io = ImGui::GetIO();
+	io.Fonts->Clear();
+	io.Fonts->SetFontLoader(ImGuiFreeType::GetFontLoader());
+	io.Fonts->FontLoaderFlags = ImGuiFreeTypeLoaderFlags_LightHinting;
+	m_MonospaceFont = nullptr;
+
+	const auto metrics = EditorDesignTokens::ComputeMetrics(m_FontSize, m_UIScale, m_DisplayScale);
+	const float pixelFontSize = metrics.FontPixelSize;
+	const float iconFontSize = metrics.IconFontPixelSize;
+	const float monoSize = metrics.MonoFontPixelSize;
+	m_LoadedFontPixelSize = pixelFontSize;
+
+	std::filesystem::path fontPath = m_PrimaryFontPath;
+	if (fontPath.empty() || !std::filesystem::exists(fontPath))
+		fontPath = Engine::PlatformPath::GetSystemFontDirectory() / "malgun.ttf";
+
+	if (std::filesystem::exists(fontPath))
+	{
+		static ImVector<ImWchar> ranges;
+		if (ranges.empty())
+		{
+			ImFontGlyphRangesBuilder builder;
+			builder.AddRanges(io.Fonts->GetGlyphRangesKorean());
+			builder.AddRanges(io.Fonts->GetGlyphRangesDefault());
+			static const ImWchar ranges_jamo[] = { 0x3131, 0x3163, 0 };
+			builder.AddRanges(ranges_jamo);
+			builder.BuildRanges(&ranges);
+		}
+
+		ImFontConfig fontConfig;
+		fontConfig.OversampleH = 1;
+		fontConfig.OversampleV = 1;
+		fontConfig.PixelSnapH = true;
+		fontConfig.FontLoaderFlags = ImGuiFreeTypeLoaderFlags_LightHinting;
+		const auto utf8FontPath = Engine::PathToUtf8(fontPath);
+		io.Fonts->AddFontFromFileTTF(utf8FontPath.c_str(), pixelFontSize, &fontConfig, ranges.Data);
+	}
+	else
+	{
+		fmt::print(stderr, "Font file not found: {}\n", fontPath.string());
+	}
+
+	const std::filesystem::path iconPaths[] = {
+		Engine::PlatformPath::ResolveUri(L"Engine://Fonts/fontawesome-free-7.1.0-desktop/otfs/Font Awesome 7 Free-Solid-900.otf"),
+		Engine::PlatformPath::ResolveUri(L"Engine://Fonts/fontawesome-free-7.1.0-desktop/otfs/Font Awesome 7 Free-Regular-400.otf")
+	};
+	for (const auto& filePath : iconPaths)
+	{
+		if (std::filesystem::exists(filePath))
+		{
+			ImFontConfig iconsConfig;
+			iconsConfig.MergeMode = true;
+			iconsConfig.PixelSnapH = true;
+			iconsConfig.GlyphMinAdvanceX = iconFontSize;
+			iconsConfig.FontLoaderFlags = ImGuiFreeTypeLoaderFlags_LightHinting;
+			static const ImWchar icons_ranges[] = { ICON_MIN_FA, ICON_MAX_FA, 0 };
+			const auto utf8IconPath = Engine::PathToUtf8(filePath);
+			io.Fonts->AddFontFromFileTTF(utf8IconPath.c_str(), iconFontSize, &iconsConfig, icons_ranges);
+		}
+		else
+		{
+			fmt::print(stderr, "Icons font file not found: {}\n", filePath.string());
+		}
+	}
+
+	const std::filesystem::path sysFontDir = Engine::PlatformPath::GetSystemFontDirectory();
+	std::filesystem::path monoPath = sysFontDir / "CascadiaMono.ttf";
+	if (!std::filesystem::exists(monoPath))
+		monoPath = sysFontDir / "consola.ttf";
+
+	if (std::filesystem::exists(monoPath))
+	{
+		static ImVector<ImWchar> monoRanges;
+		if (monoRanges.empty())
+		{
+			ImFontGlyphRangesBuilder builder;
+			builder.AddRanges(io.Fonts->GetGlyphRangesDefault());
+			static const ImWchar tuiRanges[] = {
+				0x2000, 0x206F, 0x2190, 0x21FF, 0x2500, 0x257F, 0x2580, 0x259F,
+				0x25A0, 0x25FF, 0x2600, 0x26FF, 0x2700, 0x27BF, 0x2800, 0x28FF, 0
+			};
+			builder.AddRanges(tuiRanges);
+			builder.BuildRanges(&monoRanges);
+		}
+
+		ImFontConfig monoCfg;
+		monoCfg.OversampleH = 1;
+		monoCfg.OversampleV = 1;
+		monoCfg.PixelSnapH = true;
+		monoCfg.FontLoaderFlags = ImGuiFreeTypeLoaderFlags_LightHinting;
+		const auto utf8MonoPath = Engine::PathToUtf8(monoPath);
+		m_MonospaceFont = io.Fonts->AddFontFromFileTTF(utf8MonoPath.c_str(), monoSize, &monoCfg, monoRanges.Data);
+
+		const std::filesystem::path koreanFallback = sysFontDir / "malgun.ttf";
+		if (m_MonospaceFont && std::filesystem::exists(koreanFallback))
+		{
+			static ImVector<ImWchar> monoKoreanRanges;
+			if (monoKoreanRanges.empty())
+			{
+				ImFontGlyphRangesBuilder kBuilder;
+				kBuilder.AddRanges(io.Fonts->GetGlyphRangesKorean());
+				static const ImWchar kJamo[] = { 0x3131, 0x3163, 0 };
+				kBuilder.AddRanges(kJamo);
+				kBuilder.BuildRanges(&monoKoreanRanges);
+			}
+			ImFontConfig mergeCfg;
+			mergeCfg.MergeMode = true;
+			mergeCfg.OversampleH = 1;
+			mergeCfg.OversampleV = 1;
+			mergeCfg.PixelSnapH = true;
+			mergeCfg.FontLoaderFlags = ImGuiFreeTypeLoaderFlags_LightHinting;
+			const auto utf8KorPath = Engine::PathToUtf8(koreanFallback);
+			io.Fonts->AddFontFromFileTTF(utf8KorPath.c_str(), monoSize, &mergeCfg, monoKoreanRanges.Data);
+		}
+	}
+
+	UpdateFontScale(m_FontSize);
 }
 
 static void ApplyThemeLayout(ImGuiStyle& style)
 {
-	style.WindowRounding = 5.0f;
-	style.FrameRounding = 4.0f;
-	style.PopupRounding = 4.0f;
-	style.WindowPadding = ImVec2(8.0f, 8.0f);
-	style.FramePadding = ImVec2(5.0f, 3.0f);
-	style.ItemSpacing = ImVec2(8.0f, 4.0f);
+	EditorDesignTokens::ApplyLayout(style, 1.0f);
 }
 
 void ImGuiManager::SetCustomStyle()
 {
-	ImGuiStyle newStyle;                  // 1. 항상 1.0f 기준의 깨끗한 새 스타일 인스턴스로 시작
-	ImGui::StyleColorsDark(&newStyle);    // 2. ImGui 기본 다크 색상으로 전체 초기화
+	ImGuiStyle newStyle;
+	ImGui::StyleColorsDark(&newStyle);
 	ApplyThemeLayout(newStyle);
-	newStyle.GrabRounding = 4.0f;
-	newStyle.TabRounding = 4.0f;
-	newStyle.ScrollbarSize = 12.0f;
-	// BamEngine 고유 Modern Dark 색상 팔레트 적용
-	ImVec4* colors = newStyle.Colors;
-	colors[ImGuiCol_Text] = ImVec4(0.95f, 0.96f, 0.98f, 1.00f);
-	colors[ImGuiCol_TextDisabled] = ImVec4(0.36f, 0.42f, 0.47f, 1.00f);
-	colors[ImGuiCol_WindowBg] = ImVec4(0.11f, 0.12f, 0.13f, 1.00f);
-	colors[ImGuiCol_ChildBg] = ImVec4(0.15f, 0.18f, 0.22f, 1.00f);
-	colors[ImGuiCol_PopupBg] = ImVec4(0.08f, 0.08f, 0.08f, 0.94f);
-	colors[ImGuiCol_Border] = ImVec4(0.08f, 0.10f, 0.12f, 1.00f);
-	colors[ImGuiCol_BorderShadow] = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
-	colors[ImGuiCol_Header] = ImVec4(0.22f, 0.29f, 0.41f, 1.00f);
-	colors[ImGuiCol_HeaderHovered] = ImVec4(0.26f, 0.59f, 0.98f, 0.80f);
-	colors[ImGuiCol_HeaderActive] = ImVec4(0.26f, 0.59f, 0.98f, 1.00f);
-	colors[ImGuiCol_TitleBg] = ImVec4(0.09f, 0.10f, 0.11f, 1.00f);
-	colors[ImGuiCol_TitleBgActive] = ImVec4(0.13f, 0.14f, 0.16f, 1.00f);
-	colors[ImGuiCol_TitleBgCollapsed] = ImVec4(0.00f, 0.00f, 0.00f, 0.51f);
-	colors[ImGuiCol_MenuBarBg] = ImVec4(0.14f, 0.14f, 0.14f, 1.00f);
-	colors[ImGuiCol_Button] = ImVec4(0.20f, 0.25f, 0.29f, 1.00f);
-	colors[ImGuiCol_ButtonHovered] = ImVec4(0.26f, 0.59f, 0.98f, 1.00f);
-	colors[ImGuiCol_ButtonActive] = ImVec4(0.06f, 0.53f, 0.98f, 1.00f);
-	colors[ImGuiCol_FrameBg] = ImVec4(0.20f, 0.21f, 0.22f, 0.54f);
-	colors[ImGuiCol_FrameBgHovered] = ImVec4(0.26f, 0.59f, 0.98f, 0.40f);
-	colors[ImGuiCol_FrameBgActive] = ImVec4(0.26f, 0.59f, 0.98f, 0.67f);
-	colors[ImGuiCol_Tab] = ImVec4(0.15f, 0.18f, 0.22f, 0.86f);
-	colors[ImGuiCol_TabHovered] = ImVec4(0.26f, 0.59f, 0.98f, 0.80f);
-	colors[ImGuiCol_TabActive] = ImVec4(0.20f, 0.25f, 0.29f, 1.00f);
-	colors[ImGuiCol_TabUnfocused] = ImVec4(0.15f, 0.18f, 0.22f, 0.97f);
-	colors[ImGuiCol_TabUnfocusedActive] = ImVec4(0.20f, 0.25f, 0.29f, 1.00f);
-	colors[ImGuiCol_CheckMark] = ImVec4(0.26f, 0.59f, 0.98f, 1.00f);
-	colors[ImGuiCol_SliderGrab] = ImVec4(0.24f, 0.52f, 0.88f, 1.00f);
-	colors[ImGuiCol_SliderGrabActive] = ImVec4(0.26f, 0.59f, 0.98f, 1.00f);
-	colors[ImGuiCol_Separator] = ImVec4(0.43f, 0.43f, 0.50f, 0.50f);
-	colors[ImGuiCol_SeparatorHovered] = ImVec4(0.10f, 0.40f, 0.75f, 0.78f);
-	colors[ImGuiCol_SeparatorActive] = ImVec4(0.10f, 0.40f, 0.75f, 1.00f);
-	colors[ImGuiCol_ResizeGrip] = ImVec4(0.26f, 0.59f, 0.98f, 0.20f);
-	colors[ImGuiCol_ResizeGripHovered] = ImVec4(0.26f, 0.59f, 0.98f, 0.67f);
-	colors[ImGuiCol_ResizeGripActive] = ImVec4(0.26f, 0.59f, 0.98f, 0.95f);
-	m_BaseStyle = newStyle;   // 1.0f 기준 순수 스타일을 원본으로 저장
-	SetUIScale(m_UIScale);    // 현재 UIScale에 맞춰 1회만 정확하게 스케일링
+	newStyle.GrabRounding = EditorDesignTokens::Rounding::Grab;
+	newStyle.TabRounding = EditorDesignTokens::Rounding::Tab;
+	newStyle.ScrollbarSize = EditorDesignTokens::Spacing::ScrollbarSize;
+	EditorDesignTokens::ApplyDarkColors(newStyle);
+	m_BaseStyle = newStyle;
+	SetUIScale(m_UIScale);
 }
 std::filesystem::path ImGuiManager::GetCustomStylePath() const
 {

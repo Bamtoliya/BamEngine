@@ -10,7 +10,15 @@ BEGIN(Engine)
 
 class ENGINE_API TimeManager final : public Base
 {
-DECLARE_SINGLETON(TimeManager)
+	NO_COPY(TimeManager)
+public:
+	static TimeManager* CreateInstance(void* arg = nullptr);
+	static void BindActiveInstance(TimeManager* instance) noexcept;
+	static void UnbindActiveInstance(TimeManager* instance) noexcept;
+	static TimeManager* Create(void* arg = nullptr);
+	static TimeManager& Get();
+	static int32_t Destroy();
+	static bool IsCreated() noexcept;
 #pragma region Constructor&Destructor
 private:
 	TimeManager() {}

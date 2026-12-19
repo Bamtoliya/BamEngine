@@ -53,7 +53,15 @@ enum class EMouseCaptureContext
 
 class ENGINE_API InputManager : public Base
 {
-	DECLARE_SINGLETON(InputManager)
+	NO_COPY(InputManager)
+public:
+	static InputManager* CreateInstance(void* arg = nullptr);
+	static void BindActiveInstance(InputManager* instance) noexcept;
+	static void UnbindActiveInstance(InputManager* instance) noexcept;
+	static InputManager* Create(void* arg = nullptr);
+	static InputManager& Get();
+	static int32_t Destroy();
+	static bool IsCreated() noexcept;
 #pragma region Constructor&Destructor
 	private:
 	InputManager() {}

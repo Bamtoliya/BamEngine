@@ -1,17 +1,13 @@
 ﻿#include "Scene.h"
+#include "SceneDomainHooks.h"
 #include "SceneEntityIds.h"
 #include "WorldComponents.h"
 #include "TransformSystem.h"
-#include "UIComponents.h"
 #include "PrefabInstanceComponent.h"
-#include "SkyAtmosphereComponent.h"
-#include "VolumetricCloudComponent.h"
 #include <archive/ArchiveInterface.h>
 #include <reflection_archive/ReflectionArchiveAdapter.h>
 #include "ResourceHandleArchiveAdapter.h"
 #include "ResourcePreloader.h"
-#include "IBLManager.h"
-#include "NavigationSystem.h"
 #include "EntityIdRemapContext.h"
 #include "EntityReferenceWalker.h"
 
@@ -26,11 +22,11 @@ namespace
 
     bool SupportsHierarchyLink(const entt::registry& world, entt::entity child, entt::entity parent)
     {
-        const bool childUI = world.any_of<Engine::CanvasComponent, Engine::RectTransformComponent>(child);
-        const bool parentUI = world.any_of<Engine::CanvasComponent, Engine::RectTransformComponent>(parent);
+        const auto& uiHooks = Engine::SceneDomainHooks::GetUIHierarchyHooks();
+        const bool childUI = uiHooks.IsUIEntity && uiHooks.IsUIEntity(world, child);
+        const bool parentUI = uiHooks.IsUIEntity && uiHooks.IsUIEntity(world, parent);
         if (childUI || parentUI)
-            return world.all_of<Engine::RectTransformComponent>(child) &&
-                !world.all_of<Engine::CanvasComponent>(child) && parentUI;
+            return uiHooks.CanLinkUIHierarchy && uiHooks.CanLinkUIHierarchy(world, child, parent);
         return world.all_of<Engine::TransformComponent>(child) && world.all_of<Engine::TransformComponent>(parent);
     }
 
@@ -385,15 +381,7 @@ namespace
     }
 
     // Sky Atmosphere에서 구름을 설정하던 이전 데이터
-    struct LegacySkyClouds
-    {
-        entt::entity Entity = entt::null;
-        bool Enabled = false;
-        f32 Coverage = 0.45f;
-        f32 Density = 0.8f;
-        f32 Speed = 0.03f;
-        f32 Altitude = 2500.0f;
-    };
+    using LegacySkyClouds = Engine::LegacySkyCloudRecord;
 
     archive::ArchiveResult ReadLegacySkyClouds(const archive::IArchive& component, entt::entity handle, std::vector<LegacySkyClouds>& clouds)
     {
@@ -422,37 +410,11 @@ namespace
         return result;
     }
 
-    bool HasActiveVolumetricCloud(const entt::registry& world)
-    {
-        for (const auto entity : world.view<const Engine::VolumetricCloudComponent>())
-        {
-            if (Engine::IsComponentEnabled<Engine::VolumetricCloudComponent>(world, entity)) return true;
-        }
-        return false;
-    }
-
     // 이전 렌더러처럼 활성 Volumetric Cloud가 없을 때 첫 활성 Sky Atmosphere의 구름만 옮긴다.
     void MigrateLegacySkyClouds(entt::registry& world, const std::vector<LegacySkyClouds>& clouds, const entt::registry* targetWorld)
     {
-        if (clouds.empty() || HasActiveVolumetricCloud(world) || (targetWorld && HasActiveVolumetricCloud(*targetWorld))) return;
-
-        for (const auto entity : world.view<Engine::SkyAtmosphereComponent>())
-        {
-            if (!Engine::IsComponentEnabled<Engine::SkyAtmosphereComponent>(world, entity)) continue;
-
-            const auto found = std::ranges::find(clouds, entity, &LegacySkyClouds::Entity);
-            if (found == clouds.end()) return;
-
-            auto& cloud = world.get_or_emplace<Engine::VolumetricCloudComponent>(entity);
-            cloud.IsEnabled = true;
-            cloud.CloudCoverage = found->Coverage;
-            cloud.CloudDensity = found->Density;
-            cloud.LayerBottomAltitude = found->Altitude;
-            cloud.WindSpeed = found->Speed * 100.0f;
-            Engine::detail::SetComponentEnabled<Engine::VolumetricCloudComponent>(world, entity, true);
-            ENGINE_LOG_INFO("Moved Sky Atmosphere cloud settings to a Volumetric Cloud component. Save the document to keep the change.");
-            return;
-        }
+        if (const auto& hooks = Engine::SceneDomainHooks::GetRenderArchiveHooks(); hooks.MigrateLegacySkyClouds)
+            hooks.MigrateLegacySkyClouds(world, clouds, targetWorld);
     }
 
     archive::ArchiveResult ReadComponents(archive::IArchive& ar, entt::registry& world, entt::entity handle, std::vector<LegacySkyClouds>& legacyClouds)
@@ -503,7 +465,8 @@ namespace
 #endif
             if (result && hasEnableState && !entry->SetEnabled(world, handle, componentEnabled))
                 return { archive::ArchiveErrorCode::InvalidValue, "Enabled" };
-            if (result && entry->Type == std::type_index(typeid(Engine::SkyAtmosphereComponent)))
+            const auto& renderHooks = Engine::SceneDomainHooks::GetRenderArchiveHooks();
+            if (result && renderHooks.IsSkyAtmosphereType && renderHooks.IsSkyAtmosphereType(entry->Type))
                 result = ReadLegacySkyClouds(component, handle, legacyClouds);
             return result;
         });
@@ -658,21 +621,8 @@ namespace
 
     void RestoreSceneNavigation(Engine::Scene& scene)
     {
-        if (!scene.GetNavGridPath().empty())
-        {
-            auto grid = std::make_shared<Engine::NavGrid>();
-            if (grid->LoadFromFile(Engine::NavGrid::ResolveDataPath(scene.GetNavGridPath())))
-                Engine::NavigationSystem::SetSceneNavGrid(&scene, std::move(grid));
-        }
-        if (!scene.GetNavMeshPath().empty())
-        {
-            auto mesh = std::make_shared<Engine::NavMesh>();
-            if (mesh->LoadFromFile(Engine::NavMesh::ResolveDataPath(scene.GetNavMeshPath())))
-            {
-                scene.UpdateHierarchyFlags();
-                Engine::NavigationSystem::SetSceneNavMesh(&scene, std::move(mesh));
-            }
-        }
+        if (const auto& navHooks = Engine::SceneDomainHooks::GetNavigationHooks(); navHooks.RestoreSceneNavigation)
+            navHooks.RestoreSceneNavigation(scene);
     }
 
     void PreloadDocumentResources(std::string_view kind, const Engine::ResourceReferenceSet& references)
@@ -680,12 +630,13 @@ namespace
         const std::vector<Engine::ResourceReference> ordered(references.begin(), references.end());
         Engine::ResourcePreloader::LoadBlocking(ordered);
         const auto unresolved = archive_resource::PreloadResourceReferences(references);
+        const auto& renderHooks = Engine::SceneDomainHooks::GetRenderArchiveHooks();
 
         for (const auto& reference : unresolved)
         {
             if ((reference.AssetKey == L"Engine://Texture/DefaultBRDFLut" ||
                  reference.AssetPath == L"Engine://Texture/DefaultBRDFLut") &&
-                Engine::IBLManager::Get().GetDefaultBRDFLUT())
+                renderHooks.HasDefaultBRDFLUT && renderHooks.HasDefaultBRDFLUT())
             {
                 continue;
             }

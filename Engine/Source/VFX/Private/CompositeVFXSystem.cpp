@@ -14,6 +14,7 @@
 #include "ParticleEffectComponent.h"
 #include "ResourceManager.h"
 #include "Renderer.h"
+#include "RenderDomainHooks.h"
 #include "RenderPass.h"
 #include "RenderPassManager.h"
 #include "Mesh.h"
@@ -1134,4 +1135,19 @@ void CompositeVFXSystem::SubmitSceneVFX(Scene* scene, const CameraBuffer& camera
 			cameraBuffer.cameraPosition, pickingId, targetPassId, useTrailStrip,
 			renderer, resourceManager);
 	}
+}
+
+namespace
+{
+	struct RenderVFXHooksAutoRegister
+	{
+		RenderVFXHooksAutoRegister()
+		{
+			Engine::RenderVFXHooks hooks{};
+			hooks.CollectFlashLights = &Engine::CompositeVFXSystem::CollectFlashLights;
+			hooks.CollectDecals = &Engine::CompositeVFXSystem::CollectDecals;
+			Engine::RenderDomainHooks::SetVFXHooks(hooks);
+		}
+	};
+	RenderVFXHooksAutoRegister g_RenderVFXHooksAutoRegister;
 }

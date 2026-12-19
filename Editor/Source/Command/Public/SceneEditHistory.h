@@ -11,6 +11,7 @@ namespace Engine { class Scene; }
 namespace Editor
 {
     class AssetPathRelocation;
+    class PropertyDiffCommand;
     // In-memory values, not a file format. Component copy operations come from the common ECS registry.
     class SceneEditSnapshot
     {
@@ -33,20 +34,25 @@ namespace Editor
     {
     public:
         void Record(SceneEditSnapshot before, SceneEditSnapshot after, std::string label, bool merge = false);
+        bool RecordPropertyDiff(Engine::Scene& scene, uint64 entityId, entt::id_type componentTypeId,
+            std::string propertyPath, std::string beforeJson, std::string afterJson,
+            std::string label, bool merge = true);
         void Flush();
         void Clear();
         void Synchronize(Engine::Scene* scene, bool editing);
         bool Undo();
         bool Redo();
         bool MoveTo(std::size_t targetCursor);
-        bool CanNavigate() const { return m_Enabled && !m_Pending && m_ScopeDepth == 0; }
-        bool CanUndo() const { return m_Enabled && m_ScopeDepth == 0 && (m_Pending || m_Commands.CanUndo()); }
+        bool CanNavigate() const { return m_Enabled && !m_Pending && !m_PendingPropertyDiff && m_ScopeDepth == 0; }
+        bool CanUndo() const { return m_Enabled && m_ScopeDepth == 0 && (m_Pending || m_PendingPropertyDiff || m_Commands.CanUndo()); }
         bool CanRedo() const { return CanNavigate() && m_Commands.CanRedo(); }
         uint64 Revision() const { return m_Revision; }
         bool IsUnchangedSince(uint64 revision, uint64 stateId) const
         {
-            return !m_Pending && m_ScopeDepth == 0 && m_Revision == revision && m_Commands.GetCurrentStateId() == stateId;
+            return !m_Pending && !m_PendingPropertyDiff && m_ScopeDepth == 0 &&
+                m_Revision == revision && m_Commands.GetCurrentStateId() == stateId;
         }
+        std::size_t EstimatePropertyDiffMemoryBytes() const { return m_PropertyDiffMemoryBytes; }
         bool Enabled() const { return m_Enabled; }
         CommandHistory& Commands() { return m_Commands; }
         const CommandHistory& Commands() const { return m_Commands; }
@@ -63,7 +69,7 @@ namespace Editor
         bool IsSavedState(uint64 stateId) const { return !m_UntrackedChanges && stateId == m_SavedStateId; }
         bool CanMarkSaved() const
         {
-            return m_CurrentScene && m_Enabled && m_ScopeDepth == 0 && !m_Pending;
+            return m_CurrentScene && m_Enabled && m_ScopeDepth == 0 && !m_Pending && !m_PendingPropertyDiff;
         }
         bool CanFinalizeEditsFor(const Engine::Scene* scene) const
         {
@@ -77,6 +83,8 @@ namespace Editor
         // Declare commands first so they outlive the pending operation.
         CommandHistory m_Commands;
         std::shared_ptr<Change> m_Pending;
+        std::unique_ptr<PropertyDiffCommand> m_PendingPropertyDiff;
+        std::size_t m_PropertyDiffMemoryBytes = 0;
         std::vector<std::weak_ptr<SceneEditSnapshot::Data>> m_PathSnapshots;
         Engine::Scene* m_CurrentScene = nullptr;
         bool m_Enabled = false;

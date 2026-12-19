@@ -1,11 +1,29 @@
 ﻿#include "TimeManager.h"
+#include "EngineServiceSlot.h"
 #include <algorithm>
 #include <cmath>
 #include <thread>
 
 BEGIN(Engine)
 
-IMPLEMENT_SINGLETON(TimeManager)
+namespace { EngineServiceSlot<TimeManager> s_TimeManagerSlot; }
+
+TimeManager* TimeManager::CreateInstance(void* arg)
+{
+	auto* instance = new TimeManager();
+	if (IsFailure(instance->Initialize(arg)))
+	{
+		delete instance;
+		return nullptr;
+	}
+	return instance;
+}
+void TimeManager::BindActiveInstance(TimeManager* instance) noexcept { s_TimeManagerSlot.Bind(instance); }
+void TimeManager::UnbindActiveInstance(TimeManager* instance) noexcept { s_TimeManagerSlot.Unbind(instance); }
+TimeManager* TimeManager::Create(void* arg) { return s_TimeManagerSlot.CreateOrGetActive([arg]() { return CreateInstance(arg); }); }
+TimeManager& TimeManager::Get() { return s_TimeManagerSlot.GetRequired(); }
+int32_t TimeManager::Destroy() { return s_TimeManagerSlot.DestroyActive(); }
+bool TimeManager::IsCreated() noexcept { return s_TimeManagerSlot.IsBound(); }
 
 #pragma region Constructor&Destructor
 EResult TimeManager::Initialize(void* arg)

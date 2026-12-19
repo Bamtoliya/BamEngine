@@ -72,7 +72,8 @@ target_link_libraries(TransformEditorCheck PRIVATE BamEngine)
 add_executable(TransformInheritanceCheck examples/TransformInheritanceCheck.cpp
     Source/AssetManager/Private/AssetPathRelocation.cpp
     Source/ImGui/InspectorPanel/Private/TransformPropertyEditor.cpp
-    Source/Command/Private/CommandHistory.cpp Source/Command/Private/SceneEditHistory.cpp)
+    Source/Command/Private/CommandHistory.cpp Source/Command/Private/SceneEditHistory.cpp
+    Source/Command/Private/PropertyDiffTransaction.cpp)
 target_include_directories(TransformInheritanceCheck PRIVATE "${EDITOR_SOURCE_DIR}/Command/Public"
     "${EDITOR_SOURCE_DIR}/ImGui/InspectorPanel/Public" ${EDITOR_PUBLIC_INCLUDE_DIRS}
     "${EDITOR_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/ThirdParty")
@@ -89,6 +90,7 @@ add_executable(EditorHistoryCheck examples/EditorHistoryCheck.cpp
     Source/Document/Private/SceneDocument.cpp
     Source/Command/Private/CommandHistory.cpp
     Source/Command/Private/SceneEditHistory.cpp
+    Source/Command/Private/PropertyDiffTransaction.cpp
     Source/Document/Private/EditorDocumentManager.cpp
     Source/Document/Private/EditorDocumentController.cpp)
 
@@ -166,6 +168,9 @@ target_precompile_headers(HierarchyEditorCheck PRIVATE
 set_target_properties(HierarchyEditorCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
 add_executable(ReflectionInspectorCheck examples/ReflectionInspectorCheck.cpp
     Source/ImGui/InspectorPanel/Private/ReflectionPropertyDrawer.cpp
+    Source/ImGui/InspectorPanel/Private/ReflectionPropertyDrawerWidgets.cpp
+    Source/ImGui/InspectorPanel/Private/ReflectionPropertyDrawerValues.cpp
+    Source/ImGui/InspectorPanel/Private/ReflectionPropertyDrawerContainers.cpp
     Source/ImGui/Private/ResourceFieldThumbnail.cpp
     Source/ImGui/Private/AssetPathPicker.cpp
     Source/ImGui/Private/EditorUI.cpp
@@ -338,7 +343,8 @@ add_executable(ComponentPresetCheck
     Source/AssetManager/Private/ComponentPresetService.cpp
     Source/AssetManager/Private/AssetPathRelocation.cpp
     Source/Command/Private/CommandHistory.cpp
-    Source/Command/Private/SceneEditHistory.cpp)
+    Source/Command/Private/SceneEditHistory.cpp
+    Source/Command/Private/PropertyDiffTransaction.cpp)
 target_include_directories(ComponentPresetCheck PRIVATE
     "${EDITOR_SOURCE_DIR}/AssetManager/Public"
     "${EDITOR_SOURCE_DIR}/Command/Public"
@@ -451,4 +457,56 @@ if(MSVC)
 endif()
 if(BUILD_TESTING)
     add_test(NAME TextureArrayBuilderCheck COMMAND TextureArrayBuilderCheck)
+endif()
+
+# EditorHistoryPerfCheck: Phase 2-B PropertyDiff p95 latency, memory reduction & Prefab override diff check
+add_executable(EditorHistoryPerfCheck
+    examples/EditorHistoryPerfCheck.cpp
+    Source/Command/Private/CommandHistory.cpp
+    Source/Command/Private/SceneEditHistory.cpp
+    Source/Command/Private/PropertyDiffTransaction.cpp
+    Source/ImGui/PrefabEditor/Private/PrefabOverrideDiff.cpp
+    Source/AssetManager/Private/AssetPathRelocation.cpp
+)
+target_include_directories(EditorHistoryPerfCheck PRIVATE
+    ${EDITOR_PUBLIC_INCLUDE_DIRS}
+    "${EDITOR_SOURCE_DIR}/Command/Public"
+    "${EDITOR_SOURCE_DIR}/ImGui/PrefabEditor/Public"
+    "${EDITOR_SOURCE_DIR}"
+    "${CMAKE_SOURCE_DIR}/ThirdParty"
+)
+target_link_libraries(EditorHistoryPerfCheck PRIVATE BamEngine imgui::imgui)
+target_precompile_headers(EditorHistoryPerfCheck PRIVATE
+    "${CMAKE_SOURCE_DIR}/Engine/Source/Core/Public/Engine_Includes.h")
+set_target_properties(EditorHistoryPerfCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+if(MSVC)
+    target_compile_options(EditorHistoryPerfCheck PRIVATE /utf-8)
+endif()
+if(BUILD_TESTING)
+    add_test(NAME EditorHistoryPerfCheck COMMAND EditorHistoryPerfCheck)
+endif()
+
+# EditorViewModelCheck: Phase 2-C 5 headless ViewModel CTest suites (zero ImGui / GPU dependency)
+add_executable(EditorViewModelCheck
+    examples/EditorViewModelCheck.cpp
+    Source/ViewModel/Private/ContentBrowserViewModel.cpp
+    Source/ViewModel/Private/PropertyWidgetRegistry.cpp
+    Source/ViewModel/Private/InspectorViewModel.cpp
+    Source/ViewModel/Private/MaterialEditorViewModel.cpp
+    Source/ViewModel/Private/AnimationTimelineViewModel.cpp
+    Source/ViewModel/Private/EditorBridgeViewModel.cpp
+)
+target_include_directories(EditorViewModelCheck PRIVATE
+    "${EDITOR_SOURCE_DIR}/ViewModel/Public"
+)
+set_target_properties(EditorViewModelCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+if(MSVC)
+    target_compile_options(EditorViewModelCheck PRIVATE /utf-8)
+endif()
+if(BUILD_TESTING)
+    add_test(NAME ContentBrowserViewModelCheck COMMAND EditorViewModelCheck content_browser)
+    add_test(NAME InspectorViewModelCheck COMMAND EditorViewModelCheck inspector)
+    add_test(NAME MaterialEditorViewModelCheck COMMAND EditorViewModelCheck material_editor)
+    add_test(NAME AnimationTimelineViewModelCheck COMMAND EditorViewModelCheck animation_timeline)
+    add_test(NAME EditorBridgeViewModelCheck COMMAND EditorViewModelCheck editor_bridge)
 endif()

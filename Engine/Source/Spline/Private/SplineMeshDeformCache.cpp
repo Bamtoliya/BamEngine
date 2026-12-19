@@ -6,7 +6,11 @@
 #include "WorldComponents.h"
 #include "StaticMeshRendererComponent.h"
 #include "Mesh.h"
+#include "MaterialInterface.h"
+#include "MotionHistory.h"
 #include "Renderer.h"
+#include "RenderDomainHooks.h"
+#include <algorithm>
 #include <entt/entity/registry.hpp>
 
 namespace
@@ -315,5 +319,200 @@ namespace Engine
 				const auto& renderer = world.get<StaticMeshRendererComponent>(entity);
 				return !settings || !settings->DeformToPath || !renderer.meshHandle.IsValid();
 			});
+	}
+
+	namespace
+	{
+		struct SplineMeshRenderCache
+		{
+			std::vector<SplinePoint> Points;
+			bool Closed = false;
+			mat4 WorldMatrix{ 1.0f };
+			SplineMeshComponent Settings;
+
+			bool Attempted = false;
+			bool Ready = false;
+			uint64 Revision = 0;
+
+			std::vector<mat4> Matrices;
+			std::vector<StaticDrawCommand> Commands;
+		};
+
+		struct SplineMeshSceneCache
+		{
+			std::unordered_map<entt::entity, SplineMeshRenderCache> Entries;
+		};
+
+		bool PrepareSplineMeshCommands(SplineMeshRenderCache& cache, const SplineComponent& spline,
+			const SplineMeshComponent& settings, const mat4& worldMatrix,
+			Mesh& mesh, MaterialInterface& material, uint32 pickingId)
+		{
+			cache.Commands.clear();
+
+			if (!spline.IsValid() || mesh.IsDynamic() || mesh.IsSkinned())
+				return false;
+
+			const bool sameLayout = cache.Attempted &&
+				cache.Points == spline.Points && cache.Closed == spline.Closed &&
+				cache.Settings.Spacing == settings.Spacing &&
+				cache.Settings.StartDistance == settings.StartDistance &&
+				cache.Settings.InitialUp == settings.InitialUp &&
+				cache.Settings.InstanceScale == settings.InstanceScale;
+			const bool unchanged = sameLayout && cache.WorldMatrix == worldMatrix;
+
+			if (!sameLayout)
+				++cache.Revision;
+
+			if (!unchanged)
+			{
+				cache.Points = spline.Points;
+				cache.Closed = spline.Closed;
+				cache.WorldMatrix = worldMatrix;
+				cache.Settings = settings;
+				cache.Attempted = true;
+				cache.Ready = settings.BuildMatrices(spline, worldMatrix, cache.Matrices);
+			}
+
+			if (!cache.Ready)
+				return false;
+
+			const BoundingBox localBounds(mesh.GetMin(), mesh.GetMax());
+			cache.Commands.reserve(cache.Matrices.size());
+
+			for (const auto& matrix : cache.Matrices)
+			{
+				BoundingBox worldBounds;
+				if (!localBounds.TryTransformToAABB(matrix, worldBounds))
+				{
+					cache.Commands.clear();
+					return false;
+				}
+
+				StaticDrawCommand command;
+				command.mesh = &mesh;
+				command.material = &material;
+				command.worldMatrix = matrix;
+				command.worldBounds = worldBounds;
+				command.pickingId = pickingId;
+				command.motionStamp = MakeMotionStamp(&mesh, cache.Revision);
+				cache.Commands.push_back(command);
+			}
+
+			return true;
+		}
+
+		struct RenderSplineHooksAutoRegister
+		{
+			RenderSplineHooksAutoRegister()
+			{
+				RenderSplineHooks hooks{};
+				hooks.IsSplineMeshEntity = [](const entt::registry& world, entt::entity entity) -> bool
+				{
+					return TryGetEnabledComponent<SplineMeshComponent>(world, entity) != nullptr;
+				};
+				hooks.TryPickSplineMesh = [](const entt::registry& world, entt::entity entity, Mesh* mesh, const mat4& worldMatrix,
+					const std::function<void(const Mesh*, const mat4&)>& testMesh) -> bool
+				{
+					const auto* splineMesh = TryGetEnabledComponent<SplineMeshComponent>(world, entity);
+					if (!splineMesh)
+						return false;
+
+					if (splineMesh->DeformToPath)
+					{
+						const auto instance = SplineMeshDeformCache::Find(world, entity, worldMatrix);
+						testMesh(instance.Geometry.get(), instance.WorldMatrix);
+					}
+					else
+					{
+						const auto* spline = TryGetEnabledComponent<SplineComponent>(world, entity);
+						std::vector<mat4> matrices;
+						if (mesh && !mesh->IsDynamic() && !mesh->IsSkinned() && spline &&
+							splineMesh->BuildMatrices(*spline, worldMatrix, matrices))
+						{
+							const BoundingBox localBounds(mesh->GetMin(), mesh->GetMax());
+							const bool validBounds = std::all_of(matrices.begin(), matrices.end(),
+								[&localBounds](const mat4& matrix)
+								{
+									BoundingBox worldBounds;
+									return localBounds.TryTransformToAABB(matrix, worldBounds);
+								});
+							if (validBounds)
+							{
+								for (const auto& matrix : matrices)
+									testMesh(mesh, matrix);
+							}
+						}
+					}
+					return true;
+				};
+				hooks.PruneSplineMeshes = [](entt::registry& sceneWorld)
+				{
+					SplineMeshDeformCache::Prune(sceneWorld);
+					auto& splineMeshes = sceneWorld.ctx().emplace<SplineMeshSceneCache>();
+					std::erase_if(splineMeshes.Entries, [&sceneWorld](const auto& item)
+					{
+						return !sceneWorld.valid(item.first) ||
+							!sceneWorld.all_of<SplineComponent, SplineMeshComponent, StaticMeshRendererComponent,
+							WorldTransformComponent, FlagComponent>(item.first) ||
+							!IsComponentEnabled<SplineComponent, SplineMeshComponent, StaticMeshRendererComponent>(sceneWorld, item.first) ||
+							sceneWorld.get<SplineMeshComponent>(item.first).DeformToPath;
+					});
+				};
+				hooks.TryBuildSplineMeshCommands = [](entt::registry& sceneWorld, entt::entity entity, const mat4& worldMatrix,
+					Mesh* baseMesh, MaterialInterface* material, uint32 pickingId, std::vector<StaticDrawCommand>& outCommands) -> bool
+				{
+					auto* splineMesh = TryGetEnabledComponent<SplineMeshComponent>(sceneWorld, entity);
+					if (!splineMesh)
+						return false;
+
+					using BuildStatus = ESplineMeshBuildStatus;
+					const auto finishBuild = [&](BuildStatus status, uint32 count = 0)
+					{
+						splineMesh->LastBuildStatus = status;
+						splineMesh->GeneratedCount = count;
+						splineMesh->HasBuildError = status != BuildStatus::Ready && status != BuildStatus::NoOutput;
+					};
+
+					const auto* spline = TryGetEnabledComponent<SplineComponent>(sceneWorld, entity);
+					if (!spline) { finishBuild(BuildStatus::InvalidPath); return false; }
+					if (!baseMesh) { finishBuild(BuildStatus::MissingSourceMesh); return false; }
+					if (!material) { finishBuild(BuildStatus::MissingMaterial); return false; }
+
+					if (splineMesh->DeformToPath)
+					{
+						auto instance = SplineMeshDeformCache::GetOrBuild(sceneWorld, entity, worldMatrix);
+						if (!instance.Geometry)
+						{
+							finishBuild(spline->IsValid() ? instance.BuildStatus : BuildStatus::InvalidPath);
+							return false;
+						}
+						StaticDrawCommand deformedCommand;
+						deformedCommand.ownedMesh = std::move(instance.Geometry);
+						deformedCommand.mesh = deformedCommand.ownedMesh.get();
+						deformedCommand.material = material;
+						deformedCommand.worldMatrix = instance.WorldMatrix;
+						deformedCommand.worldBounds = instance.WorldBounds;
+						deformedCommand.pickingId = pickingId;
+						outCommands.push_back(std::move(deformedCommand));
+					}
+					else
+					{
+						auto& splineMeshes = sceneWorld.ctx().emplace<SplineMeshSceneCache>();
+						auto& cache = splineMeshes.Entries[entity];
+						if (!PrepareSplineMeshCommands(cache, *spline, *splineMesh, worldMatrix, *baseMesh, *material, pickingId))
+						{
+							finishBuild(spline->IsValid() ? BuildStatus::PlacementFailed : BuildStatus::InvalidPath);
+							return false;
+						}
+						outCommands.assign(cache.Commands.begin(), cache.Commands.end());
+					}
+
+					finishBuild(outCommands.empty() ? BuildStatus::NoOutput : BuildStatus::Ready, static_cast<uint32>(outCommands.size()));
+					return !outCommands.empty();
+				};
+				RenderDomainHooks::SetSplineHooks(hooks);
+			}
+		};
+		RenderSplineHooksAutoRegister g_RenderSplineHooksAutoRegister;
 	}
 }

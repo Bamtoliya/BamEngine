@@ -1,11 +1,34 @@
 ﻿#include "RuntimeSettingsManager.h"
 
 #include "Logger.h"
+#include "EngineServiceSlot.h"
 #include "ReflectionRegistry.h"
 
 BEGIN(Engine)
 
-IMPLEMENT_LAZY_SINGLETON(RuntimeSettingsManager)
+namespace { EngineServiceSlot<RuntimeSettingsManager> s_RuntimeSettingsManagerSlot; }
+
+RuntimeSettingsManager* RuntimeSettingsManager::CreateInstance(void* arg)
+{
+    auto* instance = new RuntimeSettingsManager();
+    if (IsFailure(instance->Initialize(arg)))
+    {
+        delete instance;
+        return nullptr;
+    }
+    return instance;
+}
+void RuntimeSettingsManager::BindActiveInstance(RuntimeSettingsManager* instance) noexcept { s_RuntimeSettingsManagerSlot.Bind(instance); }
+void RuntimeSettingsManager::UnbindActiveInstance(RuntimeSettingsManager* instance) noexcept { s_RuntimeSettingsManagerSlot.Unbind(instance); }
+RuntimeSettingsManager* RuntimeSettingsManager::Create(void* arg) { return s_RuntimeSettingsManagerSlot.CreateOrGetActive([arg]() { return CreateInstance(arg); }); }
+RuntimeSettingsManager& RuntimeSettingsManager::Get()
+{
+    if (!s_RuntimeSettingsManagerSlot.IsBound())
+        Create(nullptr);
+    return s_RuntimeSettingsManagerSlot.GetRequired();
+}
+int32_t RuntimeSettingsManager::Destroy() { return s_RuntimeSettingsManagerSlot.DestroyActive(); }
+bool RuntimeSettingsManager::IsCreated() noexcept { return s_RuntimeSettingsManagerSlot.IsBound(); }
 
 EResult RuntimeSettingsManager::Initialize(void*)
 {

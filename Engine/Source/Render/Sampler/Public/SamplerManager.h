@@ -7,7 +7,16 @@
 BEGIN(Engine)
 class ENGINE_API SamplerManager final : public Base
 {
-	DECLARE_SINGLETON(SamplerManager)
+	NO_COPY(SamplerManager)
+public:
+	static SamplerManager* CreateInstance(void* arg = nullptr);
+	static SamplerManager* CreateInstance(RHI* rhi, void* arg = nullptr);
+	static void BindActiveInstance(SamplerManager* instance) noexcept;
+	static void UnbindActiveInstance(SamplerManager* instance) noexcept;
+	static SamplerManager* Create(void* arg = nullptr);
+	static SamplerManager& Get();
+	static int32_t Destroy();
+	static bool IsCreated() noexcept;
 #pragma region Constructor&Destructor
 private:
 	SamplerManager() {}

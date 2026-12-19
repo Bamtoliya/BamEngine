@@ -21,6 +21,7 @@ class RenderTargetManager;
 class Renderer;
 class ResourceManager;
 class ResourceStreamer;
+class RuntimeSettingsManager;
 class SamplerManager;
 class SceneManager;
 class SystemManager;
@@ -49,6 +50,7 @@ struct ENGINE_API EngineContext
 	LightManager* Lights = nullptr;
 	RaytracingSceneManager* Raytracing = nullptr;
 	PickingManager* Picking = nullptr;
+	RuntimeSettingsManager* RuntimeSettings = nullptr;
 
 	const std::filesystem::path* ProjectRoot = nullptr;
 	const std::filesystem::path* AssetRoot = nullptr;

@@ -7,6 +7,7 @@
 
 #include "UIRenderSystem.h"
 #include "UITextTexture.h"
+#include "SpriteRenderSystem.h"
 #include "UILayout.h"
 #include "LocalizationManager.h"
 #include "RenderPass.h"
@@ -601,4 +602,25 @@ void Engine::UIRenderSystem::SubmitDropdownPopup(Renderer& renderer, RenderPass&
         }
     }
 #endif
+}
+
+namespace
+{
+    struct WorldTextTextureFactoryAutoRegister
+    {
+        WorldTextTextureFactoryAutoRegister()
+        {
+            Engine::SpriteRenderSystem::SetWorldTextTextureFactory(
+                [](Engine::RHI& rhi, const std::string& text, const std::string& fontFamily, int fontPixels, const Engine::WorldTextBitmapStyle& style)
+                {
+                    Engine::UITextBitmapStyle uiStyle;
+                    uiStyle.plate = style.plate;
+                    uiStyle.textColor = style.textColor;
+                    uiStyle.plateColor = style.plateColor;
+                    uiStyle.padding = style.padding;
+                    return Engine::CreateUITextTexture(rhi, text, fontFamily, fontPixels, uiStyle);
+                });
+        }
+    };
+    WorldTextTextureFactoryAutoRegister g_WorldTextTextureFactoryAutoRegister;
 }

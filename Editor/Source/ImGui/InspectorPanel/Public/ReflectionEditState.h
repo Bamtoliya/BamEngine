@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -29,8 +30,12 @@ namespace Editor
     {
         std::unordered_set<std::string> ReadOnlyProperties;
         std::unordered_set<std::string> HiddenProperties;
+        std::unordered_set<std::string> OverriddenProperties;
         std::unordered_map<std::string, ReflectionVectorEditSettings> Vectors;
         std::unordered_map<std::string, std::string> TextBuffers;
+        std::string LastEditedProperty;
+        std::function<void(const std::string&)> OnRevertOverride;
+        std::function<void(const std::string&)> OnApplyOverride;
     };
 
     // 에디터 편집 상태는 저장할 ECS 컴포넌트와 분리합니다.

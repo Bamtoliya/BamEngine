@@ -208,6 +208,18 @@ namespace
 	}
 }
 
+Engine::ComponentAccessDesc Engine::ParticleSystem::GetAccessDesc() const
+{
+	return ComponentAccessDesc{}
+		.Read<FlagComponent>()
+		.Read<HierarchyComponent>()
+		.Read<WorldTransformComponent>()
+		.Write<ParticleEmitterComponent>()
+		.Write<ParticleEffectComponent>()
+		.Write<TransformComponent>()
+		.AllowParallel(false);
+}
+
 void Engine::ParticleSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
 {
 	// 직전 프레임에 센 CPU 입자(단일 이미터, 파티클 이펙트, 복합 VFX 트랙)로 이번 프레임의 예산을 정한다.

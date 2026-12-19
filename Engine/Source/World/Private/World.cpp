@@ -207,6 +207,7 @@ void World::ClearSystems()
 	auto systems = std::move(m_Systems);
 	m_Systems.clear();
 	m_SystemMap.clear();
+	m_Scheduler.MarkDirty();
 
 	for (ISystem* system : systems)
 	{
@@ -248,17 +249,15 @@ void World::FixedUpdate(f32 fixedDt)
 			scene->FixedUpdate(fixedDt);
 	}
 
-	for (ISystem* system : m_Systems)
+	m_Scheduler.Execute(m_Systems, [&](ISystem* system)
 	{
-		if (system && system->IsActive())
-			system->OnFixedUpdate(m_GlobalRegistry, activeScenes, fixedDt);
-	}
+		system->OnFixedUpdate(m_GlobalRegistry, activeScenes, fixedDt);
+	}, static_cast<uint8>(ESystemPhase::All), false);
 
-	for (ISystem* system : m_Systems)
+	m_Scheduler.Execute(m_Systems, [&](ISystem* system)
 	{
-		if (system && system->IsActive())
-			system->OnPostFixedUpdate(m_GlobalRegistry, activeScenes, fixedDt);
-	}
+		system->OnPostFixedUpdate(m_GlobalRegistry, activeScenes, fixedDt);
+	}, static_cast<uint8>(ESystemPhase::All), false);
 }
 
 void World::Update(f32 dt, uint8 phaseMask)
@@ -273,12 +272,11 @@ void World::Update(f32 dt, uint8 phaseMask)
 			scene->Update(dt);
 	}
 
-	for (ISystem* system : m_Systems)
+	m_Scheduler.Execute(m_Systems, [&](ISystem* system)
 	{
-		if (!system || !system->IsActive() || !(system->GetExecutionPhases() & phaseMask))
-			continue;
+		SystemManager::ScopedUpdatePhaseMask workerPhaseScope(phaseMask);
 		system->OnUpdate(m_GlobalRegistry, activeScenes, dt);
-	}
+	}, phaseMask, true);
 }
 
 void World::LateUpdate(f32 dt)
@@ -290,21 +288,19 @@ void World::LateUpdate(f32 dt)
 			scene->LateUpdate(dt);
 	}
 
-	for (ISystem* system : m_Systems)
+	m_Scheduler.Execute(m_Systems, [&](ISystem* system)
 	{
-		if (system && system->IsActive())
-			system->OnLateUpdate(m_GlobalRegistry, activeScenes, dt);
-	}
+		system->OnLateUpdate(m_GlobalRegistry, activeScenes, dt);
+	}, static_cast<uint8>(ESystemPhase::All), false);
 }
 
 void World::Submit(f32 dt)
 {
 	const auto activeScenes = GetActiveScenes();
-	for (ISystem* system : m_Systems)
+	m_Scheduler.Execute(m_Systems, [&](ISystem* system)
 	{
-		if (system && system->IsActive())
-			system->OnSubmit(m_GlobalRegistry, activeScenes, dt);
-	}
+		system->OnSubmit(m_GlobalRegistry, activeScenes, dt);
+	}, static_cast<uint8>(ESystemPhase::All), false);
 }
 
 END

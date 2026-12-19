@@ -2,6 +2,24 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-19] 대규모 구조 개편 Stage 1 완료 (`Phase 1-3c/1-3d` DAG `SystemScheduler`·15모듈 SCC 0·싱글턴 4개 축소 + `Phase 2-A/B/C` FreeType/DPI/IME·Property-Diff Undo·5대 패널 ViewModel)
+
+- **`1-3c` `ISystem` 접근 선언 및 `SystemScheduler` DAG 병렬 실행 (`System.h`, `SystemScheduler.h/.cpp`, `SystemManager.h/.inl/.cpp`, `World.h/.cpp`, `TransformSystem`, `PhysicsSystem`, `AnimationSystem`, `NavigationSystem`, `ParticleSystem`, `SystemSchedulerCheck.cpp`, `Checks.cmake`)**:
+  - `ISystem::GetAccessDesc()`(`ComponentAccessDesc`: `Read<T>()`, `Write<T>()`, `After<T>()`, `Before<T>()`, `AllowParallel(bool)`, 기본값 `MainThreadOnly=true`)를 도입하고, `SystemScheduler`가 Kahn 위상 정렬 + Read/Write 충돌/명시적 순서/레거시 배리어 DAG를 컴파일해 비충돌 병렬 시스템을 `JobSystem::ParallelFor`로 실행한다. 순환 감지 시 결정적 등록 순서 폴백을 제공한다.
+  - `SystemManager`와 `World`가 공통 `SystemScheduler`를 사용하며, `SystemSchedulerCheck` CTest를 신설·등록했다.
+- **`1-3d` 15모듈 `.cpp` SCC 해체(15→0) 및 Engine 싱글턴 축소(22→4) (`SceneDomainHooks.h/.cpp`, `RenderDomainHooks.h/.cpp`, `PhysicsDomainHooks.h/.cpp`, `EngineServiceSlot.h`, `EngineContext.h`, `Runtime.h/.cpp`, `SceneModel.cpp`→`Model/`, `ActionTimeline*`→`Timeline/`, `RagdollSystem.cpp`→`Animation/`)**:
+  - `World`·`Render`·`Physics`·`Gameplay`·`Sprite`·`Animation` 간 역의존을 도메인 훅/파일 이동으로 역전해 `audit_architecture.py` 기준 **Cyclic SCCs `1(15모듈) → 0`**, 교차 엣지 `148 → 140`을 달성했다.
+  - `EngineServiceSlot<T>` 및 `Runtime` 소유권 전환으로 `DECLARE_SINGLETON`을 22개 → **4개**(`Runtime`, `ReflectionRegistry`, `ResourceManager`, `LocalizationManager`, + Meyer `JobSystem`)로 축소하고 기존 `Get()`/`IsCreated()` 호환성을 유지했다.
+- **`2-A` ImGui 1.92.5 FreeType + Per-Monitor DPI + `EditorDesignTokens` + SDL3 한글 IME (`Editor/CMakeLists.txt`, `Editor/CMake/Dependencies.cmake`, `EditorDesignTokens.h`, `ImGuiManager.h/.cpp`, `ImGuiManagerStyle.cpp`)**:
+  - `IMGUI_ENABLE_FREETYPE` 및 `ImGuiFreeType::GetFontLoader()`(`LightHinting`), `SDL_GetWindowDisplayScale`/`SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED` 동적 스케일·폰트 재빌드, `SDL_EVENT_TEXT_EDITING`/`SDL_SetTextInputArea` 한글 IME 조합 영역 및 프리뷰를 구현했다.
+- **`2-B` Property-Diff 통합 Undo/Redo + 프리팹 오버라이드 Diff UI (`EditorTransactionManager.h`, `PropertyDiffTransaction.h/.cpp`, `SceneEditHistory.h/.cpp`, `PrefabOverrideDiff.h/.cpp`, `ReflectionEditState.h`, `ReflectionPropertyDrawer.cpp`, `InspectorPrefabAndModel.cpp`, `InspectorPanel.h/.cpp`, `Editor.Prefab.csv`, `EditorHistoryPerfCheck.cpp`)**:
+  - `archive_reflection` + `glz` 기반 단일 속성 JSON diff 명령(`RecordPropertyDiff`) 및 드래그 병합을 구현하고, `.bamprefab.json` 대비 오버라이드 탐지·좌측 액센트 바/볼드·개별 Revert/Apply UI 및 `EditorHistoryPerfCheck` CTest를 추가했다.
+- **`2-C` 5대 패널 순수 C++ ViewModel 분리 + 대형 `.cpp` 분할 + 헤드리스 CTest (`Editor/Source/ViewModel/`, `ContentBrowser*`, `Inspector*`, `ReflectionPropertyDrawer*`, `MaterialEditor*`, `AnimationTimeline*`, `EditorBridgeService*`, `Editor.ContentBrowser.csv`, `EditorViewModelCheck.cpp`)**:
+  - ImGui include **0건**인 5개 ViewModel(`ContentBrowser`, `Inspector`+`PropertyWidgetRegistry`, `MaterialEditor`, `AnimationTimeline`, `EditorBridge`)을 분리하고 5대 패널 `.cpp`를 모두 1,200줄 이하로 분할했으며, 헤드리스 CTest 5종을 `EditorViewModelCheck.cpp`에 등록했다.
+- **검증 상태**:
+  - **정적 확인 완료**: `audit_architecture.py` (SCC **0**, `Engine->Editor` **0**, 엣지 140), `audit_layer_boundaries.py` (회귀 0), `audit_localization.py` (Missing/Untranslated/Duplicate 0건, 6,074 keys), `DECLARE_SINGLETON` 4개 확인, `Editor/Source/ViewModel` ImGui include 0건 및 분할 `.cpp` ≤ 1,200줄 확인.
+  - **미검증 (사용자 일괄 빌드·테스트 대기)**: `GenerateLocalization`, `x64-ninja-debug` / `x64-ninja-release` 빌드 및 `SystemSchedulerCheck`, `EditorHistoryPerfCheck`, `EditorViewModelCheck` 등 전체 CTest, 실환경 DPI/한글 IME/오버라이드 UI 동작.
+
 ### [2026-12-19] 대규모 구조 개편 Phase 1-3a/1-3b 완료 (`EntityHandle` 12B 값 타입 전면 전환 · 다중 격리 `World` 컨테이너)
 
 - **`1-3a` `EntityHandle` 값 타입 전환 및 힙 `Entity` 0건 달성 (`Entity.h/.inl/.cpp`, `Scene.h/.cpp`, `SceneHierarchy.cpp`, `SceneArchive.cpp`, `SceneModel.cpp`, `ModelInstance.h`, `PrefabFile.h/.cpp`, `EntityPool.h/.cpp`, `SceneManager.h/.cpp`, `PickingManager.h/.cpp`, `UIEventSystem.h/.cpp`, `UISettingsMenuSystem.h/.cpp`, `Projects/GameModule`, `Editor/Source`, `Tools/{AssetWorker,BamTool}`, `Engine/examples`, `Editor/examples`, `EntityHandleCheck.cpp`, `Checks.cmake`)**:

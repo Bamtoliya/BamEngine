@@ -11,7 +11,16 @@ struct PipelineManagerDesc
 BEGIN(Engine)
 class ENGINE_API PipelineManager : public Base
 {
-	DECLARE_SINGLETON(PipelineManager)
+	NO_COPY(PipelineManager)
+public:
+	static PipelineManager* CreateInstance(void* arg = nullptr);
+	static void BindActiveInstance(PipelineManager* instance) noexcept;
+	static void UnbindActiveInstance(PipelineManager* instance) noexcept;
+	static PipelineManager* Create(void* arg = nullptr);
+	static PipelineManager& Get();
+	static int32_t Destroy();
+	static bool IsCreated() noexcept;
+private:
 	using DESC = PipelineManagerDesc;
 #pragma region Constructor&Destructor
 private:

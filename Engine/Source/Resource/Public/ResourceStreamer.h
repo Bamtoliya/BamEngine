@@ -19,7 +19,15 @@ namespace Engine
     // 프레임마다 Update 다음에 요청을 모으고, 다음 Update가 그 요청으로 계획을 세운다. 메인 스레드 전용.
     class ENGINE_API ResourceStreamer final : public Base
     {
-        DECLARE_SINGLETON(ResourceStreamer)
+        NO_COPY(ResourceStreamer)
+    public:
+        static ResourceStreamer* CreateInstance(void* arg = nullptr);
+        static void BindActiveInstance(ResourceStreamer* instance) noexcept;
+        static void UnbindActiveInstance(ResourceStreamer* instance) noexcept;
+        static ResourceStreamer* Create(void* arg = nullptr);
+        static ResourceStreamer& Get();
+        static int32_t Destroy();
+        static bool IsCreated() noexcept;
     private:
         ResourceStreamer();
         virtual ~ResourceStreamer();

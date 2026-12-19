@@ -71,7 +71,16 @@ struct MotionVectorInfo
 
 class ENGINE_API Renderer final : public Base
 {
-	DECLARE_SINGLETON(Renderer)
+	NO_COPY(Renderer)
+public:
+	static Renderer* CreateInstance(void* arg = nullptr);
+	static void BindActiveInstance(Renderer* instance) noexcept;
+	static void UnbindActiveInstance(Renderer* instance) noexcept;
+	static Renderer* Create(void* arg = nullptr);
+	static Renderer& Get();
+	static int32_t Destroy();
+	static bool IsCreated() noexcept;
+private:
 	using DESC = RendererDesc;
 	friend class Runtime;
 	using RenderDelegate = MulticastDelegate<f32>;

@@ -5,6 +5,7 @@
 #include "Scene.h"
 #include "System.h"
 #include "SystemPhase.h"
+#include "SystemScheduler.h"
 #include <entt/core/type_info.hpp>
 #include <entt/entity/registry.hpp>
 #include <algorithm>
@@ -112,8 +113,11 @@ public:
 		if (!system)
 			return nullptr;
 
+		system->SetSystemTypeId(typeId);
+		Detail::RegisterSystemTypeAlias(typeid(T), typeId);
 		m_Systems.push_back(system);
 		m_SystemMap.emplace(typeId, system);
+		m_Scheduler.MarkDirty();
 		return system;
 	}
 
@@ -128,6 +132,7 @@ public:
 		ISystem* system = it->second;
 		m_Systems.erase(std::remove(m_Systems.begin(), m_Systems.end(), system), m_Systems.end());
 		m_SystemMap.erase(it);
+		m_Scheduler.MarkDirty();
 		if (system)
 			system->OnFree();
 		Safe_Release(system);
@@ -142,6 +147,7 @@ public:
 	}
 
 	[[nodiscard]] const std::vector<ISystem*>& GetSystems() const noexcept { return m_Systems; }
+	[[nodiscard]] const SystemScheduler& GetScheduler() const noexcept { return m_Scheduler; }
 	void InitializeSystems();
 	void ClearSystems();
 
@@ -168,6 +174,7 @@ private:
 
 	std::vector<ISystem*> m_Systems;
 	std::unordered_map<entt::id_type, ISystem*> m_SystemMap;
+	SystemScheduler m_Scheduler;
 	uint8 m_LastUpdatePhaseMask = static_cast<uint8>(ESystemPhase::All);
 };
 

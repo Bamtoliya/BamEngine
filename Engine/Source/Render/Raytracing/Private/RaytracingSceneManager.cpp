@@ -1,4 +1,5 @@
 ﻿#include "RaytracingSceneManager.h"
+#include "EngineServiceSlot.h"
 #include "RHI.h"
 #include "RHIBuffer.h"
 #include "RHITexture.h"
@@ -10,7 +11,7 @@
 #include "WorldComponents.h"
 #include "StaticMeshRendererComponent.h"
 #include "LODGroupComponent.h"
-#include "SplineMeshComponent.h"
+#include "RenderDomainHooks.h"
 #include "Mesh.h"
 #include "ResidentMeshLODs.h"
 #include "MaterialInterface.h"
@@ -27,7 +28,24 @@
 
 #include <limits>
 
-IMPLEMENT_SINGLETON(RaytracingSceneManager)
+namespace { Engine::EngineServiceSlot<RaytracingSceneManager> s_RaytracingSceneManagerSlot; }
+
+RaytracingSceneManager* RaytracingSceneManager::CreateInstance(void* arg)
+{
+	auto* instance = new RaytracingSceneManager();
+	if (IsFailure(instance->Initialize(arg)))
+	{
+		delete instance;
+		return nullptr;
+	}
+	return instance;
+}
+void RaytracingSceneManager::BindActiveInstance(RaytracingSceneManager* instance) noexcept { s_RaytracingSceneManagerSlot.Bind(instance); }
+void RaytracingSceneManager::UnbindActiveInstance(RaytracingSceneManager* instance) noexcept { s_RaytracingSceneManagerSlot.Unbind(instance); }
+RaytracingSceneManager* RaytracingSceneManager::Create(void* arg) { return s_RaytracingSceneManagerSlot.CreateOrGetActive([arg]() { return CreateInstance(arg); }); }
+RaytracingSceneManager& RaytracingSceneManager::Get() { return s_RaytracingSceneManagerSlot.GetRequired(); }
+int32_t RaytracingSceneManager::Destroy() { return s_RaytracingSceneManagerSlot.DestroyActive(); }
+bool RaytracingSceneManager::IsCreated() noexcept { return s_RaytracingSceneManagerSlot.IsBound(); }
 
 namespace
 {
@@ -382,7 +400,8 @@ EResult RaytracingSceneManager::BuildScene(Scene& scene, uint32 viewID, bool ref
 		if (!mesh || !material) continue;
 
 		// 스플라인 배치·변형 메시는 프레임마다 형상이 달라질 수 있어 섀도맵에 맡긴다.
-		if (TryGetEnabledComponent<SplineMeshComponent>(world, entity))
+		if (const auto& splineHooks = RenderDomainHooks::GetSplineHooks();
+			splineHooks.IsSplineMeshEntity && splineHooks.IsSplineMeshEntity(world, entity))
 		{
 			if (castsShadow) ++entry.UnsupportedCasterCount;
 			continue;

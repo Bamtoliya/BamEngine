@@ -1,10 +1,28 @@
 ﻿#pragma once
 #include "RenderPassManager.h"
+#include "EngineServiceSlot.h"
 #include "Renderer.h"
 #include <algorithm>
 #include <utility>
 
-IMPLEMENT_SINGLETON(RenderPassManager)
+namespace { Engine::EngineServiceSlot<RenderPassManager> s_RenderPassManagerSlot; }
+
+RenderPassManager* RenderPassManager::CreateInstance(void* arg)
+{
+	auto* instance = new RenderPassManager();
+	if (IsFailure(instance->Initialize(arg)))
+	{
+		delete instance;
+		return nullptr;
+	}
+	return instance;
+}
+void RenderPassManager::BindActiveInstance(RenderPassManager* instance) noexcept { s_RenderPassManagerSlot.Bind(instance); }
+void RenderPassManager::UnbindActiveInstance(RenderPassManager* instance) noexcept { s_RenderPassManagerSlot.Unbind(instance); }
+RenderPassManager* RenderPassManager::Create(void* arg) { return s_RenderPassManagerSlot.CreateOrGetActive([arg]() { return CreateInstance(arg); }); }
+RenderPassManager& RenderPassManager::Get() { return s_RenderPassManagerSlot.GetRequired(); }
+int32_t RenderPassManager::Destroy() { return s_RenderPassManagerSlot.DestroyActive(); }
+bool RenderPassManager::IsCreated() noexcept { return s_RenderPassManagerSlot.IsBound(); }
 
 #pragma region Constructor&Destructor
 EResult RenderPassManager::Initialize(void* arg)

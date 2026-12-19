@@ -1,11 +1,11 @@
 ﻿#include "AnimationSystem.h"
 #include "ComponentEnable.h"
 #include "AnimatorComponent.h"
-#include "SkinnedMeshRendererComponent.h"
 #include "FlagComponent.h"
 #include "HierarchyComponent.h"
 #include "AnimationEvaluator.h"
 #include "Scene.h"
+#include "SceneDomainHooks.h"
 #include "AnimationSceneQuery.h"
 #include "GameplayFeedbackService.h"
 #include "Skeleton.h"
@@ -14,6 +14,9 @@
 #include "AnimationIK.h"
 #include "TransformComponent.h"
 #include "WorldTransformComponent.h"
+#include "CharacterControllerComponent.h"
+#include "PhysicsDomainHooks.h"
+#include <algorithm>
 #if BAM_EDITOR
 #include "Logger.h"
 #include "ReflectionRegistry.h"
@@ -58,7 +61,34 @@ void AnimationSystem::PrepareSceneControllerResources(const Scene& scene)
 		}
 	}
 }
+
+namespace
+{
+	struct AnimationSceneOpenedAutoRegister
+	{
+		AnimationSceneOpenedAutoRegister()
+		{
+			Engine::SceneDomainHooks::RegisterSceneOpenedHook(this, [](Engine::Scene& scene)
+			{
+				Engine::AnimationSystem::PrepareSceneControllerResources(scene);
+			});
+		}
+	};
+	AnimationSceneOpenedAutoRegister g_AnimationSceneOpenedAutoRegister;
+}
 #endif
+
+ComponentAccessDesc AnimationSystem::GetAccessDesc() const
+{
+	return ComponentAccessDesc{}
+		.Read<FlagComponent>()
+		.Read<HierarchyComponent>()
+		.Read<WorldTransformComponent>()
+		.Write<AnimatorComponent>()
+		.Write<AnimationIKComponent>()
+		.Write<TransformComponent>()
+		.AllowParallel(false);
+}
 
 void AnimationSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
 {
@@ -232,4 +262,51 @@ void AnimationSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& a
 			}
 		}
 	}
+}
+
+namespace
+{
+	struct PhysicsAnimatorHooksAutoRegister
+	{
+		PhysicsAnimatorHooksAutoRegister()
+		{
+			Engine::PhysicsAnimatorHooks hooks{};
+			hooks.UpdateCharacterAnimator = [](entt::registry& world, entt::entity entity, const Engine::CharacterControllerComponent& kcc, bool justJumped)
+			{
+				Engine::AnimatorComponent* animator = nullptr;
+				if (kcc.TargetAnimatorEntity != entt::null && world.valid(kcc.TargetAnimatorEntity))
+				{
+					animator = Engine::TryGetEnabledComponent<Engine::AnimatorComponent>(world, kcc.TargetAnimatorEntity);
+				}
+				if (!animator)
+				{
+					const entt::entity animatorEntity = Engine::FindAnimatorEntityInHierarchy(world, entity);
+					if (animatorEntity != entt::null)
+						animator = &world.get<Engine::AnimatorComponent>(animatorEntity);
+				}
+				if (!animator)
+					return;
+
+				const Engine::f32 horizontalSpeed = glm::length(Engine::vec2(kcc.Velocity.x, kcc.Velocity.z));
+				if (!kcc.SpeedParamName.empty())
+					animator->SetFloat(kcc.SpeedParamName, horizontalSpeed);
+				if (!kcc.IsGroundedParamName.empty())
+					animator->SetBool(kcc.IsGroundedParamName, kcc.IsGrounded);
+				if (justJumped && !kcc.JumpParamName.empty())
+					animator->SetTrigger(kcc.JumpParamName);
+
+				if (kcc.ScalePlayRateWithSpeed && horizontalSpeed > 0.1f)
+				{
+					const Engine::f32 baseSpeed = kcc.IsRunning ? kcc.RunSpeed : kcc.WalkSpeed;
+					animator->playRate = std::clamp(horizontalSpeed / std::max(baseSpeed, 0.1f), kcc.MinPlayRate, kcc.MaxPlayRate);
+				}
+				else
+				{
+					animator->playRate = 1.0f;
+				}
+			};
+			Engine::PhysicsDomainHooks::SetAnimatorHooks(hooks);
+		}
+	};
+	PhysicsAnimatorHooksAutoRegister g_PhysicsAnimatorHooksAutoRegister;
 }

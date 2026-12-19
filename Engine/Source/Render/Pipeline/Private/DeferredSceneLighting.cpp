@@ -12,7 +12,7 @@
 #include "Scene.h"
 #include "CloudResources.h"
 #include "IBLManager.h"
-#include "CompositeVFXSystem.h"
+#include "RenderDomainHooks.h"
 #include "DeferredProfileShaders.h"
 #include "Light.h"
 #include "LightComponent.h"
@@ -31,7 +31,6 @@
 #include "FlagComponent.h"
 #include "ParticleFluidVolumeComponent.h"
 #include "RigidBodyComponent.h"
-#include "WaterQuery.h"
 #include "WorldTransformComponent.h"
 #include <algorithm>
 #include <cmath>
@@ -155,8 +154,9 @@ namespace Engine::DeferredSceneInputs
 				{
 					const f32 t = static_cast<f32>(s) * stepDt;
 					const vec3 p = emitWorld + velWorld * t + 0.5f * accelWorld * (t * t);
-					Engine::WaterQueryResult waterSample{};
-					if (Engine::WaterQuery::SampleAt(registry, p.x, p.z, 0.0f, waterSample) && waterSample.HasWater)
+					Engine::RenderWaterSample waterSample{};
+					const auto& terrainWaterHooks = Engine::RenderDomainHooks::GetTerrainWaterHooks();
+					if (terrainWaterHooks.SampleWaterAt && terrainWaterHooks.SampleWaterAt(registry, p.x, p.z, 0.0f, waterSample) && waterSample.HasWater)
 					{
 						if (p.y <= waterSample.WaterHeight + 0.2f)
 						{
@@ -757,7 +757,8 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 							gpuLights[count++] = optGpuLight.value();
 						}
 						auto remaining = std::span<GPULight>{ gpuLights + count, MAX_LIGHTS - count };
-						count += Engine::CompositeVFXSystem::CollectFlashLights(*targetScene, remaining);
+						if (const auto& vfxHooks = Engine::RenderDomainHooks::GetVFXHooks(); vfxHooks.CollectFlashLights)
+							count += vfxHooks.CollectFlashLights(*targetScene, remaining);
 					}
 					header->NumLights = count;
 					m_LocalLightBuffer[frameIndex]->SetData(data.data(), totalSize);

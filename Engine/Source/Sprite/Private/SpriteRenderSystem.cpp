@@ -8,17 +8,19 @@
 #include "Mesh.h"
 #include "MaterialInterface.h"
 #include "Renderer.h"
+#include "RenderDomainHooks.h"
 #include "RenderPass.h"
 #include "Scene.h"
 #include "PickingManager.h"
 #include "WorldTextComponent.h"
-#include "UITextTexture.h"
 #include "LocalizationManager.h"
 #include "Texture.h"
 #include <algorithm>
 
 namespace
 {
+Engine::SpriteRenderSystem::WorldTextTextureFactoryFn s_WorldTextTextureFactory = nullptr;
+
 // 빌보드 모드에 맞게 월드 행렬의 회전을 이 뷰포트 카메라 기준으로 다시 만든다(위치·스케일 유지).
 Engine::mat4 ApplyBillboard(Engine::ESpriteBillboardMode mode, const Engine::mat4& world, const CameraBuffer& camera)
 {
@@ -357,6 +359,11 @@ void SpriteRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>
     m_Batcher.Flush();
 }
 
+void SpriteRenderSystem::SetWorldTextTextureFactory(WorldTextTextureFactoryFn fn) noexcept
+{
+    s_WorldTextTextureFactory = fn;
+}
+
 void SpriteRenderSystem::SubmitWorldText(const vector<Scene*>& activeScenes, const vector<ViewportCameraInfo>& targets)
 {
     auto* rhi = Renderer::Get().GetRHI();
@@ -395,12 +402,14 @@ void SpriteRenderSystem::SubmitWorldText(const vector<Scene*>& activeScenes, con
             if (signature != text.runtimeSignature)
             {
                 if (text.runtimeTexture.IsValid()) m_RetiredTexts.emplace_back(m_Frame, std::move(text.runtimeTexture));
-                UITextBitmapStyle style;
+                WorldTextBitmapStyle style;
                 style.plate = text.background;
                 style.textColor = textRgb;
                 style.plateColor = text.backgroundColor;
                 style.padding = text.background ? std::max(text.fontPixels / 4, 4) : 2;
-                text.runtimeTexture = CreateUITextTexture(*rhi, resolved, text.fontFamily, text.fontPixels, style);
+                text.runtimeTexture = s_WorldTextTextureFactory
+                    ? s_WorldTextTextureFactory(*rhi, resolved, text.fontFamily, text.fontPixels, style)
+                    : ResourceHandle<Texture>{};
                 text.runtimeSignature = signature;
             }
 
@@ -430,3 +439,29 @@ void SpriteRenderSystem::SubmitWorldText(const vector<Scene*>& activeScenes, con
 }
 
 } // namespace Engine
+
+namespace
+{
+    struct RenderSpriteHooksAutoRegister
+    {
+        RenderSpriteHooksAutoRegister()
+        {
+            Engine::RenderSpriteHooks hooks{};
+            hooks.TryGetSpritePickingMesh = [](const entt::registry& world, entt::entity entity, Engine::Mesh*& outMesh, Engine::mat4& outLocalMatrix) -> bool
+            {
+                if (const auto* renderer = Engine::TryGetEnabledComponent<Engine::SpriteRendererComponent>(world, entity))
+                {
+                    if (renderer->drawMode == Engine::ESpriteDrawMode::Simple && renderer->spriteHandle.Get() &&
+                        renderer->materialHandle.Get() && renderer->spriteHandle.Get()->TryGetQuadMatrix(outLocalMatrix))
+                    {
+                        outMesh = renderer->meshHandle.Get();
+                        return outMesh != nullptr;
+                    }
+                }
+                return false;
+            };
+            Engine::RenderDomainHooks::SetSpriteHooks(hooks);
+        }
+    };
+    RenderSpriteHooksAutoRegister g_RenderSpriteHooksAutoRegister;
+}

@@ -49,7 +49,7 @@ add_executable(Editor
     ${EDITOR_SOURCES}
 )
 
-target_compile_definitions(Editor PRIVATE NOMINMAX)
+target_compile_definitions(Editor PRIVATE NOMINMAX IMGUI_ENABLE_FREETYPE)
 
 if(WIN32)
     target_compile_definitions(Editor PRIVATE "BAM_EDITOR_CMAKE_COMMAND=L\"${CMAKE_COMMAND}\"")
@@ -79,7 +79,31 @@ set_source_files_properties(
     "${EDITOR_SOURCE_DIR}/ImGui/Private/ResourceEditorTarget.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/Private/MissingResourceRecovery.cpp"
     "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeService.cpp"
+    "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeServiceHelpers.cpp"
+    "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeSceneCommands.cpp"
+    "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeViewportCommands.cpp"
+    "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeRuntimeCommands.cpp"
     "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeTelemetry.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/ContentBrowserPanel/Private/ContentBrowserPanel.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/ContentBrowserPanel/Private/ContentBrowserFileOperations.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/ContentBrowserPanel/Private/ContentBrowserDeleteAndClipboard.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/ContentBrowserPanel/Private/ContentBrowserGridView.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/ContentBrowserPanel/Private/ContentBrowserGridItem.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/ContentBrowserPanel/Private/ContentBrowserGridItemActions.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/InspectorPanel/Private/InspectorPanel.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/InspectorPanel/Private/InspectorPanelProperties.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/InspectorPanel/Private/ReflectionPropertyDrawer.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/InspectorPanel/Private/ReflectionPropertyDrawerWidgets.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/InspectorPanel/Private/ReflectionPropertyDrawerValues.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/InspectorPanel/Private/ReflectionPropertyDrawerContainers.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/ResourceEditor/Private/MaterialEditor.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/ResourceEditor/Private/MaterialEditorParams.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/ResourceEditor/Private/MaterialEditorDocument.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/ResourceEditor/Private/MaterialEditorCanvas.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/ResourceEditor/Private/MaterialEditorCanvasInteraction.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/TimelinePanel/Private/AnimationTimelinePanel.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/TimelinePanel/Private/AnimationTimelineUI.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/TimelinePanel/Private/AnimationTimelineTracks.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/MetricsPanel/Private/PerfCaptureRecorder.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/TerminalPanel/Private/TerminalPanel.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/ConsoleOverlay/Private/ConsoleOverlay.cpp"
@@ -136,6 +160,7 @@ target_link_libraries(Editor
         BamTools::ModelConverter
         TextureConverter
         imgui::imgui
+        Freetype::Freetype
         imgui-node-editor
         libvterm
         imguizmo::imguizmo

@@ -1,6 +1,5 @@
 #include "GameplayFeedbackService.h"
 #include "HierarchyComponent.h"
-#include "ActionTimelineComponent.h"
 #include <algorithm>
 #include <cmath>
 #include <mutex>
@@ -181,6 +180,8 @@ namespace Engine
 
 	namespace
 	{
+		CombatEffectService::ExternalAttachmentParentResolverFn s_AttachmentParentResolver = nullptr;
+
 		entt::entity FindHitstopRoot(const entt::registry& registry, entt::entity entity)
 		{
 			// 계층 부모를 따라 올라가고, 소켓 부착(SocketAttachmentComponent)은 위치만 따라가는 관계라 부착 대상으로 넘어간다.
@@ -190,14 +191,19 @@ namespace Engine
 				entt::entity next = entt::null;
 				if (const auto* hierarchy = registry.try_get<HierarchyComponent>(entity); hierarchy && hierarchy->parent != entt::null)
 					next = hierarchy->parent;
-				else if (const auto* attach = registry.try_get<SocketAttachmentComponent>(entity))
-					next = attach->targetEntity;
+				else if (s_AttachmentParentResolver)
+					next = s_AttachmentParentResolver(registry, entity);
 				if (next == entt::null || !registry.valid(next))
 					break;
 				entity = next;
 			}
 			return entity;
 		}
+	}
+
+	void CombatEffectService::SetExternalAttachmentParentResolver(ExternalAttachmentParentResolverFn fn) noexcept
+	{
+		s_AttachmentParentResolver = fn;
 	}
 
 	void CombatEffectService::TriggerEntityHitstop(entt::registry& registry, std::span<const entt::entity> entities, f32 duration, f32 timeScale)

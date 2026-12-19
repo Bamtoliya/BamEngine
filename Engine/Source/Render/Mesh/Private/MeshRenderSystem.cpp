@@ -6,8 +6,7 @@
 #include "AnimatorComponent.h"
 #include "SurfaceWetnessReceiverComponent.h"
 #include "LODGroupComponent.h"
-#include "SplineComponent.h"
-#include "SplineMeshComponent.h"
+#include "RenderDomainHooks.h"
 #include "RenderCommands.h"
 #include "ResourceHandle.h"
 #include "Mesh.h"
@@ -23,7 +22,6 @@
 #include "Shader.h"
 #include "StreamingDemand.h"
 #include "FrustumCuller.h"
-#include "SplineMeshDeformCache.h"
 #include "AnimationSceneQuery.h"
 #include "RaytracingSceneManager.h"
 #include "MotionHistory.h"
@@ -31,22 +29,6 @@
 namespace
 {
     using namespace Engine;
-
-    struct SplineMeshRenderCache
-    {
-        std::vector<SplinePoint> Points;
-        bool Closed = false;
-        mat4 WorldMatrix{ 1.0f };
-        SplineMeshComponent Settings;
-
-        bool Attempted = false;
-        bool Ready = false;
-        // 월드 행렬을 뺀 배치(점·간격·설정)가 바뀔 때마다 올린다. 인스턴스 번호가 가리키는 위치가 달라지므로 모션 벡터의 이전 변환을 쓰지 않게 한다.
-        uint64 Revision = 0;
-
-        std::vector<mat4> Matrices;
-        std::vector<StaticDrawCommand> Commands;
-    };
 
     // 순서 무관 투명을 쓰는 뷰에서는 알파 반투명 메시를 누적 패스가 받고 일반 반투명 패스는 받지 않는다.
     // 파티클·스프라이트는 이 함수를 쓰지 않으므로 일반 반투명 패스에 그대로 남는다.
@@ -70,69 +52,6 @@ namespace
         if (pass.IsShadowTransmittance())
             return true;
         return !pass.UsesTransmittanceShadow() && !pass.IsAcceptsBlendMode(mode) && pass.IsAcceptsBlendMode(EBlendMode::Opaque);
-    }
-
-    struct SplineMeshSceneCache
-    {
-        std::unordered_map<entt::entity, SplineMeshRenderCache> Entries;
-    };
-
-    bool PrepareSplineMeshCommands(SplineMeshRenderCache& cache, const SplineComponent& spline,
-        const SplineMeshComponent& settings, const mat4& worldMatrix,
-        Mesh& mesh, MaterialInterface& material, uint32 pickingId)
-    {
-        cache.Commands.clear();
-
-        if (!spline.IsValid() || mesh.IsDynamic() || mesh.IsSkinned())
-            return false;
-
-        const bool sameLayout = cache.Attempted &&
-            cache.Points == spline.Points && cache.Closed == spline.Closed &&
-            cache.Settings.Spacing == settings.Spacing &&
-            cache.Settings.StartDistance == settings.StartDistance &&
-            cache.Settings.InitialUp == settings.InitialUp &&
-            cache.Settings.InstanceScale == settings.InstanceScale;
-        const bool unchanged = sameLayout && cache.WorldMatrix == worldMatrix;
-
-        if (!sameLayout)
-            ++cache.Revision;
-
-        if (!unchanged)
-        {
-            cache.Points = spline.Points;
-            cache.Closed = spline.Closed;
-            cache.WorldMatrix = worldMatrix;
-            cache.Settings = settings;
-            cache.Attempted = true;
-            cache.Ready = settings.BuildMatrices(spline, worldMatrix, cache.Matrices);
-        }
-
-        if (!cache.Ready)
-            return false;
-
-        const BoundingBox localBounds(mesh.GetMin(), mesh.GetMax());
-        cache.Commands.reserve(cache.Matrices.size());
-
-        for (const auto& matrix : cache.Matrices)
-        {
-            BoundingBox worldBounds;
-            if (!localBounds.TryTransformToAABB(matrix, worldBounds))
-            {
-                cache.Commands.clear();
-                return false;
-            }
-
-            StaticDrawCommand command;
-            command.mesh = &mesh;
-            command.material = &material;
-            command.worldMatrix = matrix;
-            command.worldBounds = worldBounds;
-            command.pickingId = pickingId;
-            command.motionStamp = MakeMotionStamp(&mesh, cache.Revision);
-            cache.Commands.push_back(command);
-        }
-
-        return true;
     }
 }
 
@@ -260,18 +179,11 @@ void MeshRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& 
                 return viewID != INVALID_PASS_ID && RaytracingSceneManager::IsCreated() &&
                     RaytracingSceneManager::Get().IsSceneRequested(scene, viewID);
             };
-        SplineMeshDeformCache::Prune(sceneWorld);
-        auto& splineMeshes = sceneWorld.ctx().emplace<SplineMeshSceneCache>();
+        const auto& splineHooks = RenderDomainHooks::GetSplineHooks();
+        if (splineHooks.PruneSplineMeshes)
+            splineHooks.PruneSplineMeshes(sceneWorld);
 
-        std::erase_if(splineMeshes.Entries, [&sceneWorld](const auto& item)
-            {
-                return !sceneWorld.valid(item.first) ||
-                    !sceneWorld.all_of<SplineComponent, SplineMeshComponent, StaticMeshRendererComponent,
-                    WorldTransformComponent, FlagComponent>(item.first) ||
-                    !IsComponentEnabled<SplineComponent, SplineMeshComponent, StaticMeshRendererComponent>(sceneWorld, item.first) ||
-                    sceneWorld.get<SplineMeshComponent>(item.first).DeformToPath;
-            });
-
+        std::vector<StaticDrawCommand> splineCommands;
         auto view = sceneWorld.view<StaticMeshRendererComponent, WorldTransformComponent, FlagComponent>();
         for (auto [entity, meshRenderer, worldTransform, flag] : view.each())
         {
@@ -284,89 +196,38 @@ void MeshRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& 
 
             Mesh* baseMesh = meshRenderer.meshHandle.Get();
             MaterialInterface* material = meshRenderer.materialHandle.Get();
-            if (auto* splineMesh = TryGetEnabledComponent<SplineMeshComponent>(sceneWorld, entity))
+            if (splineHooks.IsSplineMeshEntity && splineHooks.IsSplineMeshEntity(sceneWorld, entity))
             {
-                using BuildStatus = ESplineMeshBuildStatus;
-                const auto finishBuild = [&](BuildStatus status, uint32 count = 0)
+                const uint32 pickingId = (baseMesh && material)
+                    ? PickingManager::RegisterPickingEntityIfActive<StaticMeshRendererComponent>(scene, entity)
+                    : 0u;
+                splineCommands.clear();
+                if (splineHooks.TryBuildSplineMeshCommands &&
+                    splineHooks.TryBuildSplineMeshCommands(sceneWorld, entity, worldTransform.worldMatrix, baseMesh, material, pickingId, splineCommands) &&
+                    material)
+                {
+                    for (const auto& target : targets)
                     {
-                        splineMesh->LastBuildStatus = status;
-                        splineMesh->GeneratedCount = count;
-                        splineMesh->HasBuildError = status != BuildStatus::Ready && status != BuildStatus::NoOutput;
-                    };
+                        if (target.pass->GetPassType() == ERenderPassType::Shadow && !meshRenderer.castShadow)
+                            continue;
+                        // 투과율 섀도 패스는 알파 식을 아는 메시만 받는다. 스플라인 메시는 제외한다.
+                        if (target.pass->IsShadowTransmittance())
+                            continue;
 
-                const auto* spline = TryGetEnabledComponent<SplineComponent>(sceneWorld, entity);
-                if (!spline)
-                {
-                    finishBuild(BuildStatus::InvalidPath);
-                    continue;
-                }
-                if (!baseMesh)
-                {
-                    finishBuild(BuildStatus::MissingSourceMesh);
-                    continue;
-                }
-                if (!material)
-                {
-                    finishBuild(BuildStatus::MissingMaterial);
-                    continue;
-                }
+                        if (!AcceptsMeshBlendMode(*target.pass, target.viewHasOrderIndependent, material->GetBlendMode()))
+                            continue;
 
-                const uint32 pickingId = PickingManager::RegisterPickingEntityIfActive<StaticMeshRendererComponent>(scene, entity);
-                StaticDrawCommand deformedCommand;
-                std::span<const StaticDrawCommand> commands;
-
-                if (splineMesh->DeformToPath)
-                {
-                    auto instance = SplineMeshDeformCache::GetOrBuild(sceneWorld, entity, worldTransform.worldMatrix);
-                    if (!instance.Geometry)
-                    {
-                        finishBuild(spline->IsValid() ? instance.BuildStatus : BuildStatus::InvalidPath);
-                        continue;
-                    }
-
-                    deformedCommand.ownedMesh = std::move(instance.Geometry);
-                    deformedCommand.mesh = deformedCommand.ownedMesh.get();
-                    deformedCommand.material = material;
-                    deformedCommand.worldMatrix = instance.WorldMatrix;
-                    deformedCommand.worldBounds = instance.WorldBounds;
-                    deformedCommand.pickingId = pickingId;
-                    commands = std::span<const StaticDrawCommand>(&deformedCommand, 1);
-                }
-                else
-                {
-                    auto& cache = splineMeshes.Entries[entity];
-                    if (!PrepareSplineMeshCommands(cache, *spline, *splineMesh, worldTransform.worldMatrix,*baseMesh, *material, pickingId))
-                    {
-                        finishBuild(spline->IsValid() ? BuildStatus::PlacementFailed : BuildStatus::InvalidPath);
-                        continue;
-                    }
-
-                    commands = std::span<const StaticDrawCommand>(cache.Commands);
-                }
-
-                finishBuild(commands.empty() ? BuildStatus::NoOutput : BuildStatus::Ready, static_cast<uint32>(commands.size()));
-
-                for (const auto& target : targets)
-                {
-                    if (target.pass->GetPassType() == ERenderPassType::Shadow && !meshRenderer.castShadow)
-                        continue;
-                    // 투과율 섀도 패스는 알파 식을 아는 메시만 받는다. 스플라인 메시는 제외한다.
-                    if (target.pass->IsShadowTransmittance())
-                        continue;
-
-                    if (!AcceptsMeshBlendMode(*target.pass, target.viewHasOrderIndependent, material->GetBlendMode()))
-                        continue;
-
-                    // 배치 인스턴스와 변형 메시도 월드 행렬만 움직이면 모션 벡터를 만든다. 정점이 변하는 변형 메시는
-                    // 렌더러가 메시 주소와 GeometryVersion(ownedMesh)으로 형상이 바뀐 프레임을 가려낸다.
-                    uint32 instanceIndex = 0;
-                    for (StaticDrawCommand command : commands)
-                    {
-                        command.receiveDecals = meshRenderer.receiveDecals;
-                        command.contributeTranslucentDepth = meshRenderer.contributeTranslucentDepth;
-                        command.customData = meshRenderer.customData;
-                        command.objectId = { motionSceneId, static_cast<uint32>(entt::to_integral(entity)), instanceIndex++ };
-                        renderer.SubmitStatic(command, target.pass->GetID());
+                        // 배치 인스턴스와 변형 메시도 월드 행렬만 움직이면 모션 벡터를 만든다. 정점이 변하는 변형 메시는
+                        // 렌더러가 메시 주소와 GeometryVersion(ownedMesh)으로 형상이 바뀐 프레임을 가려낸다.
+                        uint32 instanceIndex = 0;
+                        for (StaticDrawCommand command : splineCommands)
+                        {
+                            command.receiveDecals = meshRenderer.receiveDecals;
+                            command.contributeTranslucentDepth = meshRenderer.contributeTranslucentDepth;
+                            command.customData = meshRenderer.customData;
+                            command.objectId = { motionSceneId, static_cast<uint32>(entt::to_integral(entity)), instanceIndex++ };
+                            renderer.SubmitStatic(command, target.pass->GetID());
+                        }
                     }
                 }
 
@@ -565,4 +426,23 @@ void MeshRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& 
             }
         }
     }
+}
+
+namespace
+{
+    struct EntitySkeletonResolverAutoRegister
+    {
+        EntitySkeletonResolverAutoRegister()
+        {
+            Engine::SetEntitySkeletonResolver(
+                [](const entt::registry& world, entt::entity entity, bool enabledOnly) -> const Engine::Skeleton*
+                {
+                    const auto* skinned = enabledOnly
+                        ? Engine::TryGetEnabledComponent<Engine::SkinnedMeshRendererComponent>(world, entity)
+                        : world.try_get<Engine::SkinnedMeshRendererComponent>(entity);
+                    return skinned ? skinned->skeletonHandle.Get() : nullptr;
+                });
+        }
+    };
+    EntitySkeletonResolverAutoRegister g_EntitySkeletonResolverAutoRegister;
 }

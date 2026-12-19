@@ -81,5 +81,8 @@ namespace Engine
 		[[nodiscard]] static vec3 GetCameraShakePositionOffset();
 		[[nodiscard]] static vec3 GetCameraShakeRotationOffsetDeg();
 		static void Reset();
+
+		using ExternalAttachmentParentResolverFn = entt::entity(*)(const entt::registry&, entt::entity);
+		static void SetExternalAttachmentParentResolver(ExternalAttachmentParentResolverFn fn) noexcept;
 	};
 }

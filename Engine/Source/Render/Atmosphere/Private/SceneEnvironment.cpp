@@ -1,6 +1,6 @@
 #include "SceneEnvironment.h"
 #include "AtmosphereTransmittance.h"
-#include "WaterQuery.h"
+#include "RenderDomainHooks.h"
 
 #include "ComponentEnable.h"
 #include "FlagComponent.h"
@@ -26,8 +26,6 @@
 #include "StaticMeshRendererComponent.h"
 #include "TimeManager.h"
 #include "WaterSurface.h"
-#include "WaterBodyComponent.h"
-#include "TerrainComponent.h"
 
 #include <algorithm>
 #include <cmath>
@@ -270,66 +268,21 @@ namespace Engine
 					return result;
 			}
 
-			std::optional<WaterQueryResult> slopedWater; // 강·천수 수면 높이, 필요할 때 한 번만 조회
-			for (auto [entity, body, transform] : registry.view<const WaterBodyComponent, const WorldTransformComponent>().each())
+			if (const auto& terrainWaterHooks = RenderDomainHooks::GetTerrainWaterHooks();
+				terrainWaterHooks.TryEvaluateTerrainOrWaterBodySurface &&
+				terrainWaterHooks.TryEvaluateTerrainOrWaterBodySurface(registry, cameraPosition, spectrum, tryWaterSurface))
 			{
-				// CachedMesh는 TerrainSystem이 렌더 제출 때 만든다. 첫 프레임처럼 아직 없으면 건너뛴다.
-				if (!body.CachedMesh || !IsComponentEnabled(registry, entity, body) || !IsEnvironmentEntityActive(registry, entity))
-					continue;
-				const bool waves = body.BodyType == EWaterBodyType::Ocean && body.UseOceanWaves;
-				f32 restLevel = transform.worldMatrix[3].y;
-				// 강·천수는 수면이 기울거나 변하므로 정지 수면을 카메라 XZ의 수면 높이(부력과 같은 WaterQuery)로 본다.
-				// shortcut: WaterQuery는 겹친 수체 중 가장 높은 수면을 돌려준다, 강·호수가 겹치는 장면이 생기면 엔티티별 질의로 바꾼다.
-				if (body.BodyType == EWaterBodyType::River || body.BodyType == EWaterBodyType::ShallowWater)
-				{
-					if (!slopedWater)
-					{
-						WaterQueryResult query{};
-						slopedWater = WaterQuery::SampleAt(registry, cameraPosition.x, cameraPosition.z, 0.0f, query) ? query : WaterQueryResult{};
-					}
-					if (!slopedWater->HasWater)
-						continue;
-					restLevel = slopedWater->WaterHeight;
-				}
-				// 닫힌 볼륨(R6b)이면 옆면 바닥보다 아래는 물 밖이다. shortcut: 가장 깊은 옆면 바닥 기준이다, 바닥이 고르지 않은 수체에서 틀리면 지점별로 판정한다.
-				BoundingBox skirtBounds;
-				if (body.CachedSkirtMesh && BoundingBox(body.CachedSkirtMesh->GetMin(), body.CachedSkirtMesh->GetMax()).TryTransformToAABB(transform.worldMatrix, skirtBounds) &&
-					cameraPosition.y < skirtBounds.min.y)
-					continue;
-				const f32 waveScale = waves ? WaterQuery::BodyWaveScale(registry, body, spectrum, restLevel, cameraPosition.x, cameraPosition.z) : 1.0f;
-				if (tryWaterSurface(body.WaterMaterial.Get(), body.CachedMesh.get(), transform.worldMatrix, waves, restLevel, 0.0f, waveScale))
-					return result;
-			}
-
-			// 지형에 칠한 물도 새 물 머티리얼(지형 수면 머티리얼, R6c-1)이면 같은 방식으로 판정한다. 파도는 없고(평면) 정지 수면은 카메라 XZ의 WaterQuery 수면이다.
-			// shortcut: WaterQuery는 겹친 물 중 가장 높은 수면이고 물가 칸에서는 마른 정점의 지형 높이와 보간돼 조금 낮다, 물가에서 수면선이 어긋나면 칠한 물 수위를 직접 읽는다.
-			for (auto [entity, terrain, transform] : registry.view<const TerrainComponent, const WorldTransformComponent>().each())
-			{
-				const MaterialInterface* material = terrain.WaterMaterial.Get();
-				if (!material || !material->HasParameter("Absorption") || !IsComponentEnabled(registry, entity, terrain) || !IsEnvironmentEntityActive(registry, entity))
-					continue;
-				if (!slopedWater)
-				{
-					WaterQueryResult query{};
-					slopedWater = WaterQuery::SampleAt(registry, cameraPosition.x, cameraPosition.z, 0.0f, query) ? query : WaterQueryResult{};
-				}
-				if (!slopedWater->HasWater)
-					break;
-				// 메시는 카메라 XZ가 칠한 물 범위 안인지 보는 데만 쓴다(청크 LOD면 청크마다).
-				const auto tryPainted = [&](const Mesh* mesh) { return tryWaterSurface(material, mesh, transform.worldMatrix, false, slopedWater->WaterHeight, 0.0f, 1.0f); };
-				if (terrain.SingleWaterMesh && tryPainted(terrain.SingleWaterMesh.get()))
-					return result;
-				for (const auto& chunk : terrain.Chunks)
-					if (chunk.WaterMesh && tryPainted(chunk.WaterMesh.get()))
-						return result;
+				return result;
 			}
 		}
 		// UnderwaterVolumeComponent 박스 밖이라도 실제 수면(W2/W3/W4) 아래로 카메라가 들어가면 수중 효과를 자동 활성화한다.
 		if (result.MinimumAndImmersion.w < 1.0f)
 		{
-			WaterQueryResult water{};
-			if (WaterQuery::SampleAt(registry, cameraPosition.x, cameraPosition.z, 0.0f, water) &&
-				cameraPosition.y < water.WaterHeight)
+			RenderWaterSample water{};
+			const auto& terrainWaterHooks = RenderDomainHooks::GetTerrainWaterHooks();
+			if (terrainWaterHooks.SampleWaterAt &&
+				terrainWaterHooks.SampleWaterAt(registry, cameraPosition.x, cameraPosition.z, 0.0f, water) &&
+				water.HasWater && cameraPosition.y < water.WaterHeight)
 			{
 				const f32 immersion = glm::smoothstep(0.0f, 0.18f, water.WaterHeight - cameraPosition.y);
 				if (immersion > result.MinimumAndImmersion.w)

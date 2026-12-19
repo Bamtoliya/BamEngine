@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "System.h"
+#include "SystemScheduler.h"
 #include "Functions.h"
 #include <entt/core/type_info.hpp>
 #include <unordered_map>
@@ -8,7 +9,15 @@
 BEGIN(Engine)
 class ENGINE_API SystemManager : public Base
 {
-	DECLARE_SINGLETON(SystemManager)
+	NO_COPY(SystemManager)
+public:
+	static SystemManager* CreateInstance(void* arg = nullptr);
+	static void BindActiveInstance(SystemManager* instance) noexcept;
+	static void UnbindActiveInstance(SystemManager* instance) noexcept;
+	static SystemManager* Create(void* arg = nullptr);
+	static SystemManager& Get();
+	static int32_t Destroy();
+	static bool IsCreated() noexcept;
 protected:
 	SystemManager() {}
 	virtual ~SystemManager() = default;
@@ -61,9 +70,11 @@ public:
 public:
 	void InitializeSystems();
 	void ClearSystems();
+	[[nodiscard]] const SystemScheduler& GetScheduler() const noexcept { return m_Scheduler; }
 private:
 	std::vector<ISystem*> m_Systems;
 	std::unordered_map<entt::id_type, ISystem*> m_SystemMap;
+	SystemScheduler m_Scheduler;
 	uint8 m_UpdatePhaseMask = static_cast<uint8>(ESystemPhase::All);
 	bool m_UpdateTimingRequested = false;
 };

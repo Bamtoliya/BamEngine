@@ -23,7 +23,15 @@ struct PickingSubobject
 
 class ENGINE_API PickingManager final : public Base
 {
-	DECLARE_SINGLETON(PickingManager)
+	NO_COPY(PickingManager)
+public:
+	static PickingManager* CreateInstance(void* arg = nullptr);
+	static void BindActiveInstance(PickingManager* instance) noexcept;
+	static void UnbindActiveInstance(PickingManager* instance) noexcept;
+	static PickingManager* Create(void* arg = nullptr);
+	static PickingManager& Get();
+	static int32_t Destroy();
+	static bool IsCreated() noexcept;
 #pragma region Constructor&Destructor
 private:
 	PickingManager() {}

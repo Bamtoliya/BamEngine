@@ -79,6 +79,15 @@ TransformSystem* TransformSystem::Create(void* arg)
 }
 
 
+ComponentAccessDesc TransformSystem::GetAccessDesc() const
+{
+    return ComponentAccessDesc{}
+        .Read<HierarchyComponent>()
+        .Write<TransformComponent>()
+        .Write<WorldTransformComponent>()
+        .AllowParallel(true);
+}
+
 void TransformSystem::OnLateUpdate(entt::registry& globalRegistry, const vector<Scene*>& activeScenes, f32)
 {
     if (!UpdateHierarchy(globalRegistry)) ENGINE_LOG_WARN("Global transform update rejected.");

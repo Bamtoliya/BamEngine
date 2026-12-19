@@ -19,7 +19,15 @@ BEGIN(Engine)
 
 class ENGINE_API AudioManager final : public Base
 {
-	DECLARE_SINGLETON(AudioManager)
+	NO_COPY(AudioManager)
+public:
+	static AudioManager* CreateInstance(void* arg = nullptr);
+	static void BindActiveInstance(AudioManager* instance) noexcept;
+	static void UnbindActiveInstance(AudioManager* instance) noexcept;
+	static AudioManager* Create(void* arg = nullptr);
+	static AudioManager& Get();
+	static int32_t Destroy();
+	static bool IsCreated() noexcept;
 
 private:
 	AudioManager() = default;

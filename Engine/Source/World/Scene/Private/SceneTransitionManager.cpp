@@ -1,10 +1,28 @@
 #include "SceneTransitionManager.h"
+#include "EngineServiceSlot.h"
 #include "SceneManager.h"
 #include <archive/JsonArchive.h>
 #include <algorithm>
 
 #pragma region Constructor&Destructor
-IMPLEMENT_SINGLETON(SceneTransitionManager)
+namespace { Engine::EngineServiceSlot<SceneTransitionManager> s_SceneTransitionManagerSlot; }
+
+SceneTransitionManager* SceneTransitionManager::CreateInstance(void* arg)
+{
+	auto* instance = new SceneTransitionManager();
+	if (IsFailure(instance->Initialize(arg)))
+	{
+		delete instance;
+		return nullptr;
+	}
+	return instance;
+}
+void SceneTransitionManager::BindActiveInstance(SceneTransitionManager* instance) noexcept { s_SceneTransitionManagerSlot.Bind(instance); }
+void SceneTransitionManager::UnbindActiveInstance(SceneTransitionManager* instance) noexcept { s_SceneTransitionManagerSlot.Unbind(instance); }
+SceneTransitionManager* SceneTransitionManager::Create(void* arg) { return s_SceneTransitionManagerSlot.CreateOrGetActive([arg]() { return CreateInstance(arg); }); }
+SceneTransitionManager& SceneTransitionManager::Get() { return s_SceneTransitionManagerSlot.GetRequired(); }
+int32_t SceneTransitionManager::Destroy() { return s_SceneTransitionManagerSlot.DestroyActive(); }
+bool SceneTransitionManager::IsCreated() noexcept { return s_SceneTransitionManagerSlot.IsBound(); }
 
 EResult SceneTransitionManager::Initialize(void* /*arg*/)
 {

@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "SystemManager.h"
+#include "EngineServiceSlot.h"
 #include "Scene.h"
 #if BAM_EDITOR
 #include "Logger.h"
@@ -39,7 +40,24 @@ namespace
 }
 #endif
 
-IMPLEMENT_SINGLETON(SystemManager)
+namespace { Engine::EngineServiceSlot<SystemManager> s_SystemManagerSlot; }
+
+SystemManager* SystemManager::CreateInstance(void* arg)
+{
+	auto* instance = new SystemManager();
+	if (IsFailure(instance->Initialize(arg)))
+	{
+		delete instance;
+		return nullptr;
+	}
+	return instance;
+}
+void SystemManager::BindActiveInstance(SystemManager* instance) noexcept { s_SystemManagerSlot.Bind(instance); }
+void SystemManager::UnbindActiveInstance(SystemManager* instance) noexcept { s_SystemManagerSlot.Unbind(instance); }
+SystemManager* SystemManager::Create(void* arg) { return s_SystemManagerSlot.CreateOrGetActive([arg]() { return CreateInstance(arg); }); }
+SystemManager& SystemManager::Get() { return s_SystemManagerSlot.GetRequired(); }
+int32_t SystemManager::Destroy() { return s_SystemManagerSlot.DestroyActive(); }
+bool SystemManager::IsCreated() noexcept { return s_SystemManagerSlot.IsBound(); }
 
 namespace
 {
@@ -83,17 +101,15 @@ void SystemManager::FixedUpdate(entt::registry& registry, const vector<Scene*>& 
 	if (!std::isfinite(dt) || dt <= 0.f)
 		return;
 
-	for (ISystem* system : m_Systems)
+	m_Scheduler.Execute(m_Systems, [&](ISystem* system)
 	{
-		if (system->IsActive())
-			system->OnFixedUpdate(registry, activeScenes, dt);
-	}
+		system->OnFixedUpdate(registry, activeScenes, dt);
+	}, static_cast<uint8>(ESystemPhase::All), false);
 
-	for (ISystem* system : m_Systems)
+	m_Scheduler.Execute(m_Systems, [&](ISystem* system)
 	{
-		if (system->IsActive())
-			system->OnPostFixedUpdate(registry, activeScenes, dt);
-	}
+		system->OnPostFixedUpdate(registry, activeScenes, dt);
+	}, static_cast<uint8>(ESystemPhase::All), false);
 }
 
 void SystemManager::Update(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt, uint8 phaseMask)
@@ -102,31 +118,28 @@ void SystemManager::Update(entt::registry& registry, const vector<Scene*>& activ
 	ScopedUpdatePhaseMask phaseScope(phaseMask);
 	bool measure = false;
 	BAM_EDITOR_ONLY(measure = std::exchange(m_UpdateTimingRequested, false));
-	for (ISystem* system : m_Systems)
+	m_Scheduler.Execute(m_Systems, [&](ISystem* system)
 	{
-		if (!system->IsActive() || !(system->GetExecutionPhases() & phaseMask)) continue;
-
+		ScopedUpdatePhaseMask workerPhaseScope(phaseMask);
 		ScopedSystemUpdateTimer timer(measure, system);
 		system->OnUpdate(registry, activeScenes, dt);
-	}
+	}, phaseMask, true);
 }
 
 void SystemManager::LateUpdate(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
 {
-	for (ISystem* system : m_Systems)
+	m_Scheduler.Execute(m_Systems, [&](ISystem* system)
 	{
-		if (system->IsActive())
-			system->OnLateUpdate(registry, activeScenes, dt);
-	}
+		system->OnLateUpdate(registry, activeScenes, dt);
+	}, static_cast<uint8>(ESystemPhase::All), false);
 }
 
 void SystemManager::Submit(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
 {
-	for (ISystem* system : m_Systems)
+	m_Scheduler.Execute(m_Systems, [&](ISystem* system)
 	{
-		if (system->IsActive())
-			system->OnSubmit(registry, activeScenes, dt);
-	}
+		system->OnSubmit(registry, activeScenes, dt);
+	}, static_cast<uint8>(ESystemPhase::All), false);
 }
 
 void SystemManager::InitializeSystems()
@@ -143,6 +156,7 @@ void SystemManager::ClearSystems()
 	auto systems = std::move(m_Systems);
 	m_Systems.clear();
 	m_SystemMap.clear();
+	m_Scheduler.MarkDirty();
 
 	for (ISystem* system : systems)
 	{

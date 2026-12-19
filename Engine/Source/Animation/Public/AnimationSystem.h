@@ -20,6 +20,7 @@ public:
 #endif
 	virtual void Free() override {}
 	virtual void OnUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) override;
+	virtual ComponentAccessDesc GetAccessDesc() const override;
 };
 
 END

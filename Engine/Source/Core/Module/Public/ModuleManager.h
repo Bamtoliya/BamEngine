@@ -35,7 +35,15 @@ struct LoadedModuleInfo
 
 class ENGINE_API ModuleManager final : public Base
 {
-    DECLARE_SINGLETON(ModuleManager)
+    NO_COPY(ModuleManager)
+public:
+    static ModuleManager* CreateInstance(void* arg = nullptr);
+    static void BindActiveInstance(ModuleManager* instance) noexcept;
+    static void UnbindActiveInstance(ModuleManager* instance) noexcept;
+    static ModuleManager* Create(void* arg = nullptr);
+    static ModuleManager& Get();
+    static int32_t Destroy();
+    static bool IsCreated() noexcept;
 
 private:
     ModuleManager() = default;

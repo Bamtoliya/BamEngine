@@ -73,6 +73,7 @@ public:
 	virtual void Free() override;
 public:
 	virtual void OnFixedUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) override;
+	virtual ComponentAccessDesc GetAccessDesc() const override;
 public:
 	static const PhysicsSettings& GetSettings();
 	static void SetSettings(const PhysicsSettings& settings);

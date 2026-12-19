@@ -1,4 +1,5 @@
 ﻿#include "ResourceStreamer.h"
+#include "EngineServiceSlot.h"
 #include "JobSystem.h"
 #include "MaterialInstance.h"
 #include "Mesh.h"
@@ -15,7 +16,24 @@
 #include <mutex>
 #include <optional>
 
-IMPLEMENT_SINGLETON(ResourceStreamer)
+namespace { Engine::EngineServiceSlot<ResourceStreamer> s_ResourceStreamerSlot; }
+
+ResourceStreamer* ResourceStreamer::CreateInstance(void* arg)
+{
+    auto* instance = new ResourceStreamer();
+    if (IsFailure(instance->Initialize(arg)))
+    {
+        delete instance;
+        return nullptr;
+    }
+    return instance;
+}
+void ResourceStreamer::BindActiveInstance(ResourceStreamer* instance) noexcept { s_ResourceStreamerSlot.Bind(instance); }
+void ResourceStreamer::UnbindActiveInstance(ResourceStreamer* instance) noexcept { s_ResourceStreamerSlot.Unbind(instance); }
+ResourceStreamer* ResourceStreamer::Create(void* arg) { return s_ResourceStreamerSlot.CreateOrGetActive([arg]() { return CreateInstance(arg); }); }
+ResourceStreamer& ResourceStreamer::Get() { return s_ResourceStreamerSlot.GetRequired(); }
+int32_t ResourceStreamer::Destroy() { return s_ResourceStreamerSlot.DestroyActive(); }
+bool ResourceStreamer::IsCreated() noexcept { return s_ResourceStreamerSlot.IsBound(); }
 
 namespace Engine
 {

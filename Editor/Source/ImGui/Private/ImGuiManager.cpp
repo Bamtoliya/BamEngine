@@ -40,7 +40,9 @@
 #pragma region Imgui Header
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "imgui_freetype.h"
 #include "imgui_impl_sdl3.h"
+#include "EditorDesignTokens.h"
 #pragma push_macro("COLOR")
 #undef COLOR
 
@@ -87,142 +89,26 @@ EResult ImGuiManager::Initialize(void* arg)
 	io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
 	io.ConfigWindowsMoveFromTitleBarOnly = true;
 
-	// 1. 시스템 폰트 디렉터리 동적 취득
-	std::filesystem::path fontPath = Engine::PlatformPath::GetSystemFontDirectory() / "malgun.ttf";
-	float fontSize = 18.0f; // 기본 크기
+	// 1. 시스템 폰트 디렉터리 동적 취득 및 FreeType 폰트 로더/DPI 설정
+	m_DisplayScale = EditorDesignTokens::NormalizeDpiScale(SDL_GetWindowDisplayScale(m_Window));
+	m_PrimaryFontPath = Engine::PlatformPath::GetSystemFontDirectory() / "malgun.ttf";
+	m_FontSize = EditorDesignTokens::FontSize::Base;
 	if (EditorSettingsService::IsCreated())
 	{
 		const auto& prefs = EditorSettingsService::Get().GetPreferences();
 		const auto& customFont = prefs.CustomFontPath;
 		if (!customFont.empty() && std::filesystem::exists(customFont))
-			fontPath = customFont;
-		if (prefs.FontSize >= 10.0f && prefs.FontSize <= 48.0f)
-			fontSize = prefs.FontSize; // 설정된 폰트 크기 반영
-	}
-	vector<std::filesystem::path> iconsFontPaths;
-	iconsFontPaths.push_back(Engine::PlatformPath::ResolveUri(L"Engine://Fonts/fontawesome-free-7.1.0-desktop/otfs/Font Awesome 7 Free-Solid-900.otf"));
-	iconsFontPaths.push_back(Engine::PlatformPath::ResolveUri(L"Engine://Fonts/fontawesome-free-7.1.0-desktop/otfs/Font Awesome 7 Free-Regular-400.otf"));
-
-	
-	if (std::filesystem::exists(fontPath))
-	{
-		// static으로 선언하여 메모리 유지
-		static ImVector<ImWchar> ranges;
-
-		// [중요] 이미 만들어졌으면 다시 만들지 않음 (중복 방지 & 성능 최적화)
-		if (ranges.empty())
-		{
-			ImFontGlyphRangesBuilder builder;
-
-			// 1. 기본 한글 (완성형)
-			builder.AddRanges(io.Fonts->GetGlyphRangesKorean());
-			// 2. 영문 및 특수기호
-			builder.AddRanges(io.Fonts->GetGlyphRangesDefault());
-
-			// 3. [핵심] 한글 자음/모음(Jamo) 범위 직접 추가
-			// 'ㄱ', 'ㅏ' 등 조합 중인 상태가 이 범위에 해당합니다. (0x3131 ~ 0x3163)
-			static const ImWchar ranges_jamo[] = { 0x3131, 0x3163, 0 };
-			builder.AddRanges(ranges_jamo);
-
-			builder.BuildRanges(&ranges);
-		}
-
-		ImFontConfig fontConfig;
-		fontConfig.OversampleH = 1;
-		fontConfig.OversampleV = 1;
-		fontConfig.PixelSnapH = true;
-		// UTF-8 문자열로 변환하여 ImGui에 전달 (한글 경로 완벽 보장)
-		const auto utf8FontPath = Engine::PathToUtf8(fontPath);
-		io.Fonts->AddFontFromFileTTF(utf8FontPath.c_str(), fontSize, &fontConfig, ranges.Data);
-	}
-	else
-	{
-		fmt::print(stderr, "Font file not found: {}\n", fontPath.string());
-	}
-	const float iconFontSize = std::round(fontSize * 0.85f);
-	for (const auto& filePath : iconsFontPaths)
-	{
-		if (std::filesystem::exists(filePath))
-		{
-			ImFontConfig iconsConfig;
-			iconsConfig.MergeMode = true;
-			iconsConfig.PixelSnapH = true;
-			iconsConfig.GlyphMinAdvanceX = iconFontSize;
-			static const ImWchar icons_ranges[] = { ICON_MIN_FA, ICON_MAX_FA, 0 };
-			const auto utf8IconPath = Engine::PathToUtf8(filePath);
-			io.Fonts->AddFontFromFileTTF(utf8IconPath.c_str(), iconFontSize, &iconsConfig, icons_ranges);
-		}
-		else
-		{
-			fmt::print(stderr, "Icons font file not found: {}\n", filePath.string());
-		}
+			m_PrimaryFontPath = customFont;
+		if (prefs.FontSize >= EditorDesignTokens::FontSize::Min && prefs.FontSize <= EditorDesignTokens::FontSize::Max)
+			m_FontSize = prefs.FontSize; // 설정된 폰트 크기 반영
 	}
 
-	// 1-B. 터미널 전용 고정폭 폰트 슬롯 (CascadiaMono -> Consolas + malgun.ttf 한글 병합)
-	{
-		const std::filesystem::path sysFontDir = Engine::PlatformPath::GetSystemFontDirectory();
-		std::filesystem::path monoPath = sysFontDir / "CascadiaMono.ttf";
-		if (!std::filesystem::exists(monoPath))
-			monoPath = sysFontDir / "consola.ttf";
-
-		if (std::filesystem::exists(monoPath))
-		{
-			static ImVector<ImWchar> monoRanges;
-			if (monoRanges.empty())
-			{
-				ImFontGlyphRangesBuilder builder;
-				builder.AddRanges(io.Fonts->GetGlyphRangesDefault());
-				static const ImWchar tuiRanges[] = {
-					0x2000, 0x206F, // General Punctuation
-					0x2190, 0x21FF, // Arrows
-					0x2500, 0x257F, // Box Drawing (TUI 테두리)
-					0x2580, 0x259F, // Block Elements
-					0x25A0, 0x25FF, // Geometric Shapes
-					0x2600, 0x26FF, // Misc Symbols
-					0x2700, 0x27BF, // Dingbats
-					0x2800, 0x28FF, // Braille Patterns (TUI 스피너)
-					0
-				};
-				builder.AddRanges(tuiRanges);
-				builder.BuildRanges(&monoRanges);
-			}
-
-			const float monoSize = std::clamp(std::round(fontSize * 0.9f), 12.0f, 36.0f);
-			ImFontConfig monoCfg;
-			monoCfg.OversampleH = 1;
-			monoCfg.OversampleV = 1;
-			monoCfg.PixelSnapH = true;
-			const auto utf8MonoPath = Engine::PathToUtf8(monoPath);
-			m_MonospaceFont = io.Fonts->AddFontFromFileTTF(
-				utf8MonoPath.c_str(), monoSize, &monoCfg, monoRanges.Data);
-
-			const std::filesystem::path koreanFallback = sysFontDir / "malgun.ttf";
-			if (m_MonospaceFont && std::filesystem::exists(koreanFallback))
-			{
-				static ImVector<ImWchar> monoKoreanRanges;
-				if (monoKoreanRanges.empty())
-				{
-					ImFontGlyphRangesBuilder kBuilder;
-					kBuilder.AddRanges(io.Fonts->GetGlyphRangesKorean());
-					static const ImWchar kJamo[] = { 0x3131, 0x3163, 0 };
-					kBuilder.AddRanges(kJamo);
-					kBuilder.BuildRanges(&monoKoreanRanges);
-				}
-				ImFontConfig mergeCfg;
-				mergeCfg.MergeMode = true;
-				mergeCfg.OversampleH = 1;
-				mergeCfg.OversampleV = 1;
-				mergeCfg.PixelSnapH = true;
-				const auto utf8KorPath = Engine::PathToUtf8(koreanFallback);
-				io.Fonts->AddFontFromFileTTF(
-					utf8KorPath.c_str(), monoSize, &mergeCfg, monoKoreanRanges.Data);
-			}
-		}
-	}
+	io.Fonts->SetFontLoader(ImGuiFreeType::GetFontLoader());
+	io.Fonts->FontLoaderFlags = ImGuiFreeTypeLoaderFlags_LightHinting;
+	RebuildFonts(m_FontSize);
 
 	// [2. 스타일 적용 함수 호출]
 	SetCustomStyle();
-	m_BaseStyle = ImGui::GetStyle();
 
 	ImGuiStyle& style = ImGui::GetStyle();
 	if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
@@ -371,7 +257,12 @@ void ImGuiManager::NotifyBeforeSceneUnload()
 
 void ImGuiManager::Begin()
 {
-	// Apply language/style changes before any ImGui window is submitted for this frame.
+	// Apply pending DPI font rebuild and language/style changes before any ImGui frame work.
+	if (m_PendingFontRebuild)
+	{
+		RebuildFonts(m_FontSize);
+		m_PendingFontRebuild = false;
+	}
 	m_ToolBar.ApplyPendingLanguageChange();
 	ReleaseFrameTextures();
 	// [Future RHI] 교체 포인트
@@ -433,10 +324,32 @@ void ImGuiManager::ProcessEvent(const SDL_Event* event)
 		return;
 
 	ImGui_ImplSDL3_ProcessEvent(event);
-	if (event->type == SDL_EVENT_TEXT_EDITING)
+	if (event->type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED && m_Window &&
+		event->window.windowID == SDL_GetWindowID(m_Window))
+	{
+		ApplyDisplayScale(SDL_GetWindowDisplayScale(m_Window));
+	}
+	else if (event->type == SDL_EVENT_TEXT_EDITING)
+	{
 		m_ImeCompositionText = event->edit.text ? event->edit.text : "";
+		m_ImeCompositionCursor = event->edit.start;
+		m_ImeCompositionLength = event->edit.length;
+	}
 	else if (event->type == SDL_EVENT_TEXT_INPUT)
+	{
 		m_ImeCompositionText.clear();
+		m_ImeCompositionCursor = 0;
+		m_ImeCompositionLength = 0;
+	}
+	else if (event->type == SDL_EVENT_KEY_DOWN && !m_ImeCompositionText.empty())
+	{
+		if (event->key.key == SDLK_ESCAPE || event->key.key == SDLK_RETURN || event->key.key == SDLK_KP_ENTER)
+		{
+			m_ImeCompositionText.clear();
+			m_ImeCompositionCursor = 0;
+			m_ImeCompositionLength = 0;
+		}
+	}
 	for (auto& panel : m_ImGuiPanels)
 	{
 		panel->ProcessEvent(event);
@@ -536,7 +449,66 @@ void ImGuiManager::Draw()
 	}
 
 	NotificationManager::Get().DrawNotificationUI(m_ToolBar.GetFooterBarHeight());
+	UpdateImeTextInputArea();
 	DrawImeCompositionOverlay();
+}
+
+void ImGuiManager::UpdateImeTextInputArea()
+{
+	ImGuiIO& io = ImGui::GetIO();
+	ImGuiContext* ctx = ImGui::GetCurrentContext();
+	if (!ctx || !m_Window)
+		return;
+
+	if (!io.WantTextInput)
+	{
+		if (m_EditorOwnsTextInput)
+		{
+			m_EditorOwnsTextInput = false;
+			m_LastImeWindow = nullptr;
+			m_LastImeCursorOffset = -1;
+			m_LastImeInputArea = {};
+		}
+		m_ImeCompositionText.clear();
+		m_ImeCompositionCursor = 0;
+		m_ImeCompositionLength = 0;
+		return;
+	}
+
+	ImGuiViewport* vp = ctx->PlatformImeData.ViewportId != 0
+		? ImGui::FindViewportByID(ctx->PlatformImeData.ViewportId) : ImGui::GetMainViewport();
+	SDL_Window* targetWindow = (vp && vp->PlatformHandle)
+		? static_cast<SDL_Window*>(vp->PlatformHandle) : m_Window;
+	if (!targetWindow)
+		return;
+
+	if (!m_EditorOwnsTextInput)
+	{
+		SDL_StartTextInput(targetWindow);
+		m_EditorOwnsTextInput = true;
+	}
+
+	const ImVec2 vpPos = vp ? vp->Pos : ImVec2(0.0f, 0.0f);
+	const float lineHeight = (std::max)(ctx->PlatformImeData.InputLineHeight, EditorDesignTokens::Scale(18.0f, m_DisplayScale));
+	const SDL_Rect area{
+		static_cast<int>(std::round(ctx->PlatformImeData.InputPos.x - vpPos.x)),
+		static_cast<int>(std::round(ctx->PlatformImeData.InputPos.y - vpPos.y)),
+		1,
+		(std::max)(1, static_cast<int>(std::round(lineHeight)))
+	};
+	const int32_t cursorOffset = 0;
+
+	const bool changed = targetWindow != m_LastImeWindow ||
+		cursorOffset != m_LastImeCursorOffset ||
+		area.x != m_LastImeInputArea.x || area.y != m_LastImeInputArea.y ||
+		area.w != m_LastImeInputArea.w || area.h != m_LastImeInputArea.h;
+	if (changed)
+	{
+		SDL_SetTextInputArea(targetWindow, &area, cursorOffset);
+		m_LastImeWindow = targetWindow;
+		m_LastImeCursorOffset = cursorOffset;
+		m_LastImeInputArea = area;
+	}
 }
 
 void ImGuiManager::DrawImeCompositionOverlay()
@@ -545,6 +517,8 @@ void ImGuiManager::DrawImeCompositionOverlay()
 	if (!io.WantTextInput)
 	{
 		m_ImeCompositionText.clear();
+		m_ImeCompositionCursor = 0;
+		m_ImeCompositionLength = 0;
 		return;
 	}
 	if (m_ImeCompositionText.empty())
@@ -560,11 +534,14 @@ void ImGuiManager::DrawImeCompositionOverlay()
 	if (!vp)
 		return;
 
+	const float s = EditorDesignTokens::NormalizeDpiScale(m_DisplayScale);
 	const ImVec2 textSize = ImGui::CalcTextSize(m_ImeCompositionText.c_str());
-	const float padX = 6.0f;
-	const float padY = 4.0f;
-	const float boxW = (std::max)(textSize.x + padX * 2.0f, 24.0f);
+	const float padX = EditorDesignTokens::Scale(EditorDesignTokens::Spacing::ImeOverlayPadX, s);
+	const float padY = EditorDesignTokens::Scale(EditorDesignTokens::Spacing::ImeOverlayPadY, s);
+	const float boxW = (std::max)(textSize.x + padX * 2.0f, EditorDesignTokens::Scale(EditorDesignTokens::Spacing::ImeOverlayMinWidth, s));
 	const float boxH = (std::max)(textSize.y, ctx->PlatformImeData.InputLineHeight) + padY * 2.0f;
+	const float rounding = EditorDesignTokens::Scale(EditorDesignTokens::Rounding::Overlay, s);
+	const float underlineThick = EditorDesignTokens::Scale(EditorDesignTokens::Spacing::ImeUnderlineThickness, s);
 
 	ImVec2 pos = ctx->PlatformImeData.InputPos;
 	pos.x = std::clamp(pos.x, vp->Pos.x + 2.0f, (std::max)(vp->Pos.x + 2.0f, vp->Pos.x + vp->Size.x - boxW - 2.0f));
@@ -572,11 +549,14 @@ void ImGuiManager::DrawImeCompositionOverlay()
 
 	const ImVec2 boxMax(pos.x + boxW, pos.y + boxH);
 	ImDrawList* fg = ImGui::GetForegroundDrawList(vp);
-	fg->AddRectFilled(pos, boxMax, IM_COL32(32, 34, 40, 240), 3.0f);
-	fg->AddRect(pos, boxMax, IM_COL32(100, 160, 255, 255), 3.0f);
-	fg->AddText(ImVec2(pos.x + padX, pos.y + padY), IM_COL32(255, 255, 255, 255), m_ImeCompositionText.c_str());
-	const float underlineY = pos.y + padY + textSize.y + 1.0f;
-	fg->AddLine(ImVec2(pos.x + padX, underlineY), ImVec2(pos.x + padX + textSize.x, underlineY), IM_COL32(120, 190, 255, 255), 1.5f);
+	fg->AddRectFilled(pos, boxMax, EditorDesignTokens::Colors::ImeBg, rounding);
+	fg->AddRect(pos, boxMax, EditorDesignTokens::Colors::ImeBorder, rounding);
+	const ImVec2 textPos(pos.x + padX, pos.y + padY);
+	fg->AddText(textPos, EditorDesignTokens::Colors::ImeText, m_ImeCompositionText.c_str());
+	const float underlineY = textPos.y + textSize.y + 1.0f;
+	const ImU32 underlineColor = m_ImeCompositionLength > 0
+		? EditorDesignTokens::Colors::ImeActiveUnderline : EditorDesignTokens::Colors::ImeUnderline;
+	fg->AddLine(ImVec2(textPos.x, underlineY), ImVec2(textPos.x + textSize.x, underlineY), underlineColor, underlineThick);
 }
 
 void ImGuiManager::OpenCommandPalette()

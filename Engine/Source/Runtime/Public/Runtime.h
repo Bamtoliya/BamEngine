@@ -23,6 +23,7 @@ class RenderTargetManager;
 class Renderer;
 class ResourceManager;
 class ResourceStreamer;
+class RuntimeSettingsManager;
 class SamplerManager;
 class SceneManager;
 class SystemManager;
@@ -109,6 +110,8 @@ private:
 	PickingManager* m_PickingManager = { nullptr };
 	AudioManager* m_AudioManager = { nullptr };
 	ModuleManager* m_ModuleManager = { nullptr };
+	RuntimeSettingsManager* m_RuntimeSettingsManager = { nullptr };
+	bool m_OwnsRuntimeSettings = false;
 private:
 	std::filesystem::path m_ProjectRoot;
 	std::filesystem::path m_AssetRoot;

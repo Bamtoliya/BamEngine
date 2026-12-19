@@ -1,9 +1,27 @@
 ﻿#pragma once
 
 #include "RenderTargetManager.h"
+#include "EngineServiceSlot.h"
 #include "RenderTarget.h"
 
-IMPLEMENT_SINGLETON(RenderTargetManager)
+namespace { Engine::EngineServiceSlot<RenderTargetManager> s_RenderTargetManagerSlot; }
+
+RenderTargetManager* RenderTargetManager::CreateInstance(void* arg)
+{
+	auto* instance = new RenderTargetManager();
+	if (IsFailure(instance->Initialize(arg)))
+	{
+		delete instance;
+		return nullptr;
+	}
+	return instance;
+}
+void RenderTargetManager::BindActiveInstance(RenderTargetManager* instance) noexcept { s_RenderTargetManagerSlot.Bind(instance); }
+void RenderTargetManager::UnbindActiveInstance(RenderTargetManager* instance) noexcept { s_RenderTargetManagerSlot.Unbind(instance); }
+RenderTargetManager* RenderTargetManager::Create(void* arg) { return s_RenderTargetManagerSlot.CreateOrGetActive([arg]() { return CreateInstance(arg); }); }
+RenderTargetManager& RenderTargetManager::Get() { return s_RenderTargetManagerSlot.GetRequired(); }
+int32_t RenderTargetManager::Destroy() { return s_RenderTargetManagerSlot.DestroyActive(); }
+bool RenderTargetManager::IsCreated() noexcept { return s_RenderTargetManagerSlot.IsBound(); }
 
 #pragma region Constructor&Destructor
 EResult RenderTargetManager::Initialize(void* arg)

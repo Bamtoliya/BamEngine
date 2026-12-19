@@ -12,6 +12,7 @@
 #include <unordered_set>
 #include <optional>
 #include "ModelImporter.h"
+#include "ContentBrowserViewModel.h"
 #include "PreviewViewportWidget.h"
 #include "CommandHistory.h"
 #include "AssetReferenceValidator.h"
@@ -410,6 +411,7 @@ private:
 	vec2 m_SpriteBakePivot = { 0.5f, 0.5f };
 	char m_SpriteBakeOutputPngBuffer[512] = {};
 	std::string m_SpriteBakeError;
+	ContentBrowserViewModel m_ViewModel;
 #pragma endregion
 };
 END

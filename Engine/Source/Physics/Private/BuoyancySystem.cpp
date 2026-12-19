@@ -1,5 +1,5 @@
 ﻿#include "BuoyancySystem.h"
-#include "WaterQuery.h"
+#include "PhysicsDomainHooks.h"
 #include "ComponentEnable.h"
 #include "FlagComponent.h"
 #include "Functions.h"
@@ -73,11 +73,12 @@ namespace Engine
             WaterSurface::Sample surface = WaterSurface::SampleOcean(spectrum, point.x, point.z, time, buoyancy.WaterLevel, buoyancy.UseOceanWaves);
             if (sceneRegistry)
             {
-                WaterQueryResult query{};
-                if (WaterQuery::SampleAt(*sceneRegistry, point.x, point.z, time, query))
+                PhysicsWaterSample query{};
+                if (const auto& terrainHooks = PhysicsDomainHooks::GetTerrainHooks();
+                    terrainHooks.SampleWaterAt && terrainHooks.SampleWaterAt(*sceneRegistry, point.x, point.z, time, query))
                 {
-                    surface.Height = query.WaterHeight;
-                    surface.Normal = query.SurfaceNormal;
+                    surface.Height = query.Height;
+                    surface.Normal = query.Normal;
                     surface.Velocity = query.Velocity;
                     surface.RestOffset = query.RestOffset;
                 }

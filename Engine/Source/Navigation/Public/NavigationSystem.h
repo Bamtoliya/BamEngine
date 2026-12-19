@@ -31,6 +31,7 @@ public:
 
 	virtual void OnUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) override;
 	virtual uint8 GetExecutionPhases() const override { return static_cast<uint8>(ESystemPhase::Gameplay); }
+	virtual ComponentAccessDesc GetAccessDesc() const override;
 
 	// NavGrid 관리 API
 	static void SetSceneNavGrid(const Scene* scene, std::shared_ptr<NavGrid> grid);

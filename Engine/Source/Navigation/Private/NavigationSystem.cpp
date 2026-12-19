@@ -6,6 +6,7 @@
 #include "ComponentEnable.h"
 #include "CharacterControllerComponent.h"
 #include "Scene.h"
+#include "SceneDomainHooks.h"
 #include "TransformComponent.h"
 #include "WorldTransformComponent.h"
 #include "TransformSystem.h"
@@ -306,6 +307,19 @@ void NavigationSystem::Free()
 	ClearNavGrids();
 	ClearNavMeshes();
 	ISystem::Free();
+}
+
+ComponentAccessDesc NavigationSystem::GetAccessDesc() const
+{
+	return ComponentAccessDesc{}
+		.Read<FlagComponent>()
+		.Read<HierarchyComponent>()
+		.Read<WorldTransformComponent>()
+		.Read<NavMeshLinkComponent>()
+		.Read<TagComponent>()
+		.Write<NavAgentComponent>()
+		.Write<TransformComponent>()
+		.AllowParallel(false);
 }
 
 void NavigationSystem::OnUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt)
@@ -928,6 +942,44 @@ void NavigationSystem::ProcessRegistry(entt::registry& world, f32 dt, const Scen
 			}
 		}
 	}
+}
+
+namespace
+{
+	void RegisterNavigationSceneHooks()
+	{
+		SceneNavigationHooks hooks{};
+		hooks.OnSceneDestroyed = [](const Scene* scene)
+		{
+			NavigationSystem::RemoveSceneNavGrid(scene);
+			NavigationSystem::RemoveSceneNavMesh(scene);
+		};
+		hooks.RestoreSceneNavigation = [](Scene& scene)
+		{
+			if (!scene.GetNavGridPath().empty())
+			{
+				auto grid = std::make_shared<NavGrid>();
+				if (grid->LoadFromFile(NavGrid::ResolveDataPath(scene.GetNavGridPath())))
+					NavigationSystem::SetSceneNavGrid(&scene, std::move(grid));
+			}
+			if (!scene.GetNavMeshPath().empty())
+			{
+				auto mesh = std::make_shared<NavMesh>();
+				if (mesh->LoadFromFile(NavMesh::ResolveDataPath(scene.GetNavMeshPath())))
+				{
+					scene.UpdateHierarchyFlags();
+					NavigationSystem::SetSceneNavMesh(&scene, std::move(mesh));
+				}
+			}
+		};
+		SceneDomainHooks::SetNavigationHooks(hooks);
+	}
+
+	struct NavigationSceneHooksAutoRegister
+	{
+		NavigationSceneHooksAutoRegister() { RegisterNavigationSceneHooks(); }
+	};
+	NavigationSceneHooksAutoRegister g_NavigationSceneHooksAutoRegister;
 }
 
 END

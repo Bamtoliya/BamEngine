@@ -1,4 +1,5 @@
 ﻿#include "Renderer.h"
+#include "EngineServiceSlot.h"
 //RHI
 #include "RHI.h"
 #if !defined(__EMSCRIPTEN__)
@@ -21,7 +22,24 @@
 #include <algorithm>
 #include <cmath>
 
-IMPLEMENT_SINGLETON(Renderer)
+namespace { Engine::EngineServiceSlot<Renderer> s_RendererSlot; }
+
+Renderer* Renderer::CreateInstance(void* arg)
+{
+	auto* instance = new Renderer();
+	if (IsFailure(instance->Initialize(arg)))
+	{
+		delete instance;
+		return nullptr;
+	}
+	return instance;
+}
+void Renderer::BindActiveInstance(Renderer* instance) noexcept { s_RendererSlot.Bind(instance); }
+void Renderer::UnbindActiveInstance(Renderer* instance) noexcept { s_RendererSlot.Unbind(instance); }
+Renderer* Renderer::Create(void* arg) { return s_RendererSlot.CreateOrGetActive([arg]() { return CreateInstance(arg); }); }
+Renderer& Renderer::Get() { return s_RendererSlot.GetRequired(); }
+int32_t Renderer::Destroy() { return s_RendererSlot.DestroyActive(); }
+bool Renderer::IsCreated() noexcept { return s_RendererSlot.IsBound(); }
 
 #pragma region Constructor&Destructor
 EResult Renderer::Initialize(void* arg)

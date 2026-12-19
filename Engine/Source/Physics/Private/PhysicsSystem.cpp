@@ -16,15 +16,13 @@
 #include "WorldTransformComponent.h"
 #include "ColliderComponent.h"
 #include "PhysicsMaterial.h"
-#include "TerrainComponent.h"
-#include "Mesh.h"
+#include "PhysicsDomainHooks.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include "TriggerCallbackComponent.h"
 #include "CharacterControllerComponent.h"
 #include "EventBindingSystem.h"
 #include "NativeScriptSystem.h"
-#include "TilemapComponent.h"
 
 #pragma region Helper
 static bool ShouldCollideOneWayPlatform(f32 prevFootY, f32 currFootY, f32 velocityY, f32 platformTopY, f32 tolerance) noexcept
@@ -213,8 +211,8 @@ static void ComputePhysicsShapeWorldAABB2D(const entt::registry& world, entt::en
 
 static std::optional<f32> FindOneWayTileLanding(entt::registry& world, entt::entity entity, const vec2& displacement)
 {
-    auto tilemaps = world.view<TilemapComponent, WorldTransformComponent>();
-    if (tilemaps.size_hint() == 0 || displacement.y >= 0.f || !IsFinite(displacement))
+    const auto& tilemapHooks = PhysicsDomainHooks::GetTilemapHooks();
+    if (!tilemapHooks.FindOneWayTileLanding || displacement.y >= 0.f || !IsFinite(displacement))
         return std::nullopt;
 
     const auto* collider = TryGetEnabledComponent<Collider2DComponent>(world, entity);
@@ -228,79 +226,7 @@ static std::optional<f32> FindOneWayTileLanding(entt::registry& world, entt::ent
 
     vec2 boundsMin, boundsMax;
     ComputePhysicsShapeWorldAABB2D(world, entity, shape, boundsMin, boundsMax);
-    constexpr f32 tolerance = 0.0001f;
-    const f32 nextFoot = boundsMin.y + displacement.y;
-    const f32 sweepLeft = boundsMin.x + std::min(displacement.x, 0.f);
-    const f32 sweepRight = boundsMax.x + std::max(displacement.x, 0.f);
-    if (!IsFinite(boundsMin) || !IsFinite(boundsMax) || !std::isfinite(nextFoot) ||
-        !std::isfinite(sweepLeft) || !std::isfinite(sweepRight))
-        return std::nullopt;
-
-    std::optional<f32> landingTop;
-    for (auto [tileEntity, tilemap, transform] : tilemaps.each())
-    {
-        if (tileEntity == entity || !tilemap.oneWayPlatforms || !IsComponentEnabled<TilemapComponent>(world, tileEntity) ||
-            !IsFinite(tilemap.cellSize) || tilemap.cellSize.x <= 0.f || tilemap.cellSize.y <= 0.f)
-            continue;
-        const auto* flag = world.try_get<FlagComponent>(tileEntity);
-        if (flag && (!flag->IsActiveInHierarchy() || HasFlag(flag->effectiveFlags, EEntityFlag::Paused) ||
-            HasFlag(flag->effectiveFlags, EEntityFlag::Dead)))
-            continue;
-
-        // shortcut: tile tops must face world +Y, revisit if rotated platforms are needed.
-        const mat4& matrix = transform.worldMatrix;
-        if (matrix[0].x <= 0.f || matrix[1].y <= 0.f || std::abs(matrix[0].y) > tolerance ||
-            std::abs(matrix[1].x) > tolerance || std::abs(matrix[0].z) > tolerance || std::abs(matrix[1].z) > tolerance)
-            continue;
-        const vec2 cellSize = tilemap.cellSize * vec2(matrix[0].x, matrix[1].y);
-        const vec2 origin(matrix[3]);
-        if (!IsFinite(cellSize) || !IsFinite(origin) || cellSize.x <= 0.f || cellSize.y <= 0.f)
-            continue;
-
-        if (tilemap.chunks.empty() && !tilemap.savedTiles.empty())
-            tilemap.RestoreFromSavedTiles();
-        for (const auto& [key, chunk] : tilemap.chunks)
-        {
-            if (!chunk.hasTiles)
-                continue;
-            const int32 chunkX = static_cast<int32>(key >> 32);
-            const int32 chunkY = static_cast<int32>(key & 0xFFFFFFFF);
-            const glm::dvec2 chunkMin = glm::dvec2(origin) + glm::dvec2(chunkX, chunkY) * double(CHUNK_SIZE) * glm::dvec2(cellSize);
-            const glm::dvec2 chunkMax = chunkMin + glm::dvec2(cellSize) * double(CHUNK_SIZE);
-            if (chunkMax.x <= sweepLeft || chunkMin.x >= sweepRight ||
-                chunkMax.y < nextFoot - tolerance || chunkMin.y >= boundsMin.y + tolerance)
-                continue;
-
-            for (int32 y = 0; y < CHUNK_SIZE; ++y)
-            {
-                const double top = chunkMin.y + (y + 1) * double(cellSize.y);
-                if (top < nextFoot - tolerance || top > boundsMin.y + tolerance)
-                    continue;
-                const auto topY = static_cast<f32>(top);
-                if ((landingTop && topY <= *landingTop) ||
-                    !ShouldCollideOneWayPlatform(boundsMin.y, nextFoot, displacement.y, topY, tolerance))
-                    continue;
-
-                const f32 fraction = std::clamp((topY - boundsMin.y) / displacement.y, 0.f, 1.f);
-                const f32 bodyLeft = boundsMin.x + displacement.x * fraction;
-                const f32 bodyRight = boundsMax.x + displacement.x * fraction;
-                for (int32 x = 0; x < CHUNK_SIZE; ++x)
-                {
-                    const double left = chunkMin.x + x * double(cellSize.x);
-                    const auto& tile = chunk.tiles[y * CHUNK_SIZE + x];
-                    if (left < bodyRight && left + cellSize.x > bodyLeft && tilemap.ResolveTileSprite(tile).IsValid())
-                    {
-                        landingTop = topY;
-                        break;
-                    }
-                }
-            }
-        }
-    }
-
-    if (!landingTop)
-        return std::nullopt;
-    return *landingTop - boundsMin.y;
+    return tilemapHooks.FindOneWayTileLanding(world, entity, boundsMin, boundsMax, displacement);
 }
 
 static void ResolvePhysicsContact(entt::registry& world, entt::entity entityA, entt::entity entityB, const HitResult& hit, bool resolveVelocity)
@@ -922,25 +848,6 @@ static bool ComputeColliderWorldAABB3D(const ColliderComponent& col, const mat4&
     return false;
 }
 
-// 지형은 콜라이더가 아니라 높이맵이므로, 도형을 중심 + 반축 + 반지름으로 표현해 표면 평면과의 겹침을 구한다.
-struct TerrainProbeShape
-{
-    vec3 center{ 0.0f };
-    vec3 axes[3]{ vec3(0.0f), vec3(0.0f), vec3(0.0f) };
-    f32 radius = 0.0f;
-
-    f32 Extent(const vec3& n) const
-    {
-        return std::abs(glm::dot(axes[0], n)) + std::abs(glm::dot(axes[1], n)) + std::abs(glm::dot(axes[2], n)) + radius;
-    }
-
-    BoundingBox Bounds() const
-    {
-        const vec3 extent = glm::abs(axes[0]) + glm::abs(axes[1]) + glm::abs(axes[2]) + vec3(radius);
-        return BoundingBox(center - extent, center + extent);
-    }
-};
-
 static bool TryMakeTerrainProbe(const ColliderComponent& col, const mat4& worldMatrix, TerrainProbeShape& out)
 {
     const mat4 colliderWorld = worldMatrix * glm::translate(mat4(1.0f), col.GetOffset());
@@ -969,281 +876,13 @@ static bool TryMakeTerrainProbe(const ColliderComponent& col, const mat4& worldM
     return false;
 }
 
-static bool IsTerrainCollidable(const entt::registry& world, entt::entity entity, entt::entity ignoreEntity)
-{
-    if (entity == ignoreEntity || !IsComponentEnabled<TerrainComponent>(world, entity)) return false;
-    const auto* flag = world.try_get<FlagComponent>(entity);
-    return !flag || (flag->IsActive() && !HasFlag(flag->flags, EEntityFlag::Paused) && !HasFlag(flag->flags, EEntityFlag::Dead));
-}
-
-static BoundingBox ComputeTerrainWorldBounds(const TerrainComponent& terrain, const mat4& worldMatrix)
-{
-    vec3 minPt(std::numeric_limits<f32>::max());
-    vec3 maxPt(std::numeric_limits<f32>::lowest());
-    for (int i = 0; i < 8; ++i)
-    {
-        const vec3 local((i & 1) ? terrain.Width * 0.5f : -terrain.Width * 0.5f, (i & 2) ? terrain.MaxHeight : 0.0f,
-            (i & 4) ? terrain.Length * 0.5f : -terrain.Length * 0.5f);
-        const vec3 p = vec3(worldMatrix * vec4(local, 1.0f));
-        minPt = glm::min(minPt, p);
-        maxPt = glm::max(maxPt, p);
-    }
-    return BoundingBox(minPt, maxPt);
-}
-
-static bool BoundsOverlap(const BoundingBox& a, const BoundingBox& b)
-{
-    return glm::all(glm::lessThanEqual(a.min, b.max)) && glm::all(glm::lessThanEqual(b.min, a.max));
-}
-
-// Ericson, Real-Time Collision Detection 5.1.5
-static vec3 ClosestPointOnTriangle(const vec3& p, const vec3& a, const vec3& b, const vec3& c)
-{
-    const vec3 ab = b - a, ac = c - a, ap = p - a;
-    const f32 d1 = glm::dot(ab, ap), d2 = glm::dot(ac, ap);
-    if (d1 <= 0.0f && d2 <= 0.0f) return a;
-    const vec3 bp = p - b;
-    const f32 d3 = glm::dot(ab, bp), d4 = glm::dot(ac, bp);
-    if (d3 >= 0.0f && d4 <= d3) return b;
-    const f32 vc = d1 * d4 - d3 * d2;
-    if (vc <= 0.0f && d1 >= 0.0f && d3 <= 0.0f) return a + ab * (d1 / (d1 - d3));
-    const vec3 cp = p - c;
-    const f32 d5 = glm::dot(ab, cp), d6 = glm::dot(ac, cp);
-    if (d6 >= 0.0f && d5 <= d6) return c;
-    const f32 vb = d5 * d2 - d1 * d6;
-    if (vb <= 0.0f && d2 >= 0.0f && d6 <= 0.0f) return a + ac * (d2 / (d2 - d6));
-    const f32 va = d3 * d6 - d5 * d4;
-    if (va <= 0.0f && (d4 - d3) >= 0.0f && (d5 - d6) >= 0.0f) return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)));
-    const f32 denom = 1.0f / (va + vb + vc);
-    return a + ab * (vb * denom) + ac * (vc * denom);
-}
-
-// 반지름을 뺀 코어(점·선분·박스)에서 p에 가장 가까운 점. 박스 축은 서로 직교한다고 가정한다.
-static vec3 ClosestPointOnProbeCore(const TerrainProbeShape& shape, const vec3& p)
-{
-    vec3 result = shape.center;
-    for (const vec3& axis : shape.axes)
-    {
-        const f32 lengthSq = glm::dot(axis, axis);
-        if (lengthSq > 1.0e-12f)
-            result += axis * std::clamp(glm::dot(p - shape.center, axis) / lengthSq, -1.0f, 1.0f);
-    }
-    return result;
-}
-
-// 반지름 없는 박스와 삼각형의 분리축 검사(면 법선, 박스 축, 박스 축 x 삼각형 변).
-static bool ProbeBoxOverlapsTriangle(const TerrainProbeShape& shape, const vec3& a, const vec3& b, const vec3& c, const vec3& faceNormal)
-{
-    const auto separated = [&](vec3 axis)
-    {
-        const f32 lengthSq = glm::dot(axis, axis);
-        if (lengthSq < 1.0e-10f) return false;
-        axis /= std::sqrt(lengthSq);
-        const f32 center = glm::dot(shape.center, axis), extent = shape.Extent(axis);
-        const f32 pa = glm::dot(a, axis), pb = glm::dot(b, axis), pc = glm::dot(c, axis);
-        return std::min({ pa, pb, pc }) > center + extent || std::max({ pa, pb, pc }) < center - extent;
-    };
-    if (separated(faceNormal)) return false;
-    const vec3 edges[3] = { b - a, c - b, a - c };
-    for (const vec3& axis : shape.axes)
-    {
-        if (separated(axis)) return false;
-        for (const vec3& edge : edges)
-            if (separated(glm::cross(axis, edge))) return false;
-    }
-    return true;
-}
-
-// 삼각형 하나와의 접촉을 구해 best보다 깊으면 교체한다. normal은 지형에서 도형 쪽을 향한다.
-static bool TestTerrainTriangle(const TerrainProbeShape& shape, const vec3& a, const vec3& b, const vec3& c, HitResult& outHit)
-{
-    vec3 n = glm::cross(b - a, c - a);
-    const f32 area = glm::length(n);
-    if (!(area > 1.0e-8f)) return false;
-    n /= area;
-    if (n.y < 0.0f) n = -n;
-
-    const f32 extent = shape.Extent(n);
-    const f32 planeDist = glm::dot(shape.center - a, n);
-    // shortcut: 면 아래로 크기 + 1m 넘게 들어간 물체는 동굴 등 의도된 위치로 보고 밀어내지 않는다. 빠른 낙하 관통은 CCD로 막는다.
-    if (planeDist >= extent || planeDist < -(extent + 1.0f)) return false;
-
-    vec3 normal = n;
-    f32 depth = 0.0f;
-    vec3 point = ClosestPointOnTriangle(shape.center, a, b, c);
-    bool faceContact = true;
-    if (shape.radius > 0.0f)
-    {
-        // 코어와 삼각형의 최근접점을 번갈아 투영해 구한다(구는 1회로 정확, 캡슐 선분은 수렴).
-        vec3 p = shape.center;
-        for (int i = 0; i < 4; ++i)
-        {
-            p = ClosestPointOnProbeCore(shape, point);
-            point = ClosestPointOnTriangle(p, a, b, c);
-        }
-        const vec3 gap = p - point;
-        const f32 dist = glm::length(gap);
-        const f32 along = glm::dot(gap, n);
-        const bool underFace = along < 0.0f && glm::length(gap - n * along) <= 1.0e-4f;
-        // 코어가 표면 위에 떠 있으면 면·변·꼭짓점까지의 실제 거리로 둥근 접촉을 만든다.
-        if (dist > 1.0e-4f && !underFace && gap.y > 0.0f)
-        {
-            if (dist >= shape.radius) return false;
-            normal = gap / dist;
-            depth = shape.radius - dist;
-            faceContact = false;
-        }
-    }
-    else if (!ProbeBoxOverlapsTriangle(shape, a, b, c, n))
-    {
-        return false;
-    }
-
-    if (faceContact)
-    {
-        // 코어가 면에 닿거나 아래에 있으면 면 법선과 위쪽 중 덜 밀어내는 쪽으로 분리한다(절벽 모서리에서 옆으로 튕기지 않게).
-        depth = extent - planeDist;
-        const vec3 up(0.0f, 1.0f, 0.0f);
-        const f32 upDepth = std::max({ a.y, b.y, c.y }) - (shape.center.y - shape.Extent(up));
-        if (upDepth < depth)
-        {
-            normal = up;
-            depth = upDepth;
-        }
-    }
-
-    if (!(depth > 0.0f)) return false;
-    outHit.Reset();
-    outHit.hasHit = true;
-    outHit.normal = normal;
-    outHit.point = point;
-    outHit.denetrationDepth = depth;
-    return true;
-}
-
-// 도형 경계와 겹치는 셀의 삼각형 중 가장 깊은 접촉을 돌려준다. outContacts가 있으면 삼각형별 접촉을 모두 담는다.
-// 분할과 Hole 규칙은 Collision::Raycast와 같다.
-static bool TestTerrainContact(const TerrainComponent& terrain, const mat4& worldMatrix, const TerrainProbeShape& shape, HitResult& outHit,
-    std::vector<HitResult>* outContacts = nullptr)
-{
-    outHit.Reset();
-    if (outContacts) outContacts->clear();
-    const uint32 res = terrain.Resolution;
-    const size_t axisCount = static_cast<size_t>(res) + 1;
-    if (res == 0 || !(terrain.Width > 0.0f) || !(terrain.Length > 0.0f) || terrain.HeightData.size() != axisCount * axisCount)
-        return false;
-    const bool hasAttributes = terrain.AttributeData.size() == terrain.HeightData.size();
-
-    const mat4 inverse = glm::inverse(worldMatrix);
-    const BoundingBox bounds = shape.Bounds();
-    vec2 localMin(std::numeric_limits<f32>::max()), localMax(std::numeric_limits<f32>::lowest());
-    for (int i = 0; i < 8; ++i)
-    {
-        const vec3 corner((i & 1) ? bounds.max.x : bounds.min.x, (i & 2) ? bounds.max.y : bounds.min.y, (i & 4) ? bounds.max.z : bounds.min.z);
-        const vec3 local = vec3(inverse * vec4(corner, 1.0f));
-        localMin = glm::min(localMin, vec2(local.x, local.z));
-        localMax = glm::max(localMax, vec2(local.x, local.z));
-    }
-
-    const f32 startX = -terrain.Width * 0.5f, startZ = -terrain.Length * 0.5f;
-    const f32 stepX = terrain.Width / static_cast<f32>(res), stepZ = terrain.Length / static_cast<f32>(res);
-    const auto cellRange = [res](f32 lo, f32 hi, f32 start, f32 step, uint32& first, uint32& last)
-    {
-        const f32 a = std::floor((lo - start) / step), b = std::floor((hi - start) / step);
-        if (!(b >= 0.0f && a < static_cast<f32>(res))) return false;
-        first = static_cast<uint32>(std::max(a, 0.0f));
-        last = static_cast<uint32>(std::min(b, static_cast<f32>(res - 1)));
-        return true;
-    };
-    uint32 x0 = 0, x1 = 0, z0 = 0, z1 = 0;
-    if (!cellRange(localMin.x, localMax.x, startX, stepX, x0, x1) || !cellRange(localMin.y, localMax.y, startZ, stepZ, z0, z1))
-        return false;
-
-    const auto vertex = [&](uint32 x, uint32 z)
-    {
-        const f32 h = terrain.HeightData[static_cast<size_t>(z) * axisCount + x] * terrain.MaxHeight;
-        return vec3(worldMatrix * vec4(startX + static_cast<f32>(x) * stepX, h, startZ + static_cast<f32>(z) * stepZ, 1.0f));
-    };
-    const auto isHole = [&](uint32 x, uint32 z)
-    {
-        return hasAttributes && terrain.AttributeData[static_cast<size_t>(z) * axisCount + x] == static_cast<uint8>(ETerrainAttribute::Hole);
-    };
-
-    const auto testTriangle = [&](const vec3& a, const vec3& b, const vec3& c)
-    {
-        HitResult hit{};
-        if (!TestTerrainTriangle(shape, a, b, c, hit)) return;
-        if (outContacts) outContacts->push_back(hit);
-        if (!outHit.hasHit || hit.denetrationDepth > outHit.denetrationDepth) outHit = hit;
-    };
-
-    for (uint32 z = z0; z <= z1; ++z)
-    {
-        for (uint32 x = x0; x <= x1; ++x)
-        {
-            const bool h00 = isHole(x, z), h10 = isHole(x + 1, z), h01 = isHole(x, z + 1), h11 = isHole(x + 1, z + 1);
-            const vec3 v0 = vertex(x, z), v1 = vertex(x + 1, z), v2 = vertex(x, z + 1), v3 = vertex(x + 1, z + 1);
-            if (!(h00 || h01 || h10)) testTriangle(v0, v2, v1);
-            if (!(h10 || h01 || h11)) testTriangle(v1, v2, v3);
-        }
-    }
-    return outHit.hasHit;
-}
-
-static bool SweepTerrain(const TerrainComponent& terrain, const mat4& worldMatrix, TerrainProbeShape shape, const vec3& dir, f32 maxDist, HitResult& outHit)
-{
-    if (TestTerrainContact(terrain, worldMatrix, shape, outHit))
-    {
-        outHit.distance = 0.0f;
-        return true;
-    }
-
-    const f32 cell = std::min(terrain.Width, terrain.Length) / static_cast<f32>(std::max(terrain.Resolution, 1u));
-    // shortcut: 고정 간격 전진 + 이분 탐색이라 간격보다 얇은 돌기는 놓칠 수 있다. 문제가 되면 셀 단위 삼각형 Sweep으로 바꾼다.
-    const f32 step = std::max(std::clamp(std::min(cell, shape.Extent(dir)) * 0.5f, 0.01f, 0.5f), maxDist / 256.0f);
-    const vec3 start = shape.center;
-    f32 previous = 0.0f;
-    for (f32 t = std::min(step, maxDist); ; t = std::min(t + step, maxDist))
-    {
-        shape.center = start + dir * t;
-        HitResult hit{};
-        if (TestTerrainContact(terrain, worldMatrix, shape, hit))
-        {
-            f32 lo = previous, hi = t;
-            for (int i = 0; i < 8; ++i)
-            {
-                const f32 mid = 0.5f * (lo + hi);
-                shape.center = start + dir * mid;
-                HitResult midHit{};
-                if (TestTerrainContact(terrain, worldMatrix, shape, midHit)) { hi = mid; hit = midHit; }
-                else lo = mid;
-            }
-            outHit = hit;
-            outHit.distance = lo;
-            return true;
-        }
-        previous = t;
-        if (t >= maxDist) return false;
-    }
-}
-
 template <typename OnHit>
 static void ForEachTerrainSweepHit(const Scene& scene, const TerrainProbeShape& shape, const vec3& dir, f32 maxDist, entt::entity ignoreEntity, OnHit&& onHit)
 {
-    TerrainProbeShape endShape = shape;
-    endShape.center += dir * maxDist;
-    BoundingBox swept = shape.Bounds();
-    const BoundingBox endBounds = endShape.Bounds();
-    swept = BoundingBox(glm::min(swept.min, endBounds.min), glm::max(swept.max, endBounds.max));
-
-    const auto& world = scene.GetRegistry();
-    for (auto [entity, terrain, worldTr] : world.view<TerrainComponent, WorldTransformComponent>().each())
+    if (const auto& terrainHooks = PhysicsDomainHooks::GetTerrainHooks(); terrainHooks.ForEachTerrainSweepHit)
     {
-        if (!IsTerrainCollidable(world, entity, ignoreEntity) || !BoundsOverlap(swept, ComputeTerrainWorldBounds(terrain, worldTr.worldMatrix)))
-            continue;
-        HitResult hit{};
-        if (SweepTerrain(terrain, worldTr.worldMatrix, shape, dir, maxDist, hit))
-            onHit(entity, hit);
+        terrainHooks.ForEachTerrainSweepHit(scene.GetRegistry(), shape, dir, maxDist, ignoreEntity,
+            [&](entt::entity entity, const HitResult& hit) { onHit(entity, hit); });
     }
 }
 
@@ -1278,16 +917,8 @@ static TerrainProbeShape MakeTerrainProbe(const Capsule& capsule)
 // 지형은 레이어가 없어 Raycast·Sweep과 같이 ignoreEntity만 따른다.
 static void AppendTerrainOverlaps(const Scene& scene, const TerrainProbeShape& shape, entt::entity ignoreEntity, std::vector<SceneOverlapHit>& results)
 {
-    const auto& world = scene.GetRegistry();
-    const BoundingBox bounds = shape.Bounds();
-    for (auto [entity, terrain, worldTr] : world.view<TerrainComponent, WorldTransformComponent>().each())
-    {
-        if (!IsTerrainCollidable(world, entity, ignoreEntity) || !BoundsOverlap(bounds, ComputeTerrainWorldBounds(terrain, worldTr.worldMatrix)))
-            continue;
-        HitResult hit{};
-        if (TestTerrainContact(terrain, worldTr.worldMatrix, shape, hit))
-            results.push_back({ entity, hit });
-    }
+    if (const auto& terrainHooks = PhysicsDomainHooks::GetTerrainHooks(); terrainHooks.AppendTerrainOverlaps)
+        terrainHooks.AppendTerrainOverlaps(scene.GetRegistry(), shape, ignoreEntity, results);
 }
 
 static void CollectPhysicsTriggerEvents3D(Scene& scene)
@@ -1493,6 +1124,24 @@ quat PhysicsSystem::IntegrateRotation3D(RigidBodyComponent& body, const quat& ro
 		return rotation;
 	// 월드 각속도라 증분 회전을 왼쪽에 곱한다(오일러 각에 더하면 축이 섞인 회전에서 어긋난다).
 	return glm::normalize(glm::angleAxis(speed * dt, angularVelocity / speed) * rotation);
+}
+
+ComponentAccessDesc PhysicsSystem::GetAccessDesc() const
+{
+	return ComponentAccessDesc{}
+		.Read<FlagComponent>()
+		.Read<HierarchyComponent>()
+		.Read<ColliderComponent>()
+		.Read<Collider2DComponent>()
+		.Read<JointComponent>()
+		.Read<Joint2DComponent>()
+		.Read<WorldTransformComponent>()
+		.Write<TransformComponent>()
+		.Write<RigidBodyComponent>()
+		.Write<RigidBody2DComponent>()
+		.Write<CharacterControllerComponent>()
+		.Write<PhysicsComponent>()
+		.AllowParallel(false);
 }
 
 void PhysicsSystem::OnFixedUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt)
@@ -1873,20 +1522,6 @@ void PhysicsSystem::OnFixedUpdate(entt::registry& registry, const std::vector<Sc
             proxies3D.push_back({ entity, &tr, settings.CollisionLayer, settings.CollisionMask, isDyn, isBox, isAxisAligned, aabb });
         }
 
-        struct TerrainBody3D
-        {
-            entt::entity entity;
-            const TerrainComponent* terrain;
-            mat4 worldMatrix;
-            BoundingBox bounds;
-        };
-        std::vector<TerrainBody3D> terrainBodies;
-        for (auto [entity, terrain, worldTr] : world.view<TerrainComponent, WorldTransformComponent>().each())
-        {
-            if (IsTerrainCollidable(world, entity, entt::null))
-                terrainBodies.push_back({ entity, &terrain, worldTr.worldMatrix, ComputeTerrainWorldBounds(terrain, worldTr.worldMatrix) });
-        }
-
         const int positionIterations = glm::clamp(s_PhysicsSettings.PositionIterations, 1, 4);
         std::map<PhysicsCollisionPair, CollisionEvent> frameCollisions3D;
         const auto recordCollision3D = [&frameCollisions3D](CollisionEvent contactEvent)
@@ -1902,7 +1537,6 @@ void PhysicsSystem::OnFixedUpdate(entt::registry& registry, const std::vector<Sc
             frameCollisions3D.try_emplace(pair, contactEvent);
         };
 
-        std::vector<HitResult> terrainContacts;
         for (int iteration = 0; iteration < positionIterations; ++iteration)
         {
             const bool resolveVelocity = iteration == 0;
@@ -2009,44 +1643,42 @@ void PhysicsSystem::OnFixedUpdate(entt::registry& registry, const std::vector<Sc
             }
 
             // 지형은 레이어가 없어 Raycast와 같이 모든 동적 콜라이더와 충돌한다.
-            for (auto& proxy : proxies3D)
+            if (const auto& terrainHooks = PhysicsDomainHooks::GetTerrainHooks(); terrainHooks.ForEachTerrainContact)
             {
-                if (!proxy.isDynamic) continue;
-                for (const auto& terrainBody : terrainBodies)
+                for (auto& proxy : proxies3D)
                 {
-                    if (!BoundsOverlap(proxy.worldAABB, terrainBody.bounds)) continue;
-
+                    if (!proxy.isDynamic) continue;
                     TerrainProbeShape probe;
                     if (!TryMakeTerrainProbe(world.get<ColliderComponent>(proxy.entity), world.get<WorldTransformComponent>(proxy.entity).worldMatrix, probe))
                         continue;
 
-                    HitResult hit{};
-                    if (!TestTerrainContact(*terrainBody.terrain, terrainBody.worldMatrix, probe, hit, resolveVelocity ? &terrainContacts : nullptr))
-                        continue;
-
-                    if (hit.denetrationDepth > 0.001f)
-                        anyPenetration = true;
-
-                    const vec3 oldPos = proxy.transform->position;
-                    CollisionEvent contactEvent{};
-                    if (ResolvePhysicsContact3D(world, proxy.entity, terrainBody.entity, hit, resolveVelocity, &contactEvent))
-                        recordCollision3D(contactEvent);
-
-                    // 오목하게 꺾인 곳에서는 두 면에 함께 닿는다. 나머지 면으로 파고드는 속도도 없애야 격자마다 턱 걸리지 않는다.
-                    // 위치 보정은 가장 깊은 접촉만 하고, 같은 방향 면은 이미 처리됐으므로 건너뛴다.
-                    if (resolveVelocity)
-                    {
-                        for (HitResult contact : terrainContacts)
+                    terrainHooks.ForEachTerrainContact(world, proxy.worldAABB, probe, resolveVelocity,
+                        [&](entt::entity terrainEntity, const HitResult& hit, const std::vector<HitResult>& extraContacts)
                         {
-                            if (glm::dot(contact.normal, hit.normal) > 0.9999f) continue;
-                            contact.denetrationDepth = 0.0f;
-                            ResolvePhysicsContact3D(world, proxy.entity, terrainBody.entity, contact, true);
-                        }
-                    }
+                            if (hit.denetrationDepth > 0.001f)
+                                anyPenetration = true;
 
-                    const vec3 delta = proxy.transform->position - oldPos;
-                    proxy.worldAABB.min += delta;
-                    proxy.worldAABB.max += delta;
+                            const vec3 oldPos = proxy.transform->position;
+                            CollisionEvent contactEvent{};
+                            if (ResolvePhysicsContact3D(world, proxy.entity, terrainEntity, hit, resolveVelocity, &contactEvent))
+                                recordCollision3D(contactEvent);
+
+                            // 오목하게 꺾인 곳에서는 두 면에 함께 닿는다. 나머지 면으로 파고드는 속도도 없애야 격자마다 턱 걸리지 않는다.
+                            // 위치 보정은 가장 깊은 접촉만 하고, 같은 방향 면은 이미 처리됐으므로 건너뛴다.
+                            if (resolveVelocity)
+                            {
+                                for (HitResult contact : extraContacts)
+                                {
+                                    if (glm::dot(contact.normal, hit.normal) > 0.9999f) continue;
+                                    contact.denetrationDepth = 0.0f;
+                                    ResolvePhysicsContact3D(world, proxy.entity, terrainEntity, contact, true);
+                                }
+                            }
+
+                            const vec3 delta = proxy.transform->position - oldPos;
+                            proxy.worldAABB.min += delta;
+                            proxy.worldAABB.max += delta;
+                        });
                 }
             }
 
@@ -2181,8 +1813,8 @@ namespace
         {
             if (meshShape->HasMesh())
             {
-                if (auto* mesh = meshShape->MeshHandle.Get())
-                    return Engine::Collision::Raycast(ray, *mesh, colliderWorld, outHit, testDistance);
+                if (const auto& renderHooks = Engine::PhysicsDomainHooks::GetRenderHooks(); renderHooks.RaycastMeshHandle)
+                    return renderHooks.RaycastMeshHandle(meshShape->MeshHandle, ray, colliderWorld, outHit, testDistance);
             }
         }
         return false;
@@ -2217,28 +1849,15 @@ bool PhysicsSystem::Raycast(const Scene& scene, const Ray& ray, SceneRaycastHit&
         }
     }
     // 2. TerrainComponent 지형 순회
-    auto terrainView = world.view<TerrainComponent, WorldTransformComponent>();
-    for (auto entity : terrainView)
+    if (const auto& terrainHooks = PhysicsDomainHooks::GetTerrainHooks(); terrainHooks.RaycastTerrain)
     {
-        if (!IsComponentEnabled<TerrainComponent>(world, entity)) continue;
-        if (entity == query.ignoreEntity) continue;
-        const auto* flag = world.try_get<FlagComponent>(entity);
-        if (flag && (!flag->IsActive() || HasFlag(flag->flags, EEntityFlag::Paused) ||
-            HasFlag(flag->flags, EEntityFlag::Dead)))
+        SceneRaycastHit terrainHit{};
+        if (terrainHooks.RaycastTerrain(world, ray, closestDistance, query.ignoreEntity, terrainHit) &&
+            terrainHit.Hit.hasHit && terrainHit.Hit.distance < closestDistance)
         {
-            continue;
-        }
-        const auto& terrain = terrainView.get<TerrainComponent>(entity);
-        const auto& worldTransform = terrainView.get<WorldTransformComponent>(entity);
-        HitResult terrainHit{};
-        if (Collision::Raycast(ray, terrain, worldTransform.worldMatrix, terrainHit, closestDistance))
-        {
-            if (terrainHit.hasHit && terrainHit.distance < closestDistance)
-            {
-                closestDistance = terrainHit.distance;
-                bestHit = { entity, terrainHit };
-                hasHit = true;
-            }
+            closestDistance = terrainHit.Hit.distance;
+            bestHit = terrainHit;
+            hasHit = true;
         }
     }
     if (hasHit)
@@ -2271,25 +1890,9 @@ std::vector<SceneRaycastHit> PhysicsSystem::RaycastAll(const Scene& scene, const
         }
     }
     // 2. TerrainComponent 지형 순회
-    auto terrainView = world.view<TerrainComponent, WorldTransformComponent>();
-    for (auto entity : terrainView)
+    if (const auto& terrainHooks = PhysicsDomainHooks::GetTerrainHooks(); terrainHooks.RaycastTerrainAll)
     {
-        if (!IsComponentEnabled<TerrainComponent>(world, entity)) continue;
-        if (entity == query.ignoreEntity) continue;
-        const auto* flag = world.try_get<FlagComponent>(entity);
-        if (flag && (!flag->IsActive() || HasFlag(flag->flags, EEntityFlag::Paused) ||
-            HasFlag(flag->flags, EEntityFlag::Dead)))
-        {
-            continue;
-        }
-        const auto& terrain = terrainView.get<TerrainComponent>(entity);
-        const auto& worldTransform = terrainView.get<WorldTransformComponent>(entity);
-        HitResult terrainHit{};
-        if (Collision::Raycast(ray, terrain, worldTransform.worldMatrix, terrainHit, query.maxDistance))
-        {
-            if (terrainHit.hasHit && terrainHit.distance <= query.maxDistance)
-                results.push_back({ entity, terrainHit });
-        }
+        terrainHooks.RaycastTerrainAll(world, ray, query.maxDistance, query.ignoreEntity, results);
     }
     // 3. 가장 가까운 거리 순으로 정렬
     std::sort(results.begin(), results.end(), [](const SceneRaycastHit& a, const SceneRaycastHit& b) {

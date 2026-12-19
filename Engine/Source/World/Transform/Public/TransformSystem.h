@@ -16,6 +16,7 @@ public:
 	virtual void Free() override;
 public:
 	virtual void OnLateUpdate(entt::registry& globalRegistry, const std::vector<Scene*>& activeScenes, f32 dt) override;
+	virtual ComponentAccessDesc GetAccessDesc() const override;
 	static bool UpdateWorld(TransformComponent& transform, const glm::mat4& parentWorld, WorldTransformComponent& worldTransform);
 	static bool UpdateRootWorld(TransformComponent& transform, WorldTransformComponent& worldTransform);
 	// Commits synchronized components and world caches only after the complete graph succeeds.

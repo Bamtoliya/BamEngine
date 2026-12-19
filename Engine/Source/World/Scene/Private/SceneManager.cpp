@@ -1,16 +1,13 @@
 ﻿#pragma once
 
 #include "SceneManager.h"
+#include "EngineServiceSlot.h"
+#include "SceneDomainHooks.h"
 #include "PrefabFile.h"
 #include "SceneTransitionManager.h"
-#include "ActionTimelineSystem.h"
 #include "NativeScriptSystem.h"
-#if BAM_EDITOR
-#include "AnimationSystem.h"
-#endif
 #include <archive/ArchiveInterface.h>
 #include <archive/JsonArchive.h>
-#include "LightManager.h"
 #include "ScenePersistenceComponent.h"
 #include "WorldComponents.h"
 
@@ -51,7 +48,24 @@ void SceneManager::UnregisterScenePreparedCallback(const void* owner)
 }
 
 #pragma region Constructor&Destructor
-IMPLEMENT_SINGLETON(SceneManager)
+namespace { Engine::EngineServiceSlot<SceneManager> s_SceneManagerSlot; }
+
+SceneManager* SceneManager::CreateInstance(void* arg)
+{
+	auto* instance = new SceneManager();
+	if (IsFailure(instance->Initialize(arg)))
+	{
+		delete instance;
+		return nullptr;
+	}
+	return instance;
+}
+void SceneManager::BindActiveInstance(SceneManager* instance) noexcept { s_SceneManagerSlot.Bind(instance); }
+void SceneManager::UnbindActiveInstance(SceneManager* instance) noexcept { s_SceneManagerSlot.Unbind(instance); }
+SceneManager* SceneManager::Create(void* arg) { return s_SceneManagerSlot.CreateOrGetActive([arg]() { return CreateInstance(arg); }); }
+SceneManager& SceneManager::Get() { return s_SceneManagerSlot.GetRequired(); }
+int32_t SceneManager::Destroy() { return s_SceneManagerSlot.DestroyActive(); }
+bool SceneManager::IsCreated() noexcept { return s_SceneManagerSlot.IsBound(); }
 
 EResult SceneManager::Initialize(void* /*arg*/)
 {
@@ -104,9 +118,8 @@ EResult SceneManager::OpenScene(Scene* newScene)
 	}
 
 	m_CurrentScene = newScene;
-	ActionTimelineSystem::PrepareSceneResources(*newScene);
+	SceneDomainHooks::InvokeSceneOpenedHooks(*newScene);
 #if BAM_EDITOR
-	AnimationSystem::PrepareSceneControllerResources(*newScene);
 	const auto preparedCallbacks = ScenePreparedCallbacks();
 	for (const auto& entry : preparedCallbacks)
 	{

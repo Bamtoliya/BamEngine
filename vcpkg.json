@@ -40,6 +40,18 @@
       "platform": "!emscripten"
     },
     {
+      "name": "joltphysics",
+      "platform": "!emscripten"
+    },
+    {
+      "name": "box2d",
+      "platform": "!emscripten"
+    },
+    {
+      "name": "freetype",
+      "platform": "!emscripten"
+    },
+    {
       "name": "spirv-cross",
       "platform": "!emscripten"
     },
@@ -63,7 +75,8 @@
         "vulkan-binding",
         "docking-experimental",
         "sdl3-renderer-binding",
-        "sdlgpu3-binding"
+        "sdlgpu3-binding",
+        "freetype"
       ],
       "platform": "!emscripten"
     }

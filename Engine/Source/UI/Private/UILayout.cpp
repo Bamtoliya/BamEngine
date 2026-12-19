@@ -1,9 +1,15 @@
 #include "UILayout.h"
 #include "UIClipLayout.h"
 #include "ComponentEnable.h"
+#include "SceneDomainHooks.h"
 #include "WorldComponents.h"
 #include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
 #include <numeric>
+#include <optional>
+#include <ranges>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace
 {
@@ -274,4 +280,253 @@ bool Engine::UILayout::Contains(const UIElementLayout& layout, const glm::vec2& 
     if (!UIClipLayout::AlphaMasksContain(layout, point)) return false;
     const glm::vec2 local(glm::inverse(layout.renderMatrix) * glm::vec4(canvasPoint, 0.0f, 1.0f));
     return Finite(local) && local.x >= 0.0f && local.y >= 0.0f && local.x <= 1.0f && local.y <= 1.0f;
+}
+
+namespace
+{
+    bool UIHierarchyFinite(const glm::dmat4& value)
+    {
+        for (int c = 0; c < 4; ++c)
+            for (int r = 0; r < 4; ++r)
+                if (!std::isfinite(value[c][r])) return false;
+        return true;
+    }
+
+    bool UIHierarchyMatches(const glm::dmat4& left, const glm::dmat4& right)
+    {
+        for (int c = 0; c < 4; ++c)
+            for (int r = 0; r < 4; ++r)
+                if (std::abs(left[c][r] - right[c][r]) >
+                    1.0e-4 * std::max({ 1.0, std::abs(left[c][r]), std::abs(right[c][r]) })) return false;
+        return UIHierarchyFinite(left) && UIHierarchyFinite(right);
+    }
+
+    bool PreserveRectLayout(const Engine::UIElementLayout& previous, const glm::vec2& parentSize,
+        const glm::vec2& parentPivot, const glm::mat4& parentMatrix, Engine::RectTransformComponent& rect)
+    {
+        const glm::dmat4 parentWorld(parentMatrix);
+        const double determinant = glm::determinant(parentWorld);
+        if (!std::isfinite(determinant) || determinant == 0.0) return false;
+        const glm::dmat4 local = glm::inverse(parentWorld) * glm::dmat4(previous.worldTransform);
+        if (!UIHierarchyFinite(local)) return false;
+
+        const glm::dvec2 x(local[0]), y(local[1]);
+        const double scaleX = glm::length(x);
+        if (scaleX == 0.0) return false;
+        const double scaleY = (x.x * y.y - x.y * y.x) / scaleX;
+        if (scaleY == 0.0) return false;
+
+        const glm::vec2 span = rect.anchorMax - rect.anchorMin;
+        const glm::vec2 anchor = rect.anchorMin + span * rect.pivot;
+        rect.sizeDelta = previous.size - parentSize * span;
+        rect.anchoredPosition = glm::vec2(local[3]) - parentSize * (anchor - parentPivot);
+        rect.scale = glm::vec2(scaleX, scaleY);
+        rect.rotation = static_cast<float>(glm::degrees(std::atan2(x.y, x.x)));
+
+        Engine::UIElementLayout rebuilt;
+        return Engine::UILayout::Resolve(rect, parentSize, parentPivot, parentMatrix, rebuilt) &&
+            UIHierarchyMatches(glm::dmat4(rebuilt.renderMatrix), glm::dmat4(previous.renderMatrix));
+    }
+
+    bool IsUIEntityImpl(const entt::registry& world, entt::entity entity)
+    {
+        return world.valid(entity) && world.any_of<Engine::CanvasComponent, Engine::RectTransformComponent>(entity);
+    }
+
+    bool CanLinkUIHierarchyImpl(const entt::registry& world, entt::entity child, entt::entity parent)
+    {
+        const bool parentUI = IsUIEntityImpl(world, parent);
+        return world.valid(child) && world.all_of<Engine::RectTransformComponent>(child) &&
+            !world.all_of<Engine::CanvasComponent>(child) && parentUI;
+    }
+
+    Engine::EntityReparentResult ReparentUIEntitiesImpl(
+        Engine::Scene&,
+        entt::registry& world,
+        std::span<const entt::entity> roots,
+        entt::entity target,
+        std::size_t parentDepth,
+        std::size_t maxDepth)
+    {
+        using namespace Engine;
+        using Result = EntityReparentResult;
+
+        if (!IsUIEntityImpl(world, target)) return Result::InvalidTransform;
+        const entt::entity canvas = UILayout::FindCanvas(world, target);
+        std::vector<UIElementLayout> previousLayout;
+        if (canvas == entt::null || !UILayout::Build(world, canvas, previousLayout, UILayoutBuildMode::Authoring))
+            return Result::InvalidTransform;
+        if (const auto* scroll = TryGetEnabledComponent<UIScrollComponent>(world, target); scroll &&
+            world.all_of<HierarchyComponent>(target) && world.get<HierarchyComponent>(target).children.size() + roots.size() > 1)
+            return Result::InvalidTransform;
+        const auto* group = TryGetEnabledComponent<UILayoutGroupComponent>(world, target);
+        const bool groupManaged = group && UILayout::IsValid(*group);
+
+        glm::vec2 uiParentSize{ 0.0f };
+        glm::vec2 uiParentPivot{ 0.0f };
+        glm::mat4 uiParentMatrix(1.0f);
+        const auto readUIParent = [&](const std::vector<UIElementLayout>& layouts)
+        {
+            if (canvas == target)
+            {
+                uiParentSize = world.get<CanvasComponent>(canvas).referenceResolution;
+                return true;
+            }
+            const auto parentLayout = std::ranges::find(layouts, target, &UIElementLayout::entity);
+            if (parentLayout == layouts.end()) return false;
+            uiParentSize = parentLayout->size;
+            uiParentPivot = world.get<RectTransformComponent>(target).pivot;
+            uiParentMatrix = parentLayout->worldTransform;
+            return true;
+        };
+        if (!readUIParent(previousLayout)) return Result::InvalidTransform;
+
+        const auto getParent = [&](entt::entity entity)
+        {
+            const auto* link = world.try_get<HierarchyComponent>(entity);
+            return link ? link->parent : entt::null;
+        };
+
+        struct RectEdit
+        {
+            entt::entity Handle;
+            RectTransformComponent Before;
+            RectTransformComponent After;
+        };
+        std::vector<RectEdit> rects;
+        rects.reserve(roots.size());
+        std::vector<std::pair<entt::entity, std::size_t>> pending;
+        for (const auto handle : roots)
+        {
+            pending.emplace_back(handle, parentDepth + 1);
+            while (!pending.empty())
+            {
+                const auto [current, depth] = pending.back();
+                pending.pop_back();
+                if (depth > maxDepth) return Result::DepthLimit;
+                if (const auto* link = world.try_get<HierarchyComponent>(current))
+                    for (const auto descendant : link->children) pending.emplace_back(descendant, depth + 1);
+            }
+
+            const auto* rect = world.try_get<RectTransformComponent>(handle);
+            if (!rect || world.all_of<CanvasComponent>(handle)) return Result::InvalidTransform;
+            const auto sourceCanvas = UILayout::FindCanvas(world, handle);
+            if (sourceCanvas != entt::null && sourceCanvas != canvas) return Result::InvalidTransform;
+            if (sourceCanvas == entt::null && getParent(handle) != entt::null) return Result::InvalidTransform;
+            if (sourceCanvas == entt::null || groupManaged) continue;
+            const auto prior = std::ranges::find(previousLayout, handle, &UIElementLayout::entity);
+            auto rebased = *rect;
+            if (prior == previousLayout.end() ||
+                !PreserveRectLayout(*prior, uiParentSize, uiParentPivot, uiParentMatrix, rebased))
+                return Result::InvalidTransform;
+            rects.push_back({ handle, *rect, rebased });
+        }
+
+        struct LinkEdit
+        {
+            std::optional<HierarchyComponent> Before;
+            HierarchyComponent After;
+        };
+        std::unordered_map<entt::entity, LinkEdit> links;
+        const auto stageLink = [&](entt::entity entity) -> HierarchyComponent&
+        {
+            auto [entry, inserted] = links.try_emplace(entity);
+            if (inserted)
+            {
+                if (const auto* previous = world.try_get<HierarchyComponent>(entity))
+                {
+                    entry->second.Before = *previous;
+                    entry->second.After = *previous;
+                }
+            }
+            return entry->second.After;
+        };
+
+        const std::unordered_set<entt::entity> moving(roots.begin(), roots.end());
+        for (const auto handle : roots)
+        {
+            const auto oldParent = getParent(handle);
+            if (oldParent != entt::null) stageLink(oldParent);
+            stageLink(handle).parent = target;
+        }
+        for (auto& entry : links)
+            std::erase_if(entry.second.After.children, [&moving](auto child) { return moving.contains(child); });
+        if (target != entt::null)
+        {
+            auto& destination = stageLink(target).children;
+            destination.insert(destination.end(), roots.begin(), roots.end());
+        }
+
+        const auto restore = [&]()
+        {
+            for (const auto& edit : rects)
+                world.get<RectTransformComponent>(edit.Handle) = edit.Before;
+            for (auto& [entity, link] : links)
+            {
+                if (link.Before)
+                    world.get<HierarchyComponent>(entity) = std::move(*link.Before);
+                else
+                    world.remove<HierarchyComponent>(entity);
+            }
+        };
+        try
+        {
+            for (auto& [entity, link] : links)
+                world.get_or_emplace<HierarchyComponent>(entity) = std::move(link.After);
+            for (const auto& edit : rects)
+                world.get<RectTransformComponent>(edit.Handle) = edit.After;
+
+            std::vector<UIElementLayout> newLayout;
+            if (UILayout::Build(world, canvas, newLayout, UILayoutBuildMode::Authoring))
+            {
+                if (rects.empty()) return Result::Success;
+                const auto formerParentSize = uiParentSize;
+                const auto formerParentMatrix = uiParentMatrix;
+                bool valid = readUIParent(newLayout);
+                if (valid && (uiParentSize != formerParentSize || uiParentMatrix != formerParentMatrix))
+                {
+                    for (auto& edit : rects)
+                    {
+                        const auto previous = std::ranges::find(previousLayout, edit.Handle, &UIElementLayout::entity);
+                        edit.After = edit.Before;
+                        if (!PreserveRectLayout(*previous, uiParentSize, uiParentPivot, uiParentMatrix, edit.After))
+                        {
+                            valid = false;
+                            break;
+                        }
+                        world.get<RectTransformComponent>(edit.Handle) = edit.After;
+                    }
+                    if (valid) valid = UILayout::Build(world, canvas, newLayout, UILayoutBuildMode::Authoring);
+                }
+                if (valid && std::ranges::all_of(rects, [&](const auto& edit)
+                    {
+                        const auto previous = std::ranges::find(previousLayout, edit.Handle, &UIElementLayout::entity);
+                        const auto current = std::ranges::find(newLayout, edit.Handle, &UIElementLayout::entity);
+                        return current != newLayout.end() &&
+                            UIHierarchyMatches(glm::dmat4(previous->renderMatrix), glm::dmat4(current->renderMatrix));
+                    }))
+                    return Result::Success;
+            }
+        }
+        catch (...)
+        {
+            restore();
+            throw;
+        }
+        restore();
+        return Result::InvalidTransform;
+    }
+
+    struct UIHierarchyHooksAutoRegister
+    {
+        UIHierarchyHooksAutoRegister()
+        {
+            Engine::SceneUIHierarchyHooks hooks{};
+            hooks.IsUIEntity = &IsUIEntityImpl;
+            hooks.CanLinkUIHierarchy = &CanLinkUIHierarchyImpl;
+            hooks.ReparentUIEntities = &ReparentUIEntitiesImpl;
+            Engine::SceneDomainHooks::SetUIHierarchyHooks(hooks);
+        }
+    };
+    UIHierarchyHooksAutoRegister g_UIHierarchyHooksAutoRegister;
 }

@@ -25,7 +25,15 @@ struct AsyncSceneLoadJob;
 class ENGINE_API SceneManager : public Base
 {
 #pragma region Constructor&Destructor
-	DECLARE_SINGLETON(SceneManager)
+	NO_COPY(SceneManager)
+public:
+	static SceneManager* CreateInstance(void* arg = nullptr);
+	static void BindActiveInstance(SceneManager* instance) noexcept;
+	static void UnbindActiveInstance(SceneManager* instance) noexcept;
+	static SceneManager* Create(void* arg = nullptr);
+	static SceneManager& Get();
+	static int32_t Destroy();
+	static bool IsCreated() noexcept;
 protected:
 	SceneManager() {}
 	virtual ~SceneManager() {}

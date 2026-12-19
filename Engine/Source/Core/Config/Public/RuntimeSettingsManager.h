@@ -17,7 +17,15 @@ namespace Engine
 
     class ENGINE_API RuntimeSettingsManager final : public Base
     {
-        DECLARE_SINGLETON(RuntimeSettingsManager)
+        NO_COPY(RuntimeSettingsManager)
+    public:
+        static RuntimeSettingsManager* CreateInstance(void* arg = nullptr);
+        static void BindActiveInstance(RuntimeSettingsManager* instance) noexcept;
+        static void UnbindActiveInstance(RuntimeSettingsManager* instance) noexcept;
+        static RuntimeSettingsManager* Create(void* arg = nullptr);
+        static RuntimeSettingsManager& Get();
+        static int32_t Destroy();
+        static bool IsCreated() noexcept;
 
     private:
         RuntimeSettingsManager() = default;

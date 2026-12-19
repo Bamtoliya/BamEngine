@@ -17,7 +17,15 @@ enum class ESceneTransitionState : uint8
 class ENGINE_API SceneTransitionManager : public Base
 {
 #pragma region Constructor&Destructor
-	DECLARE_SINGLETON(SceneTransitionManager)
+	NO_COPY(SceneTransitionManager)
+public:
+	static SceneTransitionManager* CreateInstance(void* arg = nullptr);
+	static void BindActiveInstance(SceneTransitionManager* instance) noexcept;
+	static void UnbindActiveInstance(SceneTransitionManager* instance) noexcept;
+	static SceneTransitionManager* Create(void* arg = nullptr);
+	static SceneTransitionManager& Get();
+	static int32_t Destroy();
+	static bool IsCreated() noexcept;
 protected:
 	SceneTransitionManager() = default;
 	virtual ~SceneTransitionManager() = default;

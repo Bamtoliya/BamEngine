@@ -14,6 +14,7 @@
 #include "AudioManager.h"
 #include "AudioClip.h"
 #include "Scene.h"
+#include "SceneDomainHooks.h"
 #include "PlatformPath.h"
 #include <cmath>
 #include "AnimationSceneQuery.h"
@@ -521,6 +522,28 @@ bool Engine::IsActionTimelineParticleFinished(const ParticleEffectComponent& par
 void ActionTimelineSystem::SetHitboxWindowHandler(HitboxWindowHandlerFn fn)
 {
 	s_HitboxWindowHandler = fn;
+}
+
+namespace
+{
+	struct ActionTimelineSceneOpenedAutoRegister
+	{
+		ActionTimelineSceneOpenedAutoRegister()
+		{
+			Engine::SceneDomainHooks::RegisterSceneOpenedHook(this, [](Engine::Scene& scene)
+			{
+				Engine::ActionTimelineSystem::PrepareSceneResources(scene);
+			});
+			Engine::CombatEffectService::SetExternalAttachmentParentResolver(
+				[](const entt::registry& registry, entt::entity entity) -> entt::entity
+				{
+					if (const auto* attach = registry.try_get<Engine::SocketAttachmentComponent>(entity))
+						return attach->targetEntity;
+					return entt::null;
+				});
+		}
+	};
+	ActionTimelineSceneOpenedAutoRegister g_ActionTimelineSceneOpenedAutoRegister;
 }
 
 ActionTimelineSystem* ActionTimelineSystem::Create(void* arg)

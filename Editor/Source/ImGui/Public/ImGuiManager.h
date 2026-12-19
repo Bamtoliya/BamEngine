@@ -141,7 +141,11 @@ private:
 public:
 	void SetUIScale(float scale);
 	[[nodiscard]] float GetUIScale() const { return m_UIScale; }
+	void ApplyDisplayScale(float displayScale);
+	[[nodiscard]] float GetDisplayScale() const { return m_DisplayScale; }
+	[[nodiscard]] float GetEffectiveScale() const { return m_UIScale * m_DisplayScale; }
 	void UpdateFontScale(float fontSize);
+	void RebuildFonts(float fontSize);
 	void SetCustomStyle();
 	void ApplyDefaultDarkStyle();
 	void ApplyTheme(const std::string& theme);
@@ -229,6 +233,7 @@ private:
 	void DrawDocumentConfirmation();
 	void DrawNewSceneDialog();
 	void SynchronizeSceneDocumentAccess();
+	void UpdateImeTextInputArea();
 	void DrawImeCompositionOverlay();
 #pragma endregion
 
@@ -273,6 +278,12 @@ private:
 	bool m_NotifyPendingLayoutPreset = false;
 	ConsoleOverlay m_ConsoleOverlay;
 	std::string m_ImeCompositionText;
+	int32_t m_ImeCompositionCursor = 0;
+	int32_t m_ImeCompositionLength = 0;
+	bool m_EditorOwnsTextInput = false;
+	SDL_Rect m_LastImeInputArea{};
+	int32_t m_LastImeCursorOffset = -1;
+	SDL_Window* m_LastImeWindow = nullptr;
 	EShortcutContext m_LastShortcutContext = EShortcutContext::Global;
 	std::wstring m_LastShortcutPanelName;
 	vector<IImGui*> m_ImGuiPanels;
@@ -284,6 +295,11 @@ private:
 	ImGuiStyle m_BaseStyle{};
 	ImFont* m_MonospaceFont = nullptr;
 	float m_UIScale = 1.0f;
+	float m_DisplayScale = 1.0f;
+	float m_FontSize = 18.0f;
+	float m_LoadedFontPixelSize = 0.0f;
+	bool m_PendingFontRebuild = false;
+	std::filesystem::path m_PrimaryFontPath;
 	vector<IImGui*> m_WorkspacePanels;
 	vector<PluginResourceEditor*> m_PluginResourceEditors;
 #pragma endregion

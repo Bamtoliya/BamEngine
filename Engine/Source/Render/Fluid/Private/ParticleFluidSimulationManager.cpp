@@ -14,8 +14,7 @@
 #include "SamplerManager.h"
 #include "SceneEnvironment.h"
 #include "Shader.h"
-#include "TerrainUtility.h"
-#include "WaterQuery.h"
+#include "RenderDomainHooks.h"
 #include "WindComponent.h"
 #include "WorldTransformComponent.h"
 
@@ -775,6 +774,7 @@ namespace Engine
             return;
 
         std::vector<vec2> heights(static_cast<size_t>(PBF_TERRAIN_HEIGHTMAP_DIM) * PBF_TERRAIN_HEIGHTMAP_DIM, vec2(-halfExtents.y, -1.0e5f));
+        const auto& terrainWaterHooks = RenderDomainHooks::GetTerrainWaterHooks();
         bool anyTerrain = false;
         for (uint32 z = 0u; z < PBF_TERRAIN_HEIGHTMAP_DIM; ++z)
         {
@@ -786,15 +786,18 @@ namespace Engine
                 const f32 lx = (u * 2.0f - 1.0f) * halfExtents.x;
                 const vec3 worldPt = vec3(worldMatrix * vec4(lx, 0.0f, lz, 1.0f));
                 vec2 cellHeight(-halfExtents.y, -1.0e5f);
-                TerrainSurfaceSample sample{};
-                if (TerrainUtility::SampleSceneHeightWorld(registry, worldPt.x, worldPt.z, sample))
+                f32 terrainWorldY = 0.0f;
+                if (terrainWaterHooks.SampleTerrainHeightWorld &&
+                    terrainWaterHooks.SampleTerrainHeightWorld(registry, worldPt.x, worldPt.z, terrainWorldY))
                 {
-                    const vec3 localTerrain = vec3(worldToLocal * vec4(worldPt.x, sample.WorldY, worldPt.z, 1.0f));
+                    const vec3 localTerrain = vec3(worldToLocal * vec4(worldPt.x, terrainWorldY, worldPt.z, 1.0f));
                     cellHeight.x = localTerrain.y;
                     anyTerrain = true;
                 }
-                WaterQueryResult waterSample{};
-                if (WaterQuery::SampleAt(registry, worldPt.x, worldPt.z, 0.0f, waterSample) && waterSample.HasWater)
+                RenderWaterSample waterSample{};
+                if (terrainWaterHooks.SampleWaterAt &&
+                    terrainWaterHooks.SampleWaterAt(registry, worldPt.x, worldPt.z, 0.0f, waterSample) &&
+                    waterSample.HasWater)
                 {
                     const vec3 localWater = vec3(worldToLocal * vec4(worldPt.x, waterSample.WaterHeight, worldPt.z, 1.0f));
                     cellHeight.y = localWater.y;

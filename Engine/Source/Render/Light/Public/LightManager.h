@@ -19,7 +19,16 @@ struct LightManagerDesc
 BEGIN(Engine)
 class ENGINE_API LightManager : public Base
 {
-	DECLARE_SINGLETON(LightManager)
+	NO_COPY(LightManager)
+public:
+	static LightManager* CreateInstance(void* arg = nullptr);
+	static void BindActiveInstance(LightManager* instance) noexcept;
+	static void UnbindActiveInstance(LightManager* instance) noexcept;
+	static LightManager* Create(void* arg = nullptr);
+	static LightManager& Get();
+	static int32_t Destroy();
+	static bool IsCreated() noexcept;
+private:
 	using DESC = LightManagerDesc;
 #pragma region Constructor&Destructor
 private:

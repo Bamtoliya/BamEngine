@@ -8,7 +8,26 @@
 #include <Windows.h>
 #endif
 
-IMPLEMENT_SINGLETON(ModuleManager)
+#include "EngineServiceSlot.h"
+
+namespace { Engine::EngineServiceSlot<ModuleManager> s_ModuleManagerSlot; }
+
+ModuleManager* ModuleManager::CreateInstance(void* arg)
+{
+    auto* instance = new ModuleManager();
+    if (IsFailure(instance->Initialize(arg)))
+    {
+        delete instance;
+        return nullptr;
+    }
+    return instance;
+}
+void ModuleManager::BindActiveInstance(ModuleManager* instance) noexcept { s_ModuleManagerSlot.Bind(instance); }
+void ModuleManager::UnbindActiveInstance(ModuleManager* instance) noexcept { s_ModuleManagerSlot.Unbind(instance); }
+ModuleManager* ModuleManager::Create(void* arg) { return s_ModuleManagerSlot.CreateOrGetActive([arg]() { return CreateInstance(arg); }); }
+ModuleManager& ModuleManager::Get() { return s_ModuleManagerSlot.GetRequired(); }
+int32_t ModuleManager::Destroy() { return s_ModuleManagerSlot.DestroyActive(); }
+bool ModuleManager::IsCreated() noexcept { return s_ModuleManagerSlot.IsBound(); }
 
 EResult ModuleManager::Initialize(void* arg)
 {

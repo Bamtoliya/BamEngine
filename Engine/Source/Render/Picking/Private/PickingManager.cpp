@@ -1,25 +1,39 @@
 ﻿#pragma once
 
 #include "PickingManager.h"
+#include "EngineServiceSlot.h"
 #include "ComponentEnable.h"
 #include "SceneManager.h"
 #include "Scene.h"
 #include "WorldComponents.h"
 #include "StaticMeshRendererComponent.h"
 #include "LODGroupComponent.h"
-#include "SpriteRendererComponent.h"
 #include "TransformSystem.h"
 #include "Mesh.h"
 #include "ResidentMeshLODs.h"
 #include "MaterialInterface.h"
-#include "Sprite.h"
 #include "Collision.h"
-#include "SplineComponent.h"
-#include "SplineMeshComponent.h"
-#include "SplineMeshDeformCache.h"
+#include "RenderDomainHooks.h"
 #include <cmath>
 
-IMPLEMENT_SINGLETON(PickingManager)
+namespace { Engine::EngineServiceSlot<PickingManager> s_PickingManagerSlot; }
+
+PickingManager* PickingManager::CreateInstance(void* arg)
+{
+	auto* instance = new PickingManager();
+	if (IsFailure(instance->Initialize(arg)))
+	{
+		delete instance;
+		return nullptr;
+	}
+	return instance;
+}
+void PickingManager::BindActiveInstance(PickingManager* instance) noexcept { s_PickingManagerSlot.Bind(instance); }
+void PickingManager::UnbindActiveInstance(PickingManager* instance) noexcept { s_PickingManagerSlot.Unbind(instance); }
+PickingManager* PickingManager::Create(void* arg) { return s_PickingManagerSlot.CreateOrGetActive([arg]() { return CreateInstance(arg); }); }
+PickingManager& PickingManager::Get() { return s_PickingManagerSlot.GetRequired(); }
+int32_t PickingManager::Destroy() { return s_PickingManagerSlot.DestroyActive(); }
+bool PickingManager::IsCreated() noexcept { return s_PickingManagerSlot.IsBound(); }
 
 #pragma region Constructor&Destructor
 EResult PickingManager::Initialize(void* arg)
@@ -228,37 +242,10 @@ Entity PickingManager::PickEntityByRay(const Ray& ray, f32 maxDistance, HitResul
 
 				if (renderer->materialHandle.Get())
 				{
-					if (const auto* splineMesh = TryGetEnabledComponent<SplineMeshComponent>(world, entity);
-						splineMesh && splineMesh->DeformToPath)
-					{
-						const auto instance = SplineMeshDeformCache::Find(world, entity, transform.worldMatrix);
-						testMesh(instance.Geometry.get(), instance.WorldMatrix);
-					}
-					else if (splineMesh)
-					{
-						const auto* spline = TryGetEnabledComponent<SplineComponent>(world, entity);
-						std::vector<mat4> matrices;
-
-						if (mesh && !mesh->IsDynamic() && !mesh->IsSkinned() && spline &&
-							splineMesh->BuildMatrices(*spline, transform.worldMatrix, matrices))
-						{
-							const BoundingBox localBounds(mesh->GetMin(), mesh->GetMax());
-
-							const bool validBounds = std::all_of(matrices.begin(), matrices.end(),
-								[&localBounds](const mat4& matrix)
-								{
-									BoundingBox worldBounds;
-									return localBounds.TryTransformToAABB(matrix, worldBounds);
-								});
-
-							if (validBounds)
-							{
-								for (const auto& matrix : matrices)
-									testMesh(mesh, matrix);
-							}
-						}
-					}
-					else
+					const auto& splineHooks = RenderDomainHooks::GetSplineHooks();
+					const bool handledSpline = splineHooks.TryPickSplineMesh &&
+						splineHooks.TryPickSplineMesh(world, entity, mesh, transform.worldMatrix, testMesh);
+					if (!handledSpline)
 					{
 						// 읽는 중인 메시를 기다리지 않고 화면에 보이는 LOD로 판정한다.
 						const ResidentMeshLODs lodMeshes(mesh, TryGetEnabledComponent<LODGroupComponent>(world, entity));
@@ -266,12 +253,12 @@ Entity PickingManager::PickEntityByRay(const Ray& ray, f32 maxDistance, HitResul
 					}
 				}
 			}
-			if (const auto* renderer = TryGetEnabledComponent<SpriteRendererComponent>(world, entity))
+			if (const auto& spriteHooks = RenderDomainHooks::GetSpriteHooks(); spriteHooks.TryGetSpritePickingMesh)
 			{
+				Mesh* spriteMesh = nullptr;
 				mat4 quadMatrix;
-				if (renderer->drawMode == ESpriteDrawMode::Simple && renderer->spriteHandle.Get() &&
-					renderer->materialHandle.Get() && renderer->spriteHandle.Get()->TryGetQuadMatrix(quadMatrix))
-					testMesh(renderer->meshHandle.Get(), transform.worldMatrix * quadMatrix);
+				if (spriteHooks.TryGetSpritePickingMesh(world, entity, spriteMesh, quadMatrix))
+					testMesh(spriteMesh, transform.worldMatrix * quadMatrix);
 			}
 		}
 	}

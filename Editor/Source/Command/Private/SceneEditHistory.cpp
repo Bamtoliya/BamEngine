@@ -1,4 +1,5 @@
 ﻿#include "SceneEditHistory.h"
+#include "PropertyDiffTransaction.h"
 #include "Scene.h"
 #include "WorldComponents.h"
 #include "RenderComponents.h"
@@ -406,6 +407,7 @@ public:
 void Editor::SceneEditHistory::Record(SceneEditSnapshot before, SceneEditSnapshot after, std::string label, bool merge)
 {
     if (!m_Enabled) return;
+    if (m_PendingPropertyDiff) Flush();
     if (!before || !after || before.Scene() != after.Scene())
     {
         NotifyUntrackedChange();
@@ -434,8 +436,63 @@ void Editor::SceneEditHistory::Record(SceneEditSnapshot before, SceneEditSnapsho
     m_Error.clear();
 }
 
+bool Editor::SceneEditHistory::RecordPropertyDiff(Engine::Scene& scene, uint64 entityId,
+    entt::id_type componentTypeId, std::string propertyPath, std::string beforeJson,
+    std::string afterJson, std::string label, bool merge)
+{
+    if (!m_Enabled || entityId == 0 || componentTypeId == 0 || propertyPath.empty())
+        return false;
+    if (beforeJson == afterJson)
+        return true;
+
+    if (m_Pending)
+    {
+        Flush();
+        if (m_Pending) return false;
+    }
+
+    if (merge && m_PendingPropertyDiff &&
+        m_PendingPropertyDiff->CanMergeWith(&scene, entityId, componentTypeId, propertyPath, label))
+    {
+        m_PendingPropertyDiff->MergeAfter(std::move(afterJson));
+    }
+    else
+    {
+        if (m_PendingPropertyDiff)
+        {
+            Flush();
+            if (m_PendingPropertyDiff) return false;
+        }
+        m_PendingPropertyDiff = std::make_unique<PropertyDiffCommand>(
+            scene, entityId, componentTypeId, std::move(propertyPath),
+            std::move(beforeJson), std::move(afterJson), std::move(label));
+    }
+
+    if (!merge) Flush();
+    m_Error.clear();
+    return true;
+}
+
 void Editor::SceneEditHistory::Flush()
 {
+    if (m_PendingPropertyDiff)
+    {
+        auto pendingDiff = std::move(m_PendingPropertyDiff);
+        const std::size_t diffBytes = pendingDiff->EstimateMemoryBytes();
+        try
+        {
+            if (!m_Commands.Record(std::move(pendingDiff)))
+                return;
+            m_PropertyDiffMemoryBytes += diffBytes;
+            ++m_Revision;
+        }
+        catch (...)
+        {
+            m_UntrackedChanges = true;
+            throw;
+        }
+    }
+
     if (!m_Pending)
         return;
 
@@ -456,10 +513,12 @@ void Editor::SceneEditHistory::Flush()
 
 void Editor::SceneEditHistory::Clear()
 {
-    if (m_Pending)
+    if (m_Pending || m_PendingPropertyDiff)
         m_UntrackedChanges = true;
 
     m_Pending.reset();
+    m_PendingPropertyDiff.reset();
+    m_PropertyDiffMemoryBytes = 0;
     m_Commands.Clear();
     m_PathSnapshots.clear();
     ++m_Revision;
@@ -468,7 +527,7 @@ void Editor::SceneEditHistory::Clear()
 
 bool Editor::SceneEditHistory::PrepareAssetPathRelocation(AssetPathRelocation& relocation)
 {
-    if (!m_Enabled || m_ScopeDepth != 0 || m_Pending) return false;
+    if (!m_Enabled || m_ScopeDepth != 0 || m_Pending || m_PendingPropertyDiff) return false;
     std::unordered_set<const SceneEditSnapshot::Data*> visited;
     for (const auto& snapshot : m_PathSnapshots)
     {
@@ -494,7 +553,9 @@ void Editor::SceneEditHistory::Synchronize(Engine::Scene* scene, bool editing)
             else
             {
                 Clear();
-                m_CurrentScene = scene;
+                if (m_PendingPropertyDiff && m_PendingPropertyDiff->Scene() == m_CurrentScene)
+            m_PendingPropertyDiff->RebindScene(scene);
+        m_CurrentScene = scene;
             }
         }
         return;
@@ -522,6 +583,8 @@ void Editor::SceneEditHistory::Synchronize(Engine::Scene* scene, bool editing)
                 data->Owner = scene;
             }
         }
+        if (m_PendingPropertyDiff && m_PendingPropertyDiff->Scene() == m_CurrentScene)
+            m_PendingPropertyDiff->RebindScene(scene);
         m_CurrentScene = scene;
         m_Enabled = true;
         ++m_Revision;
@@ -603,7 +666,7 @@ void Editor::SceneEditHistory::ResetDocument(Engine::Scene* scene, bool editing)
 
 bool Editor::SceneEditHistory::HasUnsavedChanges() const
 {
-    return m_Pending || !IsSavedState(m_Commands.GetCurrentStateId());
+    return m_Pending || m_PendingPropertyDiff || !IsSavedState(m_Commands.GetCurrentStateId());
 }
 
 bool Editor::SceneEditHistory::MarkSaved()
@@ -612,7 +675,7 @@ bool Editor::SceneEditHistory::MarkSaved()
         return false;
 
     Flush();
-    if (m_Pending)
+    if (m_Pending || m_PendingPropertyDiff)
         return false;
 
     m_SavedStateId = m_Commands.GetCurrentStateId();

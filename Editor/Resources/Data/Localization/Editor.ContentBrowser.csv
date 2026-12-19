@@ -173,3 +173,9 @@ ContentBrowser,GroupSequences,Group Sequences,시퀀스 묶기
 ContentBrowser,ExpandSequence,Expand Sequence,시퀀스 펼치기
 ContentBrowser,CollapseSequence,Collapse Sequence,시퀀스 접기
 ContentBrowser,MoveBlockedActiveImport,A model import is currently writing to {}.,현재 모델 임포트가 {}에 파일을 쓰고 있습니다.
+ContentBrowser,RenameEmpty,Name cannot be empty.,이름을 비워둘 수 없습니다.
+ContentBrowser,RenameInvalid,Name is invalid.,올바르지 않은 이름입니다.
+ContentBrowser,RenameInvalidChar,Name contains an invalid character.,이름에 사용할 수 없는 문자가 포함되어 있습니다.
+ContentBrowser,NoSelection,No item is selected.,선택된 항목이 없습니다.
+ContentBrowser,InvalidMoveSource,Invalid source path for move.,이동할 원본 경로가 올바르지 않습니다.
+ContentBrowser,CannotMoveIntoSelf,Cannot move a folder into itself.,폴더를 자기 자신 안으로 이동할 수 없습니다.

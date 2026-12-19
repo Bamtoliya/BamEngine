@@ -7,6 +7,9 @@ namespace Engine
 {
     class Skeleton;
 
+    using EntitySkeletonResolverFn = const Skeleton*(*)(const entt::registry& world, entt::entity entity, bool enabledOnly);
+    ENGINE_API void SetEntitySkeletonResolver(EntitySkeletonResolverFn fn) noexcept;
+
     [[nodiscard]] ENGINE_API const Skeleton* FindSkeletonInHierarchy(const entt::registry& world, entt::entity root);
     [[nodiscard]] ENGINE_API const Skeleton* FindEnabledSkeletonInHierarchy(const entt::registry& world, entt::entity root);
     [[nodiscard]] ENGINE_API entt::entity FindAnimatorEntityInAncestors(const entt::registry& world, entt::entity entity);

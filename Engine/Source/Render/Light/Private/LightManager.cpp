@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "LightManager.h"
+#include "EngineServiceSlot.h"
 #include "ComponentEnable.h"
 #include "Light.h"
 #include "RHIBuffer.h"
@@ -13,9 +14,26 @@
 #include "Shader.h"
 #include "RHIPipeline.h"
 #include "RHITexture.h"
-#include "CompositeVFXSystem.h"
+#include "RenderDomainHooks.h"
 
-IMPLEMENT_SINGLETON(LightManager)
+namespace { Engine::EngineServiceSlot<LightManager> s_LightManagerSlot; }
+
+LightManager* LightManager::CreateInstance(void* arg)
+{
+	auto* instance = new LightManager();
+	if (IsFailure(instance->Initialize(arg)))
+	{
+		delete instance;
+		return nullptr;
+	}
+	return instance;
+}
+void LightManager::BindActiveInstance(LightManager* instance) noexcept { s_LightManagerSlot.Bind(instance); }
+void LightManager::UnbindActiveInstance(LightManager* instance) noexcept { s_LightManagerSlot.Unbind(instance); }
+LightManager* LightManager::Create(void* arg) { return s_LightManagerSlot.CreateOrGetActive([arg]() { return CreateInstance(arg); }); }
+LightManager& LightManager::Get() { return s_LightManagerSlot.GetRequired(); }
+int32_t LightManager::Destroy() { return s_LightManagerSlot.DestroyActive(); }
+bool LightManager::IsCreated() noexcept { return s_LightManagerSlot.IsBound(); }
 #pragma region Constructor&Destructor
 EResult LightManager::Initialize(void* arg)
 {
@@ -170,7 +188,8 @@ EResult LightManager::UpdateLightBuffer(Scene* targetScene)
 		if (!scene) continue;
 
 		auto remaining = std::span<GPULight>{ gpuLights + currentLightIndex, MAX_LIGHTS - currentLightIndex };
-		currentLightIndex += CompositeVFXSystem::CollectFlashLights(*scene, remaining);
+		if (const auto& vfxHooks = RenderDomainHooks::GetVFXHooks(); vfxHooks.CollectFlashLights)
+			currentLightIndex += vfxHooks.CollectFlashLights(*scene, remaining);
 	}
 
 	header->NumLights = currentLightIndex;

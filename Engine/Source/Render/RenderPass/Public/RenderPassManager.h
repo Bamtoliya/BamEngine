@@ -7,7 +7,15 @@
 BEGIN(Engine)
 class ENGINE_API RenderPassManager final : public Base
 {
-	DECLARE_SINGLETON(RenderPassManager)
+	NO_COPY(RenderPassManager)
+public:
+	static RenderPassManager* CreateInstance(void* arg = nullptr);
+	static void BindActiveInstance(RenderPassManager* instance) noexcept;
+	static void UnbindActiveInstance(RenderPassManager* instance) noexcept;
+	static RenderPassManager* Create(void* arg = nullptr);
+	static RenderPassManager& Get();
+	static int32_t Destroy();
+	static bool IsCreated() noexcept;
 #pragma region Constructor&Destructor
 	private:
 	RenderPassManager() {}

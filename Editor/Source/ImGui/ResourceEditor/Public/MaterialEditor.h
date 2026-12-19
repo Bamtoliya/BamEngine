@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "MaterialEditorViewModel.h"
 #include "ResourceEditorInterface.h"
 #include "ResourceDocumentHistory.h"
 #include "MaterialInterface.h"
@@ -397,6 +398,7 @@ private:
 	Engine::ResourceHandle<Engine::Shader> m_LivePixelShader;
 	Engine::GraphNodeId m_AovPreviewNode = 0;
 	bool m_NeedsNavigateToContent = true;
+	MaterialEditorViewModel m_ViewModel;
 
 	// 비동기 열기 상태
 	enum class EAsyncStage

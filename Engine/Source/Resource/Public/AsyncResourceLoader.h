@@ -43,8 +43,16 @@ struct AsyncLoadRequest
 
 class ENGINE_API AsyncResourceLoader : public Base
 {
-	DECLARE_SINGLETON(AsyncResourceLoader)
+	NO_COPY(AsyncResourceLoader)
 public:
+	static AsyncResourceLoader* CreateInstance(void* arg = nullptr);
+	static void BindActiveInstance(AsyncResourceLoader* instance) noexcept;
+	static void UnbindActiveInstance(AsyncResourceLoader* instance) noexcept;
+	static AsyncResourceLoader* Create(void* arg = nullptr);
+	static AsyncResourceLoader& Get();
+	static int32_t Destroy();
+	static bool IsCreated() noexcept;
+
 	using RequestId = uint64;
 
 	AsyncResourceLoader();
