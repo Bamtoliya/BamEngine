@@ -14,14 +14,25 @@
 #include "UIComponents.h"
 #include "UILayout.h"
 #include <fstream>
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <filesystem>
+#include <iomanip>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <iostream>
 #include <stdexcept>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <psapi.h>
+#endif
 #include "EditorDocumentManager.h"
 #include "SceneDocument.h"
 #include "AssetPathRelocation.h"
@@ -1232,12 +1243,168 @@ namespace
         const auto missing = controller.ProcessPendingAction();
         Check(missing && *missing == EResult::Fail && executions == 2, "missing document action executed");
     }
+
+    double QueryProcessPrivateMb()
+    {
+#ifdef _WIN32
+        PROCESS_MEMORY_COUNTERS_EX pmc{};
+        if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof(pmc)))
+            return static_cast<double>(pmc.PrivateUsage) / (1024.0 * 1024.0);
+#endif
+        return -1.0;
+    }
+
+    struct BenchStats
+    {
+        double P50Ms = 0.0;
+        double P95Ms = 0.0;
+        double MaxMs = 0.0;
+        double TotalMs = 0.0;
+    };
+
+    BenchStats ComputeStats(std::vector<double> samples)
+    {
+        BenchStats stats{};
+        if (samples.empty()) return stats;
+        for (double v : samples) stats.TotalMs += v;
+        std::sort(samples.begin(), samples.end());
+        const auto pick = [&](double q)
+        {
+            const std::size_t idx = std::min(samples.size() - 1, static_cast<std::size_t>(q * static_cast<double>(samples.size() - 1)));
+            return samples[idx];
+        };
+        stats.P50Ms = pick(0.50);
+        stats.P95Ms = pick(0.95);
+        stats.MaxMs = samples.back();
+        return stats;
+    }
+
+    void PrintBenchRow(const char* label, const BenchStats& stats, double memDeltaMb)
+    {
+        std::cout << std::fixed << std::setprecision(3)
+            << "[Bench10K] " << label
+            << " | p50=" << stats.P50Ms << " ms"
+            << " | p95=" << stats.P95Ms << " ms"
+            << " | max=" << stats.MaxMs << " ms"
+            << " | total=" << stats.TotalMs << " ms";
+        if (memDeltaMb >= 0.0)
+            std::cout << " | memDelta=" << memDeltaMb << " MB";
+        std::cout << '\n';
+    }
+
+    void RunTenThousandEntityBenchmark()
+    {
+        using Clock = std::chrono::steady_clock;
+        constexpr std::size_t EntityCount = 10000;
+        constexpr std::size_t TargetIterations = 100;
+        constexpr std::size_t WholeSceneIterations = 20;
+
+        ScenePtr scene(Engine::Scene::Create());
+        Check(bool(scene), "bench10k scene");
+        const auto buildStart = Clock::now();
+        entt::entity targetHandle = entt::null;
+        for (std::size_t i = 0; i < EntityCount; ++i)
+        {
+            const std::wstring name = L"BenchEntity_" + std::to_wstring(i);
+            auto& entity = Add(*scene, name.c_str());
+            if (i == EntityCount / 2) targetHandle = entity.GetEntityHandle();
+        }
+        const double buildMs = std::chrono::duration<double, std::milli>(Clock::now() - buildStart).count();
+        std::cout << std::fixed << std::setprecision(2)
+            << "[Bench10K] Created " << EntityCount << " entities in " << buildMs << " ms\n";
+
+        auto& world = scene->GetRegistry();
+        const std::array targets{ targetHandle };
+        Editor::SceneEditHistory history;
+        history.ResetDocument(scene.get(), true);
+
+        // 1. 단일 엔티티 타깃 스냅샷 (속성 수정 100회 + Undo 100회 + Redo 100회)
+        const double memBeforeTarget = QueryProcessPrivateMb();
+        std::vector<double> targetRecordMs, targetUndoMs, targetRedoMs;
+        targetRecordMs.reserve(TargetIterations);
+        targetUndoMs.reserve(TargetIterations);
+        targetRedoMs.reserve(TargetIterations);
+
+        for (std::size_t i = 0; i < TargetIterations; ++i)
+        {
+            const auto t0 = Clock::now();
+            auto before = Editor::SceneEditSnapshot::Capture(*scene, targets);
+            Check(world.get<Engine::TransformComponent>(targetHandle).SetLocalPosition(glm::vec3(static_cast<float>(i + 1), 0.0f, 0.0f)), "bench10k set pos");
+            history.Record(before, Editor::SceneEditSnapshot::Capture(*scene, targets), "bench-prop", false);
+            targetRecordMs.push_back(std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
+        }
+        const double memAfterTarget = QueryProcessPrivateMb();
+        for (std::size_t i = 0; i < TargetIterations; ++i)
+        {
+            const auto t0 = Clock::now();
+            Check(history.Undo(), "bench10k target undo");
+            targetUndoMs.push_back(std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
+        }
+        for (std::size_t i = 0; i < TargetIterations; ++i)
+        {
+            const auto t0 = Clock::now();
+            Check(history.Redo(), "bench10k target redo");
+            targetRedoMs.push_back(std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
+        }
+        const double targetMemDelta = (memBeforeTarget >= 0.0 && memAfterTarget >= 0.0) ? std::max(0.0, memAfterTarget - memBeforeTarget) : -1.0;
+        PrintBenchRow("TargetSnapshot Record x100", ComputeStats(targetRecordMs), targetMemDelta);
+        PrintBenchRow("TargetSnapshot Undo   x100", ComputeStats(targetUndoMs), -1.0);
+        PrintBenchRow("TargetSnapshot Redo   x100", ComputeStats(targetRedoMs), -1.0);
+
+        history.Clear();
+
+        // 2. 전체 씬 스냅샷 (SceneEditScope 구조 편집 경로 20회 + Undo 20회 + Redo 20회)
+        const double memBeforeWhole = QueryProcessPrivateMb();
+        std::vector<double> wholeRecordMs, wholeUndoMs, wholeRedoMs;
+        wholeRecordMs.reserve(WholeSceneIterations);
+        wholeUndoMs.reserve(WholeSceneIterations);
+        wholeRedoMs.reserve(WholeSceneIterations);
+
+        for (std::size_t i = 0; i < WholeSceneIterations; ++i)
+        {
+            const auto t0 = Clock::now();
+            {
+                Editor::SceneEditScope scope(history, *scene, "bench-whole");
+                Check(world.get<Engine::TransformComponent>(targetHandle).SetLocalPosition(glm::vec3(0.0f, static_cast<float>(i + 1), 0.0f)), "bench10k whole pos");
+            }
+            wholeRecordMs.push_back(std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
+        }
+        const double memAfterWhole = QueryProcessPrivateMb();
+        for (std::size_t i = 0; i < WholeSceneIterations; ++i)
+        {
+            const auto t0 = Clock::now();
+            Check(history.Undo(), "bench10k whole undo");
+            wholeUndoMs.push_back(std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
+        }
+        for (std::size_t i = 0; i < WholeSceneIterations; ++i)
+        {
+            const auto t0 = Clock::now();
+            Check(history.Redo(), "bench10k whole redo");
+            wholeRedoMs.push_back(std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
+        }
+        const double wholeMemDelta = (memBeforeWhole >= 0.0 && memAfterWhole >= 0.0) ? std::max(0.0, memAfterWhole - memBeforeWhole) : -1.0;
+        PrintBenchRow("WholeSceneScope Record x20", ComputeStats(wholeRecordMs), wholeMemDelta);
+        PrintBenchRow("WholeSceneScope Undo   x20", ComputeStats(wholeUndoMs), -1.0);
+        PrintBenchRow("WholeSceneScope Redo   x20", ComputeStats(wholeRedoMs), -1.0);
+    }
 }
-int main()
+int main(int argc, char** argv)
 {
     try
     {
+        bool runBench10k = false;
+        for (int i = 1; i < argc; ++i)
+        {
+            if (std::string_view(argv[i]) == "--bench-10k")
+                runBench10k = true;
+        }
         Check(Engine::ReflectionRegistry::Create() != nullptr, "reflection init");
+        if (runBench10k)
+        {
+            RunTenThousandEntityBenchmark();
+            Engine::ReflectionRegistry::Destroy();
+            return 0;
+        }
         HistoryOwnership();
         ResourceHistoryPreservesSavePoint();
         DocumentOwnership();

@@ -33,6 +33,8 @@
 #include "ModuleBuildManager.h"
 #include "CrashHandler.h"
 #include <cmath>
+#include <fstream>
+#include <sstream>
 #include "AssetWorkerHost.h"
 #include "SceneViewportPanel.h"
 
@@ -153,6 +155,7 @@ float ToolBar::Draw(SDL_Window* window)
 	NotificationManager::Get().DrawHistoryPopup();
 	ImGui::PopStyleVar(3);
 	ImGui::PopStyleVar(2);
+	DrawAboutModal();
 	return playBarBottom;
 }
 
@@ -618,7 +621,104 @@ void ToolBar::DrawHelpMenu()
 			Engine::CrashHandler::TriggerCrashForTesting();
 		}
 
+		ImGui::Separator();
+		if (ImGui::MenuItem(LOCAL_LABEL("Help.About").c_str()))
+		{
+			LoadThirdPartyNotices();
+			m_ShowAboutModal = true;
+		}
+
 		ImGui::EndMenu();
+	}
+}
+
+void ToolBar::LoadThirdPartyNotices()
+{
+	if (m_ThirdPartyNoticesLoaded) return;
+	m_ThirdPartyNoticesLoaded = true;
+	m_ThirdPartyNoticesText.clear();
+
+	std::filesystem::path noticesPath = Engine::PlatformPath::GetEngineRoot() / "THIRD_PARTY_NOTICES.txt";
+	std::error_code ec;
+	if (!std::filesystem::is_regular_file(noticesPath, ec))
+		noticesPath = Engine::PlatformPath::GetProjectRoot() / "THIRD_PARTY_NOTICES.txt";
+	if (!std::filesystem::is_regular_file(noticesPath, ec))
+		return;
+
+	std::ifstream file(noticesPath, std::ios::in | std::ios::binary);
+	if (!file.is_open()) return;
+	std::ostringstream buffer;
+	buffer << file.rdbuf();
+	m_ThirdPartyNoticesText = buffer.str();
+}
+
+void ToolBar::DrawAboutModal()
+{
+	const std::string title = LOCAL("Help.AboutTitle") + "###AboutBamEngineModal";
+	if (m_ShowAboutModal)
+	{
+		ImGui::OpenPopup(title.c_str());
+		m_ShowAboutModal = false;
+	}
+
+	const float fontSize = ImGui::GetFontSize();
+	ImGui::SetNextWindowSize(ImVec2(std::max(560.0f, fontSize * 36.0f), std::max(420.0f, fontSize * 26.0f)), ImGuiCond_Appearing);
+	ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+
+	if (ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings))
+	{
+		ImGui::TextUnformatted(ICON_FA_CUBES " BamEngine");
+		ImGui::TextDisabled("%s", LOCAL_CSTR("Help.AboutSummary"));
+		ImGui::Separator();
+
+		ImGui::AlignTextToFramePadding();
+		const char* headerLabel = LOCAL_CSTR("Help.AboutThirdPartyHeader");
+		ImGui::TextUnformatted(headerLabel);
+		if (!m_ThirdPartyNoticesText.empty())
+		{
+			const char* copyLabel = LOCAL_CSTR("Help.AboutCopyNotices");
+			const float buttonWidth = ImGui::CalcTextSize(copyLabel).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+			const float headerWidth = ImGui::CalcTextSize(headerLabel).x;
+			const float availWidth = ImGui::GetContentRegionAvail().x;
+			const float spacing = ImGui::GetStyle().ItemSpacing.x;
+			if (headerWidth + spacing + buttonWidth <= availWidth)
+			{
+				ImGui::SameLine(ImGui::GetCursorPosX() + availWidth - buttonWidth);
+			}
+			if (ImGui::Button(LOCAL_LABEL("Help.AboutCopyNotices").c_str()))
+			{
+				ImGui::SetClipboardText(m_ThirdPartyNoticesText.c_str());
+				NotificationManager::Get().AddNotification(
+					LOCAL("Help.AboutTitle"), LOCAL("Help.AboutNoticesCopied"), ELogLevel::Info);
+			}
+		}
+
+		const EditorUI::DialogAction actions[] = { { "Help.AboutClose" } };
+		const float footerReserve = EditorUI::GetDialogButtonBarHeight(actions, IM_ARRAYSIZE(actions)) + ImGui::GetStyle().ItemSpacing.y * 2.0f;
+		const float scrollHeight = std::max(140.0f, ImGui::GetContentRegionAvail().y - footerReserve);
+
+		if (ImGui::BeginChild("##ThirdPartyNoticesScroll", ImVec2(0.0f, scrollHeight), ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar))
+		{
+			if (m_ThirdPartyNoticesText.empty())
+			{
+				ImGui::TextDisabled("%s", LOCAL_CSTR("Help.AboutNoticesMissing"));
+			}
+			else
+			{
+				ImFont* monoFont = ImGuiManager::Get().GetMonospaceFont();
+				if (monoFont) ImGui::PushFont(monoFont);
+				ImGui::TextUnformatted(m_ThirdPartyNoticesText.c_str());
+				if (monoFont) ImGui::PopFont();
+			}
+		}
+		ImGui::EndChild();
+
+		const EditorUI::DialogButtonBarOptions options{ 0 };
+		if (EditorUI::DialogButtonBar("AboutBamEngineActions", actions, IM_ARRAYSIZE(actions), options) == 0)
+		{
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
 	}
 }
 

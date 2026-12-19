@@ -52,6 +52,8 @@ void PerfCaptureRecorder::Start(uint32 frameCount, const std::string& label)
 {
     m_Rows.clear();
     m_Summary.clear();
+    m_PeakVRAMMB = 0;
+    m_MeanVRAMMB = 0.0;
     m_ResultPath.clear();
     m_Error.clear();
     m_Target = std::clamp<uint32>(frameCount, 1u, MaxFrames);
@@ -155,6 +157,7 @@ void PerfCaptureRecorder::BuildSummary()
             row.CsvName = csvName;
             row.LabelKey = labelKey;
             row.Mean = sum / static_cast<double>(values.size());
+            row.P50 = values[std::min(values.size() - 1, static_cast<std::size_t>(static_cast<double>(values.size() - 1) * 0.50))];
             row.P95 = values[std::min(values.size() - 1, static_cast<std::size_t>(static_cast<double>(values.size()) * 0.95))];
             row.Max = values.back();
             m_Summary.push_back(row);
@@ -227,6 +230,15 @@ void PerfCaptureRecorder::BuildSummary()
 
     add("GdCullCpuMs", "Metrics.CaptureMetricCullCpu", column([](const Row& r) { return r.GdCullCpuMs; }, true));
     add("GdTotalCpuMs", "Metrics.CaptureMetricGdCpu", column([](const Row& r) { return r.GdTotalCpuMs; }, true));
+
+    m_PeakVRAMMB = 0;
+    double vramSum = 0.0;
+    for (const auto& row : m_Rows)
+    {
+        if (row.VRAMMB > m_PeakVRAMMB) m_PeakVRAMMB = row.VRAMMB;
+        vramSum += static_cast<double>(row.VRAMMB);
+    }
+    m_MeanVRAMMB = m_Rows.empty() ? 0.0 : (vramSum / static_cast<double>(m_Rows.size()));
 }
 
 void PerfCaptureRecorder::Save()

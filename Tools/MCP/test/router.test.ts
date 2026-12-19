@@ -818,7 +818,118 @@ test("falls back to offline-cli on stale discovery file without deleting it", as
     const validateEscaped = await router.validateAsset({ path: "../../secret.json" });
     assert.equal(validateEscaped.isError, true);
     assert.equal((validateEscaped.data.error as { code: string }).code, "PATH_OUTSIDE_PROJECT");
+
+    // Offline telemetry tools return EDITOR_OFFLINE
+    const startPerfErr = await router.startPerfCapture({ targetFrames: 120, label: "offline" });
+    assert.equal(startPerfErr.isError, true);
+    assert.equal((startPerfErr.data.error as { code: string }).code, "EDITOR_OFFLINE");
+
+    const getPerfErr = await router.getPerfCapture({});
+    assert.equal(getPerfErr.isError, true);
+    assert.equal((getPerfErr.data.error as { code: string }).code, "EDITOR_OFFLINE");
+
+    const runtimeErr = await router.getRuntimeInfo();
+    assert.equal(runtimeErr.isError, true);
+    assert.equal((runtimeErr.data.error as { code: string }).code, "EDITOR_OFFLINE");
+
+    const rgErr = await router.getRenderGraphStats({});
+    assert.equal(rgErr.isError, true);
+    assert.equal((rgErr.data.error as { code: string }).code, "EDITOR_OFFLINE");
+
+    const consoleErr = await router.execConsole({ command: "help" });
+    assert.equal(consoleErr.isError, true);
+    assert.equal((consoleErr.data.error as { code: string }).code, "EDITOR_OFFLINE");
   } finally {
+    await fs.rm(projectRoot, { recursive: true, force: true });
+  }
+});
+
+test("routes telemetry RPC tools to live Editor bridge", async () => {
+  const projectRoot = await makeTempProject();
+  const token = "test-telemetry-token-0123456789abcdef0123456789abcdef0123456789";
+  const received: Array<{ method: string; params: Record<string, unknown> }> = [];
+
+  const server = http.createServer((req, res) => {
+    if (req.headers.authorization !== `Bearer ${token}`) {
+      res.writeHead(401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "Unauthorized", data: { code: "UNAUTHORIZED" } } }));
+      return;
+    }
+
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      const rpc = JSON.parse(body) as { id: number; method: string; params?: Record<string, unknown> };
+      received.push({ method: rpc.method, params: rpc.params ?? {} });
+
+      let result: Record<string, unknown> = { ok: true };
+      if (rpc.method === "bridge.ping") {
+        result = { ok: true, protocolVersion: 1, port: 0 };
+      } else if (rpc.method === "telemetry.start_perf_capture") {
+        result = { ok: true, recording: true, targetFrames: 300, label: "r0" };
+      } else if (rpc.method === "telemetry.get_perf_capture") {
+        result = { ok: true, recording: false, recordedFrames: 300, targetFrames: 300, vramPeakMB: 1420, summary: [{ name: "DeltaMs", mean: 8.2, p50: 8.1, p95: 9.4, max: 11.0 }] };
+      } else if (rpc.method === "telemetry.get_runtime_info") {
+        result = { ok: true, rhi: "DirectX12", buildConfig: "Release", adapter: "RTX" };
+      } else if (rpc.method === "telemetry.get_render_graph_stats") {
+        result = { ok: true, snapshotAvailable: true, passCount: 12, executedPassCount: 10, culledPassCount: 2 };
+      } else if (rpc.method === "telemetry.exec_console") {
+        result = { ok: true, resultCode: "Ok", outputLines: ["r.GpuDriven = 1"], suggestions: [] };
+      }
+
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
+    });
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const addr = server.address();
+  const port = typeof addr === "object" && addr ? addr.port : 0;
+
+  await fs.mkdir(path.join(projectRoot, ".bam"), { recursive: true });
+  await fs.writeFile(
+    path.join(projectRoot, ".bam", "editor-bridge.json"),
+    JSON.stringify({ protocolVersion: 1, pid: process.pid, port, token, projectRoot }),
+    "utf8"
+  );
+
+  try {
+    const config = makeConfig(projectRoot);
+    const router = new BamToolRouter({
+      config,
+      bridge: new EditorBridgeClient(projectRoot, 5000),
+      offline: new OfflineCliClient(config),
+    });
+
+    const startRes = await router.startPerfCapture({ targetFrames: 300, label: "r0", stopIfRunning: true });
+    assert.equal(startRes.isError, undefined);
+    assert.equal(startRes.data.recording, true);
+
+    const getRes = await router.getPerfCapture({ stop: false });
+    assert.equal(getRes.isError, undefined);
+    assert.equal(getRes.data.vramPeakMB, 1420);
+
+    const rtRes = await router.getRuntimeInfo();
+    assert.equal(rtRes.isError, undefined);
+    assert.equal(rtRes.data.rhi, "DirectX12");
+
+    const rgRes = await router.getRenderGraphStats({ view: "Scene View" });
+    assert.equal(rgRes.isError, undefined);
+    assert.equal(rgRes.data.executedPassCount, 10);
+
+    const conRes = await router.execConsole({ command: "r.GpuDriven", recordHistory: false });
+    assert.equal(conRes.isError, undefined);
+    assert.equal(conRes.data.resultCode, "Ok");
+
+    const methods = received.map((r) => r.method);
+    assert.ok(methods.includes("telemetry.start_perf_capture"));
+    assert.ok(methods.includes("telemetry.get_perf_capture"));
+    assert.ok(methods.includes("telemetry.get_runtime_info"));
+    assert.ok(methods.includes("telemetry.get_render_graph_stats"));
+    assert.ok(methods.includes("telemetry.exec_console"));
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
     await fs.rm(projectRoot, { recursive: true, force: true });
   }
 });

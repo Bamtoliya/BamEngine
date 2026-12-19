@@ -113,6 +113,8 @@ public:
 
 	[[nodiscard]] EResult GetLastResolutionUpdateResult() const { return m_LastResolutionUpdateResult; }
 	[[nodiscard]] bool HasValidRenderTargets() const { return m_RenderTargetsValid; }
+	[[nodiscard]] uint32 GetRenderWidth() const { return m_RenderWidth; }
+	[[nodiscard]] uint32 GetRenderHeight() const { return m_RenderHeight; }
 
 protected:
 	EResult CalculateRenderResolution(uint32 panelWidth, uint32 panelHeight);

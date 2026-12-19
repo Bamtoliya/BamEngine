@@ -1,7 +1,7 @@
 # 엔진·에디터 대규모 구조 개편 및 퀄리티 도약 계획 (ArchitectureQualityOverhaulPlan)
 
-- **작성일**: 2026-12-19 (기준 커밋: `fd183e18`)
-- **상태**: 계획 수립 · 트레이드오프 확정 (`Phase 0` 기준선 계측 대기)
+- **작성일**: 2026-12-19 (기준 커밋: `b97b4760` + Phase 0 완료)
+- **상태**: **`Phase 0` 전 항목 완료 (2026-12-19 검증 완료)** — `W7-2` 빌드 확인·WebGPU 경량 동결, DX12/Vulkan 1.3 Release & `Bench10K` 기준선 확정([OverhaulBaseline-2026-12-19.md](../../Testing/OverhaulBaseline-2026-12-19.md)), `THIRD_PARTY_NOTICES.txt`/About 모달/Client 패키징 자동 복사 확인, `bamengine` MCP Telemetry 5종 확장 및 `VulkanRHI::BindDepthSlice/ClearDepthSlice` 핫픽스 완료 → **`Phase 1` 착수 준비 완료**
 - **상위 색인**: [Roadmap 개발 계획 색인](INDEX.md) · [통합 개발 우선순위](DevelopmentPriorities.md) · [Docs 색인](../../INDEX.md)
 - **Notion 설계 원본**: [BamEngine | 44 · Architecture & Quality Overhaul — 엔진·에디터 대규모 구조 개편 및 우선순위·마감 기준](https://app.notion.com/p/43b90b2f7c8f81258b9cdd630d7a55be)
 - **연계 기준 문서**:
@@ -183,13 +183,13 @@ BamEngine은 이미 DX12/Vulkan/SDLGPU/WebGPU RHI, RenderGraph, DXR 인라인 Ra
 
 ### 5.2 Phase별 정량 마감 기준 (Phase-Specific Hard Gates)
 
-#### Phase 0 마감 기준 (기준선 & 경계 확정)
-- [ ] `python Tools/BuildWGSLShaders.py` 실행 및 `W7-2` PC/Wasm 빌드 결과 기록, `WebGPURHI` 경계(`W7-3/W7-4` 완결 또는 호환 어댑터 동결) 명시.
-- [ ] Release 기준선 리포트 1부 확정 (`RenderingFeatureLab` `S0~S9` + `NatureValley` 기준):
-  - DX12 및 Vulkan(`BAM_VK_VALIDATION=0`) p50/p95 Frame ms, CPU Submit ms, GPU Total ms, VRAM 피크(MB).
-  - 10,000 엔티티 합성 씬에서 단일 속성 수정 Undo/Redo 지연(ms) 및 메모리 증가량(MB).
-  - `NatureValley` 냉시작(Cold) / 재로딩(Warm) 시간(ms).
-- [ ] `THIRD_PARTY_NOTICES.txt` 생성 및 `ClientPackage` 자동 포함 확인.
+#### Phase 0 마감 기준 (기준선 & 경계 확정) — **완료 (2026-12-19)**
+- [x] `python Tools/BuildWGSLShaders.py` 실행 및 `W7-2` PC/Wasm 빌드 결과 기록, `WebGPURHI` 경계(경량/호환 계층 동결, `W7-3/W7-4` Phase 3 이후 보류) 명시.
+- [x] Release 기준선 리포트 1부 확정 ([OverhaulBaseline-2026-12-19.md](../../Testing/OverhaulBaseline-2026-12-19.md)):
+  - DX12 및 Vulkan 1.3(`BAM_VK_VALIDATION=0`) p50/p95 Frame ms, CPU Submit ms, GPU Total ms, VRAM 피크(MB) 및 RenderGraph Transient 통계 (`bamengine` MCP 자동 수집).
+  - 10,000 엔티티 합성 씬에서 단일 속성 수정 Undo/Redo 지연(ms) 및 메모리 증가량(MB) (`EditorHistoryCheck --bench-10k`).
+  - `RenderingFeatureLab` / `NatureValley` 냉시작(Cold) / 재로딩(Warm) 시간 및 최대 프레임 스파이크(ms).
+- [x] `THIRD_PARTY_NOTICES.txt` 생성, 에디터 `About` 모달 및 `ClientPackage` 출력 루트 자동 포함 확인.
 
 #### Phase 1 마감 기준 (코어 척추 + Slang + Jolt/Box2D)
 - [ ] **`Q4-A` Slang 단일화**:

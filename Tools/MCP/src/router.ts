@@ -828,6 +828,36 @@ export class BamToolRouter {
     return this.callLiveOnly("terrain.paint_layer", payload, "terrain_paint_layer");
   }
 
+  async startPerfCapture(params: { targetFrames?: number; label?: string; stopIfRunning?: boolean }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = {};
+    if (params.targetFrames !== undefined) payload.targetFrames = params.targetFrames;
+    if (params.label !== undefined) payload.label = params.label;
+    if (params.stopIfRunning !== undefined) payload.stopIfRunning = params.stopIfRunning;
+    return this.callLiveOnly("telemetry.start_perf_capture", payload, "start_perf_capture");
+  }
+
+  async getPerfCapture(params: { stop?: boolean }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = {};
+    if (params.stop !== undefined) payload.stop = params.stop;
+    return this.callLiveOnly("telemetry.get_perf_capture", payload, "get_perf_capture");
+  }
+
+  async getRuntimeInfo(): Promise<ToolResponsePayload> {
+    return this.callLiveOnly("telemetry.get_runtime_info", {}, "get_runtime_info");
+  }
+
+  async getRenderGraphStats(params: { view?: string }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = {};
+    if (params.view !== undefined) payload.view = params.view;
+    return this.callLiveOnly("telemetry.get_render_graph_stats", payload, "get_render_graph_stats");
+  }
+
+  async execConsole(params: { command: string; recordHistory?: boolean }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = { command: params.command };
+    if (params.recordHistory !== undefined) payload.recordHistory = params.recordHistory;
+    return this.callLiveOnly("telemetry.exec_console", payload, "exec_console");
+  }
+
   private async callLiveOnly(method: string, params: Record<string, unknown>, toolName: string): Promise<ToolResponsePayload> {
     if (await this.isEditorLive()) {
       try {

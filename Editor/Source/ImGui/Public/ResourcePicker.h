@@ -409,9 +409,10 @@ namespace Editor
 	template<typename T, typename LoadedFilter = std::nullptr_t, typename DiskFilter = std::nullptr_t>
 	bool DrawInspectorResourcePicker(Engine::ResourceHandle<T>& value, bool canEdit, bool showThumbnail = true,
 		LoadedFilter loadedFilter = nullptr,
-		DiskFilter diskFilter = nullptr)
+		DiskFilter diskFilter = nullptr,
+		const void* idOverride = nullptr)
 	{
-		ImGui::PushID(&value);
+		ImGui::PushID(idOverride ? idOverride : static_cast<const void*>(&value));
 		auto& manager = Engine::ResourceManager::Get();
 		auto* current = manager.GetResource(value.GetRawHandle());
 		const auto label = current != nullptr ? Engine::Unicode::WideToUtf8(current->GetKey()) :

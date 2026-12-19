@@ -1939,8 +1939,9 @@ namespace Editor
 #define INLINE_RESOURCE(Type) \
 			if (const auto* current = value.Get<Engine::ResourceHandle<Engine::Type>>()) \
 			{ \
+				static constexpr char kInlineResourceId = 0; \
 				return DrawValueEditorWithCommit(*current, canEdit, true, \
-					[canEdit](auto& candidate) { return Editor::DrawInspectorResourcePicker(candidate, canEdit); }, \
+					[canEdit](auto& candidate) { return Editor::DrawInspectorResourcePicker(candidate, canEdit, true, nullptr, nullptr, &kInlineResourceId); }, \
 					[&](const auto& candidate) { return commitValue(reflection::ValueView::From(candidate)); }); \
 			}
 			INLINE_RESOURCE(Texture)
@@ -2448,7 +2449,7 @@ namespace Editor
 		else if (const auto* current = read.Value.Get<Engine::ResourceHandle<Engine::Type>>()) \
 		{ \
 			changed = DrawReflectionPropertyEditor(property, object, *current, canEdit, \
-				[&](auto& candidate) { return Editor::DrawInspectorResourcePicker(candidate, canEdit); }); \
+				[&](auto& candidate) { return Editor::DrawInspectorResourcePicker(candidate, canEdit, true, nullptr, nullptr, &property); }); \
 		}
 		INSPECTOR_RESOURCE(Texture)
 		INSPECTOR_RESOURCE(Sprite)

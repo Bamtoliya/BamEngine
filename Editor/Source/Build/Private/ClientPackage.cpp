@@ -1965,6 +1965,15 @@ namespace Editor
         marker << "BamEngine Windows Client\n" << request.ProgramName << ".exe\n";
         marker.close();
 
+        if (const auto noticesSource = Path::GetEngineRoot() / "THIRD_PARTY_NOTICES.txt"; fs::is_regular_file(noticesSource))
+        {
+            CopyPackageFile(noticesSource, staging / "THIRD_PARTY_NOTICES.txt");
+        }
+        else if (const auto projectNotices = projectRoot / "THIRD_PARTY_NOTICES.txt"; fs::is_regular_file(projectNotices))
+        {
+            CopyPackageFile(projectNotices, staging / "THIRD_PARTY_NOTICES.txt");
+        }
+
         {
             std::vector<fs::path> metadataToRemove;
             std::vector<Engine::ManifestAssetIdEntry> idEntries;

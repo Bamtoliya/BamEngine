@@ -45,6 +45,8 @@ private:
 #pragma region Help Menu
 private:
 	void DrawHelpMenu();
+	void DrawAboutModal();
+	void LoadThirdPartyNotices();
 #pragma endregion
 
 #pragma region Play & Footer Controls
@@ -68,6 +70,9 @@ private:
 	MainMenuBarLayout m_MainMenuBarLayout;
 	std::optional<ELocalizationLanguage> m_PendingLanguage;
 	bool m_ShowNewViewportPopup = false;
+	bool m_ShowAboutModal = false;
+	bool m_ThirdPartyNoticesLoaded = false;
+	std::string m_ThirdPartyNoticesText;
 	ViewportPanelDesc m_newViewportDesc;
 	char m_NewViewportNameBuf[256] = "Viewport";
 #pragma endregion

@@ -205,13 +205,19 @@ void VulkanTexture::Free()
 		}
 
 		std::vector<VkImageView> viewsToDestroy;
-		viewsToDestroy.reserve(m_MipImageViews.size() + 1u);
+		viewsToDestroy.reserve(m_MipImageViews.size() + m_SliceImageViews.size() + 1u);
 		for (VkImageView mipView : m_MipImageViews)
 		{
 			if (mipView != VK_NULL_HANDLE)
 				viewsToDestroy.push_back(mipView);
 		}
 		m_MipImageViews.clear();
+		for (VkImageView sliceView : m_SliceImageViews)
+		{
+			if (sliceView != VK_NULL_HANDLE)
+				viewsToDestroy.push_back(sliceView);
+		}
+		m_SliceImageViews.clear();
 		if (m_ImageView != VK_NULL_HANDLE)
 		{
 			viewsToDestroy.push_back(m_ImageView);
@@ -263,6 +269,42 @@ VkImageView VulkanTexture::GetMipImageView(uint32 mipLevel)
 	if (vkCreateImageView(device, &viewInfo, nullptr, &view) != VK_SUCCESS)
 		return VK_NULL_HANDLE;
 	m_MipImageViews[mipLevel] = view;
+	return view;
+}
+
+VkImageView VulkanTexture::GetSliceImageView(uint32 sliceIndex)
+{
+	if (sliceIndex == 0u && m_ArraySize <= 1u && m_MipLevels <= 1u && m_Dimension == ETextureDimension::Texture2D)
+		return m_ImageView;
+	const uint32 arrayLayers = (m_Dimension == ETextureDimension::Texture3D) ? 1u : ((m_ArraySize > 0u) ? m_ArraySize : 1u);
+	if (!m_RHI || m_Image == VK_NULL_HANDLE || sliceIndex >= arrayLayers)
+		return VK_NULL_HANDLE;
+
+	if (m_SliceImageViews.size() < arrayLayers)
+		m_SliceImageViews.resize(arrayLayers, VK_NULL_HANDLE);
+	if (m_SliceImageViews[sliceIndex] != VK_NULL_HANDLE)
+		return m_SliceImageViews[sliceIndex];
+
+	auto* vkRHI = static_cast<VulkanRHI*>(m_RHI);
+	VkDevice device = vkRHI->GetDevice();
+	if (!device)
+		return VK_NULL_HANDLE;
+
+	VkImageViewCreateInfo viewInfo{};
+	viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+	viewInfo.image = m_Image;
+	viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+	viewInfo.format = m_VkFormat;
+	viewInfo.subresourceRange.aspectMask = IsDepthVkFormat(m_VkFormat) ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+	viewInfo.subresourceRange.baseMipLevel = 0u;
+	viewInfo.subresourceRange.levelCount = 1u;
+	viewInfo.subresourceRange.baseArrayLayer = sliceIndex;
+	viewInfo.subresourceRange.layerCount = 1u;
+
+	VkImageView view = VK_NULL_HANDLE;
+	if (vkCreateImageView(device, &viewInfo, nullptr, &view) != VK_SUCCESS)
+		return VK_NULL_HANDLE;
+	m_SliceImageViews[sliceIndex] = view;
 	return view;
 }
 

@@ -81,6 +81,7 @@ public:
 	virtual EResult BindTexture(RHITexture* texture, uint32 slot) override;
 	virtual EResult BindTextureSampler(RHITexture* texture, RHISampler* sampler, uint32 slot) override;
 	virtual EResult BindRenderTargets(uint32 count, RHITexture** renderTargets, RHITexture* depthStencil) override;
+	virtual EResult BindDepthSlice(RHITexture* depthStencil, uint32 sliceIndex) override;
 	virtual EResult BindShader(RHIShader* shader) override;
 	virtual EResult BindPipeline(RHIPipeline* pipeline) override;
 	virtual void InvalidatePipelineBinding(const RHIPipeline* pipeline) override;
@@ -103,6 +104,7 @@ public:
 public:
 	virtual EResult ClearRenderTarget(RHITexture* renderTarget, vec4 color) override;
 	virtual EResult ClearDepthStencil(RHITexture* depthStencil, f32 depth, uint8 stencil) override;
+	virtual EResult ClearDepthSlice(RHITexture* depthStencil, uint32 sliceIndex, f32 depth, uint8 stencil) override;
 
 public:
 	virtual EResult Draw(uint32 count) override;
@@ -255,7 +257,7 @@ private:
 	void InitializeCapabilities();
 	void BindActiveVertexBuffers();
 	void SuspendDynamicRendering();
-	void ResumeDynamicRendering();
+	void ResumeDynamicRendering(bool clearDepth = false, f32 clearDepthValue = 1.0f, uint8 clearStencilValue = 0u);
 	void EnsureSampledTexturesReady();
 	EResult ApplyGraphicsDescriptors();
 	EResult ApplyComputeDescriptors();
@@ -366,6 +368,7 @@ private:
 	VkRect2D m_CurrentScissor = {};
 	std::vector<VulkanTexture*> m_ActivePassColorTargets;
 	VulkanTexture* m_ActivePassDepthTarget = nullptr;
+	uint32 m_ActivePassDepthSlice = 0u;
 };
 
 END

@@ -1,4 +1,5 @@
 #include "EditorBridgeService.h"
+#include "EditorBridgeTelemetry.h"
 #include "Functions.h"
 
 #include "Application.h"
@@ -1116,6 +1117,11 @@ namespace Editor
         }
     }
 
+    EditorBridgeService::EditorBridgeService()
+        : m_Telemetry(std::make_unique<EditorBridgeTelemetry>())
+    {
+    }
+
     EditorBridgeService::~EditorBridgeService()
     {
         Stop();
@@ -1135,7 +1141,9 @@ namespace Editor
                 m_Server.Stop();
                 BAM_LOG(Info, "Editor", "AIBridge", "Stopped AI Agent Bridge on 127.0.0.1:{}", port);
             }
-            m_ActiveProjectRoot.clear();
+            if (m_Telemetry)
+            m_Telemetry->Reset();
+        m_ActiveProjectRoot.clear();
             m_StartFailedForCurrentConfig = false;
             return;
         }
@@ -1178,6 +1186,12 @@ namespace Editor
 
     void EditorBridgeService::UpdateMainThread(std::size_t maxPerFrame)
     {
+        if (m_Telemetry)
+        {
+            const float dt = Engine::TimeManager::IsCreated() ? Engine::TimeManager::Get().GetDeltaTime() : 0.0f;
+            m_Telemetry->TickFrame(dt, IsSceneLoadingNow());
+        }
+
         if (!m_Server.IsRunning())
             return;
 
@@ -1198,6 +1212,8 @@ namespace Editor
             m_Server.Stop();
             BAM_LOG(Info, "Editor", "AIBridge", "Stopped AI Agent Bridge on 127.0.0.1:{}", port);
         }
+        if (m_Telemetry)
+            m_Telemetry->Reset();
         m_ActiveProjectRoot.clear();
         m_StartFailedForCurrentConfig = false;
     }
@@ -1253,6 +1269,15 @@ namespace Editor
         if (method == "terrain.sculpt") return HandleTerrainSculpt(params);
         if (method == "terrain.paint_layer") return HandleTerrainPaintLayer(params);
 
+        if (m_Telemetry)
+        {
+            if (method == "telemetry.start_perf_capture") return m_Telemetry->HandleStartPerfCapture(params);
+            if (method == "telemetry.get_perf_capture") return m_Telemetry->HandleGetPerfCapture(params);
+            if (method == "telemetry.get_runtime_info") return m_Telemetry->HandleGetRuntimeInfo();
+            if (method == "telemetry.get_render_graph_stats") return m_Telemetry->HandleGetRenderGraphStats(params);
+            if (method == "telemetry.exec_console") return m_Telemetry->HandleExecConsole(params);
+        }
+
         return BridgeRpcResponse::Fail("METHOD_NOT_FOUND", "Unknown RPC method: " + method, -32601);
     }
 
@@ -1283,6 +1308,8 @@ namespace Editor
         result["canUndo"] = BridgeJson::Bool(history.CanUndo());
         result["canRedo"] = BridgeJson::Bool(history.CanRedo());
         result["dirty"] = BridgeJson::Bool(history.HasUnsavedChanges());
+        if (m_Telemetry)
+            result["lastSceneLoad"] = BridgeJson::Object(m_Telemetry->BuildLastSceneLoadJson());
 
         if (auto* doc = app.GetSceneDocument())
         {
@@ -2204,11 +2231,15 @@ namespace Editor
         if (!ImGuiManager::Get().RequestOpenScene(scenePath))
             return BridgeRpcResponse::Fail("SCENE_OPEN_FAILED", "The Editor rejected the scene open request.");
 
+        if (m_Telemetry)
+            m_Telemetry->NotifySceneOpenRequested(scenePath);
+
         // 로딩은 비동기다. 호출자는 editor.get_state의 sceneLoading이 false가 될 때까지 기다린다.
         BridgeJsonObject result;
         result["ok"] = BridgeJson::Bool(true);
         result["path"] = BridgeJson::String(Engine::Unicode::WideToUtf8(scenePath.wstring()));
         result["sceneLoading"] = BridgeJson::Bool(IsSceneLoadingNow());
+        result["loadTrackingStarted"] = BridgeJson::Bool(m_Telemetry != nullptr);
         return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
     }
 

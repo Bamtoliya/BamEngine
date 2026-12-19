@@ -34,10 +34,14 @@ public:
         const char* CsvName = "";
         const char* LabelKey = "";
         double Mean = 0.0;
+        double P50 = 0.0;
         double P95 = 0.0;
         double Max = 0.0;
     };
     [[nodiscard]] const std::vector<SummaryRow>& GetSummary() const { return m_Summary; }
+    [[nodiscard]] const std::string& GetAdapterName() const { return m_Adapter; }
+    [[nodiscard]] uint64 GetPeakVRAMMB() const { return m_PeakVRAMMB; }
+    [[nodiscard]] double GetMeanVRAMMB() const { return m_MeanVRAMMB; }
 
 private:
     struct PassSample
@@ -85,6 +89,8 @@ private:
     bool m_GpuDrivenEnabled = false;
     std::vector<Row> m_Rows;
     std::vector<SummaryRow> m_Summary;
+    uint64 m_PeakVRAMMB = 0;
+    double m_MeanVRAMMB = 0.0;
     std::string m_ResultPath;
     std::string m_Error;
 };

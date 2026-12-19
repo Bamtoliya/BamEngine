@@ -3,15 +3,18 @@
 #include "EditorBridgeServer.h"
 
 #include <filesystem>
+#include <memory>
 #include <string>
 
 namespace Editor
 {
+    class EditorBridgeTelemetry;
+
     // 에디터 메인 스레드에서 로컬 JSON-RPC 요청을 디스패치하는 브릿지 서비스.
     class EditorBridgeService final
     {
     public:
-        EditorBridgeService() = default;
+        EditorBridgeService();
         ~EditorBridgeService();
 
         EditorBridgeService(const EditorBridgeService&) = delete;
@@ -75,6 +78,7 @@ namespace Editor
         BridgeRpcResponse HandleTerrainPaintLayer(const BridgeJsonObject& params);
 
         EditorBridgeServer m_Server;
+        std::unique_ptr<EditorBridgeTelemetry> m_Telemetry;
         std::filesystem::path m_ActiveProjectRoot;
         bool m_StartFailedForCurrentConfig = false;
     };

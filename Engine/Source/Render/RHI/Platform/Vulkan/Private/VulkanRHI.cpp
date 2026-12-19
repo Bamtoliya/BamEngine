@@ -2263,6 +2263,34 @@ EResult VulkanRHI::BindRenderTargets(uint32 count, RHITexture** renderTargets, R
 	return EResult::Success;
 }
 
+EResult VulkanRHI::BindDepthSlice(RHITexture* depthStencil, uint32 sliceIndex)
+{
+	if (!m_ActiveCommandBuffer || !depthStencil)
+		return EResult::Fail;
+
+	auto* vkDepth = static_cast<VulkanTexture*>(depthStencil);
+	if (vkDepth->GetSliceImageView(sliceIndex) == VK_NULL_HANDLE)
+		return EResult::InvalidArgument;
+
+	m_CurrentRenderTargetCount = 0u;
+	m_CurrentDepthStencil = depthStencil;
+
+	const bool targetChanged = (m_ActivePassDepthTarget != vkDepth) ||
+		!m_ActivePassColorTargets.empty() ||
+		(m_ActivePassDepthSlice != sliceIndex);
+	if (targetChanged)
+	{
+		if (m_DynamicRenderingActive)
+			SuspendDynamicRendering();
+		m_ActivePassColorTargets.clear();
+		m_ActivePassDepthTarget = vkDepth;
+		m_ActivePassDepthSlice = sliceIndex;
+		if (m_CurrentRenderPass)
+			m_DynamicRenderingSuspended = true;
+	}
+	return EResult::Success;
+}
+
 EResult VulkanRHI::BindTexture(RHITexture* texture, uint32 slot)
 {
 	if (slot < MAX_TEXTURE_SLOTS && m_CurrentTextures[slot] == texture)
@@ -3424,7 +3452,7 @@ void VulkanRHI::EnsureSampledTexturesReady()
 	m_SampledTexturesDirty = false;
 }
 
-void VulkanRHI::ResumeDynamicRendering()
+void VulkanRHI::ResumeDynamicRendering(bool clearDepth, f32 clearDepthValue, uint8 clearStencilValue)
 {
 	if (!m_ActiveCommandBuffer || !m_DynamicRenderingSuspended || !m_CurrentRenderPass)
 		return;
@@ -3473,12 +3501,20 @@ void VulkanRHI::ResumeDynamicRendering()
 	VkRenderingAttachmentInfo depthAttachment{};
 	if (m_ActivePassDepthTarget)
 	{
+		VkImageView depthView = m_ActivePassDepthTarget->GetSliceImageView(m_ActivePassDepthSlice);
+		if (depthView == VK_NULL_HANDLE)
+			return;
 		m_ActivePassDepthTarget->TransitionLayout(m_ActiveCommandBuffer, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
 		depthAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-		depthAttachment.imageView = m_ActivePassDepthTarget->GetVkImageView();
+		depthAttachment.imageView = depthView;
 		depthAttachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-		depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+		depthAttachment.loadOp = clearDepth ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
 		depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+		if (clearDepth)
+		{
+			depthAttachment.clearValue.depthStencil.depth = clearDepthValue;
+			depthAttachment.clearValue.depthStencil.stencil = clearStencilValue;
+		}
 	}
 
 	VkRenderingInfo renderingInfo{};
@@ -3506,6 +3542,7 @@ EResult VulkanRHI::BeginRenderPass(RenderPass* renderPass)
 
 	m_ActivePassColorTargets.clear();
 	m_ActivePassDepthTarget = nullptr;
+	m_ActivePassDepthSlice = 0u;
 
 	const uint32 requestedRtCount = renderPass->GetRenderTargetCount();
 	if (requestedRtCount > MAX_RENDER_TARGET_COUNT)
@@ -3566,9 +3603,12 @@ EResult VulkanRHI::BeginRenderPass(RenderPass* renderPass)
 	VkRenderingAttachmentInfo depthAttachment{};
 	if (m_ActivePassDepthTarget)
 	{
+		VkImageView depthView = m_ActivePassDepthTarget->GetSliceImageView(m_ActivePassDepthSlice);
+		if (depthView == VK_NULL_HANDLE)
+			return EResult::Fail;
 		m_ActivePassDepthTarget->TransitionLayout(m_ActiveCommandBuffer, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
 		depthAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-		depthAttachment.imageView = m_ActivePassDepthTarget->GetVkImageView();
+		depthAttachment.imageView = depthView;
 		depthAttachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 		depthAttachment.loadOp = (renderPass->GetStencilLoadOperation() == ERenderPassLoadOperation::RPLO_Clear)
 			? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
@@ -3621,6 +3661,7 @@ EResult VulkanRHI::EndRenderPass()
 
 	m_ActivePassColorTargets.clear();
 	m_ActivePassDepthTarget = nullptr;
+	m_ActivePassDepthSlice = 0u;
 	m_CurrentRenderPass = nullptr;
 	return EResult::Success;
 }
@@ -3704,6 +3745,46 @@ EResult VulkanRHI::ClearDepthStencil(RHITexture* depthStencil, f32 depth, uint8 
 	range.baseArrayLayer = 0;
 	range.layerCount = 1;
 	vkCmdClearDepthStencilImage(m_ActiveCommandBuffer, vkTex->GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clearVal, 1, &range);
+	return EResult::Success;
+}
+
+EResult VulkanRHI::ClearDepthSlice(RHITexture* depthStencil, uint32 sliceIndex, f32 depth, uint8 stencil)
+{
+	if (IsFailure(BindDepthSlice(depthStencil, sliceIndex)))
+		return EResult::Fail;
+
+	if (m_DynamicRenderingSuspended && m_CurrentRenderPass)
+	{
+		ResumeDynamicRendering(true, depth, stencil);
+		return m_DynamicRenderingActive ? EResult::Success : EResult::Fail;
+	}
+
+	auto* vkTex = static_cast<VulkanTexture*>(depthStencil);
+	if (m_DynamicRenderingActive)
+	{
+		VkClearAttachment clearAtt{};
+		clearAtt.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+		clearAtt.clearValue.depthStencil.depth = depth;
+		clearAtt.clearValue.depthStencil.stencil = stencil;
+
+		VkClearRect clearRect{};
+		clearRect.rect.offset = { 0, 0 };
+		clearRect.rect.extent = { vkTex->GetWidth(), vkTex->GetHeight() };
+		clearRect.baseArrayLayer = 0u;
+		clearRect.layerCount = 1u;
+		vkCmdClearAttachments(m_ActiveCommandBuffer, 1u, &clearAtt, 1u, &clearRect);
+		return EResult::Success;
+	}
+
+	vkTex->TransitionLayout(m_ActiveCommandBuffer, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+	VkClearDepthStencilValue clearVal{ depth, stencil };
+	VkImageSubresourceRange range{};
+	range.aspectMask = GetVkImageAspectFlags(vkTex->GetVkFormat());
+	range.baseMipLevel = 0u;
+	range.levelCount = 1u;
+	range.baseArrayLayer = sliceIndex;
+	range.layerCount = 1u;
+	vkCmdClearDepthStencilImage(m_ActiveCommandBuffer, vkTex->GetVkImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clearVal, 1u, &range);
 	return EResult::Success;
 }
 
@@ -4774,7 +4855,10 @@ void VulkanRHI::InvalidateTextureBinding(const RHITexture* texture)
 			colorTex = nullptr;
 	}
 	if (m_ActivePassDepthTarget == texture)
+	{
 		m_ActivePassDepthTarget = nullptr;
+		m_ActivePassDepthSlice = 0u;
+	}
 }
 
 void VulkanRHI::InvalidateBufferBinding(const RHIBuffer* buffer)

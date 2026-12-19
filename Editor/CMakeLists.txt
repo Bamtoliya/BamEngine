@@ -20,6 +20,7 @@ file(GLOB_RECURSE EDITOR_HEADERS CONFIGURE_DEPENDS "${EDITOR_SOURCE_DIR}/*.h")
 file(GLOB_RECURSE EDITOR_SOURCES CONFIGURE_DEPENDS "${EDITOR_SOURCE_DIR}/*.cpp")
 file(GLOB_RECURSE EDITOR_INLINE CONFIGURE_DEPENDS "${EDITOR_SOURCE_DIR}/*.inl")
 list(FILTER EDITOR_SOURCES EXCLUDE REGEX ".*/ImGui/(ConsolePanel|MetricsPanel|NetworkProfilerPanel|AssetReferencePanel)/Private/.*\\.cpp$")
+list(APPEND EDITOR_SOURCES "${EDITOR_SOURCE_DIR}/ImGui/MetricsPanel/Private/PerfCaptureRecorder.cpp")
 include(AssetTools)
 list(REMOVE_ITEM EDITOR_SOURCES ${EDITOR_ASSET_TOOLS_SOURCES})
 
@@ -78,6 +79,8 @@ set_source_files_properties(
     "${EDITOR_SOURCE_DIR}/ImGui/Private/ResourceEditorTarget.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/Private/MissingResourceRecovery.cpp"
     "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeService.cpp"
+    "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeTelemetry.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/MetricsPanel/Private/PerfCaptureRecorder.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/TerminalPanel/Private/TerminalPanel.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/ConsoleOverlay/Private/ConsoleOverlay.cpp"
     PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON

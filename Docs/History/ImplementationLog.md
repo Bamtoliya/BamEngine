@@ -2,6 +2,26 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-19] 대규모 구조 개편 Phase 0 완료 (Release 정량 기준선 · `THIRD_PARTY_NOTICES`/About 모달 · `bamengine` MCP Telemetry 확장 · Vulkan `PointShadowPass` 핫픽스)
+
+- **Phase 0-1 WebGPU 경계 확정 (`Docs/Testing/OverhaulBaseline-2026-12-19.md`, `Docs/Plans/Roadmap/ArchitectureQualityOverhaulPlan.md`)**:
+  - 사용자 `W7-2` 빌드 검증(`Engine/Resources/Shader/bin/wgsl/*.wgsl` 135개 포함) 완료 후, 1급 RHI 집중(DX12 + Vulkan 1.3) 결정에 따라 `WebGPURHI`를 경량/호환 계층으로 동결하고 `W7-3/W7-4`를 Phase 3 이후로 보류했다.
+- **Phase 0-2 10K Undo 벤치마크 (`Editor/examples/EditorHistoryCheck.cpp`)**:
+  - 기본 CTest 계약을 유지한 채 `--bench-10k` 모드를 추가해 10,000 엔티티 기준 `TargetSnapshot` x100 및 `WholeSceneScope` x20 Record/Undo/Redo(p50/p95/max/total ms, Win32 PrivateUsage MB)를 계측했다.
+  - Release 실측(`x64-ninja-release`): `TargetSnapshot` x100 Record `+96.94 MB` / Undo p95 `12.99 ms`, `WholeSceneScope` x20 Record `+263.09 MB` / Undo p95 `56.35 ms` / Redo p95 `62.19 ms`.
+- **Phase 0-3 제3자 라이선스 고지 및 에디터 About 모달 (`THIRD_PARTY_NOTICES.txt`, `Editor/Source/Build/Private/ClientPackage.cpp`, `Editor/Source/ImGui/ToolBar/Public|Private/ToolBar.h/.cpp`, `Editor/Resources/Data/Localization/Editor.Help.csv`)**:
+  - 저장소 루트에 Active/Planned 의존성을 구분한 `THIRD_PARTY_NOTICES.txt`를 생성하고, `ClientPackage.cpp` 스테이징 단계에서 출력 폴더 루트로 자동 복사되도록 연결했다.
+  - `Editor.Help.csv`에 `Help.About*` 로캘 키 8행을 추가하고 `ToolBar`에 `도움말 → BamEngine 정보...` 모달(스크롤 뷰, 고지 복사 토스트, `EditorUI::DialogButtonBar` 닫기/`Escape`)을 구현했다.
+- **Phase 0-4 `bamengine` MCP Telemetry 확장 및 Release `ReflectionInspectorCheck` 수정 (`PerfCaptureRecorder.h/.cpp`, `EditorBridgeTelemetry.h/.cpp`, `EditorBridgeService.h/.cpp`, `BaseViewportPanel.h`, `Editor/CMakeLists.txt`, `Tools/MCP/src/{index,router}.ts`, `Tools/MCP/test/router.test.ts`, `ResourcePicker.h`, `ReflectionPropertyDrawer.cpp`)**:
+  - `PerfCaptureRecorder`에 `SummaryRow::P50`, `GetPeakVRAMMB()`, `GetMeanVRAMMB()`, `GetAdapterName()`을 추가하고, `EditorBridgeTelemetry.h/.cpp`를 분리 신설해 5종 RPC/MCP 도구(`start_perf_capture`, `get_perf_capture`, `get_runtime_info`, `get_render_graph_stats`, 파괴적 명령 denylist 적용 `exec_console`) 및 `open_scene`/`get_editor_state` 비동기 씬 로드 타이머(`loadTimeMs`, `maxFrameSpikeMs`, `entityCount`)를 연결했다.
+  - Release `/O2` 환경에서 `ReflectionInspectorCheck`가 실패하던 원인(스택 임시 변수 주소를 `ImGui::PushID(&value)`에 전달)을 `DrawInspectorResourcePicker(..., const void* idOverride)` 도입으로 수정했다.
+- **Vulkan 1.3 `PointShadowPass` 핫픽스 (`VulkanTexture.h/.cpp`, `VulkanRHI.h/.cpp`)**:
+  - MCP 기준선 수집 중 `VulkanRHI`가 `BindDepthSlice`/`ClearDepthSlice`를 오버라이드하지 않아 Point Light 그림자 씬(`RenderingFeatureLab`)에서 매 프레임 `EResult::NotImplemented`로 렌더가 중단되던 결함을 발견했다.
+  - `VulkanTexture::GetSliceImageView(sliceIndex)`(`VK_IMAGE_VIEW_TYPE_2D` 레이어별 캐시 + `DeferDestroyImage` 안전 해제)와 `VulkanRHI::BindDepthSlice`/`ClearDepthSlice`(`ResumeDynamicRendering` `LOAD_OP_CLEAR` 연동)를 구현하고 `BeginRenderPass`/`ResumeDynamicRendering`도 슬라이스 뷰를 바인딩하도록 교정했다.
+- **검증 상태 (Phase 0 전체 완료)**:
+  - **검증 완료 (사용자 빌드·테스트·UI·패키징 + MCP 실환경 계측)**: `Tools/MCP` `npm test` 통과, `audit_localization.py --strict` 통과(Missing/Untranslated/Duplicate 0건), `x64-ninja-debug` & `x64-ninja-release` CTest(수정된 `ReflectionInspectorCheck` 포함) 전체 통과, `EditorHistoryCheck --bench-10k` Release 실측, About 모달(한/영 전환·복사 토스트·`Escape`) 및 Client Release 패키징 출력 루트 `THIRD_PARTY_NOTICES.txt` 자동 복사 확인, DX12 & Vulkan 1.3 Release(`RTX 4090`, `1920×1080`) `NatureValley`/`RenderingFeatureLab` 300프레임·RenderGraph·Cold/Warm 씬 로드 기준선 자동 수집 및 Vulkan 핫픽스 실환경 검증(`RenderingFeatureLab` 에러 0건, DrawCalls `87.0` DX12 일치). 상세 수치는 `Docs/Testing/OverhaulBaseline-2026-12-19.md` 참조.
+  - **미검증 (선택 후속 항목)**: Debug `BAM_VK_VALIDATION=1` 환경에서 `RenderingFeatureLab` Vulkan `PointShadowPass` VUID 경고 0건 수동 확인 및 `RenderingFeatureLab` `S0~S9` `F11` `R0` 스코어카드 정지샷 촬영.
+
 ### [2026-12-19] WebGPU 클라이언트 시각 패리티 검증(W6-5~W6-8) 및 공용 파이프라인 통합 기반(W7-1 셰이더 파이프라인 · W7-2 풀 스펙 `WebGPURHI`)
 
 - **W6-5~W6-8 경량 웹 렌더러 보강 및 근본 전환 결정 (`WebGPUTexture.cpp`, `Client/Source/Web/WebMain.cpp`)**:

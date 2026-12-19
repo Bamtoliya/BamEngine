@@ -568,6 +568,52 @@ async function main() {
     async (args) => toMcpToolResult(await router.terrainPaintLayer(args))
   );
 
+  server.tool(
+    "start_perf_capture",
+    "Start a multi-frame performance capture (mean/p50/p95/max CPU/GPU/Frame ms, VRAM Peak, CSV export) in the live Editor.",
+    {
+      targetFrames: z.number().int().min(1).max(20000).optional().describe("Number of rendered scene frames to capture (default 300)."),
+      label: z.string().optional().describe("Capture file label prefix (default 'mcp_capture')."),
+      stopIfRunning: z.boolean().optional().describe("Stop any active capture before starting a new one (default true)."),
+    },
+    async (args) => toMcpToolResult(await router.startPerfCapture(args))
+  );
+
+  server.tool(
+    "get_perf_capture",
+    "Read status or completed summary (mean/p50/p95/max Frame/CPU/GPU/Pass ms, vramPeakMB, csvPath) of the MCP performance capture.",
+    {
+      stop: z.boolean().optional().describe("If true, stop an in-progress capture immediately and finalize its summary/CSV."),
+    },
+    async (args) => toMcpToolResult(await router.getPerfCapture(args))
+  );
+
+  server.tool(
+    "get_runtime_info",
+    "Query active RHI backend (DX12/Vulkan), GPU adapter, capabilities, build config (Debug/Release), VRAM & process RAM MB, resource/undo counts, and last scene load timing.",
+    {},
+    async () => toMcpToolResult(await router.getRuntimeInfo())
+  );
+
+  server.tool(
+    "get_render_graph_stats",
+    "Inspect compiled RenderGraph passes, culling, barrier counts, transient texture/buffer pooling savings, and per-pass CPU/GPU timings.",
+    {
+      view: z.string().optional().describe("Optional active viewport view name (defaults to the first active deferred view)."),
+    },
+    async (args) => toMcpToolResult(await router.getRenderGraphStats(args))
+  );
+
+  server.tool(
+    "exec_console",
+    "Execute an engine/editor console command or CVar query/mutation via ConsoleRegistry (destructive exit/crash commands are blocked).",
+    {
+      command: z.string().min(1).describe("Console command or CVar line to execute."),
+      recordHistory: z.boolean().optional().describe("Whether to record the command in the editor console history (default false)."),
+    },
+    async (args) => toMcpToolResult(await router.execConsole(args))
+  );
+
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error(

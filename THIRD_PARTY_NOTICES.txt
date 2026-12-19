@@ -1,0 +1,180 @@
+================================================================================
+BamEngine Third-Party Software Notices and Licenses
+================================================================================
+
+This product ("BamEngine", including BamEditor and BamClient) incorporates
+third-party open-source and proprietary software components. The copyright
+notices and license obligations for components currently used in this
+repository are listed below.
+
+Last updated: 2026-12-19
+
+--------------------------------------------------------------------------------
+1. Core Runtime & Editor Dependencies (Active)
+--------------------------------------------------------------------------------
+
+- EnTT
+  Copyright (c) Michele Caini and contributors
+  License: MIT License
+  https://github.com/skypjack/entt
+
+- SDL3 (Simple DirectMedia Layer)
+  Copyright (c) Sam Lantinga and SDL contributors
+  License: zlib License
+  https://libsdl.org/
+
+- Dear ImGui
+  Copyright (c) Omar Cornut and contributors
+  License: MIT License
+  https://github.com/ocornut/imgui
+
+- ImGuizmo
+  Copyright (c) Cedric Guillemet
+  License: MIT License
+  https://github.com/CedricGuillemet/ImGuizmo
+
+- ImViewGuizmo
+  Copyright (c) ImViewGuizmo contributors
+  License: MIT License
+
+- Font Awesome (IconsFontAwesome7 headers & font assets)
+  Copyright (c) Fonticons, Inc.
+  License: SIL OFL 1.1 (fonts) / MIT (code headers)
+  https://fontawesome.com/
+
+- GLM (OpenGL Mathematics)
+  Copyright (c) G-Truc Creation
+  License: MIT License (Happy Bunny / MIT)
+  https://github.com/g-truc/glm
+
+- Glaze
+  Copyright (c) Stephen Berry and contributors
+  License: MIT License
+  https://github.com/stephenberry/glaze
+
+- {fmt}
+  Copyright (c) Victor Zverovich and contributors
+  License: MIT License
+  https://github.com/fmtlib/fmt
+
+- stb (stb_image, stb_image_write, stb_truetype, etc.)
+  Copyright (c) Sean Barrett
+  License: Public Domain (Unlicense) or MIT License
+  https://github.com/nothings/stb
+
+- cppcodec
+  Copyright (c) Jakob Petsovits
+  License: MIT License
+  https://github.com/tplgy/cppcodec
+
+- LZ4
+  Copyright (c) Yann Collet
+  License: BSD 2-Clause License
+  https://github.com/lz4/lz4
+
+- Lua
+  Copyright (c) Lua.org, PUC-Rio
+  License: MIT License
+  https://www.lua.org/
+
+- meshoptimizer
+  Copyright (c) Arseny Kapoulkine
+  License: MIT License
+  https://github.com/zeux/meshoptimizer
+
+- Assimp (Open Asset Import Library)
+  Copyright (c) Assimp development team
+  License: BSD 3-Clause License
+  https://github.com/assimp/assimp
+
+- efsw (Entropia File System Watcher)
+  Copyright (c) Martin Lucas Golini
+  License: MIT License
+  https://github.com/SpartanJ/efsw
+
+- DirectXTex & DirectX-Headers
+  Copyright (c) Microsoft Corporation
+  License: MIT License
+  https://github.com/microsoft/DirectXTex
+  https://github.com/microsoft/DirectX-Headers
+
+- AMD FidelityFX SDK (FSR, optional build feature)
+  Copyright (c) Advanced Micro Devices, Inc.
+  License: MIT License
+  https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+
+- Vulkan Headers / glslang / SPIRV-Tools / SPIRV-Cross
+  Copyright (c) The Khronos Group Inc. and contributors
+  License: Apache License 2.0 / BSD / MIT (per component)
+  https://github.com/KhronosGroup
+
+- Slang Shader Compiler (slangc)
+  Copyright (c) The Khronos Group Inc. / NVIDIA Corporation and contributors
+  License: Apache License 2.0 with LLVM Exception
+  https://shader-slang.org/
+
+- FMOD Engine (Audio backend, optional/local SDK binaries)
+  FMOD Sound System, copyright (c) Firelight Technologies Pty, Ltd.
+  License: FMOD End User License Agreement (Proprietary / Commercial / Indie)
+  https://www.fmod.com/
+  NOTE: Public redistribution of FMOD runtime binaries requires compliance with
+  Firelight Technologies' license registration and attribution terms.
+
+- LLVM / Clang (Build-time ReflectionGenerator tool only, not shipped in Client)
+  Copyright (c) LLVM Project contributors
+  License: Apache License 2.0 with LLVM Exception
+  https://llvm.org/
+
+--------------------------------------------------------------------------------
+2. Planned Standard Integrations (Architecture Overhaul Phase 1~2)
+   Notices below take effect as each library is linked into builds:
+--------------------------------------------------------------------------------
+
+- Jolt Physics (Planned Phase 1, 3D Physics)
+  Copyright (c) Jorrit Rouwe
+  License: MIT License
+  https://github.com/jrouwe/JoltPhysics
+
+- Box2D v3 (Planned Phase 1, 2D Physics)
+  Copyright (c) Erin Catto
+  License: MIT License
+  https://box2d.org/
+
+- enkiTS (Planned Phase 1, Job System)
+  Copyright (c) Doug Binks
+  License: zlib License
+  https://github.com/dougbinks/enkiTS
+
+- FreeType (Planned Phase 2, Editor ImGui Font Rasterizer, FTL option)
+  Portions of this software are copyright (c) The FreeType Project
+  (www.freetype.org). All rights reserved.
+  License: FreeType License (FTL)
+
+--------------------------------------------------------------------------------
+3. Standard Permissive License Summaries
+--------------------------------------------------------------------------------
+
+MIT License:
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Apache License 2.0 (with LLVM Exception):
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use
+these files except in compliance with the License. You may obtain a copy of the
+License at https://www.apache.org/licenses/LICENSE-2.0
+Full LLVM Exception text: https://llvm.org/LICENSE.txt

@@ -35,6 +35,7 @@ public:
 	VkImage GetVkImage() const { return m_Image; }
 	VkImageView GetVkImageView() const { return m_ImageView; }
 	VkImageView GetMipImageView(uint32 mipLevel);
+	VkImageView GetSliceImageView(uint32 sliceIndex);
 	VkFormat GetVkFormat() const { return m_VkFormat; }
 	VkImageLayout GetCurrentLayout() const { return m_CurrentLayout; }
 	void SetCurrentLayout(VkImageLayout layout) { m_CurrentLayout = layout; }
@@ -53,6 +54,7 @@ private:
 	VkDeviceMemory m_Memory = VK_NULL_HANDLE;
 	VkImageView m_ImageView = VK_NULL_HANDLE;
 	std::vector<VkImageView> m_MipImageViews;
+	std::vector<VkImageView> m_SliceImageViews;
 	VkFormat m_VkFormat = VK_FORMAT_UNDEFINED;
 	VkImageLayout m_CurrentLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 	bool m_IsOwned = true;

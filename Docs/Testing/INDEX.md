@@ -5,6 +5,7 @@
 - [CrashHandlingAndRecoveryPlan.md](CrashHandlingAndRecoveryPlan.md)
 - [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md)
 - [EnvironmentQualityHandoff.md](EnvironmentQualityHandoff.md)
+- [OverhaulBaseline-2026-12-19.md](OverhaulBaseline-2026-12-19.md)
 - [RenderingBaselineScenes.md](RenderingBaselineScenes.md)
 - [RenderingQualityScorecard.md](RenderingQualityScorecard.md)
 - [WorldEditorVerification.md](WorldEditorVerification.md)
