@@ -1,0 +1,17 @@
+Group,Key,English,Korean
+SizeMap,Title,Size Map,크기 맵
+SizeMap,Refresh,Refresh,새로고침
+SizeMap,TransitiveMode,Transitive Size,전이 크기
+SizeMap,SearchPlaceholder,Filter asset or category...,에셋 또는 분류 필터...
+SizeMap,AssetCount,Assets,에셋 수
+SizeMap,TotalSize,Total,합계
+SizeMap,SelfSize,Self,자체 크기
+SizeMap,TransitiveSize,Transitive,전이 크기
+SizeMap,NoDependencies,No tracked dependencies.,추적된 의존성이 없습니다.
+SizeMap,ColAsset,Asset,에셋
+SizeMap,ColCategory,Category,분류
+SizeMap,ColSize,Size,크기
+SizeMap,Empty,No loaded resources found in snapshot.,스냅샷에 로드된 리소스가 없습니다.
+SizeMap,SearchEmpty,No matching assets found.,일치하는 에셋이 없습니다.
+SizeMap,ZeroBytes,No non-zero asset sizes reported.,0바이트를 초과하는 에셋 크기 정보가 없습니다.
+SizeMap,SelectionSummary,{}  [{}]  {}: {}  |  {}: {}  |  Deps: {},{}  [{}]  {}: {}  |  {}: {}  |  의존성: {}

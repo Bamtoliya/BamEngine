@@ -1,0 +1,28 @@
+Group,Key,English,Korean
+TimelineProfiler,Title,Timeline Profiler,타임라인 프로파일러
+TimelineProfiler,Pause,Pause,일시정지
+TimelineProfiler,Resume,Resume,재개
+TimelineProfiler,Clear,Clear,지우기
+TimelineProfiler,ResetView,Reset View,뷰 초기화
+TimelineProfiler,SpikeThreshold,Spike (ms),스파이크 (ms)
+TimelineProfiler,FollowLatest,Follow Latest,최신 프레임 추적
+TimelineProfiler,JumpLatestSpike,Latest Spike,최근 스파이크
+TimelineProfiler,CaptureCsv,Capture CSV,CSV 기록
+TimelineProfiler,StopCsv,Stop CSV,CSV 중지
+TimelineProfiler,Mean,Mean,평균
+TimelineProfiler,Max,Max,최대
+TimelineProfiler,Spikes,Spikes,스파이크
+TimelineProfiler,FrameLabel,Frame,프레임
+TimelineProfiler,SearchPlaceholder,Filter pass or lane...,패스 또는 레인 필터...
+TimelineProfiler,ColPass,Pass,패스
+TimelineProfiler,ColLane,Lane,레인
+TimelineProfiler,ColStartMs,Start (ms),시작 (ms)
+TimelineProfiler,ColDurationMs,Duration (ms),소요 (ms)
+TimelineProfiler,Empty,No profiling frames captured yet.,아직 수집된 프로파일링 프레임이 없습니다.
+TimelineProfiler,SearchEmpty,No matching passes or lanes.,일치하는 패스나 레인이 없습니다.
+TimelineProfiler,StatsSummary,{}: {:.2f} ms  |  P95: {:.2f} ms  |  {}: {:.2f} ms  |  ,{}: {:.2f} ms  |  P95: {:.2f} ms  |  {}: {:.2f} ms  |  
+TimelineProfiler,CsvRecording,(CSV {}/{}),(CSV {}/{})
+TimelineProfiler,CsvSaved,CSV: {},CSV: {}
+TimelineProfiler,HistogramTooltip,#{}  CPU: {:.2f} ms  GPU: {:.2f} ms  dt: {:.2f} ms,#{}  CPU: {:.2f} ms  GPU: {:.2f} ms  dt: {:.2f} ms
+TimelineProfiler,FrameSummary,{} #{}  (CPU: {:.2f} ms / GPU: {:.2f} ms / Draws: {}){},{} #{}  (CPU: {:.2f} ms / GPU: {:.2f} ms / 드로우: {}){}
+TimelineProfiler,SpanTooltip,{} | {}: {:.3f} ms (start {:.3f} ms),{} | {}: {:.3f} ms (시작 {:.3f} ms)

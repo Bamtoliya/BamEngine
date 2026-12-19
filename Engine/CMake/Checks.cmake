@@ -45,6 +45,8 @@ endif()
 foreach(check_target IN ITEMS
     TerrainDataCheck
     Physics2DCheck
+    PhysicsJoltCheck
+    PhysicsBox2DCheck
     CollisionGeometryCheck
     KinematicCharacterCheck
     SplineCurveCheck

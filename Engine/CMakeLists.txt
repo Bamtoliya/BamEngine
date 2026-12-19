@@ -112,6 +112,7 @@ if(EMSCRIPTEN)
     list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/Render/Shader/Private/ShaderCompiler\\.cpp$")
     list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/Network/")
     list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/Simulation/Private/RLServer\\.cpp$")
+    list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/Physics/Private/(JoltJobSystemBridge|JoltPhysicsWorld|Box2DPhysicsWorld)\\.cpp$")
     if(BAMENGINE_BUILD_WGSL_SHADERS)
         message(FATAL_ERROR "Generate WGSL shader sidecars with a host build, not the Emscripten toolchain.")
     endif()
@@ -174,6 +175,9 @@ set_source_files_properties(
     "${ENGINE_SOURCE_DIR}/Gameplay/Private/SaveGameMigration.cpp"
     "${ENGINE_SOURCE_DIR}/Resource/Private/ResourceDiagnostics.cpp"
     "${ENGINE_SOURCE_DIR}/Physics/Private/ColliderShapeCodecs.cpp"
+    "${ENGINE_SOURCE_DIR}/Physics/Private/JoltJobSystemBridge.cpp"
+    "${ENGINE_SOURCE_DIR}/Physics/Private/JoltPhysicsWorld.cpp"
+    "${ENGINE_SOURCE_DIR}/Physics/Private/Box2DPhysicsWorld.cpp"
     "${ENGINE_SOURCE_DIR}/World/Entity/Private/EntityReferenceCodecs.cpp"
     PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON SKIP_PRECOMPILE_HEADERS ON
 )
@@ -281,9 +285,19 @@ if(MSVC AND WIN32 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(AMD64|amd64|x86_64)$" AN
 endif()
 
 if(NOT EMSCRIPTEN)
-    target_compile_definitions(Engine PRIVATE BAMENGINE_HAS_LUA=1)
+    target_compile_definitions(Engine PRIVATE
+        BAMENGINE_HAS_LUA=1
+        BAMENGINE_HAS_JOLT=1
+        BAMENGINE_HAS_BOX2D=1
+    )
     target_include_directories(Engine PRIVATE ${LUA_INCLUDE_DIR})
-    target_link_libraries(Engine PRIVATE ${LUA_LIBRARIES} spirv-cross-c enkiTS::enkiTS)
+    target_link_libraries(Engine PRIVATE
+        ${LUA_LIBRARIES}
+        spirv-cross-c
+        enkiTS::enkiTS
+        Jolt::Jolt
+        box2d::box2d
+    )
     target_link_libraries(Engine PUBLIC
         Vulkan::Vulkan
     )

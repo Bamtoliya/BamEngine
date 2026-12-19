@@ -194,6 +194,8 @@ EResult ImGuiManager::CreateDefaultPanels()
 		!InitializePanel(new UnifiedSettingsPanel()) ||
 		!InitializePanel(new BuildProfilePanel()) ||
 		!InitializePanel(new RenderGraphViewerPanel()) ||
+		!InitializePanel(new TimelineProfilerPanel()) ||
+		!InitializePanel(new SizeMapPanel()) ||
 		!InitializePanel(new AnimationTimelinePanel()) ||
 		!InitializePanel(new TilePalettePanel()) ||
 		!InitializePanel(new TerminalPanel()) ||

@@ -15,4 +15,6 @@
 #include "AnimationTimelinePanel.h"
 #include "BuildProfilePanel.h"
 #include "RenderGraphViewerPanel.h"
+#include "TimelineProfilerPanel.h"
+#include "SizeMapPanel.h"
 #include "TerminalPanel.h"

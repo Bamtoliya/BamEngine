@@ -62,6 +62,43 @@ struct ENGINE_API OverlapQuery
 	entt::entity ignoreEntity = entt::null;
 };
 
+enum class EPhysicsConstraint3DType : uint8
+{
+	Distance = 0,
+	Fixed,
+	Hinge,
+	Slider,
+	SixDOF
+};
+
+struct ENGINE_API PhysicsConstraint3DDesc
+{
+	EPhysicsConstraint3DType type = EPhysicsConstraint3DType::Distance;
+	entt::entity entityA = entt::null;
+	entt::entity entityB = entt::null;
+	vec3 anchorA = vec3(0.0f);
+	vec3 anchorB = vec3(0.0f);
+	vec3 axis = vec3(0.0f, 1.0f, 0.0f);
+	vec3 normalAxis = vec3(1.0f, 0.0f, 0.0f);
+	f32 minLimit = 0.0f;
+	f32 maxLimit = 1.0f;
+	vec3 linearLimitMin = vec3(0.0f);
+	vec3 linearLimitMax = vec3(0.0f);
+	vec3 angularLimitMin = vec3(-0.785398f);
+	vec3 angularLimitMax = vec3(0.785398f);
+	bool enableCollision = false;
+};
+
+struct ENGINE_API CharacterVirtualStepResult
+{
+	vec3 position = vec3(0.0f);
+	vec3 velocity = vec3(0.0f);
+	vec3 groundNormal = vec3(0.0f, 1.0f, 0.0f);
+	entt::entity groundEntity = entt::null;
+	bool isGrounded = false;
+	bool isOnSteepSlope = false;
+};
+
 class ENGINE_API PhysicsSystem : public ISystem
 {
 private:
@@ -169,5 +206,22 @@ public:
 	{
 		return OverlapAll(scene, Capsule(bottom, top, radius), query);
 	}
+
+public:
+	// ── 2D 질의 및 체인·One-Way 플랫폼 등록 (Box2D v3 백엔드) ──
+	static bool Raycast2D(const Scene& scene, vec2 origin, vec2 direction, f32 maxDistance, SceneRaycastHit& outHit, const RaycastQuery& query = {});
+	static std::vector<entt::entity> OverlapAABB2D(const Scene& scene, vec2 minPt, vec2 maxPt, const OverlapQuery& query = {});
+	static bool RegisterChain2D(Scene& scene, entt::entity entity, const std::vector<vec2>& points, bool isLoop = false, f32 friction = 0.5f, f32 restitution = 0.0f);
+	static void UnregisterChain2D(Scene& scene, entt::entity entity);
+	static bool RegisterOneWayPlatform2D(Scene& scene, entt::entity entity, vec2 center, vec2 halfExtents, f32 friction = 0.5f, f32 restitution = 0.0f);
+	static void UnregisterOneWayPlatform2D(Scene& scene, entt::entity entity);
+
+	// ── 3D HeightField · Constraint · CharacterVirtual 어댑터 (Jolt 백엔드) ──
+	static bool RegisterHeightField3D(Scene& scene, entt::entity entity, const vec3& origin, const vec3& scale, uint32 sampleCount, const f32* heightSamples, f32 friction = 0.5f, f32 restitution = 0.0f);
+	static void UnregisterHeightField3D(Scene& scene, entt::entity entity);
+	static bool HasRegisteredHeightField3D(const Scene& scene);
+	static uint64 CreateConstraint3D(Scene& scene, const PhysicsConstraint3DDesc& desc);
+	static void DestroyConstraint3D(Scene& scene, uint64 constraintHandle);
+	static bool StepCharacterVirtual3D(Scene& scene, entt::entity entity, const vec3& desiredVelocity, f32 dt, CharacterVirtualStepResult& outResult);
 };
 END

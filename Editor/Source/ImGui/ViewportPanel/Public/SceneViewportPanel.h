@@ -27,6 +27,28 @@ enum class EScenePickingMode : uint8
 	RayBounds,
 };
 
+enum class EViewportLayoutMode : uint8
+{
+	Single = 0,
+	Split2Horizontal,
+	Split2Vertical,
+	Split4Quad,
+};
+
+enum class EViewportVisualizationMode : uint8
+{
+	Lit = 0,
+	Unlit,
+	Wireframe,
+	Albedo,
+	Normal,
+	Roughness,
+	Metallic,
+	Depth,
+	Overdraw,
+	LightingOnly,
+};
+
 struct SceneViewportPanelDesc : public CameraViewportPanelDesc
 {
 
@@ -53,6 +75,20 @@ public:
 	void ToggleRealtime() { m_IsRealtime = !m_IsRealtime; }
 	void ToggleSnap() { ToggleGizmoSnap(); } // 기존 호출부 하위 호환
 	void ToggleGrid() { m_Grid.Toggle(); }
+	EViewportLayoutMode GetLayoutMode() const { return m_LayoutMode; }
+	void SetLayoutMode(EViewportLayoutMode mode) { m_LayoutMode = mode; }
+	void CycleLayoutMode();
+	EViewportVisualizationMode GetVisualizationMode() const { return m_VisualizationMode; }
+	void SetVisualizationMode(EViewportVisualizationMode mode);
+	bool IsCameraPiPEnabled() const { return m_CameraPiPEnabled; }
+	void SetCameraPiPEnabled(bool enabled) { m_CameraPiPEnabled = enabled; }
+	void ToggleCameraPiP() { m_CameraPiPEnabled = !m_CameraPiPEnabled; }
+	bool IsVertexSnapEnabled() const { return m_VertexSnapToggle; }
+	void SetVertexSnapEnabled(bool enabled) { m_VertexSnapToggle = enabled; }
+	void ToggleVertexSnap() { m_VertexSnapToggle = !m_VertexSnapToggle; }
+	bool IsSurfaceSnapEnabled() const { return m_SurfaceSnapEnabled; }
+	void SetSurfaceSnapEnabled(bool enabled) { m_SurfaceSnapEnabled = enabled; }
+	void ToggleSurfaceSnap() { m_SurfaceSnapEnabled = !m_SurfaceSnapEnabled; }
 	bool IsGridVisible() const;
 	void SetGridVisible(bool visible);
 	bool IsDrawColliders() const { return m_DebugRenderer.IsDrawColliders(); }
@@ -130,11 +166,18 @@ protected:
 	void DrawPostProcessMenu();
 	void DrawRenderPassMenu();
 	void DrawPickingMenu();
+	void DrawLayoutMenu();
+	void DrawVisualizationCombo();
 #pragma endregion
 
 #pragma region Overlay
 protected:
 	void DrawImGuizmo(bool imageHovered);
+	bool ApplySurfaceOrVertexSnap(Engine::Scene& scene, entt::entity entity, glm::mat4& inOutWorldMatrix, const CameraBuffer& camera);
+	void DrawVisualizationOverlay();
+	void DrawCameraPiPOverlay();
+	void DrawSplitSecondaryPanes(const ImVec2& origin, const ImVec2& totalSize);
+	void DrawOrthoWireframePane(int paneIndex, const ImVec2& paneMin, const ImVec2& paneMax);
 	bool DrawNavMeshLandingGizmo(Engine::Scene& scene, entt::entity entity, const mat4& ownerWorld,
 		const CameraBuffer& camera, bool imageHovered, const float* snap);
 	void DrawImViewGuizmo();
@@ -290,6 +333,13 @@ protected:
 	bool m_ShowLightOverlay = { true };
 	bool m_ShowCameraOverlay = { true };
 	bool m_ShowVolumeOverlay = { true };
+	EViewportLayoutMode m_LayoutMode = EViewportLayoutMode::Single;
+	EViewportVisualizationMode m_VisualizationMode = EViewportVisualizationMode::Lit;
+	int32 m_ActivePaneIndex = 0;
+	bool m_CameraPiPEnabled = false;
+	bool m_VertexSnapToggle = false;
+	bool m_SurfaceSnapEnabled = false;
+	float m_SplitOrthoSize = 20.0f;
 private:
 	// 스트로크가 처음 건드린 타일의 지형 값(R2-3). 스트로크가 끝나면 이 값으로 Undo의 before를 만든다.
 	std::vector<std::pair<entt::entity, Engine::TerrainComponent>> m_SculptTileBefore;

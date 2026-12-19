@@ -113,6 +113,16 @@ Last updated: 2026-12-19
   License: zlib License
   https://github.com/dougbinks/enkiTS
 
+- Jolt Physics (3D Physics Engine)
+  Copyright (c) Jorrit Rouwe
+  License: MIT License
+  https://github.com/jrouwe/JoltPhysics
+
+- Box2D v3 (2D Physics Engine)
+  Copyright (c) Erin Catto
+  License: MIT License
+  https://box2d.org/
+
 - Slang Shader Compiler (slangc)
   Copyright (c) The Khronos Group Inc. / NVIDIA Corporation and contributors
   License: Apache License 2.0 with LLVM Exception
@@ -131,19 +141,9 @@ Last updated: 2026-12-19
   https://llvm.org/
 
 --------------------------------------------------------------------------------
-2. Planned Standard Integrations (Architecture Overhaul Phase 1~2)
+2. Planned Standard Integrations (Architecture Overhaul Phase 2)
    Notices below take effect as each library is linked into builds:
 --------------------------------------------------------------------------------
-
-- Jolt Physics (Planned Phase 1, 3D Physics)
-  Copyright (c) Jorrit Rouwe
-  License: MIT License
-  https://github.com/jrouwe/JoltPhysics
-
-- Box2D v3 (Planned Phase 1, 2D Physics)
-  Copyright (c) Erin Catto
-  License: MIT License
-  https://box2d.org/
 
 - FreeType (Planned Phase 2, Editor ImGui Font Rasterizer, FTL option)
   Portions of this software are copyright (c) The FreeType Project

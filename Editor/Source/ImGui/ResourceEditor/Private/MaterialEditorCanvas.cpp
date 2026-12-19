@@ -1,6 +1,7 @@
 ﻿#include "MaterialEditor.h"
 #include "NodeEditorUI.h"
 #include "GraphCanvas.h"
+#include "GraphEditorCommon.h"
 #include "EditorUI.h"
 #include "ShortcutManager.h"
 #include "GraphMessageLocalization.h"
@@ -392,7 +393,7 @@ void MaterialEditor::DrawShaderGraphCanvas(float height)
 			entries.push_back({ ed::NodeId(static_cast<uintptr_t>(node.Id)), std::move(title), node.Type });
 		}
 		ed::NodeId selectedId = ed::NodeId::Invalid;
-		if (GraphCommon::DrawFindNodePopup("##MaterialFindNode", m_OpenFindNodePopup, m_FindNodeSearch, sizeof(m_FindNodeSearch), entries, &selectedId))
+		if (GraphCommon::DrawSharedFindNodePopup("##MaterialFindNode", m_OpenFindNodePopup, m_FindNodeSearch, sizeof(m_FindNodeSearch), entries, &selectedId))
 		{
 			m_SelectedNode = static_cast<Engine::GraphNodeId>(selectedId.Get());
 			m_SelectedNodes = { m_SelectedNode };

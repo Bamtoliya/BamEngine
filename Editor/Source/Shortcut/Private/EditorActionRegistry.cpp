@@ -867,6 +867,58 @@ void EditorActionRegistry::RegisterAll()
         });
 
     sm.RegisterAction({
+        .Id = "Viewport.ToggleVertexSnap",
+        .DisplayNameKey = "Action.Viewport.ToggleVertexSnap",
+        .CategoryKey = "Shortcuts.CategoryViewport",
+        .Context = EShortcutContext::Viewport,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::V),
+        .ExecuteHandler = []() {
+            if (auto* vp = SceneViewportPanel::GetActiveSceneViewport())
+                vp->ToggleVertexSnap();
+        },
+        .CanExecute = []() { return SceneViewportPanel::GetActiveSceneViewport() != nullptr; }
+        });
+
+    sm.RegisterAction({
+        .Id = "Viewport.ToggleSurfaceSnap",
+        .DisplayNameKey = "Action.Viewport.ToggleSurfaceSnap",
+        .CategoryKey = "Shortcuts.CategoryViewport",
+        .Context = EShortcutContext::Viewport,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::V, EModifierKey::Shift),
+        .ExecuteHandler = []() {
+            if (auto* vp = SceneViewportPanel::GetActiveSceneViewport())
+                vp->ToggleSurfaceSnap();
+        },
+        .CanExecute = []() { return SceneViewportPanel::GetActiveSceneViewport() != nullptr; }
+        });
+
+    sm.RegisterAction({
+        .Id = "Viewport.ToggleCameraPiP",
+        .DisplayNameKey = "Action.Viewport.ToggleCameraPiP",
+        .CategoryKey = "Shortcuts.CategoryViewport",
+        .Context = EShortcutContext::Viewport,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::P, EModifierKey::Shift),
+        .ExecuteHandler = []() {
+            if (auto* vp = SceneViewportPanel::GetActiveSceneViewport())
+                vp->ToggleCameraPiP();
+        },
+        .CanExecute = []() { return SceneViewportPanel::GetActiveSceneViewport() != nullptr; }
+        });
+
+    sm.RegisterAction({
+        .Id = "Viewport.CycleLayout",
+        .DisplayNameKey = "Action.Viewport.CycleLayout",
+        .CategoryKey = "Shortcuts.CategoryViewport",
+        .Context = EShortcutContext::Viewport,
+        .DefaultChord = ShortcutChord(),
+        .ExecuteHandler = []() {
+            if (auto* vp = SceneViewportPanel::GetActiveSceneViewport())
+                vp->CycleLayoutMode();
+        },
+        .CanExecute = []() { return SceneViewportPanel::GetActiveSceneViewport() != nullptr; }
+        });
+
+    sm.RegisterAction({
         .Id = "Viewport.Screenshot",
         .DisplayNameKey = "Action.Viewport.Screenshot",
         .CategoryKey = "Shortcuts.CategoryViewport",

@@ -93,7 +93,11 @@ public:
 	[[nodiscard]] const std::wstring& GetPickingRTName() const { return m_PickingName; }
 	[[nodiscard]] const std::wstring& GetDiffuseRTName() const { return m_LightingInputs[0]; }
 	[[nodiscard]] const std::wstring& GetNormalRTName() const { return m_LightingInputs[1]; }
+	[[nodiscard]] const std::wstring& GetPBRRTName() const { return m_LightingInputs[2]; }
+	[[nodiscard]] const std::wstring& GetEmissionRTName() const { return m_LightingInputs[3]; }
 	[[nodiscard]] const std::wstring& GetPositionRTName() const { return m_LightingInputs[4]; }
+	[[nodiscard]] const std::wstring& GetShadingDataRTName() const { return m_LightingInputs[5]; }
+	[[nodiscard]] const std::wstring& GetLightingColorRTName() const { return m_LightingColorName; }
 	// 피사계 심도처럼 반투명 깊이를 읽는 후처리가 켜져 있을 때 Submit 전에 켠다. 이름은 Submit 뒤에 읽고, 기록하지 않은 프레임은 비어 있다.
 	void SetTranslucentDepthEnabled(bool enabled) { m_SceneRenderer.SetTranslucentDepthEnabled(enabled); }
 	[[nodiscard]] const std::wstring& GetTranslucentDepthRTName() const { return m_SceneRenderer.GetTranslucentDepthRTName(); }

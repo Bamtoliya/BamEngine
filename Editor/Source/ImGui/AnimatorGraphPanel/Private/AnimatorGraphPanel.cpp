@@ -4,6 +4,7 @@
 #include "EditorAssetFactory.h"
 #include "NodeEditorUI.h"
 #include "GraphCanvas.h"
+#include "GraphEditorCommon.h"
 #include "AssetPathRelocation.h"
 #include "IconsFontAwesome7.h"
 #include "FileDialogs.h"
@@ -901,10 +902,10 @@ void AnimatorGraphPanel::DrawCanvas()
 		// LeftOut: 1000 + i*4 + 2, RightOut: 1000 + i*4 + 3
 		const uintptr_t pinBase = 1000 + static_cast<uintptr_t>(i * 4);
 		NodeEditorUI::DrawNodeBorderPins(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), {
-			{ pinBase + 0, ed::PinKind::Input, inCenterY, NodeEditorUI::Colors::PinInput, NodeEditorUI::BorderSide::Left },
-			{ pinBase + 1, ed::PinKind::Input, inCenterY, NodeEditorUI::Colors::PinInput, NodeEditorUI::BorderSide::Right },
-			{ pinBase + 2, ed::PinKind::Output, outCenterY, NodeEditorUI::Colors::PinOutput, NodeEditorUI::BorderSide::Left },
-			{ pinBase + 3, ed::PinKind::Output, outCenterY, NodeEditorUI::Colors::PinOutput, NodeEditorUI::BorderSide::Right }
+			{ pinBase + 0, ed::PinKind::Input, inCenterY, GraphCommon::GetStandardPinColor(GraphCommon::EStandardPinKind::Input), NodeEditorUI::BorderSide::Left },
+			{ pinBase + 1, ed::PinKind::Input, inCenterY, GraphCommon::GetStandardPinColor(GraphCommon::EStandardPinKind::Input), NodeEditorUI::BorderSide::Right },
+			{ pinBase + 2, ed::PinKind::Output, outCenterY, GraphCommon::GetStandardPinColor(GraphCommon::EStandardPinKind::Output), NodeEditorUI::BorderSide::Left },
+			{ pinBase + 3, ed::PinKind::Output, outCenterY, GraphCommon::GetStandardPinColor(GraphCommon::EStandardPinKind::Output), NodeEditorUI::BorderSide::Right }
 		});
 
 		ImGui::PopID();
@@ -1419,7 +1420,7 @@ void AnimatorGraphPanel::DrawCanvasContextMenu()
 			entries.push_back({ ed::NodeId(100 + static_cast<uintptr_t>(i)), m_StateMachine->states[i].name, {} });
 
 		ed::NodeId selectedId = ed::NodeId::Invalid;
-		if (GraphCommon::DrawFindNodePopup("##AnimFindNode", m_OpenFindNodePopup, m_FindNodeSearch, sizeof(m_FindNodeSearch), entries, &selectedId))
+		if (GraphCommon::DrawSharedFindNodePopup("##AnimFindNode", m_OpenFindNodePopup, m_FindNodeSearch, sizeof(m_FindNodeSearch), entries, &selectedId))
 		{
 			m_SelectedTransitionIndex = -1;
 			m_SelectedStateIndex = selectedId.Get() >= 100 ? static_cast<int>(selectedId.Get() - 100) : -1;

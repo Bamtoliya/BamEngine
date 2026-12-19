@@ -510,3 +510,23 @@ if(BUILD_TESTING)
     add_test(NAME AnimationTimelineViewModelCheck COMMAND EditorViewModelCheck animation_timeline)
     add_test(NAME EditorBridgeViewModelCheck COMMAND EditorViewModelCheck editor_bridge)
 endif()
+
+# EditorDiagnosticsToolsCheck: Phase 2-D SizeMap treemap, TimelineProfiler ring buffer, GraphEditorCommon math
+add_executable(EditorDiagnosticsToolsCheck examples/EditorDiagnosticsToolsCheck.cpp)
+target_include_directories(EditorDiagnosticsToolsCheck PRIVATE
+    "${EDITOR_SOURCE_DIR}/ImGui/SizeMapPanel/Public"
+    "${EDITOR_SOURCE_DIR}/ImGui/ProfilerPanel/Public"
+    "${EDITOR_SOURCE_DIR}/ImGui/GraphCommon/Public"
+    "${CMAKE_SOURCE_DIR}/ThirdParty"
+)
+target_compile_definitions(EditorDiagnosticsToolsCheck PRIVATE BAM_GRAPH_COMMON_HEADLESS)
+target_link_libraries(EditorDiagnosticsToolsCheck PRIVATE BamEngine)
+set_target_properties(EditorDiagnosticsToolsCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+if(MSVC)
+    target_compile_options(EditorDiagnosticsToolsCheck PRIVATE /utf-8)
+endif()
+if(BUILD_TESTING)
+    add_test(NAME SizeMapLayoutCheck COMMAND EditorDiagnosticsToolsCheck size_map)
+    add_test(NAME TimelineProfilerModelCheck COMMAND EditorDiagnosticsToolsCheck timeline_profiler)
+    add_test(NAME GraphEditorCommonCheck COMMAND EditorDiagnosticsToolsCheck graph_common)
+endif()

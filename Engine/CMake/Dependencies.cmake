@@ -18,6 +18,8 @@ if(NOT EMSCRIPTEN)
     find_package(Lua REQUIRED)
     find_package(Vulkan REQUIRED)
     find_package(enkiTS CONFIG REQUIRED)
+    find_package(Jolt CONFIG REQUIRED)
+    find_package(box2d CONFIG REQUIRED)
 endif()
 
 if(WIN32)

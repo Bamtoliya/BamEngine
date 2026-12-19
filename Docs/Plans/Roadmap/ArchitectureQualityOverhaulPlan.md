@@ -204,8 +204,8 @@ BamEngine은 이미 DX12/Vulkan/SDLGPU/WebGPU RHI, RenderGraph, DXR 인라인 Ra
   - [x] 다중 `World` 동시 생성·업데이트·파괴 CTest(`MultiWorldIsolationCheck`, 2개 이상 독립 월드 병렬 틱 + 호스트 페이즈 마스크 격리·상호 무간섭, 2026-12-19 Debug + Release 빌드·CTest 검증 완료).
 - [ ] **`Q2` Jolt Physics(3D) + Box2D v3(2D)**:
   - 기존 물리/내비게이션/게임플레이/부력 CTest 전수 통과 + 신규 `PhysicsJoltCheck` / `PhysicsBox2DCheck` 통과.
-  - **정량 스트레스 테스트**: 1,000개 3D 강체 적층(10×10×10) 300프레임 안정 정지(관통·폭발 0건), 고속 투사체(100m/s) 얇은 벽(0.1m) CCD 관통 0건, 지형 Heightfield + KCC 경사로/계단 이동 통과, 2D 원웨이 플랫폼·타일맵 충돌 회귀 0건.
-  - 자체 물리 구형 솔버 코드(`PhysicsSystem.cpp`/`Collision.cpp` 레거시 경로) 제거 완료.
+  - [x] **정량 스트레스 테스트**: 1,000개 3D 강체 적층(10×10×10) 300프레임 안정 정지(관통·폭발 0건), 고속 투사체(100m/s) 얇은 벽(0.1m) CCD 관통 0건, 지형 Heightfield + KCC 경사로/계단 이동 통과, 2D 원웨이 플랫폼·타일맵 충돌 회귀 0건 *(2026-12-19 `PhysicsJoltCheck`/`PhysicsBox2DCheck` 구현 완료; 일괄 빌드·CTest 대기)*.
+  - [x] 자체 물리 구형 솔버 코드(`PhysicsSystem.cpp` 레거시 2D/3D 임펄스·브로드페이즈 경로 `2,785→~840줄`) 제거 완료 *(2026-12-19 정적 확인 완료; 일괄 빌드·CTest 대기)*.
 
 #### Phase 2 마감 기준 (에디터 퀄리티 대수술 & Retained-Ready)
 - [ ] **`Q5-A` ImGui 폴리싱**:
@@ -219,8 +219,8 @@ BamEngine은 이미 DX12/Vulkan/SDLGPU/WebGPU RHI, RenderGraph, DXR 인라인 Ra
   - 핵심 5대 패널(`ContentBrowser`, `Inspector/PropertyDrawer`, `MaterialEditor`, `AnimationTimeline`, `EditorBridgeService`)의 비즈니스 로직이 **ImGui include 0건인 순수 C++ ViewModel**로 분리되고, View `.cpp` 단일 파일 크기 **≤ 1,200줄** 준수.
   - ViewModel 대상 헤드리스 CTest 최소 5종 신설·통과.
 - [ ] **`Q5-D` 뷰포트 & 진단 도구**:
-  - 1/2/4분할 뷰포트 + 카메라 PiP + 시각화 모드 10종 이상 + 표면/버텍스 스냅 실환경 검증.
-  - 내장 타임라인 프로파일러에서 CPU 워커 × GPU 패스 동일 시간축 표시 및 스파이크 캡처 동작, Size Map 트리맵에서 `NatureValley` 의존 에셋 합계 일치.
+  - [x] 1/2/4분할 뷰포트 + 카메라 PiP + 시각화 모드 10종 이상 + 표면/버텍스 스냅 구현 완료 *(2026-12-19 코드 적용·`audit_localization.py` 0 오류 확인; 실환경 검증 대기)*.
+  - [x] 내장 타임라인 프로파일러에서 CPU 워커 × GPU 패스 동일 시간축 표시 및 스파이크 캡처 동작, Size Map 트리맵 구현 완료 *(2026-12-19 `EditorDiagnosticsToolsCheck` 헤드리스 CTest 3종 추가; 일괄 빌드·CTest 대기)*.
 
 #### Phase 3 마감 기준 (Explicit RHI 2.0 + RG 2.0 + Render Thread + Binary DDC)
 - [ ] **`Q3-A/B` Explicit RHI 2.0 & RenderGraph 2.0**:

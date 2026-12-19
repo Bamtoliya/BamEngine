@@ -459,11 +459,13 @@ float SceneViewportPanel::GetCustomOptionsWidth() const
 	}
 	return CameraViewportPanel::GetCustomOptionsWidth() + MeasureOptionLabels({
 		LOCAL_CSTR("Viewport.GizmoMenu"), LOCAL_CSTR("Viewport.DebugMenu"), LOCAL_CSTR("PostProcess.MenuTitle"),
-		LOCAL_CSTR("Viewport.RenderPassesMenu"), LOCAL_CSTR("Viewport.Picking") }) +
+		LOCAL_CSTR("Viewport.RenderPassesMenu"), LOCAL_CSTR("Viewport.Picking"), LOCAL_CSTR("Viewport.LayoutMenu") }) +
 		EditorUI::GetIconButtonSize(ICON_FA_CLOCK, true).x +
 		EditorUI::GetIconButtonSize(ICON_FA_MAP, true).x +
 		EditorUI::GetIconButtonSize(ICON_FA_HAMMER, true).x +
-		ImGui::GetStyle().ItemSpacing.x * 3.0f;
+		EditorUI::GetIconButtonSize(ICON_FA_VIDEO, true).x +
+		116.0f +
+		ImGui::GetStyle().ItemSpacing.x * 5.0f;
 }
 
 void SceneViewportPanel::DrawCustomOptions()
@@ -505,6 +507,16 @@ void SceneViewportPanel::DrawCustomOptions()
 	{
 		BakeSceneNavGrid();
 	}
+
+	EditorUI::IconButtonOptions pipOpt;
+	pipOpt.Compact = true;
+	pipOpt.Active = m_CameraPiPEnabled;
+	pipOpt.ShortcutHint = ShortcutManager::Get().GetShortcutHint("Viewport.ToggleCameraPiP");
+	if (EditorUI::IconButton("CameraPiP", ICON_FA_VIDEO, "Viewport.CameraPiPTooltip", pipOpt))
+		ToggleCameraPiP();
+
+	DrawVisualizationCombo();
+	DrawLayoutMenu();
 
 	// 일반 씬 뷰포트 헤더바
 	DrawResolutionMenu();
@@ -614,10 +626,35 @@ void SceneViewportPanel::DrawCustomViewport()
 		GizmoHelper::SetActiveHost(this);
 	}
 	Application::Get().GetEditHistory().AllowShortcuts(m_Focused);
-	BaseViewportPanel::DrawCustomViewport();
+	const ImVec2 fullOrigin = ImGui::GetCursorScreenPos();
+	const ImVec2 fullAvail = ImGui::GetContentRegionAvail();
+	bool imageHovered = false;
+	if (m_LayoutMode != EViewportLayoutMode::Single)
+	{
+		// In split modes render the primary live RT in the top-left pane and orthographic wireframe panes in the rest.
+		const ImVec2 primarySize(
+			m_LayoutMode == EViewportLayoutMode::Split2Horizontal ? fullAvail.x : fullAvail.x * 0.5f,
+			m_LayoutMode == EViewportLayoutMode::Split2Vertical ? fullAvail.y : fullAvail.y * 0.5f);
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+		if (ImGui::BeginChild("##PrimaryViewportPane", primarySize, false,
+			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+		{
+			BaseViewportPanel::DrawCustomViewport();
+			imageHovered = ImGui::IsItemHovered();
+		}
+		ImGui::EndChild();
+		ImGui::PopStyleVar();
+		DrawSplitSecondaryPanes(fullOrigin, fullAvail);
+	}
+	else
+	{
+		BaseViewportPanel::DrawCustomViewport();
+		imageHovered = ImGui::IsItemHovered();
+	}
 	if (m_ImageSize.x <= 0.f || m_ImageSize.y <= 0.f)
 		return;
-	const bool imageHovered = ImGui::IsItemHovered();
+	DrawVisualizationOverlay();
+	DrawCameraPiPOverlay();
 
 	if (ImGui::BeginDragDropTarget())
 	{
@@ -920,6 +957,12 @@ void SceneViewportPanel::DrawGizmoMenu()
 		ImGui::Separator();
 		if (ImGui::MenuItem(LOCAL_LABEL("Viewport.SnapToGrid").c_str(), nullptr, m_GizmoUseSnap))
 			m_GizmoUseSnap = !m_GizmoUseSnap;
+		if (ImGui::MenuItem(LOCAL_LABEL("Viewport.VertexSnap").c_str(),
+			sm.GetShortcutHint("Viewport.ToggleVertexSnap"), m_VertexSnapToggle))
+			m_VertexSnapToggle = !m_VertexSnapToggle;
+		if (ImGui::MenuItem(LOCAL_LABEL("Viewport.SurfaceSnap").c_str(),
+			sm.GetShortcutHint("Viewport.ToggleSurfaceSnap"), m_SurfaceSnapEnabled))
+			m_SurfaceSnapEnabled = !m_SurfaceSnapEnabled;
 		if (ImGui::MenuItem(LOCAL_LABEL("Viewport.ShowBounds").c_str(), nullptr, m_GizmoShowBounds))
 			m_GizmoShowBounds = !m_GizmoShowBounds;
 		if (m_GizmoUseSnap)

@@ -22,8 +22,13 @@
 #include "TransformComponent.h"
 #include "TransformPropertyEditor.h"
 #include "TransformSystem.h"
+#include "Collision.h"
+#include "Mesh.h"
+#include "PickingManager.h"
+#include <glm/gtc/quaternion.hpp>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <optional>
 #include <utility>
 #include <array>
@@ -184,10 +189,15 @@ void SceneViewportPanel::DrawImGuizmo(bool imageHovered)
 	if (changed)
 	{
 		worldMatrix = useCenterMode ? (gizmoMatrix * glm::translate(glm::mat4(1.0f), -meshCenterLocal)) : gizmoMatrix;
+		const bool snapped = (editMode == TransformEditMode::Translation && (m_VertexSnapToggle || m_SurfaceSnapEnabled))
+			? ApplySurfaceOrVertexSnap(*scene, entity, worldMatrix, *cameraBuffer) : false;
 		if (history.Enabled())
 		{
 			auto before = SceneEditSnapshot::Capture(*scene, targets);
-			if (before && TransformPropertyEditor::ApplyWorldMatrix(world, entity, worldMatrix, editMode))
+			bool applied = before && TransformPropertyEditor::ApplyWorldMatrix(world, entity, worldMatrix, editMode);
+			if (applied && snapped && m_SurfaceSnapEnabled)
+				applied = TransformPropertyEditor::ApplyWorldMatrix(world, entity, worldMatrix, TransformEditMode::Rotation);
+			if (applied)
 			{
 				history.Record(std::move(before), SceneEditSnapshot::Capture(*scene, targets), "History.Command.Transform", true);
 				if (PrefabModeManager::Get().IsInPrefabMode())
@@ -200,6 +210,122 @@ void SceneViewportPanel::DrawImGuizmo(bool imageHovered)
 	ImGui::PopID();
 	ImGui::PopID();
 	ImGui::PopID();
+}
+
+bool SceneViewportPanel::ApplySurfaceOrVertexSnap(Engine::Scene& scene, entt::entity entity,
+	glm::mat4& inOutWorldMatrix, const CameraBuffer& camera)
+{
+	const auto screenMouse = InputManager::Get().GetScreenMousePosition();
+	Engine::Ray ray{};
+	float maxDistance = 0.0f;
+	if (!ScreenPosToRay(ImVec2(screenMouse.x, screenMouse.y), ray, maxDistance))
+		return false;
+
+	auto& registry = scene.GetRegistry();
+
+	if (m_VertexSnapToggle)
+	{
+		const glm::vec3 curPos(inOutWorldMatrix[3]);
+		float bestDistSq = 4.0f; // 2m vertex snap radius
+		glm::vec3 bestVertex = curPos;
+		bool found = false;
+
+		auto view = registry.view<Engine::StaticMeshRendererComponent, Engine::WorldTransformComponent>();
+		for (auto other : view)
+		{
+			if (other == entity) continue;
+			const auto* mesh = view.get<Engine::StaticMeshRendererComponent>(other).meshHandle.Get();
+			if (!mesh) continue;
+			const auto& rawPos = mesh->GetRawStreamData(Engine::EMeshStream::Position);
+			const uint32 stride = mesh->GetStreamStride(Engine::EMeshStream::Position);
+			const uint32 count = mesh->GetStreamCount(Engine::EMeshStream::Position);
+			if (rawPos.empty() || stride < sizeof(glm::vec3) || count == 0) continue;
+
+			const glm::mat4& otherWorld = view.get<Engine::WorldTransformComponent>(other).worldMatrix;
+			const uint32 step = std::max(1u, count / 1024u); // Bound per-frame cost on very dense meshes
+			for (uint32 i = 0; i < count; i += step)
+			{
+				const std::size_t offset = static_cast<std::size_t>(i) * stride;
+				if (offset + sizeof(glm::vec3) > rawPos.size()) break;
+				glm::vec3 localV{};
+				std::memcpy(&localV, rawPos.data() + offset, sizeof(glm::vec3));
+				const glm::vec3 worldV(otherWorld * glm::vec4(localV, 1.0f));
+				const glm::vec3 d = worldV - curPos;
+				const float dSq = glm::dot(d, d);
+				if (dSq < bestDistSq)
+				{
+					bestDistSq = dSq;
+					bestVertex = worldV;
+					found = true;
+				}
+			}
+		}
+
+		if (found)
+		{
+			inOutWorldMatrix[3] = glm::vec4(bestVertex, 1.0f);
+			return true;
+		}
+	}
+
+	if (m_SurfaceSnapEnabled)
+	{
+		Engine::HitResult bestHit{};
+		float nearest = maxDistance;
+		bool hitAny = false;
+
+		auto view = registry.view<Engine::StaticMeshRendererComponent, Engine::WorldTransformComponent>();
+		for (auto other : view)
+		{
+			if (other == entity) continue;
+			const auto* mesh = view.get<Engine::StaticMeshRendererComponent>(other).meshHandle.Get();
+			if (!mesh) continue;
+			Engine::HitResult candidate{};
+			if (Engine::Collision::Raycast(ray, *mesh, view.get<Engine::WorldTransformComponent>(other).worldMatrix,
+				candidate, nearest) && candidate.distance < nearest)
+			{
+				nearest = candidate.distance;
+				bestHit = candidate;
+				hitAny = true;
+			}
+		}
+
+		auto terrainView = registry.view<Engine::TerrainComponent, Engine::WorldTransformComponent>();
+		for (auto other : terrainView)
+		{
+			if (other == entity) continue;
+			Engine::HitResult candidate{};
+			if (Engine::Collision::Raycast(ray, terrainView.get<Engine::TerrainComponent>(other),
+				terrainView.get<Engine::WorldTransformComponent>(other).worldMatrix,
+				candidate, nearest) && candidate.distance < nearest)
+			{
+				nearest = candidate.distance;
+				bestHit = candidate;
+				hitAny = true;
+			}
+		}
+
+		if (hitAny && std::isfinite(bestHit.distance))
+		{
+			const glm::vec3 scale(
+				glm::length(glm::vec3(inOutWorldMatrix[0])),
+				glm::length(glm::vec3(inOutWorldMatrix[1])),
+				glm::length(glm::vec3(inOutWorldMatrix[2])));
+			const glm::vec3 n = glm::dot(bestHit.normal, bestHit.normal) > 1e-6f
+				? glm::normalize(bestHit.normal) : glm::vec3(0.0f, 1.0f, 0.0f);
+			const glm::vec3 refForward = std::abs(n.z) < 0.9f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
+			const glm::vec3 right = glm::normalize(glm::cross(n, refForward));
+			const glm::vec3 forward = glm::cross(right, n);
+
+			inOutWorldMatrix[0] = glm::vec4(right * scale.x, 0.0f);
+			inOutWorldMatrix[1] = glm::vec4(n * scale.y, 0.0f);
+			inOutWorldMatrix[2] = glm::vec4(forward * scale.z, 0.0f);
+			inOutWorldMatrix[3] = glm::vec4(bestHit.point, 1.0f);
+			return true;
+		}
+	}
+
+	return false;
 }
 
 bool SceneViewportPanel::DrawNavMeshLandingGizmo(Engine::Scene& scene, entt::entity entity, const mat4& ownerWorld,

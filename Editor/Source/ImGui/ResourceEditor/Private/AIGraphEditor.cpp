@@ -6,6 +6,7 @@
 #include "Functions.h"
 #include "GraphAITask.h"
 #include "GraphCanvas.h"
+#include "GraphEditorCommon.h"
 #include "GraphLayout.h"
 #include "HierarchyComponent.h"
 #include "IconsFontAwesome7.h"
@@ -144,8 +145,8 @@ namespace
 		ImGui::EndGroup();
 
 		std::vector<Editor::NodeEditorUI::BorderPin> pins;
-		if (inputPin) pins.emplace_back(inputPin, ed::PinKind::Input, pinY, AIGraphColors::PinInput);
-		if (outputPin) pins.emplace_back(outputPin, ed::PinKind::Output, pinY, AIGraphColors::PinOutput);
+		if (inputPin) pins.emplace_back(inputPin, ed::PinKind::Input, pinY, Editor::GraphCommon::GetStandardPinColor(Editor::GraphCommon::EStandardPinKind::Input));
+		if (outputPin) pins.emplace_back(outputPin, ed::PinKind::Output, pinY, Editor::GraphCommon::GetStandardPinColor(Editor::GraphCommon::EStandardPinKind::Output));
 		Editor::NodeEditorUI::DrawNodeBorderPins(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), pins);
 		ImGui::PopID();
 		ed::EndNode();
@@ -1127,7 +1128,7 @@ void AIGraphEditor::DrawCanvasContextMenu()
 			for (size_t i = 0; i < m_Tree.nodes.size(); ++i)
 				entries.push_back({ ed::NodeId(AIGraphNodeId(i)), m_Tree.nodes[i].name, LOCAL(AIBTNodeTypeKey(m_Tree.nodes[i].type)) });
 		}
-		if (GraphCommon::DrawFindNodePopup("##AIGraphFindNode", m_OpenFindNodePopup, m_FindNodeSearch, sizeof(m_FindNodeSearch), entries))
+		if (GraphCommon::DrawSharedFindNodePopup("##AIGraphFindNode", m_OpenFindNodePopup, m_FindNodeSearch, sizeof(m_FindNodeSearch), entries))
 			m_SelectionDirty = true;
 	}
 	ed::Resume();

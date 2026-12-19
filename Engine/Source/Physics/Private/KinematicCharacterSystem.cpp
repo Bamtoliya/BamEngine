@@ -289,6 +289,22 @@ bool KinematicCharacterSystem::SweepCharacterContact(const Scene& scene, const C
             }
         }
     }
+    if (PhysicsSystem::HasRegisteredHeightField3D(scene))
+    {
+        SweepQuery hfQuery{};
+        hfQuery.maxDistance = closestDist;
+        hfQuery.layerMask = kcc.CollisionMask;
+        hfQuery.includeTrigger = false;
+        hfQuery.ignoreEntity = ignoreEntity;
+        SceneSweepHit hfHit{};
+        const Capsule charCap = kcc.GetWorldCapsule(sweepOrigin);
+        if (PhysicsSystem::Sweep(scene, charCap, direction, hfHit, hfQuery) &&
+            hfHit.Hit.hasHit && hfHit.Hit.distance < closestDist)
+        {
+            if (!(hfHit.Hit.distance <= GroundContactTolerance && glm::dot(direction, hfHit.Hit.normal) >= -GroundContactTolerance))
+                recordHit(hfHit.Entity, hfHit.Hit);
+        }
+    }
     if (hasHit && startLift > 0.0f)
     {
         outContact.Hit.distance -= startLift;
@@ -442,7 +458,8 @@ void KinematicCharacterSystem::UpdateCharacter(Scene& scene, entt::entity entity
         const auto* collider = TryGetEnabledComponent<ColliderComponent>(world, kcc.GroundEntity);
         const auto& terrainHooks = PhysicsDomainHooks::GetTerrainHooks();
         const bool supportsCharacter = (collider && collider->GetSettings().Enabled && !collider->GetSettings().IsTrigger) ||
-            (terrainHooks.IsTerrainEntity && terrainHooks.IsTerrainEntity(world, kcc.GroundEntity));
+            (terrainHooks.IsTerrainEntity && terrainHooks.IsTerrainEntity(world, kcc.GroundEntity)) ||
+            PhysicsSystem::HasRegisteredHeightField3D(scene);
         if (!supportsCharacter) kcc.GroundEntity = entt::null;
     }
     const bool wasSliding = !kcc.IsGrounded && world.valid(kcc.GroundEntity) &&

@@ -2,6 +2,20 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-19] 대규모 구조 개편 Stage 2 완료 (`Phase 1-4` Jolt 3D + Box2D v3 물리 교체 · `Phase 2-D` 분할 뷰포트/PiP/시각화/스냅 · 프로파일러 · Size Map · `GraphCommon`)
+
+- **`1-4` (`Q2`) Jolt Physics(3D) + Box2D v3(2D) 물리 코어 교체 (`Engine/CMake/Dependencies.cmake`, `Engine/CMakeLists.txt`, `Engine/CMake/Checks.cmake`, `THIRD_PARTY_NOTICES.txt`, `JoltJobSystemBridge.h/.cpp`, `JoltPhysicsWorld.h/.cpp`, `Box2DPhysicsWorld.h/.cpp`, `PhysicsSystem.h/.cpp`, `KinematicCharacterSystem.cpp`, `PhysicsJoltCheck.cpp`, `PhysicsBox2DCheck.cpp`)**:
+  - `vcpkg` 설치 헤더·ABI(`Jolt::Jolt`, `box2d::box2d` `PRIVATE` 링크, Public 헤더 누출 0건) 대조 후 `JoltJobSystemBridge`(`JobSystem::GetNativeTaskScheduler` 연동), `JoltPhysicsWorld`(Static/Dynamic/Kinematic, Box/Sphere/Capsule/ConvexHull/Mesh/HeightField, CCD `LinearCast`, 6-DOF/Hinge/Slider/Fixed 제약, `JPH::CharacterVirtual`, BVH Raycast/Sweep/Overlap, Contact/Trigger 이벤트), `Box2DPhysicsWorld`(v3 C API, Box/Circle/Capsule/Chain, Distance Joint, PreSolve One-Way Platform 필터, Raycast/OverlapAABB/Sensor 이벤트)를 구현했다.
+  - `PhysicsSystem.cpp`의 구형 커스텀 솔버 경로(`2,785줄 → ~840줄`)를 제거하고 기존 `PhysicsSystem` 공개 API·컴포넌트·쿼리·이벤트 계약을 100% 보존했다.
+  - `PhysicsJoltCheck`(1,000 강체 10×10×10 300프레임 적층, 100 m/s CCD 0.1m 벽 관통 0, HeightField+KCC) 및 `PhysicsBox2DCheck`(2D 적층, 원웨이 플랫폼, 타일맵 체인, 2D 레이캐스트·센서 트리거) CTest를 신설했다.
+  - `THIRD_PARTY_NOTICES.txt`의 Jolt Physics(MIT)·Box2D v3(MIT)를 Active로 승격했다.
+- **`2-D` (`Q5-D`) 다중 분할 뷰포트/PiP/시각화 10종/스냅 · CPU×GPU 프로파일러 · Size Map · `GraphCommon` (`SceneViewportPanel.h/.cpp`, `SceneViewportOverlays.cpp`, `SceneViewportGizmos.cpp`, `TimelineProfilerModel.h`, `TimelineProfilerPanel.h/.cpp`, `SizeMapLayout.h`, `SizeMapPanel.h/.cpp`, `GraphEditorCommon.h/.cpp`, `EditorActionRegistry.cpp`, `Editor.*.csv`, `EditorDiagnosticsToolsCheck.cpp`)**:
+  - `SceneViewportPanel` 4종 레이아웃(`Single`, `Split2H/V`, `Split4Quad` 정투영 Top/Front/Side), 선택 카메라 PiP, 시각화 모드 10종(`Lit`, `Unlit`, `Wireframe`, `Albedo`, `Normal`, `Roughness`, `Metallic`, `Depth`, `Overdraw`, `LightingOnly`), 버텍스/표면 법선 스냅(`ShortcutManager` 등록)을 구현했다.
+  - `TimelineProfilerPanel`(CPU Main/Render·Workers × GPU RenderGraph 통합 타임라인 + 스파이크 캡처), `SizeMapPanel`(`ResourceDependencySnapshot` 기반 Squarified Treemap), `GraphEditorCommon`(Material/Animator/AI 그래프 공용 캔버스·마키·핀 팔레트), 헤드리스 CTest 3종(`SizeMapLayoutCheck`, `TimelineProfilerModelCheck`, `GraphEditorCommonCheck`)을 추가했다.
+- **검증 상태**:
+  - **정적 확인 완료**: `audit_architecture.py` (SCC **0**, `Engine->Editor` **0**, 엣지 140), `audit_layer_boundaries.py` (회귀 0), `audit_localization.py` (Missing/Untranslated/Duplicate 0건), Public 헤더 Jolt/Box2D 누출 0건 확인.
+  - **미검증 (사용자 일괄 빌드·테스트 대기)**: `GenerateLocalization`, Debug/Release 빌드 및 `PhysicsJoltCheck`/`PhysicsBox2DCheck`/`SizeMapLayoutCheck`/`TimelineProfilerModelCheck`/`GraphEditorCommonCheck` 등 전체 CTest, 실환경 동작.
+
 ### [2026-12-19] 대규모 구조 개편 Stage 1 완료 (`Phase 1-3c/1-3d` DAG `SystemScheduler`·15모듈 SCC 0·싱글턴 4개 축소 + `Phase 2-A/B/C` FreeType/DPI/IME·Property-Diff Undo·5대 패널 ViewModel)
 
 - **`1-3c` `ISystem` 접근 선언 및 `SystemScheduler` DAG 병렬 실행 (`System.h`, `SystemScheduler.h/.cpp`, `SystemManager.h/.inl/.cpp`, `World.h/.cpp`, `TransformSystem`, `PhysicsSystem`, `AnimationSystem`, `NavigationSystem`, `ParticleSystem`, `SystemSchedulerCheck.cpp`, `Checks.cmake`)**:
