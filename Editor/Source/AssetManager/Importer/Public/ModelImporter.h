@@ -1,8 +1,11 @@
 ﻿#pragma once
 
 #include "ImporterInterface.h"
+#include "PlatformPath.h"
 #include "TextureCompressorInterface.h"
 #include <functional>
+#include <string>
+#include <vector>
 
 namespace Tools::ModelConversion
 {
@@ -95,6 +98,8 @@ struct ModelImportDesc
 	bool UseMaterialSubfolder = true;
 	bool UseTextureSubfolder = true;
 	bool UseAnimationSubfolder = true;
+
+	std::filesystem::path TargetModelPath;
 };
 
 BEGIN(Editor)
@@ -124,6 +129,7 @@ public:
 	static bool SaveImportOptions(const std::filesystem::path& sidecarPath, const ModelImportDesc& desc);
 	static bool LoadImportOptions(const std::filesystem::path& sidecarPath, ModelImportDesc& outDesc);
 	static std::filesystem::path ResolveSidecarPath(const std::filesystem::path& modelOrSourcePath, const std::filesystem::path& destDir = {});
+	static bool FindConflictingActiveImport(const std::vector<Engine::FilePathChange>& changes, std::string* outDirectoryUtf8 = nullptr);
 
 	using AssetFileHook = std::function<void(const filesystem::path&)>;
 	static void SetOnMeshFilePublished(AssetFileHook hook);

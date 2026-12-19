@@ -15,6 +15,8 @@
 
 #include <archive/BeveArchive.h>
 #include <archive/JsonArchive.h>
+#include <fstream>
+#include <unordered_set>
 
 using namespace Editor;
 
@@ -52,21 +54,81 @@ namespace Editor
 			OutputReservation(const OutputReservation&) = delete;
 			OutputReservation& operator=(const OutputReservation&) = delete;
 
-			EResult Acquire(const filesystem::path& outputDir)
+			static bool NormalizeReservationKey(const filesystem::path& dir, wstring& outKey)
 			{
+				if (dir.empty())
+					return false;
+
 				std::error_code ec;
-				const auto absolutePath = Engine::PlatformPath::ResolveProjectRelative(outputDir);
+				const auto absolutePath = Engine::PlatformPath::ResolveProjectRelative(dir);
 				const auto canonicalPath = filesystem::weakly_canonical(absolutePath, ec);
 				if (ec)
+					return false;
+
+				outKey = canonicalPath.generic_wstring();
+				if (!outKey.empty() && outKey.back() == L'/' && canonicalPath.has_relative_path())
+					outKey.pop_back();
+				return !outKey.empty();
+			}
+
+			static bool PathsOverlap(const wstring& lhs, const wstring& rhs) noexcept
+			{
+				if (CompareStringOrdinal(lhs.c_str(), -1, rhs.c_str(), -1, TRUE) == CSTR_EQUAL)
+					return true;
+
+				const auto isPrefix = [](const wstring& parent, const wstring& child) noexcept
 				{
-					BAM_LOG(Error, "Editor", "Asset", "Cannot resolve import output: path={}, error={}",
-						Engine::Unicode::WideToUtf8(absolutePath.wstring()), ec.message());
-					return EResult::Fail;
+					if (child.size() <= parent.size() || child[parent.size()] != L'/')
+						return false;
+					return CompareStringOrdinal(child.c_str(), static_cast<int>(parent.size()),
+						parent.c_str(), static_cast<int>(parent.size()), TRUE) == CSTR_EQUAL;
+				};
+
+				return isPrefix(lhs, rhs) || isPrefix(rhs, lhs);
+			}
+
+			static bool FindConflictingDirectory(const std::vector<Engine::FilePathChange>& changes, wstring* outDirectory)
+			{
+				std::vector<wstring> candidateKeys;
+				candidateKeys.reserve(changes.size() * 2);
+				for (const auto& change : changes)
+				{
+					wstring key;
+					if (NormalizeReservationKey(change.Before, key))
+						candidateKeys.push_back(std::move(key));
+					if (NormalizeReservationKey(change.After, key))
+						candidateKeys.push_back(std::move(key));
 				}
 
-				auto key = canonicalPath.generic_wstring();
-				if (!key.empty() && key.back() == L'/' && canonicalPath.has_relative_path())
-					key.pop_back();
+				if (candidateKeys.empty())
+					return false;
+
+				std::lock_guard lock(s_Mutex);
+				for (const auto& activeDir : s_ActiveDirectories)
+				{
+					for (const auto& candidate : candidateKeys)
+					{
+						if (PathsOverlap(activeDir, candidate))
+						{
+							if (outDirectory)
+								*outDirectory = activeDir;
+							return true;
+						}
+					}
+				}
+				return false;
+			}
+
+			EResult Acquire(const filesystem::path& outputDir)
+			{
+				wstring key;
+				if (!NormalizeReservationKey(outputDir, key))
+				{
+					const auto absolutePath = Engine::PlatformPath::ResolveProjectRelative(outputDir);
+					BAM_LOG(Error, "Editor", "Asset", "Cannot resolve import output: path={}",
+						Engine::Unicode::WideToUtf8(absolutePath.wstring()));
+					return EResult::Fail;
+				}
 
 				std::lock_guard lock(s_Mutex);
 				if (!s_ActiveDirectories.insert(key).second)
@@ -885,6 +947,142 @@ namespace
 
 		RegistrationRollback rollback{ manager, {}, false };
 		rollback.Handles.reserve(pending.size() + 1 + data.Animations.size() + data.Materials.size());
+
+		// 스켈레톤·애니메이션·머티리얼·소스·모델 저장 및 덮어쓰기 중 실패 시 파일과 메모리를 일괄 복원한다.
+		struct CommitArtifactRollback
+		{
+			struct FileBackupEntry
+			{
+				filesystem::path Path;
+				bool ExistedBefore = false;
+				std::string OriginalBytes;
+			};
+
+			struct ResourceSnapshotEntry
+			{
+				Handle ExistingHandle;
+				std::unique_ptr<archive::BeveArchive> Snapshot;
+			};
+
+			ResourceManager& Manager;
+			std::vector<FileBackupEntry> FileBackups;
+			std::unordered_set<wstring> BackedUpPaths;
+			std::vector<ResourceSnapshotEntry> ResourceSnapshots;
+			std::unordered_set<uint64> SnapshottedHandles;
+			bool Committed = false;
+
+			EResult RecordFileBeforeWrite(const filesystem::path& physicalPath)
+			{
+				if (physicalPath.empty())
+					return EResult::Success;
+
+				std::error_code ec;
+				const filesystem::path resolved = Engine::PlatformPath::ResolveProjectRelative(physicalPath);
+				wstring dedupKey = NormalizePath(resolved.wstring());
+				std::transform(dedupKey.begin(), dedupKey.end(), dedupKey.begin(), ::towlower);
+				if (!BackedUpPaths.insert(std::move(dedupKey)).second)
+					return EResult::Success;
+
+				FileBackupEntry entry;
+				entry.Path = resolved;
+				entry.ExistedBefore = filesystem::exists(resolved, ec);
+				if (ec)
+				{
+					BAM_LOG(Error, "Editor", "Asset", "Failed to inspect file before import write: path={}, error={}",
+						Engine::Unicode::WideToUtf8(resolved.wstring()), ec.message());
+					return EResult::Fail;
+				}
+
+				if (entry.ExistedBefore)
+				{
+					std::ifstream in(resolved, std::ios::binary | std::ios::ate);
+					if (!in)
+					{
+						BAM_LOG(Error, "Editor", "Asset", "Failed to backup file before import write: path={}",
+							Engine::Unicode::WideToUtf8(resolved.wstring()));
+						return EResult::Fail;
+					}
+					const std::streamsize size = in.tellg();
+					if (size > 0)
+					{
+						entry.OriginalBytes.resize(static_cast<size_t>(size));
+						in.seekg(0, std::ios::beg);
+						if (!in.read(entry.OriginalBytes.data(), size))
+						{
+							BAM_LOG(Error, "Editor", "Asset", "Failed to read backup bytes before import write: path={}",
+								Engine::Unicode::WideToUtf8(resolved.wstring()));
+							return EResult::Fail;
+						}
+					}
+				}
+
+				FileBackups.push_back(std::move(entry));
+				return EResult::Success;
+			}
+
+			EResult RecordResourceKeyBeforeWrite(const wstring& resourceKey)
+			{
+				return RecordFileBeforeWrite(Engine::PlatformPath::ResolveUri(resourceKey));
+			}
+
+			EResult SnapshotResourceBeforeReimport(Handle handle)
+			{
+				if (!Manager.IsValid(handle))
+					return EResult::Success;
+				if (!SnapshottedHandles.insert(handle.GetID()).second)
+					return EResult::Success;
+
+				auto* resource = Manager.GetResource(handle);
+				if (!resource)
+					return EResult::InvalidArgument;
+
+				auto snapshot = std::make_unique<archive::BeveArchive>();
+				const auto res = resource->WriteArchive(*snapshot);
+				if (!res)
+				{
+					BAM_LOG(Error, "Editor", "Asset", "Failed to snapshot resource before reimport: handle={}, code={}, field={}",
+						handle.GetID(), static_cast<int>(res.Code), res.Field);
+					return EResult::Fail;
+				}
+
+				ResourceSnapshots.push_back({ handle, std::move(snapshot) });
+				return EResult::Success;
+			}
+
+			~CommitArtifactRollback()
+			{
+				if (Committed)
+					return;
+
+				for (auto it = FileBackups.rbegin(); it != FileBackups.rend(); ++it)
+				{
+					std::error_code ec;
+					if (it->ExistedBefore)
+					{
+						std::ofstream out(it->Path, std::ios::binary | std::ios::trunc);
+						if (!out || (!it->OriginalBytes.empty() && !out.write(it->OriginalBytes.data(), static_cast<std::streamsize>(it->OriginalBytes.size()))))
+						{
+							BAM_LOG(Error, "Editor", "Asset", "Failed to restore backup file after import failure: path={}",
+								Engine::Unicode::WideToUtf8(it->Path.wstring()));
+						}
+					}
+					else
+					{
+						filesystem::remove(it->Path, ec);
+					}
+				}
+
+				for (auto it = ResourceSnapshots.rbegin(); it != ResourceSnapshots.rend(); ++it)
+				{
+					if (!Manager.IsValid(it->ExistingHandle))
+						continue;
+					if (auto* resource = Manager.GetResource(it->ExistingHandle))
+						(void)resource->ReadArchive(*it->Snapshot);
+				}
+			}
+		};
+
+		CommitArtifactRollback artifactRollback{ manager };
 		modelDesc.Meshes.reserve(data.Meshes.size());
 		modelDesc.MeshLODs.resize(data.Meshes.size());
 
@@ -970,6 +1168,8 @@ namespace
 
 			if (settings.SaveToFile)
 			{
+				if (const EResult backupRes = artifactRollback.RecordResourceKeyBeforeWrite(skelKey); backupRes != EResult::Success)
+					return backupRes;
 				const EResult saveResult = manager.SaveToBinaryFile(skeleton.get(), skelKey);
 				if (saveResult != EResult::Success)
 					return saveResult;
@@ -978,6 +1178,8 @@ namespace
 			auto existingSkelHandle = manager.FindHandleByKey(skelKey);
 			if (settings.Overwrite && manager.IsValid(existingSkelHandle))
 			{
+				if (const EResult snapRes = artifactRollback.SnapshotResourceBeforeReimport(existingSkelHandle); snapRes != EResult::Success)
+					return snapRes;
 				const auto result = ApplyReimport(manager.GetResource(existingSkelHandle), *skeleton, settings.SaveToFile);
 				if (result != EResult::Success)
 					return result;
@@ -1067,6 +1269,8 @@ namespace
 
 				if (settings.SaveToFile)
 				{
+					if (const EResult backupRes = artifactRollback.RecordResourceKeyBeforeWrite(animKey); backupRes != EResult::Success)
+						return backupRes;
 					const EResult saveResult = manager.SaveToBinaryFile(animation.get(), animKey);
 					if (saveResult != EResult::Success)
 						return saveResult;
@@ -1075,6 +1279,8 @@ namespace
 				auto existingAnimHandle = manager.FindHandleByKey(animKey);
 				if (settings.Overwrite && manager.IsValid(existingAnimHandle))
 				{
+					if (const EResult snapRes = artifactRollback.SnapshotResourceBeforeReimport(existingAnimHandle); snapRes != EResult::Success)
+						return snapRes;
 					const auto result = ApplyReimport(manager.GetResource(existingAnimHandle), *animation, settings.SaveToFile);
 					if (result != EResult::Success)
 						return result;
@@ -1342,6 +1548,8 @@ namespace
 
 				if (settings.SaveToFile)
 				{
+					if (const EResult backupRes = artifactRollback.RecordResourceKeyBeforeWrite(matKey); backupRes != EResult::Success)
+						return backupRes;
 					const EResult saveResult = manager.SaveToBinaryFile(matInst.get(), matKey);
 					if (saveResult != EResult::Success)
 					{
@@ -1353,6 +1561,8 @@ namespace
 				MaterialInstance* instPtr = matInst.get();
 				if (settings.Overwrite && manager.IsValid(existingMatHandle))
 				{
+					if (const EResult snapRes = artifactRollback.SnapshotResourceBeforeReimport(existingMatHandle); snapRes != EResult::Success)
+						return snapRes;
 					const auto result = ApplyReimport(manager.GetResource(existingMatHandle), *matInst, settings.SaveToFile);
 					if (result != EResult::Success)
 						return result;
@@ -1377,6 +1587,8 @@ namespace
 
 		if (settings.SaveToFile && !state.SourceCopyDestination.empty())
 		{
+			if (const EResult backupRes = artifactRollback.RecordFileBeforeWrite(state.SourceCopyDestination); backupRes != EResult::Success)
+				return backupRes;
 			if (const EResult copyResult = CopySourceModelToSubfolder(data.SourcePath, state.SourceCopyDestination);
 				copyResult != EResult::Success)
 			{
@@ -1393,14 +1605,24 @@ namespace
 
 		if (settings.SaveToFile)
 		{
-			const EResult result = manager.SaveToBinaryFile(model.get(), modelKey);
+			if (const EResult backupRes = artifactRollback.RecordResourceKeyBeforeWrite(modelKey); backupRes != EResult::Success)
+				return backupRes;
+			const bool isJsonModel = modelKey.size() >= 5 &&
+				_wcsicmp(modelKey.c_str() + modelKey.size() - 5, L".json") == 0;
+			const EResult result = isJsonModel
+				? manager.SaveToJsonFile(model.get(), modelKey)
+				: manager.SaveToBinaryFile(model.get(), modelKey);
 			if (result != EResult::Success)
 				return result;
 		}
 
 		auto existingModelHandle = manager.FindHandleByKey(modelKey);
+		if (!manager.IsValid(existingModelHandle) && !settings.TargetModelPath.empty())
+			existingModelHandle = manager.FindHandleByFilePath(Engine::PlatformPath::ResolveProjectRelative(settings.TargetModelPath));
 		if (settings.Overwrite && manager.IsValid(existingModelHandle))
 		{
+			if (const EResult snapRes = artifactRollback.SnapshotResourceBeforeReimport(existingModelHandle); snapRes != EResult::Success)
+				return snapRes;
 			const auto result = ApplyReimport(manager.GetResource(existingModelHandle), *model, settings.SaveToFile);
 			if (result != EResult::Success)
 				return result;
@@ -1418,6 +1640,7 @@ namespace
 		}
 
 		rollback.Committed = true;
+		artifactRollback.Committed = true;
 		state.MeshCommitComplete = true;
 
 		if (settings.SaveToFile)
@@ -1631,14 +1854,48 @@ std::optional<EResult> ModelImporter::FinalizeOneStep(ModelImportTask& task)
 			state.ModelDisplayName = Engine::Unicode::WideToUtf8(data.SourcePath.filename().wstring());
 
 			// Phase 6: 하이브리드 모델 에셋 서브폴더 레이아웃 계산
-			state.Layout = Engine::ModelSubfolderHelper::ResolveLayout(
-				outputDir,
-				data.SourcePath.stem().wstring(),
-				state.Settings.CreateModelSubfolder,
-				state.Settings.UseMeshSubfolder,
-				state.Settings.UseMaterialSubfolder,
-				state.Settings.UseTextureSubfolder,
-				state.Settings.UseAnimationSubfolder);
+			if (!state.Settings.TargetModelPath.empty())
+			{
+				const auto targetModelPath = Engine::PlatformPath::ResolveProjectRelative(state.Settings.TargetModelPath);
+				filesystem::path stemPath = targetModelPath.stem();
+				const wstring ext = targetModelPath.extension().wstring();
+				if (_wcsicmp(ext.c_str(), L".json") == 0 &&
+					_wcsicmp(stemPath.extension().c_str(), L".bammodel") == 0)
+				{
+					stemPath.replace_extension();
+				}
+
+				const wstring targetStem = stemPath.wstring().empty()
+					? data.SourcePath.stem().wstring()
+					: stemPath.wstring();
+				const auto rootDir = targetModelPath.parent_path();
+
+				state.Layout.RootDirectory = rootDir;
+				state.Layout.ModelFilePath = targetModelPath;
+				state.Layout.ModelStem = targetStem;
+				state.Layout.SkeletonFilePath = rootDir / (targetStem + L"_Skeleton.bamskel");
+				state.Layout.SidecarFilePath = rootDir / (targetStem + L".bamimport.json");
+				state.Layout.UsesDedicatedModelFolder = false;
+				state.Layout.UsesMeshSubfolder = state.Settings.UseMeshSubfolder;
+				state.Layout.UsesMaterialSubfolder = state.Settings.UseMaterialSubfolder;
+				state.Layout.UsesTextureSubfolder = state.Settings.UseTextureSubfolder;
+				state.Layout.UsesAnimationSubfolder = state.Settings.UseAnimationSubfolder;
+				state.Layout.MeshesDirectory = state.Settings.UseMeshSubfolder ? rootDir / L"Meshes" : rootDir;
+				state.Layout.MaterialsDirectory = state.Settings.UseMaterialSubfolder ? rootDir / L"Materials" : rootDir;
+				state.Layout.TexturesDirectory = state.Settings.UseTextureSubfolder ? rootDir / L"Textures" : rootDir;
+				state.Layout.AnimationsDirectory = state.Settings.UseAnimationSubfolder ? rootDir / L"Animations" : rootDir;
+			}
+			else
+			{
+				state.Layout = Engine::ModelSubfolderHelper::ResolveLayout(
+					outputDir,
+					data.SourcePath.stem().wstring(),
+					state.Settings.CreateModelSubfolder,
+					state.Settings.UseMeshSubfolder,
+					state.Settings.UseMaterialSubfolder,
+					state.Settings.UseTextureSubfolder,
+					state.Settings.UseAnimationSubfolder);
+			}
 
 			if (const auto result = state.Output.Acquire(state.Layout.RootDirectory); result != EResult::Success)
 				return finish(result);
@@ -1680,6 +1937,8 @@ std::optional<EResult> ModelImporter::FinalizeOneStep(ModelImportTask& task)
 
 
 			auto modelHandle = manager.FindHandleByKey(desc.Key);
+			if (!manager.IsValid(modelHandle) && !state.Settings.TargetModelPath.empty())
+				modelHandle = manager.FindHandleByFilePath(state.Layout.ModelFilePath);
 			bool hasExistingModel = manager.IsValid(modelHandle);
 
 			if (!hasExistingModel && state.Settings.SaveToFile)
@@ -2368,4 +2627,15 @@ std::filesystem::path ModelImporter::ResolveSidecarPath(const std::filesystem::p
 			return cand;
 	}
 	return {};
+}
+
+bool ModelImporter::FindConflictingActiveImport(const std::vector<Engine::FilePathChange>& changes, std::string* outDirectoryUtf8)
+{
+	wstring activeDirectory;
+	if (!ModelFinalizeState::OutputReservation::FindConflictingDirectory(changes, &activeDirectory))
+		return false;
+
+	if (outDirectoryUtf8)
+		*outDirectoryUtf8 = Engine::Unicode::WideToUtf8(activeDirectory);
+	return true;
 }

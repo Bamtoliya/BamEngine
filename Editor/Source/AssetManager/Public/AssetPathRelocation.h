@@ -23,7 +23,8 @@ namespace Editor
         UnsavedResourceEditor,
         UnsavedDocument,
         DocumentRejected,
-        EditorRetainsPath
+        EditorRetainsPath,
+        ActiveImport
     };
 
     struct AssetMoveBlock

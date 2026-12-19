@@ -57,13 +57,15 @@ namespace Editor
 		if (s_Instance == this) s_Instance = nullptr;
 	}
 
-	void ModelImportModal::Open(const std::filesystem::path& sourcePath, const std::filesystem::path& destDir)
+	void ModelImportModal::Open(const std::filesystem::path& sourcePath, const std::filesystem::path& destDir,
+		const std::filesystem::path& targetModelPath)
 	{
 		if (m_Open || m_CloseRequested || sourcePath.empty()) return;
 
 		m_AlbedoPreviewInfo.clear();
 
 		m_SourcePath = sourcePath;
+		m_TargetModelPath = targetModelPath;
 		m_DestDir = ModelImporter::ResolveWritableDestinationDirectory(sourcePath, destDir, &m_RedirectedFromReadOnly);
 		if (m_RedirectedFromReadOnly)
 		{
@@ -75,6 +77,7 @@ namespace Editor
 		m_Desc.Overwrite = true;
 
 		LoadSavedImportOptions();
+		m_Desc.TargetModelPath = m_TargetModelPath;
 
 		m_PreviewReady = false;
 		m_PreviewBuilding = false;
@@ -854,7 +857,8 @@ namespace Editor
 							m_Desc.UseMeshSubfolder, m_Desc.UseMaterialSubfolder,
 							m_Desc.UseTextureSubfolder, m_Desc.UseAnimationSubfolder);
 
-						const std::string previewPath = Engine::Unicode::WideToUtf8(targetLayout.ModelFilePath.wstring());
+						const std::string previewPath = Engine::Unicode::WideToUtf8(
+							m_TargetModelPath.empty() ? targetLayout.ModelFilePath.wstring() : m_TargetModelPath.wstring());
 						ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 						ImGui::TextWrapped("%s: %s", LOCAL_CSTR("ModelImport.DestinationPath"), previewPath.c_str());
 						ImGui::PopStyleColor();

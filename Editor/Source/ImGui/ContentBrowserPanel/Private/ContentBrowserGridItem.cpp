@@ -1215,11 +1215,17 @@ void ContentBrowserGridItem::ContextMenu_Model(ContentBrowserPanel& browser, con
 		std::filesystem::path source;
 		std::error_code ec;
 		if (model && Engine::PlatformPath::IsProjectUri(model->GetImportSourceUri()))
-		{
 			source = Engine::PlatformPath::ResolveUri(model->GetImportSourceUri());
+
+		// 이름을 바꾼 모델은 파일명과 원본명이 다를 수 있으므로 ImportSourceUri를 먼저 확인한다
+		if (source.empty() && !model)
+		{
+			model = dynamic_cast<Engine::Model*>(rm.GetResource(rm.LoadFile(path.wstring())));
+			if (model && Engine::PlatformPath::IsProjectUri(model->GetImportSourceUri()))
+				source = Engine::PlatformPath::ResolveUri(model->GetImportSourceUri());
 		}
 
-		// 메모리에 로드되지 않았거나 SourceUri가 비어 있으면 같은 폴더의 동명 원본을 먼저 즉시 탐색 (LoadFile 블로킹 방지)
+		// ImportSourceUri가 비어 있는 구형 파일만 같은 폴더의 동명 원본을 폴백 탐색한다
 		if (source.empty())
 		{
 			for (const auto* ext : { L".glb", L".gltf", L".fbx", L".obj" })
@@ -1234,15 +1240,7 @@ void ContentBrowserGridItem::ContextMenu_Model(ContentBrowserPanel& browser, con
 			}
 		}
 
-		// 다른 폴더의 원본을 참조하는 경우에만 폴백으로 모델 파일을 로드해 ImportSourceUri 확인
-		if (source.empty() && !model)
-		{
-			model = dynamic_cast<Engine::Model*>(rm.GetResource(rm.LoadFile(path.wstring())));
-			if (model && Engine::PlatformPath::IsProjectUri(model->GetImportSourceUri()))
-				source = Engine::PlatformPath::ResolveUri(model->GetImportSourceUri());
-		}
-
-		if (source.empty() || source.stem() != modelStem || !std::filesystem::is_regular_file(source, ec))
+		if (source.empty() || !std::filesystem::is_regular_file(source, ec))
 		{
 			NotificationManager::Get().AddNotification(LOCAL("Notification.ReimportFailed"),
 				LOCAL_FMT("Notification.ReimportFailedFile", Engine::Unicode::WideToUtf8(path.filename().wstring())),
@@ -1251,7 +1249,7 @@ void ContentBrowserGridItem::ContextMenu_Model(ContentBrowserPanel& browser, con
 		}
 
 		if (auto* modal = ModelImportModal::Get())
-			modal->Open(source, path.parent_path());
+			modal->Open(source, path.parent_path(), path);
 	}
 }
 

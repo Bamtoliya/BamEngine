@@ -3275,6 +3275,15 @@ namespace
             return Fail("Failed to create standalone scene for PrefabFile check.");
         struct StandaloneSceneGuard { Engine::Scene* s; ~StandaloneSceneGuard() { Engine::Safe_Release(s); } } standaloneGuard{ standaloneScene };
 
+        struct DirectPrefabCleanup
+        {
+            ~DirectPrefabCleanup()
+            {
+                std::error_code cleanupEc;
+                std::filesystem::remove("actor_direct.bamprefab.json", cleanupEc);
+            }
+        } directPrefabCleanup;
+
         archive::JsonArchive directWriter;
         if (Engine::PrefabFile::Save(*scene, directWriter, L"", *rootEntity) != Engine::EResult::InvalidArgument)
             return Fail("PrefabFile::Save must reject empty file paths.");
@@ -3294,9 +3303,6 @@ namespace
         const auto* directPrefabComp = standaloneScene->GetRegistry().try_get<Engine::PrefabInstanceComponent>(directRoot->GetEntityHandle());
         if (!directPrefabComp || directPrefabComp->prefabAssetPath.empty())
             return Fail("PrefabFile::Instantiate did not attach PrefabInstanceComponent.");
-
-        std::error_code cleanupEc;
-        std::filesystem::remove("actor_direct.bamprefab.json", cleanupEc);
 
         // Verify ModelInstance::InstantiateLinked rejects invalid handle safely
         Engine::Entity* invalidModelRoot = nullptr;

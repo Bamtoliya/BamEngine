@@ -2,6 +2,23 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-19] 에셋·패키징 파이프라인 잔여 마감 (임포트 예약 충돌 차단 · 선택 모델 재임포트 · CommitPreparedModel 일괄 롤백 · 작업 트리 정리)
+
+- **작업 트리 정리 및 문서 현행화 (`SceneArchiveCheck.cpp`, `DevelopmentPriorities.md`)**:
+  - 저장소 루트에 남아 있던 미추적 테스트 잔여물 `actor_direct.bamprefab.json`을 삭제하고, `SceneArchiveCheck.cpp`의 `PrefabFile::Save` 검사에 RAII 정리 가드(`DirectPrefabCleanup`)를 추가했다.
+  - `DevelopmentPriorities.md` 1절의 `AssetIdentityAndDeferredReferencesPlan.md`(1~5단계 코드 반영) 및 `MultiPlatformAndRHIExpansionPlan.md`(Vulkan 1.3 에디터 실험 도입 `155e7a9c`) 요약을 현행화했다.
+- **임포트 예약(`OutputReservation`) ↔ 파일 이동/이름 변경 충돌 차단 (`AssetPathRelocation.h`, `ModelImporter.h/.cpp`, `ImGuiManagerAssets.cpp`, `ContentBrowserPanel.cpp`, `Editor.ContentBrowser.csv`)**:
+  - `OutputReservation`에 `NormalizeReservationKey`, `PathsOverlap`, `FindConflictingDirectory` 및 `ModelImporter::FindConflictingActiveImport`를 추가해 진행 중인 모델 임포트의 출력 디렉터리·상위/하위 폴더와 겹치는 이동·이름 변경을 탐지한다.
+  - `ImGuiManager::PrepareAssetFileChanges`에서 `EAssetMoveBlockReason::ActiveImport`로 차단하고, `ContentBrowserPanel` 및 `Editor.ContentBrowser.csv`(`ContentBrowser.MoveBlockedActiveImport`)에 한/영 안내 문구를 연결했다.
+- **선택 모델 기준 재임포트 경로 유지 (`ModelImporter.h/.cpp`, `ModelImportModal.h/.cpp`, `ContentBrowserGridItem.cpp`)**:
+  - `ContentBrowserGridItem`의 재임포트 메뉴에서 `ImportSourceUri` 우선 조회(미로드 시 `LoadFile` 후 조회, 구형 파일만 동명 폴백)로 전환하고 `source.stem() != modelStem` 강제 차단을 제거했으며, `ModelImportModal::Open`에 선택한 모델 파일 경로(`targetModelPath`)를 전달했다.
+  - `ModelImportDesc::TargetModelPath`를 도입해 `FinalizeOneStep`에서 대상 모델 경로·확장자(`.bammodel` / `.bammodel.json`)·레이아웃을 유지하고 `CommitPreparedModel`에서 `.json` 확장자 시 `SaveToJsonFile`로 저장하도록 보완했다.
+- **중간 실패 일괄 롤백 (`ModelImporter.cpp`)**:
+  - `CommitPreparedModel`에 `CommitArtifactRollback` RAII 가드를 추가해 스켈레톤·애니메이션·머티리얼 인스턴스·소스 모델 복사·최종 모델 저장 및 `ApplyReimport` 직전에 파일 바이트 백업과 `BeveArchive` 메모리 스냅샷을 기록하고, 중간 실패 시 역순으로 파일 복원/삭제 및 메모리 상태를 원복하도록 보강했다.
+- **검증 상태**:
+  - **검증 완료**: 사용자 `x64-ninja-debug` 빌드(`GenerateLocalization`, `Editor`, `BamAssetWorker`, `AssetReferenceCheck`, `SceneArchiveCheck`, `EditorHistoryCheck`, `AssetWorkerSnapshotCheck`) 완료 및 5개 CTest(`AssetReferenceCheck`, `SceneArchiveCheck`, `EditorHistoryCheck`, `AssetWorkerModelCheck`, `AssetWorkerTextureCheck`) 전체 통과 보고.
+  - **미검증**: 에디터 실환경 수동 UI 확인(임포트 중 이동 차단 안내, 이름 변경 모델 재임포트).
+
 ### [2026-12-19] Vulkan 1.3 에디터 실험 도입 마무리 (시각 동등성 · Validation 오류 0건 · Dynamic UBO · Material Graph SPIR-V 동시 발행)
 
 - **Vulkan 검증 정리 및 런타임 안정화 (`VulkanRHI.h/.cpp`, `ImGuiManagerVulkan.cpp`)**:

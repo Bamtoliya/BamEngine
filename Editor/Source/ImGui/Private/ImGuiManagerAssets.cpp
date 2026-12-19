@@ -6,6 +6,7 @@
 #include "EntityClipboard.h"
 #include "GraphSystem.h"
 #include "LocalizationManager.h"
+#include "ModelImporter.h"
 #include "NotificationManager.h"
 #include "PIEManager.h"
 #include "PlatformPath.h"
@@ -99,6 +100,9 @@ bool ImGuiManager::PrepareAssetFileChanges(AssetPathRelocation& relocation, Asse
 		return block(EAssetMoveBlockReason::DocumentBusy);
 	if (IsSceneLoading())
 		return block(EAssetMoveBlockReason::SceneLoading);
+	std::string activeImportDir;
+	if (ModelImporter::FindConflictingActiveImport(relocation.Changes(), &activeImportDir))
+		return block(EAssetMoveBlockReason::ActiveImport, std::move(activeImportDir));
 	if (const auto editors = CollectUnsavedResourceEditors(); !editors.empty())
 	{
 		std::string names;

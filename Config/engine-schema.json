@@ -24048,6 +24048,54 @@
             "EditCondition": "drawMode != Sliced",
             "Editable": true
           }
+        },
+        {
+          "name": "normalTextureHandle",
+          "qualifiedName": "Engine::SpriteRendererComponent::normalTextureHandle",
+          "access": "public",
+          "type": "ResourceHandle<Texture>",
+          "canonicalType": "class Engine::ResourceHandle<class Engine::Texture>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_ASSET_REFERENCES",
+            "DisplayName": "PROP_SPRITE_NORMAL_TEXTURE",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "useLitMaterial",
+          "qualifiedName": "Engine::SpriteRendererComponent::useLitMaterial",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_SPRITE_DRAW",
+            "DisplayName": "PROP_SPRITE_USE_LIT_MATERIAL",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "lightLayerMask",
+          "qualifiedName": "Engine::SpriteRendererComponent::lightLayerMask",
+          "access": "public",
+          "type": "uint32",
+          "canonicalType": "unsigned int",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_SPRITE_DRAW",
+            "DisplayName": "PROP_SPRITE_LIGHT_LAYER_MASK",
+            "Editable": true,
+            "Optional": true
+          }
         }
       ],
       "functions": []

@@ -776,6 +776,7 @@
         "ContentBrowser.GroupSequences": "시퀀스 묶기",
         "ContentBrowser.ExpandSequence": "시퀀스 펼치기",
         "ContentBrowser.CollapseSequence": "시퀀스 접기",
+        "ContentBrowser.MoveBlockedActiveImport": "현재 모델 임포트가 {}에 파일을 쓰고 있습니다.",
         "EditorCommon.All": "전체",
         "EditorCommon.Apply": "적용",
         "EditorCommon.Cancel": "취소",

@@ -776,6 +776,7 @@
         "ContentBrowser.GroupSequences": "Group Sequences",
         "ContentBrowser.ExpandSequence": "Expand Sequence",
         "ContentBrowser.CollapseSequence": "Collapse Sequence",
+        "ContentBrowser.MoveBlockedActiveImport": "A model import is currently writing to {}.",
         "EditorCommon.All": "All",
         "EditorCommon.Apply": "Apply",
         "EditorCommon.Cancel": "Cancel",

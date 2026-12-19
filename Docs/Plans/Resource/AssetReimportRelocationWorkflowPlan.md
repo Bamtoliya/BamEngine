@@ -1,7 +1,7 @@
 # 모델 임포트·재임포트·에셋 이동 흐름 점검 및 개선 계획
 
-- 작성일 2026-11-19
-- 상태 · 현재 소스와 기존 검증 기록을 대조한 정적 점검. 개선 구현과 실환경 검증은 대기 중이다.
+- 작성일 2026-11-19 (최종 갱신: 2026-12-19)
+- 상태 · 2026-12-19 기준 2.1(선택 모델 `TargetModelPath` 재임포트 경로·`.bammodel.json` 보존), 2.2(`CommitPreparedModel` 파일·메모리 일괄 롤백 `CommitArtifactRollback`), 2.4(`OutputReservation`↔파일 이동/이름 변경 충돌 차단 `EAssetMoveBlockReason::ActiveImport`) 코드 반영 및 사용자 `x64-ninja-debug` 빌드·5개 CTest(`AssetReferenceCheck`, `SceneArchiveCheck`, `EditorHistoryCheck`, `AssetWorkerModelCheck`, `AssetWorkerTextureCheck`) 통과 보고. 2.3/2.5 및 에디터 실환경 수동 UI 확인 대기.
 - 범위 · 모델 임포트, 기존 모델 재임포트, 생성물·원본 이동 및 이름 변경, 씬·프리팹의 에셋 참조와 재시작 후 재로드.
 
 **방향 변경 (2026-12-06):** 이동 시 참조 문서를 선제 검색·갱신하는 대신 고유 ID를 참조 검사와 로드에서 해석한다. [고유 ID 전환 계획](AssetIdentityAndDeferredReferencesPlan.md)의 이관·지원 범위·검증을 선행한다. 아래의 현재 상태와 과거 개선안은 전환 전 근거이며, 전환 후 이동마다 최종 사용처 전체 재검사를 유지하는 목표는 적용하지 않는다. 파일·메모리 안전성과 재임포트 보호는 계속 필요하다.

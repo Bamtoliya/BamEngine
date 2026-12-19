@@ -1760,6 +1760,7 @@ void ContentBrowserPanel::DrawFileMoveBlockReason() const
 	case EAssetMoveBlockReason::UnsavedDocument: key = "ContentBrowser.MoveBlockedUnsavedDocument"; break;
 	case EAssetMoveBlockReason::DocumentRejected: key = "ContentBrowser.MoveBlockedDocumentRejected"; break;
 	case EAssetMoveBlockReason::EditorRetainsPath: key = "ContentBrowser.MoveBlockedEditorRetainsPath"; break;
+	case EAssetMoveBlockReason::ActiveImport: key = "ContentBrowser.MoveBlockedActiveImport"; break;
 	case EAssetMoveBlockReason::None: break;
 	}
 

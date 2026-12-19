@@ -34,7 +34,8 @@ public:
 	virtual void Update(f32 dt) override;
 	virtual void Draw() override;
 
-	void Open(const std::filesystem::path& sourcePath, const std::filesystem::path& destDir = {});
+	void Open(const std::filesystem::path& sourcePath, const std::filesystem::path& destDir = {},
+		const std::filesystem::path& targetModelPath = {});
 
 	virtual void CaptureState(EditorWorkspace& workspace) const override;
 	virtual void RestoreState(const EditorWorkspace& workspace) override;
@@ -94,6 +95,7 @@ private:
 	bool m_RedirectedFromReadOnly = false;
 	std::filesystem::path m_SourcePath;
 	std::filesystem::path m_DestDir;
+	std::filesystem::path m_TargetModelPath;
 	ModelImportDesc m_Desc;
 
 	std::thread m_PreviewThread;
