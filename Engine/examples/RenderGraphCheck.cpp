@@ -1,9 +1,11 @@
 #include "RenderGraph.h"
 #include "RenderPipelineGraphAdapter.h"
 #include "RGTransientResourcePool.h"
+#include "RGTransientHeapAllocator.h"
 #include "RGGpuTransientPool.h"
 #include "RHITexture.h"
 
+#include <array>
 #include <iostream>
 #include <limits>
 #include <string>
@@ -509,6 +511,338 @@ namespace
 
         return true;
     }
+
+    bool TestTransientHeapAliasingMultiPassDeferred()
+    {
+        using namespace Engine;
+        RenderGraph rg;
+
+        // Multi-pass 1920x1080 deferred + post-process graph with mixed formats & resolutions.
+        RGTextureHandle shadowAtlas = rg.CreateTexture("ShadowAtlas", RGTextureDesc{ 2048, 2048, 1 });
+        RGTextureHandle gbufAlbedo = rg.CreateTexture("GBufferAlbedo", RGTextureDesc{ 1920, 1080, 2 });
+        RGTextureHandle gbufNormal = rg.CreateTexture("GBufferNormal", RGTextureDesc{ 1920, 1080, 3 });
+        RGTextureHandle sceneDepth = rg.CreateTexture("SceneDepth", RGTextureDesc{ 1920, 1080, 1 });
+        RGTextureHandle hdrColor = rg.CreateTexture("HdrColor", RGTextureDesc{ 1920, 1080, 3 });
+        RGTextureHandle ssrColor = rg.CreateTexture("SsrColor", RGTextureDesc{ 1920, 1080, 3 });
+        RGTextureHandle postColorA = rg.CreateTexture("PostColorA", RGTextureDesc{ 1920, 1080, 3 });
+        RGTextureHandle bloomDown = rg.CreateTexture("BloomDown", RGTextureDesc{ 960, 540, 3 });
+        RGTextureHandle postColorB = rg.CreateTexture("PostColorB", RGTextureDesc{ 1920, 1080, 3 });
+        RGTextureHandle bloomBlur = rg.CreateTexture("BloomBlur", RGTextureDesc{ 960, 540, 3 });
+        RGTextureHandle tonemapTemp = rg.CreateTexture("ToneMapTemp", RGTextureDesc{ 1920, 1080, 2 });
+        RGTextureHandle backbuffer = rg.ImportTexture("Backbuffer", RGTextureDesc{ 1920, 1080, 4 },
+            ERGResourceState::Common, ERGResourceState::Present);
+
+        RGBufferHandle clusterLightBuf = rg.CreateBuffer("ClusterLightBuf", RGBufferDesc{ 2ull * 1024ull * 1024ull, 16u });
+        RGBufferHandle histogramBuf = rg.CreateBuffer("PostHistogramBuf", RGBufferDesc{ 2ull * 1024ull * 1024ull, 4u });
+
+        rg.AddPass("ShadowPass", ERGPassFlags::Graphics, [&](RGPassBuilder& b)
+        {
+            shadowAtlas = b.Write(shadowAtlas, ERGResourceState::DepthWrite);
+            clusterLightBuf = b.Write(clusterLightBuf, ERGResourceState::UnorderedAccess);
+        });
+
+        rg.AddPass("GBufferPass", ERGPassFlags::Graphics, [&](RGPassBuilder& b)
+        {
+            gbufAlbedo = b.Write(gbufAlbedo, ERGResourceState::RenderTarget);
+            gbufNormal = b.Write(gbufNormal, ERGResourceState::RenderTarget);
+            sceneDepth = b.Write(sceneDepth, ERGResourceState::DepthWrite);
+        });
+
+        rg.AddPass("DeferredLighting", ERGPassFlags::Graphics, [&](RGPassBuilder& b)
+        {
+            b.Read(shadowAtlas, ERGResourceState::ShaderResource);
+            b.Read(gbufAlbedo, ERGResourceState::ShaderResource);
+            b.Read(gbufNormal, ERGResourceState::ShaderResource);
+            b.Read(sceneDepth, ERGResourceState::DepthRead);
+            b.Read(clusterLightBuf, ERGResourceState::ShaderResource);
+            hdrColor = b.Write(hdrColor, ERGResourceState::RenderTarget);
+        });
+
+        rg.AddPass("SSRPass", ERGPassFlags::Graphics, [&](RGPassBuilder& b)
+        {
+            b.Read(sceneDepth, ERGResourceState::DepthRead);
+            b.Read(hdrColor, ERGResourceState::ShaderResource);
+            ssrColor = b.Write(ssrColor, ERGResourceState::RenderTarget);
+        });
+
+        rg.AddPass("ReflectionComposite", ERGPassFlags::Graphics, [&](RGPassBuilder& b)
+        {
+            b.Read(hdrColor, ERGResourceState::ShaderResource);
+            b.Read(ssrColor, ERGResourceState::ShaderResource);
+            postColorA = b.Write(postColorA, ERGResourceState::RenderTarget);
+        });
+
+        rg.AddPass("BloomDownsample", ERGPassFlags::Graphics, [&](RGPassBuilder& b)
+        {
+            b.Read(postColorA, ERGResourceState::ShaderResource);
+            bloomDown = b.Write(bloomDown, ERGResourceState::RenderTarget);
+            postColorB = b.Write(postColorB, ERGResourceState::RenderTarget);
+            histogramBuf = b.Write(histogramBuf, ERGResourceState::UnorderedAccess);
+        });
+
+        rg.AddPass("BloomBlurPass", ERGPassFlags::Graphics, [&](RGPassBuilder& b)
+        {
+            b.Read(bloomDown, ERGResourceState::ShaderResource);
+            b.Read(histogramBuf, ERGResourceState::ShaderResource);
+            bloomBlur = b.Write(bloomBlur, ERGResourceState::RenderTarget);
+        });
+
+        rg.AddPass("ToneMapPass", ERGPassFlags::Graphics, [&](RGPassBuilder& b)
+        {
+            b.Read(postColorB, ERGResourceState::ShaderResource);
+            b.Read(bloomBlur, ERGResourceState::ShaderResource);
+            tonemapTemp = b.Write(tonemapTemp, ERGResourceState::RenderTarget);
+        });
+
+        rg.AddPass("FinalBlit", ERGPassFlags::Graphics, [&](RGPassBuilder& b)
+        {
+            b.Read(tonemapTemp, ERGResourceState::ShaderResource);
+            backbuffer = b.Write(backbuffer, ERGResourceState::RenderTarget);
+        });
+
+        rg.MarkOutput(backbuffer);
+
+        const auto compileRes = rg.Compile();
+        if (!Expect(static_cast<bool>(compileRes), "Multi-pass deferred graph should compile: " + compileRes.ErrorMessage))
+            return false;
+
+        const auto& snap = rg.GetDebugSnapshot();
+        const auto plan = RGTransientHeapAllocator::BuildPlan(snap);
+
+        if (!Expect(snap.TransientHeapStats.UnaliasedBytes == plan.Stats.UnaliasedBytes &&
+            snap.TransientHeapStats.PeakAliasedBytes == plan.Stats.PeakAliasedBytes,
+            "Snapshot TransientHeapStats must match RGTransientHeapAllocator::BuildPlan"))
+            return false;
+
+        if (!Expect(plan.Stats.UnaliasedBytes > 0ull && plan.Stats.PeakAliasedBytes < plan.Stats.UnaliasedBytes,
+            "PeakAliasedBytes must be strictly smaller than UnaliasedBytes"))
+            return false;
+
+        if (!Expect(plan.Stats.ReductionPercent >= 30.0,
+            "Multi-pass deferred/post-process graph must achieve >= 30% transient VRAM reduction"))
+            return false;
+
+        if (!Expect(plan.Stats.SavedBytes == plan.Stats.UnaliasedBytes - plan.Stats.PeakAliasedBytes,
+            "SavedBytes must equal UnaliasedBytes - PeakAliasedBytes"))
+            return false;
+
+        if (!Expect(plan.Stats.AliasedResourceCount >= 4u,
+            "Mixed-format RTs and transient UAV buffers should reuse aliased heap memory"))
+            return false;
+
+        // Buffer aliasing check: ClusterLightBuf [0,2] and PostHistogramBuf [3,4] must share offset 0.
+        const std::int32_t bufAllocA = plan.BufferToAllocation[clusterLightBuf.Index];
+        const std::int32_t bufAllocB = plan.BufferToAllocation[histogramBuf.Index];
+        if (!Expect(bufAllocA >= 0 && bufAllocB >= 0 &&
+            plan.Allocations[static_cast<std::size_t>(bufAllocA)].HeapOffset ==
+            plan.Allocations[static_cast<std::size_t>(bufAllocB)].HeapOffset,
+            "Non-overlapping transient UAV buffers should alias to the same heap offset"))
+            return false;
+
+        // Hazard-free memory interval invariant: no two lifetime-overlapping allocations in the same heap may overlap bytes.
+        for (std::size_t i = 0; i < plan.Allocations.size(); ++i)
+        {
+            for (std::size_t j = i + 1; j < plan.Allocations.size(); ++j)
+            {
+                const auto& a = plan.Allocations[i];
+                const auto& b = plan.Allocations[j];
+                if (a.HeapIndex != b.HeapIndex)
+                    continue;
+                const bool timeOverlap = (a.FirstPass <= b.LastPass) && (b.FirstPass <= a.LastPass);
+                const bool byteOverlap = (a.HeapOffset < b.HeapOffset + b.SizeBytes) &&
+                    (b.HeapOffset < a.HeapOffset + a.SizeBytes);
+                if (!Expect(!(timeOverlap && byteOverlap),
+                    "Lifetime-overlapping transient allocations must never overlap in physical heap bytes"))
+                    return false;
+            }
+        }
+
+        if (!Expect(!plan.AliasingBarriers.empty(), "Aliased allocations must produce aliasing barriers"))
+            return false;
+        for (const auto& ab : plan.AliasingBarriers)
+        {
+            if (!Expect(ab.BeforeLastPass < ab.AfterFirstPass,
+                "Aliasing barrier producer must finish strictly before consumer starts"))
+                return false;
+        }
+
+        return true;
+    }
+
+    bool TestAsyncComputeSchedulingAndCrossQueueFences()
+    {
+        using namespace Engine;
+
+        // 1. Valid Direct + AsyncCompute graph with overlap and cross-queue fence signal/wait
+        {
+            RenderGraph rg;
+            RGTextureHandle gbuffer = rg.CreateTexture("GBuffer", RGTextureDesc{ 1280, 720, 2 });
+            RGTextureHandle depth = rg.CreateTexture("Depth", RGTextureDesc{ 1280, 720, 1 });
+            RGTextureHandle shadowMap = rg.CreateTexture("ShadowMap", RGTextureDesc{ 2048, 2048, 1 });
+            RGTextureHandle ssao = rg.CreateTexture("SSAO", RGTextureDesc{ 1280, 720, 2 });
+            RGTextureHandle clouds = rg.CreateTexture("VolumetricClouds", RGTextureDesc{ 640, 360, 3 });
+            RGTextureHandle hdr = rg.CreateTexture("HdrColor", RGTextureDesc{ 1280, 720, 3 });
+            RGTextureHandle backbuffer = rg.ImportTexture("Backbuffer", RGTextureDesc{ 1280, 720, 4 },
+                ERGResourceState::Common, ERGResourceState::Present);
+
+            std::vector<std::pair<std::string, ERGQueueType>> executed;
+
+            const auto pGBuffer = rg.AddPass("GBuffer", ERenderGraphPassFlags::Graphics,
+                [&](RGPassBuilder& b)
+                {
+                    gbuffer = b.Write(gbuffer, ERGResourceState::RenderTarget);
+                    depth = b.Write(depth, ERGResourceState::DepthWrite);
+                },
+                [&](const RGPassContext& ctx) { executed.emplace_back("GBuffer", ctx.Queue); });
+
+            const auto pShadow = rg.AddPass("ShadowMap", ERenderGraphPassFlags::Graphics,
+                [&](RGPassBuilder& b)
+                {
+                    shadowMap = b.Write(shadowMap, ERGResourceState::DepthWrite);
+                },
+                [&](const RGPassContext& ctx) { executed.emplace_back("ShadowMap", ctx.Queue); });
+
+            const auto pSSAO = rg.AddPass("SSAO_Async", ERenderGraphPassFlags::Compute | ERenderGraphPassFlags::AsyncCompute,
+                [&](RGPassBuilder& b)
+                {
+                    b.Read(depth, ERGResourceState::ShaderResource);
+                    ssao = b.Write(ssao, ERGResourceState::UnorderedAccess);
+                },
+                [&](const RGPassContext& ctx) { executed.emplace_back("SSAO_Async", ctx.Queue); });
+
+            const auto pClouds = rg.AddPass("Clouds_PreferAsync", ERenderGraphPassFlags::Compute | ERenderGraphPassFlags::PreferAsyncCompute,
+                [&](RGPassBuilder& b)
+                {
+                    clouds = b.Write(clouds, ERGResourceState::UnorderedAccess);
+                },
+                [&](const RGPassContext& ctx) { executed.emplace_back("Clouds_PreferAsync", ctx.Queue); });
+
+            const auto pLighting = rg.AddPass("DeferredLighting", ERenderGraphPassFlags::Graphics,
+                [&](RGPassBuilder& b)
+                {
+                    b.Read(gbuffer, ERGResourceState::ShaderResource);
+                    b.Read(depth, ERGResourceState::DepthRead);
+                    b.Read(shadowMap, ERGResourceState::ShaderResource);
+                    b.Read(ssao, ERGResourceState::ShaderResource);
+                    b.Read(clouds, ERGResourceState::ShaderResource);
+                    hdr = b.Write(hdr, ERGResourceState::RenderTarget);
+                },
+                [&](const RGPassContext& ctx) { executed.emplace_back("DeferredLighting", ctx.Queue); });
+
+            const auto pPost = rg.AddPass("PostProcess", ERenderGraphPassFlags::Graphics,
+                [&](RGPassBuilder& b)
+                {
+                    b.Read(hdr, ERGResourceState::ShaderResource);
+                    backbuffer = b.Write(backbuffer, ERGResourceState::RenderTarget);
+                },
+                [&](const RGPassContext& ctx) { executed.emplace_back("PostProcess", ctx.Queue); });
+
+            rg.MarkOutput(backbuffer);
+
+            const auto res = rg.Compile();
+            if (!Expect(static_cast<bool>(res), "AsyncCompute graph should compile: " + res.ErrorMessage))
+                return false;
+
+            const auto& snap = rg.GetDebugSnapshot();
+            if (!Expect(snap.AsyncComputePassCount == 2u, "Exactly 2 passes should be scheduled on AsyncCompute"))
+                return false;
+            if (!Expect(snap.OverlappingAsyncPassCount >= 1u,
+                "Independent AsyncCompute passes should overlap with Direct passes"))
+                return false;
+            if (!Expect(snap.Passes[pGBuffer].Queue == ERGQueueType::Direct &&
+                snap.Passes[pShadow].Queue == ERGQueueType::Direct &&
+                snap.Passes[pSSAO].Queue == ERGQueueType::AsyncCompute &&
+                snap.Passes[pClouds].Queue == ERGQueueType::AsyncCompute &&
+                snap.Passes[pLighting].Queue == ERGQueueType::Direct &&
+                snap.Passes[pPost].Queue == ERGQueueType::Direct,
+                "Pass queue assignments must match AsyncCompute / PreferAsyncCompute / Direct flags"))
+                return false;
+
+            // Cross-queue fences: Direct->AsyncCompute (GBuffer -> SSAO) and AsyncCompute->Direct (latest compute -> Lighting).
+            if (!Expect(snap.Passes[pGBuffer].PostFenceSignals.size() == 1u &&
+                snap.Passes[pSSAO].PreFenceWaits.size() == 1u &&
+                snap.Passes[pSSAO].PreFenceWaits[0].SourceQueue == ERGQueueType::Direct &&
+                snap.Passes[pSSAO].PreFenceWaits[0].TargetQueue == ERGQueueType::AsyncCompute,
+                "Direct->AsyncCompute edge must emit exactly one Signal/Wait fence pair"))
+                return false;
+
+            if (!Expect(snap.Passes[pLighting].PreFenceWaits.size() == 1u &&
+                snap.Passes[pLighting].PreFenceWaits[0].SourceQueue == ERGQueueType::AsyncCompute &&
+                snap.Passes[pLighting].PreFenceWaits[0].TargetQueue == ERGQueueType::Direct,
+                "Multiple AsyncCompute predecessors feeding Direct must coalesce to a single latest Wait"))
+                return false;
+
+            if (!Expect(snap.Passes[pPost].PreFenceWaits.empty() && snap.Passes[pPost].PostFenceSignals.empty(),
+                "Same-queue Direct->Direct transition must not emit cross-queue fences"))
+                return false;
+
+            // Simulate execution and verify every Wait observes a previously signaled fence value (zero race/deadlock).
+            std::array<std::uint64_t, 3> signaledFenceValues = { 0ull, 0ull, 0ull };
+            std::uint32_t waitCount = 0u;
+            std::uint32_t signalCount = 0u;
+            bool fenceOrderValid = true;
+            rg.Execute(
+                {},
+                [&](const RGFenceSync& waitSync)
+                {
+                    ++waitCount;
+                    const std::size_t srcIdx = static_cast<std::size_t>(waitSync.SourceQueue);
+                    if (signaledFenceValues[srcIdx] < waitSync.FenceValue)
+                        fenceOrderValid = false;
+                },
+                [&](const RGFenceSync& signalSync)
+                {
+                    ++signalCount;
+                    const std::size_t srcIdx = static_cast<std::size_t>(signalSync.SourceQueue);
+                    if (signalSync.FenceValue <= signaledFenceValues[srcIdx])
+                        fenceOrderValid = false;
+                    signaledFenceValues[srcIdx] = signalSync.FenceValue;
+                });
+
+            if (!Expect(fenceOrderValid && waitCount == 2u && signalCount == 2u && executed.size() == 6u,
+                "Cross-queue fence Signal must strictly precede Wait with monotonic fence values"))
+                return false;
+
+            // Aliasing safety across overlapping queues: SSAO/Clouds must not overlap ShadowMap in heap memory.
+            const auto plan = RGTransientHeapAllocator::BuildPlan(snap);
+            const std::int32_t shadowAllocIdx = plan.TextureToAllocation[shadowMap.Index];
+            const std::int32_t ssaoAllocIdx = plan.TextureToAllocation[ssao.Index];
+            if (shadowAllocIdx >= 0 && ssaoAllocIdx >= 0)
+            {
+                const auto& a = plan.Allocations[static_cast<std::size_t>(shadowAllocIdx)];
+                const auto& b = plan.Allocations[static_cast<std::size_t>(ssaoAllocIdx)];
+                if (a.HeapIndex == b.HeapIndex)
+                {
+                    const bool byteOverlap = (a.HeapOffset < b.HeapOffset + b.SizeBytes) &&
+                        (b.HeapOffset < a.HeapOffset + a.SizeBytes);
+                    if (!Expect(!byteOverlap,
+                        "Overlapping AsyncCompute resource must not alias with concurrently executing Direct resource"))
+                        return false;
+                }
+            }
+
+            // Fallback check: disabling AllowAsyncCompute routes all passes to Direct with 0 cross-queue fences.
+            const auto fallbackRes = rg.Compile(RGCompileOptions{ false });
+            if (!Expect(static_cast<bool>(fallbackRes) &&
+                rg.GetDebugSnapshot().AsyncComputePassCount == 0u &&
+                rg.GetDebugSnapshot().CrossQueueSyncs.empty(),
+                "AllowAsyncCompute=false must gracefully fall back to Direct queue with 0 cross-queue fences"))
+                return false;
+        }
+
+        // 2. Validation check: strict AsyncCompute pass writing RenderTarget must fail Compile
+        {
+            RenderGraph rg;
+            RGTextureHandle color = rg.CreateTexture("BadAsyncRT", RGTextureDesc{ 64, 64, 2 });
+            rg.AddPass("InvalidAsyncRT", ERenderGraphPassFlags::AsyncCompute | ERenderGraphPassFlags::NeverCull,
+                [&](RGPassBuilder& b) { color = b.Write(color, ERGResourceState::RenderTarget); });
+            const auto res = rg.Compile();
+            if (!Expect(!res, "Strict AsyncCompute pass writing RenderTarget must fail validation"))
+                return false;
+        }
+
+        return true;
+    }
 }
 
 int main()
@@ -522,6 +856,8 @@ int main()
     if (!TestProfileAdapter()) return 1;
     if (!TestTransientResourcePool()) return 1;
     if (!TestGpuPoolAcquisitionFailure()) return 1;
+    if (!TestTransientHeapAliasingMultiPassDeferred()) return 1;
+    if (!TestAsyncComputeSchedulingAndCrossQueueFences()) return 1;
     std::cout << "RenderGraphCheck passed.\n";
     return 0;
 }

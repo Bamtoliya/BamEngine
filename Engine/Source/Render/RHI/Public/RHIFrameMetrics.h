@@ -41,6 +41,14 @@ namespace Engine
         bool SupportsTextureReadback = false;         // ReadTexturePixel / ReadTexturePixels CPU 리드백
         bool SupportsAdvancedDeferredPasses = false;  // space0~3 다중 패스 바인딩(데칼·OIT·TAA·대기·IBL·수면)
         bool SupportsExternalUpscaler = false;        // DX12 전용 외부 업스케일러 SDK(FSR/DLSS) 연동 가능 여부
+        bool SupportsAsyncCompute = false;            // 전용 또는 병렬 Async Compute 큐 지원 여부
+        bool SupportsCopyQueue = false;               // 전용 Copy/Transfer 큐 지원 여부
+        bool SupportsEnhancedBarriers = false;        // DX12 Enhanced Barriers / Vulkan 1.3 Sync2 지원 여부
+        bool SupportsTimestampQueries = false;        // GPU 타임스탬프 쿼리 지원 여부
+        bool SupportsMemoryBudgetQuery = false;       // DXGI QueryVideoMemoryInfo / VK_EXT_memory_budget 지원 여부
+        bool SupportsPipelineCache = false;           // 파이프라인 디스크 캐시(DX12 PipelineLibrary / VkPipelineCache) 지원 여부
+        bool SupportsTransientHeapAliasing = false;   // Placed/Aliased transient heap 메모리 재사용 지원 여부
+        bool SupportsSM66DynamicResources = false;    // SM 6.6 ResourceDescriptorHeap / SamplerDescriptorHeap 직접 인덱싱 지원 여부
         uint32 MaxComputeWorkGroupInvocations = 0;
         uint32 RaytracingTier = 0;                // 10 = Tier 1.0, 11 = Tier 1.1, 0 = 미지원
         uint32 HighestShaderModel = 0;            // 0x65 = Shader Model 6.5, 0 = 조회 실패
@@ -54,6 +62,30 @@ namespace Engine
         uint64 DedicatedVRAMUsageMB = 0;
         uint64 SharedSystemMemoryUsageMB = 0;
         uint32 AllocatedDescriptors = 0;
+    };
+
+    // Explicit RHI 2.0 GPU 메모리 예산·사용량 스냅샷 (바이트 및 MB 단위 병행 제공)
+    struct RHIGpuMemoryStats
+    {
+        uint64 vramUsageBytes = 0;
+        uint64 vramBudgetBytes = 0;
+        uint64 sharedUsageBytes = 0;
+        uint64 sharedBudgetBytes = 0;
+        uint64 vramUsageMB = 0;
+        uint64 vramBudgetMB = 0;
+        uint64 sharedUsageMB = 0;
+        uint32 allocatedDescriptors = 0;
+        bool budgetQuerySupported = false;
+
+        RHIMemoryStats ToLegacyMemoryStats() const noexcept
+        {
+            RHIMemoryStats legacy{};
+            legacy.DedicatedVRAMBudgetMB = vramBudgetMB;
+            legacy.DedicatedVRAMUsageMB = vramUsageMB;
+            legacy.SharedSystemMemoryUsageMB = sharedUsageMB;
+            legacy.AllocatedDescriptors = allocatedDescriptors;
+            return legacy;
+        }
     };
 
     // 시작부터 누적한 정적 버퍼 생성·업로드 비용. 로딩 구간은 두 시점의 차이로 구한다.

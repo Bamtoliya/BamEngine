@@ -1,6 +1,10 @@
 ﻿#pragma once
 
+#include "PSOPrewarmManager.h"
 #include "RHIPipeline.h"
+#include <filesystem>
+#include <memory>
+#include <mutex>
 #include <unordered_map>
 
 struct PipelineManagerDesc
@@ -36,6 +40,12 @@ public:
 	RHIPipeline* GetOrCreatePipeline(const RHIPipelineDesc& desc);
 	void RebuildPipelinesWithShader(RHIShader* shader);
 	void ClearPipelineCache();
+	[[nodiscard]] PSOPrewarmManager* GetPrewarmManager() const noexcept { return m_PrewarmManager.get(); }
+	[[nodiscard]] EResult FlushPSOManifest(const std::filesystem::path& manifestPath = {}) const;
+	[[nodiscard]] EResult PrewarmFromManifest(
+		const std::filesystem::path& manifestPath = {},
+		bool asyncViaJobSystem = true,
+		PSOPrewarmManager::PipelineDescResolver descResolver = nullptr);
 public:
 	void SetDefaultPipeline(RHIPipeline* pipeline) { m_DefaultPipeline = pipeline; }
 	RHIPipeline* GetDefaultPipeline() const { return m_DefaultPipeline; }
@@ -44,11 +54,13 @@ public:
 
 #pragma region Variable
 private:
+	mutable std::mutex m_PipelineMutex;
 	std::unordered_map<RHIPipelineDesc, RHIPipeline*> m_Pipelines;
 	RHIPipeline* m_DefaultPipeline = { nullptr };
 	RHI* m_RHI = { nullptr };
 	const RHIPipelineDesc* m_LastPipelineDesc = nullptr;
 	RHIPipeline* m_LastPipeline = nullptr;
+	std::unique_ptr<PSOPrewarmManager> m_PrewarmManager;
 #pragma endregion
 
 

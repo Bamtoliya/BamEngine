@@ -48,6 +48,7 @@ public:
 	WGPUSurface GetSurface() const { return m_Surface; }
 	WGPUAdapter GetAdapter() const { return m_Adapter; }
 	WGPUDevice GetDevice() const { return m_Device; }
+	using RHI::GetQueue;
 	WGPUQueue GetQueue() const { return m_Queue; }
 	WGPUBindGroupLayout GetDefaultBindGroupLayout() const { return m_DefaultBindGroupLayout; }
 	WGPUPipelineLayout GetDefaultPipelineLayout() const { return m_DefaultPipelineLayout; }

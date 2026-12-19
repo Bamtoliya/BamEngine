@@ -18,13 +18,21 @@ namespace Engine
             GBuffer,
             SceneDepth,
             HdrColor,
-            PostProcessColor
+            PostProcessColor,
+            WaterRefractionColor,
+            WaterRefractionDepth,
+            WaterVelocity,
+            ReactiveMask,
+            OceanDisplacement,
+            OceanNormalJacobian,
+            ShallowWaterField
         };
 
         struct InputSlot
         {
             std::string_view Name;
             ResourceKind Kind;
+            bool Optional = false;
         };
 
         struct OutputSlot
@@ -62,6 +70,53 @@ namespace Engine
         };
         constexpr std::array PostProcessInputs{ InputSlot{ "Color", ResourceKind::HdrColor } };
         constexpr std::array PostProcessOutputs{ OutputSlot{ "Color", ResourceKind::PostProcessColor, "Color" } };
+        // Unified Water & Liquid Pipeline (U0 ~ U3) RenderPipelineProfile pass contracts
+        constexpr std::array OceanFFTOutputs{
+            OutputSlot{ "Displacement", ResourceKind::OceanDisplacement },
+            OutputSlot{ "NormalJacobian", ResourceKind::OceanNormalJacobian }
+        };
+        constexpr std::array ShallowWater2DOutputs{
+            OutputSlot{ "HeightVelocity", ResourceKind::ShallowWaterField }
+        };
+        constexpr std::array WaterPreTAAInputs{
+            InputSlot{ "Color", ResourceKind::HdrColor },
+            InputSlot{ "Depth", ResourceKind::SceneDepth }
+        };
+        constexpr std::array WaterPreTAAOutputs{
+            OutputSlot{ "Color", ResourceKind::HdrColor, "Color" },
+            OutputSlot{ "RefractionColor", ResourceKind::WaterRefractionColor },
+            OutputSlot{ "RefractionDepth", ResourceKind::WaterRefractionDepth },
+            OutputSlot{ "Velocity", ResourceKind::WaterVelocity },
+            OutputSlot{ "ReactiveMask", ResourceKind::ReactiveMask }
+        };
+        constexpr std::array TemporalAAInputs{
+            InputSlot{ "Color", ResourceKind::HdrColor },
+            InputSlot{ "Depth", ResourceKind::SceneDepth },
+            InputSlot{ "Velocity", ResourceKind::WaterVelocity, true },
+            InputSlot{ "ReactiveMask", ResourceKind::ReactiveMask, true }
+        };
+        constexpr std::array TemporalAAOutputs{
+            OutputSlot{ "Color", ResourceKind::HdrColor, "Color", true }
+        };
+        constexpr std::array WaterCompositeInputs{
+            InputSlot{ "Color", ResourceKind::HdrColor },
+            InputSlot{ "Depth", ResourceKind::SceneDepth },
+            InputSlot{ "RefractionColor", ResourceKind::WaterRefractionColor },
+            InputSlot{ "RefractionDepth", ResourceKind::WaterRefractionDepth },
+            InputSlot{ "OceanDisplacement", ResourceKind::OceanDisplacement, true },
+            InputSlot{ "OceanNormalJacobian", ResourceKind::OceanNormalJacobian, true },
+            InputSlot{ "ShallowWater", ResourceKind::ShallowWaterField, true }
+        };
+        constexpr std::array WaterCompositeOutputs{
+            OutputSlot{ "Color", ResourceKind::HdrColor, "Color", true }
+        };
+        constexpr std::array UnderwaterCompositeInputs{
+            InputSlot{ "Color", ResourceKind::HdrColor },
+            InputSlot{ "Depth", ResourceKind::SceneDepth }
+        };
+        constexpr std::array UnderwaterCompositeOutputs{
+            OutputSlot{ "Color", ResourceKind::HdrColor, "Color", true }
+        };
         constexpr std::array PassContracts{
             PassContract{ "DirectionalShadow", {}, DirectionalShadowOutputs, true },
             PassContract{ "PointShadow", {}, PointShadowOutputs, true },
@@ -69,6 +124,12 @@ namespace Engine
             PassContract{ "DeferredLighting", LightingInputs, LightingOutputs },
             PassContract{ "ForwardOpaque", ForwardInputs, ForwardOutputs },
             PassContract{ "ForwardTransparent", ForwardInputs, ForwardOutputs },
+            PassContract{ "OceanFFT", {}, OceanFFTOutputs },
+            PassContract{ "ShallowWater2D", {}, ShallowWater2DOutputs },
+            PassContract{ "WaterPreTAA", WaterPreTAAInputs, WaterPreTAAOutputs },
+            PassContract{ "TemporalAA", TemporalAAInputs, TemporalAAOutputs },
+            PassContract{ "WaterComposite", WaterCompositeInputs, WaterCompositeOutputs },
+            PassContract{ "UnderwaterComposite", UnderwaterCompositeInputs, UnderwaterCompositeOutputs },
             PassContract{ "ScenePostProcess", PostProcessInputs, PostProcessOutputs }
         };
 
@@ -129,7 +190,11 @@ namespace Engine
                 const auto inputField = field + ".Inputs." + std::string(input.Name);
                 const auto binding = pass.Inputs.find(input.Name);
                 if (binding == pass.Inputs.end())
+                {
+                    if (input.Optional)
+                        continue;
                     return InvalidProfileField(inputField, "Required input is missing.");
+                }
 
                 const auto source = outputs.find(binding->second);
                 if (source == outputs.end())

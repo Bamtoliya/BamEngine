@@ -13,7 +13,10 @@ BEGIN(Engine)
 enum class EVulkanImageDim : uint8;
 class VulkanAccelerationStructure;
 class VulkanBuffer;
+class VulkanCommandList;
+class VulkanDevice;
 class VulkanPipeline;
+class VulkanQueue;
 class VulkanSampler;
 class VulkanTexture;
 
@@ -30,6 +33,7 @@ public:
 	static constexpr uint32 COMPUTE_UAV_BUFFER_COUNT = 2;
 	static constexpr uint32 COMPUTE_UAV_TEXTURE_COUNT = 4;
 	static constexpr uint32 MAX_BINDLESS_CAP = 16384u;
+	static constexpr uint32 MAX_BINDLESS_SAMPLERS_CAP = 1024u;
 
 	struct RaytracingFunctions
 	{
@@ -129,6 +133,18 @@ public:
 	virtual uint32 GetBindlessIndex(RHITexture* texture) override;
 	virtual uint32 PeekBindlessIndex(RHITexture* texture) const override;
 	virtual uint32 GetBindlessIndex(RHIBuffer* buffer) override;
+	virtual uint32 GetBindlessUAVIndex(RHITexture* texture, uint32 mip = 0) override;
+	virtual uint32 GetBindlessSamplerIndex(RHISampler* sampler) override;
+	virtual EResult SetBindlessRootConstants(const uint32* constants, uint32 count, uint32 offset = 0) override;
+
+public:
+	virtual bool SupportsTransientHeapAliasing() const override { return m_Device != VK_NULL_HANDLE; }
+	virtual RHIResourceMemoryRequirements GetTextureMemoryRequirements(const RHITextureDesc& desc) const override;
+	virtual RHIResourceMemoryRequirements GetBufferMemoryRequirements(uint64 sizeBytes, uint32 stride, ERHIBufferType type) const override;
+	virtual RHITransientHeap* AllocateTransientHeap(const RHITransientHeapDesc& desc) override;
+	virtual RHITexture* CreateAliasedTexture(RHITransientHeap* heap, uint64 heapOffset, const RHITextureDesc& desc) override;
+	virtual RHIBuffer* CreateAliasedBuffer(RHITransientHeap* heap, uint64 heapOffset, uint32 size, uint32 stride, ERHIBufferType type) override;
+	virtual EResult ResourceBarrierAliasing(RHIResource* beforeResource, RHIResource* afterResource) override;
 
 public:
 	virtual RHIAccelerationStructure* CreateBottomLevelAS(const RHIRaytracingGeometryDesc& desc) override;
@@ -148,11 +164,38 @@ public:
 	virtual void* GetCurrentCommandBuffer() const override { return m_ActiveCommandBuffer; }
 
 public:
+	virtual RHIDevice* GetRHIDevice() const override;
+	virtual RHIQueue* GetQueue(ERHIQueueType type) const override;
+	virtual RHICommandList* CreateCommandList(ERHIQueueType type) override;
+	virtual RHIFence* CreateFence(uint64 initialValue = 0ull) override;
+	virtual RHICommandList* GetPrimaryCommandList() const override;
+	virtual bool SupportsAsyncCompute() const override { return m_HasDedicatedComputeQueue; }
+	virtual bool SupportsEnhancedBarriers() const override { return true; }
+	virtual EResult GetGpuMemoryStats(RHIGpuMemoryStats& outStats) const override;
+
+public:
+	virtual void BeginPassMetrics(const std::wstring& passName) override;
+	virtual void EndPassMetrics() override;
+	virtual void EndMetricsFrame(bool renderSucceeded) override;
+	virtual RHIMemoryStats QueryMemoryStats() override;
+
+public:
 	VkInstance GetInstance() const { return m_Instance; }
 	VkPhysicalDevice GetPhysicalDevice() const { return m_PhysicalDevice; }
 	VkDevice GetDevice() const { return m_Device; }
 	VkQueue GetGraphicsQueue() const { return m_GraphicsQueue; }
+	VkQueue GetComputeQueue() const { return m_ComputeQueue; }
+	VkQueue GetTransferQueue() const { return m_TransferQueue; }
 	uint32 GetGraphicsQueueFamilyIndex() const { return m_GraphicsQueueFamilyIndex; }
+	uint32 GetComputeQueueFamilyIndex() const { return m_ComputeQueueFamilyIndex; }
+	uint32 GetTransferQueueFamilyIndex() const { return m_TransferQueueFamilyIndex; }
+	VkPipelineCache GetPipelineCache() const { return m_PipelineCache; }
+	void MarkPipelineCacheDirty() { m_PipelineCacheDirty = true; }
+	VkQueryPool GetCurrentTimestampQueryPool() const
+	{
+		return (m_CurrentFrameSlot < MAX_FRAMES_IN_FLIGHT) ? m_Frames[m_CurrentFrameSlot].TimestampQueryPool : VK_NULL_HANDLE;
+	}
+	uint32 GetMaxTimestampQueries() const { return MAX_TIMESTAMP_QUERIES; }
 	VkPipelineLayout GetDefaultPipelineLayout() const { return m_DefaultPipelineLayout; }
 	VkPipelineLayout GetComputePipelineLayout() const { return m_ComputePipelineLayout; }
 	VkPipelineLayout GetRaytracingPipelineLayout() const { return m_RaytracingPipelineLayout; }
@@ -184,6 +227,8 @@ public:
 	uint32 RegisterBindlessTexture(VulkanTexture* texture);
 	void ReleaseBindlessTexture(uint32 index);
 	void ReleaseBindlessBuffer(uint32 index);
+	void ReleaseBindlessStorageImage(uint32 index);
+	void ReleaseBindlessSampler(uint32 index);
 	void DeferDestroyBuffer(VkBuffer buffer, VkDeviceMemory memory);
 	void DeferDestroyImage(VkImage image, VkDeviceMemory memory, std::vector<VkImageView> views);
 	void DeferDestroyPipeline(VkPipeline pipeline);
@@ -220,6 +265,13 @@ private:
 		VkDescriptorSetLayout Set3Layout = VK_NULL_HANDLE;
 		VkPipelineLayout PipelineLayout = VK_NULL_HANDLE;
 	};
+	struct PassQueryRange
+	{
+		std::wstring passName;
+		uint32 startIndex = 0u;
+		uint32 endIndex = 0u;
+		uint32 depth = 0u;
+	};
 	struct FrameSync
 	{
 		VkCommandPool CommandPool = VK_NULL_HANDLE;
@@ -227,6 +279,9 @@ private:
 		VkDescriptorPool DescriptorPool = VK_NULL_HANDLE;
 		VkSemaphore ImageAvailable = VK_NULL_HANDLE;
 		VkFence InFlightFence = VK_NULL_HANDLE;
+		VkQueryPool TimestampQueryPool = VK_NULL_HANDLE;
+		uint32 RecordedQueryCount = 0u;
+		std::vector<PassQueryRange> CompletedPassQueries;
 		std::vector<DeferredBufferRelease> DeferredBuffers;
 		std::vector<DeferredImageRelease> DeferredImages;
 		std::vector<VkPipeline> DeferredPipelines;
@@ -235,6 +290,8 @@ private:
 		std::vector<DeferredASRelease> DeferredAS;
 		std::vector<uint32> DeferredFreeBindlessTextures;
 		std::vector<uint32> DeferredFreeBindlessBuffers;
+		std::vector<uint32> DeferredFreeBindlessStorageImages;
+		std::vector<uint32> DeferredFreeBindlessSamplers;
 	};
 
 	uint32 GetDeferredReleaseFrameSlot() const;
@@ -253,6 +310,10 @@ private:
 	void DestroySwapchain();
 	EResult CreateFrameSyncObjects();
 	void DestroyFrameSyncObjects();
+	void InitializePipelineCache();
+	void SavePipelineCache();
+	void InitializeExplicitRHI();
+	void DestroyExplicitRHI();
 	EResult RecreateSwapchain(uint32 width, uint32 height);
 	void InitializeCapabilities();
 	void BindActiveVertexBuffers();
@@ -261,6 +322,7 @@ private:
 	void EnsureSampledTexturesReady();
 	EResult ApplyGraphicsDescriptors();
 	EResult ApplyComputeDescriptors();
+	void BindUnifiedBindlessSets(VkPipelineBindPoint bindPoint, VkPipelineLayout layout, bool& boundFlag);
 
 private:
 	void* m_WindowHandle = nullptr;
@@ -270,7 +332,36 @@ private:
 	VkPhysicalDevice m_PhysicalDevice = VK_NULL_HANDLE;
 	VkDevice m_Device = VK_NULL_HANDLE;
 	VkQueue m_GraphicsQueue = VK_NULL_HANDLE;
+	VkQueue m_ComputeQueue = VK_NULL_HANDLE;
+	VkQueue m_TransferQueue = VK_NULL_HANDLE;
 	uint32 m_GraphicsQueueFamilyIndex = UINT32_MAX;
+	uint32 m_ComputeQueueFamilyIndex = UINT32_MAX;
+	uint32 m_TransferQueueFamilyIndex = UINT32_MAX;
+	uint32 m_ComputeQueueIndex = 0u;
+	uint32 m_TransferQueueIndex = 0u;
+	bool m_HasDedicatedComputeQueue = false;
+	bool m_HasDedicatedTransferQueue = false;
+	bool m_MemoryBudgetSupported = false;
+	bool m_TimelineSemaphoreSupported = false;
+	bool m_TimestampQueriesSupported = false;
+	f32 m_TimestampPeriodNs = 0.0f;
+	VkPipelineCache m_PipelineCache = VK_NULL_HANDLE;
+	bool m_PipelineCacheDirty = false;
+	VulkanDevice* m_ExplicitDevice = nullptr;
+	VulkanQueue* m_DirectQueue = nullptr;
+	VulkanQueue* m_AsyncComputeQueue = nullptr;
+	VulkanQueue* m_CopyQueue = nullptr;
+	VulkanCommandList* m_PrimaryCommandList = nullptr;
+
+	static constexpr uint32 MAX_TIMESTAMP_QUERIES = 512u;
+	uint32 m_TimestampQueryCount = 0u;
+	std::vector<PassQueryRange> m_ActivePassQueries;
+	std::vector<uint32> m_OpenPassQueries;
+	uint32 m_OpenTimestampCount = 0u;
+	struct GPUTimestampResult { f32 TimeMs = 0.0f; uint64 ReadbackIndex = 0ull; };
+	static constexpr uint64 TIMESTAMP_RESULT_RETENTION = 600ull;
+	std::unordered_map<std::wstring, GPUTimestampResult> m_LastGPUTimestampResults;
+	uint64 m_TimestampReadbackIndex = 0ull;
 	uint32 m_MaxUniformBufferRange = 65536u;
 	uint32 m_DynamicUboBindRange = 65536u;
 
@@ -300,8 +391,12 @@ private:
 	std::unordered_map<uint64, VkDescriptorSetLayout> m_Set3LayoutCache;
 	std::unordered_map<uint64, VkPipelineLayout> m_PipelineLayoutCache;
 
-	// 4d: Bindless (space4/space5) & RayQuery (VK_KHR_acceleration_structure + VK_KHR_ray_query)
+	// 4d + Q3-B: Bindless (space4/space5 + StorageImage + Sampler + PushConstants) & RayQuery
 	bool m_BindlessSupported = false;
+	bool m_BindlessStorageImagesSupported = false;
+	bool m_BindlessSamplersSupported = false;
+	bool m_BindlessConstantsDirty = true;
+	bool m_ExplicitBindlessConstants = false;
 	bool m_RayQuerySupported = false;
 	bool m_BufferDeviceAddressSupported = false;
 	bool m_SamplerAnisotropySupported = false;
@@ -309,10 +404,16 @@ private:
 	bool m_ShuttingDown = false;
 	uint32 m_MaxBindlessTextures = 0u;
 	uint32 m_MaxBindlessBuffers = 0u;
+	uint32 m_MaxBindlessStorageImages = 0u;
+	uint32 m_MaxBindlessSamplers = 0u;
 	uint32 m_NextBindlessTextureSlot = 0u;
 	uint32 m_NextBindlessBufferSlot = 0u;
+	uint32 m_NextBindlessStorageImageSlot = 0u;
+	uint32 m_NextBindlessSamplerSlot = 0u;
 	std::vector<uint32> m_FreeBindlessTextureSlots;
 	std::vector<uint32> m_FreeBindlessBufferSlots;
+	std::vector<uint32> m_FreeBindlessStorageImageSlots;
+	std::vector<uint32> m_FreeBindlessSamplerSlots;
 	uint64 m_MinASScratchAlignment = 256u;
 	RaytracingFunctions m_RaytracingFn{};
 

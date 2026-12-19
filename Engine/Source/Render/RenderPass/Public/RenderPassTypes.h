@@ -44,6 +44,17 @@ enum class ERenderPassType : uint8
 	PostProcess,
 	UI,
 	Distortion,
+	WaterPreTAA,
+	WaterComposite,
+};
+
+ENUM()
+enum class EWaterTemporalStage : uint8
+{
+	None = 0,
+	PreTAAVelocityAndRefraction,
+	PostTAAWaterSurface,
+	PostTAAUnderwaterComposite,
 };
 
 ENUM()
@@ -88,5 +99,7 @@ struct RenderPassDesc
 	bool orderIndependent = false;
 	// true면 섀도 패스가 깊이 대신 반투명 캐스터의 투과율(rgb)과 가장 앞 깊이(a, 최솟값 블렌드)를 색 타깃에 기록한다. 깊이 타깃은 불투명 섀도맵을 읽기만 한다.
 	bool shadowTransmittance = false;
+	// U0: Water temporal stage separation (Pre-TAA velocity/refraction snapshot vs Post-TAA water/underwater composite).
+	EWaterTemporalStage waterTemporalStage = EWaterTemporalStage::None;
 };
 END

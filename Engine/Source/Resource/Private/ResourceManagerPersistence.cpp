@@ -1,4 +1,5 @@
 #include "ResourceManager.h"
+#include "BinaryDDC.h"
 #include "ResourceBundlePath.h"
 #include "PakArchive.h"
 #include "PlatformPath.h"
@@ -215,6 +216,48 @@ std::optional<Handle> ResourceManager::TryLoadArchive(const wstring& key, const 
 
 	if (format == EPakPayloadFormat::Json)
 	{
+		if (BinaryDDC::Get().IsEnabled())
+		{
+			const auto fail = [&](const char* stage) -> Handle
+			{
+				ENGINE_LOG_ERROR("Resource load failed: stage={}, key=\"{}\", path=\"{}\"",
+					stage, Unicode::WideToUtf8(key), Unicode::WideToUtf8(path));
+				return {};
+			};
+
+			std::vector<uint8_t> rawBytes;
+			if (mounts.ReadBytesWithFallback(filePath, rawBytes) != EResult::Success)
+				return fail("archive file read");
+
+			archive::BeveArchive beve;
+			const std::string pakUri = PakMountManager::ToPakUri(filePath);
+			const std::string ddcUri = !pakUri.empty()
+				? pakUri
+				: Unicode::WideToUtf8(key.empty() ? filePath.generic_wstring() : key);
+			auto result = BinaryDDC::Get().LoadJsonBytesAsBeveCached(ddcUri, "ResourceArchive", rawBytes, beve);
+			if (!result)
+				return fail("archive file read");
+
+			Resource* resource = createEmpty();
+			if (!resource)
+				return fail("archive resource creation");
+
+			bool hasBundleReferences = false;
+			ResourceArchiveContext context{ filePath, {}, {}, &hasBundleReferences };
+			beve.SetReadContext(&context);
+			result = resource->ReadArchive(beve);
+			if (!result)
+			{
+				ENGINE_LOG_ERROR("Resource archive read failed: code={}, field={}", static_cast<int>(result.Code), result.Field);
+				DestroyUnregisteredResource(resource);
+				return fail("archive resource deserialization");
+			}
+
+			if (hasBundleReferences)
+				resource->MarkBundleReferences();
+			resource->SetPath(path);
+			return AddResourceInternal(key, resource);
+		}
 		archive::JsonArchive ar;
 		return load(ar);
 	}

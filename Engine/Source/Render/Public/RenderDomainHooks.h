@@ -23,6 +23,10 @@ struct RenderWaterSample
 	bool HasWater = false;
 	f32 WaterHeight = 0.0f;
 	f32 TerrainHeight = 0.0f;
+	f32 Depth = 0.0f;
+	vec3 Velocity{ 0.0f };
+	vec3 SurfaceNormal{ 0.0f, 1.0f, 0.0f };
+	vec2 RestOffset{ 0.0f };
 };
 
 struct RenderVFXHooks

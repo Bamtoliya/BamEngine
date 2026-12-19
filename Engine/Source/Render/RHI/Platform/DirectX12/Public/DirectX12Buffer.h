@@ -4,6 +4,7 @@
 #include "GpuHeapPageAllocator.h"
 
 BEGIN(Engine)
+class RHITransientHeap;
 class DirectX12Buffer final : public RHIBuffer
 {
 	friend class SDLGPURHI;
@@ -14,8 +15,10 @@ private:
 	}
 	virtual ~DirectX12Buffer() = default;
 	EResult Initialize(const DESC& desc);
+	EResult InitializePlaced(const DESC& desc, ID3D12Heap* heap, uint64 heapOffset, RHITransientHeap* heapOwner);
 public:
 	static DirectX12Buffer* Create(RHI* rhi, const DESC& desc);
+	static DirectX12Buffer* CreatePlaced(RHI* rhi, const DESC& desc, ID3D12Heap* heap, uint64 heapOffset, RHITransientHeap* heapOwner);
 	virtual void Free() override;
 
 public:
@@ -45,6 +48,7 @@ protected:
 	EResult UploadRangeInternal(const void* data, uint32 size, uint32 offset) override;
 private:
 	ComPtr<ID3D12Resource> m_Buffer;
+	RHITransientHeap* m_PlacedHeapOwner = nullptr;
 	GpuHeapAllocation m_HeapAllocation; // 정적 지오메트리 힙에 배치했을 때만 유효
 	uint32 m_BindlessDescriptorIndex = UINT32_MAX;
 	void* m_MappedData = nullptr;

@@ -241,9 +241,12 @@ void Runtime::ReleaseServices()
 
 void Runtime::ReleaseWorldServices()
 {
-	// 씬 참조와 비동기 파일 작업을 먼저 정리한다.
+	// 씬 참조, 비동기 파일 작업, 파이프라인된 Render Thread 작업을 먼저 정리한다.
 	if (m_Renderer)
+	{
+		m_Renderer->FlushRenderThread();
 		m_Renderer->ClearAllRenderQueues();
+	}
 	ReleaseOwnedService(m_ResourceStreamer);
 #if BAM_EDITOR
 	ReleaseOwnedService(m_PickingManager);
@@ -287,6 +290,7 @@ void Runtime::Update(f32 dt, bool updateInput, uint8 phaseMask)
 #if BAM_EDITOR
 	const auto scenesStart = measure ? Clock::now() : Clock::time_point{};
 #endif
+	if (m_SceneManager) m_SceneManager->StepAdditiveSceneStreaming();
 	const auto& activeScenes = m_SceneManager->GetActiveScenes();
 #if BAM_EDITOR
 	if (measure)
@@ -312,48 +316,146 @@ void Runtime::LateUpdate(f32 dt)
 
 	m_SystemManager->LateUpdate(m_GlobalRegistry, activeScenes, dt);
 }
+void Runtime::SetRenderThreadEnabled(bool enabled)
+{
+	if (m_Renderer)
+		m_Renderer->SetRenderThreadEnabled(enabled);
+}
+
+bool Runtime::IsRenderThreadEnabled() const noexcept
+{
+	return m_Renderer ? m_Renderer->IsRenderThreadEnabled() : false;
+}
+
+void Runtime::FlushRenderThread()
+{
+	if (m_Renderer)
+		m_Renderer->FlushRenderThread();
+}
+
 EResult Runtime::Render(f32 dt)
 {
-	if (m_ResourceManager)
-		m_ResourceManager->FlushDeferredDeletes();
+	if (!m_Renderer)
+		return EResult::Fail;
 
 	auto& renderer = *m_Renderer;
 	auto* rhi = renderer.GetRHI();
-
 	if (!rhi)
 		return EResult::Fail;
 
-	rhi->BeginMetricsFrame();
+	const uint64 frameIndex = ++m_RenderFrameCounter;
+	const f64 totalTime = m_TimeManager ? m_TimeManager->GetTotalTime() : 0.0;
+	const auto& activeScenes = m_SceneManager->GetActiveScenes();
+	const auto beginFrameHooks = [this, rhi]()
+	{
+		rhi->BeginMetricsFrame();
 #if BAM_EDITOR
-	if (m_PickingManager) m_PickingManager->BeginFrame();
+		if (m_PickingManager) m_PickingManager->BeginFrame();
 #endif
+	};
+	const auto finishFrameHooks = [this, rhi](EResult result)
+	{
+#if BAM_EDITOR
+		if (m_PickingManager) m_PickingManager->EndFrame(result == EResult::Success);
+#endif
+		rhi->EndMetricsFrame(result == EResult::Success);
+		return result;
+	};
 
-	// 실패로 일찍 반환할 때도 이번 렌더 시도의 통계를 확정합니다.
-	const auto finish = [this, &rhi](EResult result)
-		{
-#if BAM_EDITOR
-			if (m_PickingManager) m_PickingManager->EndFrame(result == EResult::Success);
-#endif
-			rhi->EndMetricsFrame(result == EResult::Success);
-			
-			return result;
-		};
+	// ── 비동기 1프레임 파이프라이닝 경로 (Game Thread 추출 <-> Render Thread 실행) ──
+	if (renderer.IsRenderThreadEnabled())
+	{
+		m_SystemManager->Submit(m_GlobalRegistry, activeScenes, dt);
+
+		auto& snapshots = renderer.GetSnapshotBuffers();
+		RenderSceneSnapshot& writeSnap = snapshots.BeginExtract(frameIndex, dt, totalTime);
+		renderer.CaptureFrameSnapshot(writeSnap, frameIndex, dt, totalTime, activeScenes);
+		const RenderSceneSnapshot* publishedSnap = snapshots.EndExtract();
+
+		renderer.EnqueueRenderThreadFrame(
+			publishedSnap,
+			[this, &renderer, beginFrameHooks, finishFrameHooks](const RenderSceneSnapshot&) -> EResult
+			{
+				auto& snapshotBuffers = renderer.GetSnapshotBuffers();
+				const RenderSceneSnapshot* activeSnap = snapshotBuffers.AcquireForRender();
+				if (!activeSnap)
+					return EResult::Fail;
+
+				struct ScopedSnapshotRelease
+				{
+					DoubleBufferedRenderSnapshot& Buffers;
+					const RenderSceneSnapshot* Snapshot;
+					~ScopedSnapshotRelease() { Buffers.ReleaseFromRender(Snapshot); }
+				} releaseGuard{ snapshotBuffers, activeSnap };
+
+				if (m_ResourceManager)
+					m_ResourceManager->FlushDeferredDeletes();
+
+				beginFrameHooks();
+
+				const EResult beginResult = renderer.BeginFrame();
+				if (IsFailure(beginResult))
+				{
+					ENGINE_LOG_ERROR("Renderer BeginFrame failed (RenderThread)");
+					renderer.ClearFrameQueues();
+					return finishFrameHooks(beginResult);
+				}
+
+				if (m_ResourceStreamer)
+					m_ResourceStreamer->Update();
+
+				const EResult renderResult = renderer.RenderSnapshot(*activeSnap);
+				const EResult endResult = renderer.EndFrame();
+
+				if (IsFailure(renderResult))
+					ENGINE_LOG_ERROR("Renderer RenderSnapshot failed (RenderThread)");
+
+				if (IsFailure(endResult))
+				{
+					ENGINE_LOG_ERROR("Renderer EndFrame failed (RenderThread)");
+					return finishFrameHooks(endResult);
+				}
+
+				if (renderResult != EResult::Success)
+					return finishFrameHooks(renderResult);
+
+				if (m_LightManager)
+					m_LightManager->Update(activeSnap->DeltaTime);
+
+				return finishFrameHooks(EResult::Success);
+			});
+
+		return renderer.GetLastAsyncFrameResult();
+	}
+
+	// ── 단일 스레드 동기 폴백 경로 (헤드리스 체크·에디터 호환·Emscripten) ──
+	if (m_ResourceManager)
+		m_ResourceManager->FlushDeferredDeletes();
+
+	beginFrameHooks();
 
 	const EResult beginResult = renderer.BeginFrame();
 	if (IsFailure(beginResult))
 	{
 		ENGINE_LOG_ERROR("Renderer BeginFrame failed");
-		renderer.ClearFrameQueues();
-		return finish(beginResult);
+		renderer.ClearAllRenderQueues();
+		return finishFrameHooks(beginResult);
 	}
 
 	// 업로드를 이번 프레임 명령에 기록하고, 이어지는 제출에서 다음 요청을 모은다.
 	if (m_ResourceStreamer) m_ResourceStreamer->Update();
 
-	m_SystemManager->Submit(m_GlobalRegistry, m_SceneManager->GetActiveScenes(), dt);
+	m_SystemManager->Submit(m_GlobalRegistry, activeScenes, dt);
 
-	const EResult renderResult = renderer.Render(dt);
+	auto& snapshots = renderer.GetSnapshotBuffers();
+	RenderSceneSnapshot& writeSnap = snapshots.BeginExtract(frameIndex, dt, totalTime);
+	renderer.CaptureFrameSnapshot(writeSnap, frameIndex, dt, totalTime, activeScenes);
+	(void)snapshots.EndExtract();
+	const RenderSceneSnapshot* activeSnap = snapshots.AcquireForRender();
+
+	const EResult renderResult = activeSnap ? renderer.RenderSnapshot(*activeSnap) : EResult::Fail;
 	const EResult endResult = renderer.EndFrame();
+	snapshots.ReleaseFromRender(activeSnap);
 
 	if (IsFailure(renderResult))
 		ENGINE_LOG_ERROR("Renderer Render failed");
@@ -361,14 +463,14 @@ EResult Runtime::Render(f32 dt)
 	if (IsFailure(endResult))
 	{
 		ENGINE_LOG_ERROR("Renderer EndFrame failed");
-		return finish(endResult);
+		return finishFrameHooks(endResult);
 	}
 
 	if (renderResult != EResult::Success)
-		return finish(renderResult);
+		return finishFrameHooks(renderResult);
 
 	m_LightManager->Update(dt);
 
-	return finish(EResult::Success);
+	return finishFrameHooks(EResult::Success);
 }
 #pragma endregion

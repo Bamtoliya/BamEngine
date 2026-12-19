@@ -1,4 +1,5 @@
 ﻿#include "ResourcePreloader.h"
+#include "BinaryDDC.h"
 #include "JobSystem.h"
 #include "Mesh.h"
 #include "PlatformPath.h"
@@ -80,6 +81,20 @@ namespace Engine
             ResourceArchiveContext context{ path, {}, {}, hasBundleReferences };
             if (ToLowerWStr(path.extension().wstring()) == L".json")
             {
+                if (BinaryDDC::Get().IsEnabled())
+                {
+                    std::vector<uint8_t> rawBytes;
+                    if (PakMountManager::Get().ReadBytesWithFallback(path, rawBytes) != EResult::Success)
+                        return false;
+                    archive::BeveArchive beve;
+                    const std::string pakUri = PakMountManager::ToPakUri(path);
+                    const std::string ddcUri = !pakUri.empty() ? pakUri : Unicode::WideToUtf8(path.generic_wstring());
+                    if (!BinaryDDC::Get().LoadJsonBytesAsBeveCached(ddcUri, "ResourceArchive", rawBytes, beve))
+                        return false;
+                    beve.SetReadContext(&context);
+                    read(beve);
+                    return true;
+                }
                 archive::JsonArchive json;
                 if (!PakMountManager::Get().LoadArchiveWithFallback(json, path)) return false;
                 json.SetReadContext(&context);

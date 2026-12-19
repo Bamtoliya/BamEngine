@@ -21,7 +21,7 @@ void Renderer::BuildViewportJobs()
 	for (auto& [passID, jobs] : m_ViewportJobsPerPass)
 		jobs.clear();
 
-	for (const auto& viewportInfo : m_ViewportCameras)
+	for (const auto& viewportInfo : m_RenderViewportCameras)
 	{
 		if (!viewportInfo.renderPass) continue;
 		m_ViewportJobsPerPass[viewportInfo.renderPass->GetID()].push_back({ viewportInfo.cameraBuffer, viewportInfo.hasCamera,
@@ -234,7 +234,7 @@ EResult Renderer::RenderShadowJob(f32 dt, RenderPass* pass, RenderPassID pid, co
 	bool rasterOnly = false;
 	const auto setShadowEnvironment = [&](CameraBuffer& camera)
 	{
-		camera.time = static_cast<f32>(TimeManager::Get().GetTotalTime());
+		camera.time = GetActiveFrameTime();
 		camera.foliageWind = job.hasViewCamera ? job.viewCamera.foliageWind : FoliageWindData{};
 	};
 	const auto renderShadowCasters = [&](const CameraBuffer& lightCamera, bool includeFoliage = true) -> EResult
@@ -396,7 +396,7 @@ EResult Renderer::RenderColorJob(f32 dt, RenderPass* pass, ERenderPassType passT
 		cameraBuffer.cameraPosition = vec3(0.f);
 	}
 
-	cameraBuffer.time = static_cast<f32>(TimeManager::Get().GetTotalTime());
+	cameraBuffer.time = GetActiveFrameTime();
 	const auto bindPassState = [this, pass, cameraBuffer, rtWidth, rtHeight]() -> EResult
 	{
 		if (IsFailure(m_RHI->BindConstantBuffer(&cameraBuffer, sizeof(CameraBuffer), 0)))
@@ -426,9 +426,9 @@ EResult Renderer::RenderColorJob(f32 dt, RenderPass* pass, ERenderPassType passT
 		return bindResult;
 	}
 
-	// Reopening a transparent pass for scene-color recopy must restore the same inputs.
+	// Reopening a transparent or separated water pass for scene-color recopy must restore the same inputs.
 	m_PassStateRebind = nullptr;
-	if (passType == ERenderPassType::ForwardTransparent && pass->HasPrePassCopy())
+	if ((passType == ERenderPassType::ForwardTransparent || pass->IsPreTAAWaterStage() || pass->IsPostTAAWaterStage()) && pass->HasPrePassCopy())
 		m_PassStateRebind = bindPassState;
 
 	auto meshIt = m_StaticDrawCommands.find(pass->GetID());

@@ -1,6 +1,9 @@
 #include "RenderGraph.h"
+#include "RGTransientHeapAllocator.h"
+#include "RHI.h"
 
 #include <algorithm>
+#include <array>
 #include <functional>
 #include <limits>
 #include <queue>
@@ -14,6 +17,31 @@ namespace Engine
         bool IsResourceValid(std::uint16_t index, std::size_t size) noexcept
         {
             return index != RGTextureHandle::InvalidIndex && static_cast<std::size_t>(index) < size;
+        }
+
+        bool IsGraphicsOnlyResourceState(ERGResourceState state) noexcept
+        {
+            return state == ERGResourceState::RenderTarget ||
+                state == ERGResourceState::DepthWrite ||
+                state == ERGResourceState::Present;
+        }
+
+        bool IsRenderTargetOrDepthState(ERGResourceState state) noexcept
+        {
+            return state == ERGResourceState::RenderTarget ||
+                state == ERGResourceState::DepthWrite ||
+                state == ERGResourceState::DepthRead;
+        }
+
+        ERHIQueueType ToRHIQueueType(ERGQueueType queue) noexcept
+        {
+            switch (queue)
+            {
+            case ERGQueueType::AsyncCompute: return ERHIQueueType::AsyncCompute;
+            case ERGQueueType::Copy:         return ERHIQueueType::Copy;
+            case ERGQueueType::Direct:
+            default:                         return ERHIQueueType::Direct;
+            }
         }
     }
 
@@ -119,6 +147,15 @@ namespace Engine
         return m_Graph.RegisterAccess(m_PassIndex, handle, RenderGraph::AccessMode::ReadWrite, state);
     }
 
+    void RGPassBuilder::SetAsyncCompute(bool preferOnly)
+    {
+        if (m_PassIndex < m_Graph.m_Passes.size())
+        {
+            m_Graph.m_Passes[m_PassIndex].Flags = m_Graph.m_Passes[m_PassIndex].Flags |
+                (preferOnly ? ERGPassFlags::PreferAsyncCompute : ERGPassFlags::AsyncCompute);
+        }
+    }
+
     void RenderGraph::Reset()
     {
         m_Textures.clear();
@@ -126,6 +163,7 @@ namespace Engine
         m_Passes.clear();
         m_ExecutionOrder.clear();
         m_EpilogueBarriers.clear();
+        m_CrossQueueSyncs.clear();
         m_Snapshot = {};
         m_SetupError.clear();
         m_Compiled = false;
@@ -232,8 +270,14 @@ namespace Engine
 
     RGCompileResult RenderGraph::Compile()
     {
+        return Compile(RGCompileOptions{});
+    }
+
+    RGCompileResult RenderGraph::Compile(const RGCompileOptions& options)
+    {
         m_ExecutionOrder.clear();
         m_EpilogueBarriers.clear();
+        m_CrossQueueSyncs.clear();
         m_Snapshot = {};
         m_Compiled = false;
 
@@ -244,9 +288,48 @@ namespace Engine
         for (auto& pass : m_Passes)
         {
             pass.PreBarriers.clear();
+            pass.PreFenceWaits.clear();
+            pass.PostFenceSignals.clear();
+            pass.Queue = ERGQueueType::Direct;
+            pass.OverlapsWithDirect = false;
             pass.Culled = false;
             pass.CulledReason.clear();
             pass.ExecutionIndex = -1;
+        }
+
+        // 0. Validate & assign execution queues (Direct / AsyncCompute)
+        for (auto& pass : m_Passes)
+        {
+            const bool explicitAsync = HasFlag(pass.Flags, ERGPassFlags::AsyncCompute);
+            const bool preferAsync = HasFlag(pass.Flags, ERGPassFlags::PreferAsyncCompute);
+            bool usesGraphicsOnlyState = false;
+            for (const auto& acc : pass.Accesses)
+            {
+                if (IsGraphicsOnlyResourceState(acc.RequiredState))
+                {
+                    usesGraphicsOnlyState = true;
+                    break;
+                }
+            }
+
+            if (explicitAsync)
+            {
+                if (usesGraphicsOnlyState)
+                {
+                    return { false, "AsyncCompute pass '" + pass.Name +
+                        "' cannot use graphics-only resource states (RenderTarget/DepthWrite/Present)." };
+                }
+                pass.Queue = options.AllowAsyncCompute ? ERGQueueType::AsyncCompute : ERGQueueType::Direct;
+            }
+            else if (preferAsync)
+            {
+                pass.Queue = (options.AllowAsyncCompute && !usesGraphicsOnlyState && !HasFlag(pass.Flags, ERGPassFlags::Graphics))
+                    ? ERGQueueType::AsyncCompute : ERGQueueType::Direct;
+            }
+            else
+            {
+                pass.Queue = ERGQueueType::Direct;
+            }
         }
 
         // 1. Build dependency graph (RAW, WAW, WAR)
@@ -371,6 +454,10 @@ namespace Engine
             ERGResourceState State;
             std::int32_t FirstUse = -1;
             std::int32_t LastUse = -1;
+            std::int32_t AliasFirst = -1;
+            std::int32_t AliasLast = -1;
+            bool UsedAsRTOrDepth = false;
+            bool UsedAsUAV = false;
             bool LastWasWrite = false;
         };
         const auto initialUsage = [](const std::vector<ResourceNode>& resources)
@@ -394,6 +481,10 @@ namespace Engine
                 if (usage.FirstUse == -1)
                     usage.FirstUse = static_cast<std::int32_t>(execIdx);
                 usage.LastUse = static_cast<std::int32_t>(execIdx);
+                if (IsRenderTargetOrDepthState(acc.RequiredState))
+                    usage.UsedAsRTOrDepth = true;
+                if (acc.RequiredState == ERGResourceState::UnorderedAccess)
+                    usage.UsedAsUAV = true;
 
                 const ERGResourceState prevState = usage.State;
                 if (prevState != acc.RequiredState)
@@ -411,6 +502,150 @@ namespace Engine
                 }
 
                 usage.LastWasWrite = acc.IsWrite;
+            }
+        }
+
+        // 4b. Cross-queue fence Signal/Wait insertion (only at queue-transition edges, FIFO-coalesced)
+        const std::size_t liveCount = m_ExecutionOrder.size();
+        constexpr std::size_t kQueueCount = 3u;
+        std::vector<std::array<std::int32_t, kQueueCount>> knownCompleted(liveCount, { -1, -1, -1 });
+        std::array<std::int32_t, kQueueCount> lastExecOnQueue = { -1, -1, -1 };
+        std::array<std::uint64_t, kQueueCount> nextFenceValue = { 0ull, 0ull, 0ull };
+        std::vector<std::uint64_t> passSignalValue(passCount, 0ull);
+
+        for (std::uint32_t execIdx = 0; execIdx < liveCount; ++execIdx)
+        {
+            const std::uint32_t passIdx = m_ExecutionOrder[execIdx];
+            auto& pass = m_Passes[passIdx];
+            const std::size_t dstQ = static_cast<std::size_t>(pass.Queue);
+
+            // Inherit transitive completions from the previous pass on the same queue (FIFO guarantee).
+            if (lastExecOnQueue[dstQ] >= 0)
+            {
+                knownCompleted[execIdx] = knownCompleted[static_cast<std::size_t>(lastExecOnQueue[dstQ])];
+                knownCompleted[execIdx][dstQ] = lastExecOnQueue[dstQ];
+            }
+
+            // Find the latest direct predecessor on each foreign queue.
+            std::array<std::int32_t, kQueueCount> latestForeignPred = { -1, -1, -1 };
+            for (std::uint32_t depPassIdx : revAdj[passIdx])
+            {
+                const std::int32_t depExec = m_Passes[depPassIdx].ExecutionIndex;
+                if (depExec < 0)
+                    continue;
+                const std::size_t srcQ = static_cast<std::size_t>(m_Passes[depPassIdx].Queue);
+                if (srcQ == dstQ)
+                {
+                    for (std::size_t q = 0u; q < kQueueCount; ++q)
+                        knownCompleted[execIdx][q] = (std::max)(knownCompleted[execIdx][q], knownCompleted[static_cast<std::size_t>(depExec)][q]);
+                }
+                else
+                {
+                    latestForeignPred[srcQ] = (std::max)(latestForeignPred[srcQ], depExec);
+                }
+            }
+
+            // Insert a Signal/Wait pair ONLY when the foreign predecessor is not already satisfied transitively.
+            for (std::size_t srcQ = 0u; srcQ < kQueueCount; ++srcQ)
+            {
+                if (srcQ == dstQ)
+                    continue;
+                const std::int32_t predExec = latestForeignPred[srcQ];
+                if (predExec < 0 || predExec <= knownCompleted[execIdx][srcQ])
+                    continue;
+
+                const std::uint32_t predPassIdx = m_ExecutionOrder[static_cast<std::size_t>(predExec)];
+                if (passSignalValue[predPassIdx] == 0ull)
+                {
+                    passSignalValue[predPassIdx] = ++nextFenceValue[srcQ];
+                    m_Passes[predPassIdx].PostFenceSignals.push_back(RGFenceSync{
+                        static_cast<ERGQueueType>(srcQ), pass.Queue, predPassIdx, passIdx, passSignalValue[predPassIdx]
+                    });
+                }
+
+                const RGFenceSync sync{
+                    static_cast<ERGQueueType>(srcQ), pass.Queue, predPassIdx, passIdx, passSignalValue[predPassIdx]
+                };
+                pass.PreFenceWaits.push_back(sync);
+                m_CrossQueueSyncs.push_back(sync);
+
+                knownCompleted[execIdx][srcQ] = predExec;
+                for (std::size_t q = 0u; q < kQueueCount; ++q)
+                    knownCompleted[execIdx][q] = (std::max)(knownCompleted[execIdx][q], knownCompleted[static_cast<std::size_t>(predExec)][q]);
+            }
+
+            lastExecOnQueue[dstQ] = static_cast<std::int32_t>(execIdx);
+        }
+
+        // 4c. Async Compute overlap analysis & cross-queue-safe aliasing interval widening
+        for (auto& u : textureUsage) { u.AliasFirst = u.FirstUse; u.AliasLast = u.LastUse; }
+        for (auto& u : bufferUsage)  { u.AliasFirst = u.FirstUse; u.AliasLast = u.LastUse; }
+
+        std::uint32_t asyncComputePassCount = 0u;
+        std::uint32_t overlappingAsyncPassCount = 0u;
+        for (std::uint32_t execIdx = 0; execIdx < liveCount; ++execIdx)
+        {
+            if (m_Passes[m_ExecutionOrder[execIdx]].Queue == ERGQueueType::AsyncCompute)
+                ++asyncComputePassCount;
+        }
+
+        if (asyncComputePassCount > 0u && liveCount > 1u)
+        {
+            const std::size_t wordCount = (liveCount + 63u) / 64u;
+            std::vector<std::uint64_t> reach(liveCount * wordCount, 0ull);
+            auto setBit = [&](std::size_t row, std::size_t col) { reach[row * wordCount + (col >> 6u)] |= (1ull << (col & 63u)); };
+            auto hasBit = [&](std::size_t row, std::size_t col) -> bool { return (reach[row * wordCount + (col >> 6u)] & (1ull << (col & 63u))) != 0ull; };
+
+            // Transitive closure over live DAG edges (reverse topological sweep).
+            for (std::size_t i = liveCount; i-- > 0u;)
+            {
+                setBit(i, i);
+                const std::uint32_t uPass = m_ExecutionOrder[i];
+                for (std::uint32_t vPass : adj[uPass])
+                {
+                    const std::int32_t vExec = m_Passes[vPass].ExecutionIndex;
+                    if (vExec < 0)
+                        continue;
+                    const std::size_t j = static_cast<std::size_t>(vExec);
+                    for (std::size_t w = 0u; w < wordCount; ++w)
+                        reach[i * wordCount + w] |= reach[j * wordCount + w];
+                }
+            }
+
+            for (std::size_t c = 0u; c < liveCount; ++c)
+            {
+                auto& asyncPass = m_Passes[m_ExecutionOrder[c]];
+                if (asyncPass.Queue != ERGQueueType::AsyncCompute)
+                    continue;
+
+                std::int32_t overlapMin = static_cast<std::int32_t>(c);
+                std::int32_t overlapMax = static_cast<std::int32_t>(c);
+                bool overlapsDirect = false;
+                for (std::size_t d = 0u; d < liveCount; ++d)
+                {
+                    if (m_Passes[m_ExecutionOrder[d]].Queue != ERGQueueType::Direct)
+                        continue;
+                    if (!hasBit(c, d) && !hasBit(d, c))
+                    {
+                        overlapsDirect = true;
+                        overlapMin = (std::min)(overlapMin, static_cast<std::int32_t>(d));
+                        overlapMax = (std::max)(overlapMax, static_cast<std::int32_t>(d));
+                    }
+                }
+
+                if (overlapsDirect)
+                {
+                    asyncPass.OverlapsWithDirect = true;
+                    ++overlappingAsyncPassCount;
+                    for (const auto& acc : asyncPass.Accesses)
+                    {
+                        auto& usage = acc.IsTexture ? textureUsage[acc.ResourceIndex] : bufferUsage[acc.ResourceIndex];
+                        if (usage.AliasFirst >= 0)
+                            usage.AliasFirst = (std::min)(usage.AliasFirst, overlapMin);
+                        if (usage.AliasLast >= 0)
+                            usage.AliasLast = (std::max)(usage.AliasLast, overlapMax);
+                    }
+                }
             }
         }
 
@@ -433,12 +668,17 @@ namespace Engine
         // 5. Build immutable debug snapshot
         m_Snapshot.ExecutionOrder = m_ExecutionOrder;
         m_Snapshot.EpilogueBarriers = m_EpilogueBarriers;
+        m_Snapshot.CrossQueueSyncs = m_CrossQueueSyncs;
+        m_Snapshot.AsyncComputePassCount = asyncComputePassCount;
+        m_Snapshot.OverlappingAsyncPassCount = overlappingAsyncPassCount;
+
         m_Snapshot.Passes.reserve(passCount);
         for (std::uint32_t p = 0; p < passCount; ++p)
         {
             const auto& pass = m_Passes[p];
             m_Snapshot.Passes.push_back(RGDebugPassInfo{
-                p, pass.ExecutionIndex, pass.Name, pass.Flags, pass.Culled, pass.CulledReason, pass.PreBarriers
+                p, pass.ExecutionIndex, pass.Name, pass.Flags, pass.Culled, pass.CulledReason, pass.PreBarriers,
+                pass.Queue, pass.OverlapsWithDirect, pass.PreFenceWaits, pass.PostFenceSignals
             });
         }
 
@@ -448,7 +688,8 @@ namespace Engine
             const auto& tex = m_Textures[i];
             m_Snapshot.Textures.push_back(RGDebugResourceInfo{
                 true, static_cast<std::uint16_t>(i), tex.Name, tex.Imported, tex.IsOutput,
-                textureUsage[i].FirstUse, textureUsage[i].LastUse, tex.InitialState, tex.FinalState, tex.TextureDesc, {}
+                textureUsage[i].FirstUse, textureUsage[i].LastUse, tex.InitialState, tex.FinalState, tex.TextureDesc, {},
+                textureUsage[i].AliasFirst, textureUsage[i].AliasLast, textureUsage[i].UsedAsRTOrDepth, textureUsage[i].UsedAsUAV
             });
         }
 
@@ -458,15 +699,25 @@ namespace Engine
             const auto& buf = m_Buffers[i];
             m_Snapshot.Buffers.push_back(RGDebugResourceInfo{
                 false, static_cast<std::uint16_t>(i), buf.Name, buf.Imported, buf.IsOutput,
-                bufferUsage[i].FirstUse, bufferUsage[i].LastUse, buf.InitialState, buf.FinalState, {}, buf.BufferDesc
+                bufferUsage[i].FirstUse, bufferUsage[i].LastUse, buf.InitialState, buf.FinalState, {}, buf.BufferDesc,
+                bufferUsage[i].AliasFirst, bufferUsage[i].AliasLast, bufferUsage[i].UsedAsRTOrDepth, bufferUsage[i].UsedAsUAV
             });
         }
+
+        // Compute deterministic transient heap aliasing reduction stats directly into the snapshot.
+        m_Snapshot.TransientHeapStats = RGTransientHeapAllocator::BuildPlan(m_Snapshot).Stats;
 
         m_Compiled = true;
         return { true, {} };
     }
 
     void RenderGraph::Execute(const BarrierCallback& onBarriers) const
+    {
+        Execute(onBarriers, {}, {});
+    }
+
+    void RenderGraph::Execute(const BarrierCallback& onBarriers, const FenceWaitCallback& onFenceWait,
+        const FenceSignalCallback& onFenceSignal) const
     {
         if (!m_Compiled)
             return;
@@ -475,14 +726,61 @@ namespace Engine
         {
             const std::uint32_t passIndex = m_ExecutionOrder[execIdx];
             const auto& pass = m_Passes[passIndex];
+
+            if (onFenceWait)
+            {
+                for (const auto& waitSync : pass.PreFenceWaits)
+                    onFenceWait(waitSync);
+            }
+
             if (onBarriers && !pass.PreBarriers.empty())
                 onBarriers(pass.PreBarriers);
 
             if (pass.Execute)
-                pass.Execute(RGPassContext{ passIndex, execIdx });
+                pass.Execute(RGPassContext{ passIndex, execIdx, pass.Queue });
+
+            if (onFenceSignal)
+            {
+                for (const auto& signalSync : pass.PostFenceSignals)
+                    onFenceSignal(signalSync);
+            }
         }
 
         if (onBarriers && !m_EpilogueBarriers.empty())
             onBarriers(m_EpilogueBarriers);
+    }
+
+    void RenderGraph::ExecuteOnRHI(RHI& rhi, RHIFence* directFence, RHIFence* computeFence,
+        const BarrierCallback& onBarriers) const
+    {
+        if (!m_Compiled)
+            return;
+
+        const bool useAsyncFences = rhi.SupportsAsyncCompute() && !m_CrossQueueSyncs.empty();
+        auto resolveFence = [&](ERGQueueType sourceQueue) -> RHIFence*
+        {
+            return (sourceQueue == ERGQueueType::AsyncCompute) ? computeFence : directFence;
+        };
+
+        Execute(
+            onBarriers,
+            [&](const RGFenceSync& sync)
+            {
+                if (!useAsyncFences)
+                    return;
+                RHIFence* fence = resolveFence(sync.SourceQueue);
+                RHIQueue* targetQueue = rhi.GetQueue(ToRHIQueueType(sync.TargetQueue));
+                if (fence && targetQueue)
+                    (void)targetQueue->Wait(fence, sync.FenceValue);
+            },
+            [&](const RGFenceSync& sync)
+            {
+                if (!useAsyncFences)
+                    return;
+                RHIFence* fence = resolveFence(sync.SourceQueue);
+                RHIQueue* sourceQueue = rhi.GetQueue(ToRHIQueueType(sync.SourceQueue));
+                if (fence && sourceQueue)
+                    (void)sourceQueue->Signal(fence, sync.FenceValue);
+            });
     }
 }

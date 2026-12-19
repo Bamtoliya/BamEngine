@@ -7,6 +7,7 @@
 // 감쇠가 느려 지나간 자리에 고물 난류 꼬리가 남는다. V자 팔 마루 거품은 항적 높이장 기울기로 물 PS가 넣는다(지속 없음). ba: 예약.
 #include "common.hlsli" // waterLighting.hlsli가 commonData를 참조한다(이 셰이더는 읽지 않는다)
 #include "oceanWaves.hlsli"
+#include "unifiedWater.hlsli"
 
 struct WaterFoamHistoryParams
 {
@@ -96,38 +97,44 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
         wake = max(wake, strength * max(contact, 0.8f * stern));
     }
 
-    float2 previous = 0.0f;
+    float4 previous = 0.0f;
     const int2 source = int2(dispatchId.xy) + gFoamParams.Shift;
     if (gFoamParams.HistoryValid != 0u)
     {
-        // Phase Q4: 폭포 착수 원천 주변에서만 방사형 바깥 확산(Semi-Lagrangian Advection) 쌍선형 샘플링
-        // 그 외 영역은 기존 정수 Load로 재표본 흐림 0% 유지
-        const float outflowLen = length(radialOutflow);
-        if (outflowLen > 1.0e-3f)
+        // U1 + Phase Q4: Combine plunge radial outflow with gentle divergence-free curl-noise swirl for organic foam advection.
+        const float2 curlVel = EvaluateUnifiedCurlNoise(restXZ, gFoamParams.Time) * 0.35f;
+        const float2 advectVel = radialOutflow + curlVel;
+        const float advectLen = length(advectVel);
+        if (advectLen > 1.0e-3f)
         {
             // FadeStep = fadeRate(0.05) * dt → dt 복원(상수 버퍼 ABI 불변)
             const float approxDt = clamp(gFoamParams.FadeStep * 20.0f, 0.0f, 0.05f);
-            const float2 advectTexels = (radialOutflow * approxDt) / max(gFoamParams.TexelSize, 0.05f);
+            const float2 advectTexels = (advectVel * approxDt) / max(gFoamParams.TexelSize, 0.05f);
             const float2 p = float2(source) - advectTexels;
             const int2 base = int2(floor(p));
             const float2 f = frac(p);
             const int2 last = int2(int(width) - 1, int(height) - 1);
             if (all(base >= 0) && base.x < last.x && base.y < last.y)
             {
-                const float2 a = gPreviousFoam.Load(int3(base, 0)).rg;
-                const float2 b = gPreviousFoam.Load(int3(base + int2(1, 0), 0)).rg;
-                const float2 c = gPreviousFoam.Load(int3(base + int2(0, 1), 0)).rg;
-                const float2 d = gPreviousFoam.Load(int3(base + int2(1, 1), 0)).rg;
+                const float4 a = gPreviousFoam.Load(int3(base, 0));
+                const float4 b = gPreviousFoam.Load(int3(base + int2(1, 0), 0));
+                const float4 c = gPreviousFoam.Load(int3(base + int2(0, 1), 0));
+                const float4 d = gPreviousFoam.Load(int3(base + int2(1, 1), 0));
                 previous = lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
             }
         }
         else if (all(source >= 0) && source.x < (int)width && source.y < (int)height)
         {
-            previous = gPreviousFoam.Load(int3(source, 0)).rg;
+            previous = gPreviousFoam.Load(int3(source, 0));
         }
     }
     // 선형 감소를 함께 빼야 값이 실제로 0이 된다. 지수 감쇠만 쓰면 남은 작은 값도 PS의 거품 덮임(× 20)에서 점으로 오래 보이고,
     // 프레임 시간이 짧으면 한 프레임 감소량이 RGBA16F 반올림 오차보다 작아 값이 줄지 않는다.
-    const float2 decayed = previous * float2(gFoamParams.Decay, gFoamParams.WakeDecay) - gFoamParams.FadeStep;
-    gFoamOutput[dispatchId.xy] = float4(max(fold, decayed.x), max(wake, decayed.y), 0.0f, 1.0f);
+    const float2 decayed = previous.rg * float2(gFoamParams.Decay, gFoamParams.WakeDecay) - gFoamParams.FadeStep;
+    const float nextCrest = max(fold, decayed.x);
+    const float nextWake = max(wake, decayed.y);
+    // b: multi-channel splash/turbulence persistence, a: normalized foam age/density indicator
+    const float nextSplash = max(wake * 0.75f, previous.b * gFoamParams.WakeDecay - gFoamParams.FadeStep);
+    const float foamAge = saturate(max(nextCrest, max(nextWake, nextSplash)));
+    gFoamOutput[dispatchId.xy] = float4(nextCrest, nextWake, nextSplash, foamAge);
 }

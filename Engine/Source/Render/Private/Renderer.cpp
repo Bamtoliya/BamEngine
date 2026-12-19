@@ -11,6 +11,7 @@
 #if defined(_WIN32)
 #include "DirectX12RHI.h"
 #endif
+#include "RenderPass.h"
 #include "RenderPassManager.h"
 #include "DeferredProfilePasses.h"
 #include "RHIPipeline.h"
@@ -19,6 +20,7 @@
 #include "Texture.h"
 #include "LightManager.h"
 #include "RaytracingSceneManager.h"
+#include "TimeManager.h"
 #include <algorithm>
 #include <cmath>
 
@@ -81,6 +83,14 @@ EResult Renderer::Initialize(void* arg)
 
 void Renderer::Free()
 {
+	// GPU 파이프라인 및 RHI를 해제하기 전에 Render Thread를 반드시 플러시·종료한다.
+	m_RenderThreadEnabled.store(false, std::memory_order_release);
+	m_RenderThread.Flush();
+	m_SnapshotBuffers.AbortWaiters();
+	m_RenderThread.Shutdown();
+	m_SnapshotBuffers.Reset();
+	ClearStagingQueues();
+
 	m_GpuDrivenGeometry.Free();
 	m_GpuParticleUpdates.clear();
 	m_GpuParticleDrawCommands.clear();
@@ -131,9 +141,15 @@ EResult Renderer::BeginFrame()
 
 EResult Renderer::Render(f32 dt)
 {
+	// 직접 Renderer::Render(dt)를 호출하는 레거시/단독 경로에서는 스테이징 큐를 즉시 실행 큐로 이관한다.
+	if (!m_HasActiveSnapshot)
+		MoveStagingToRenderQueues();
+
 	m_PreRenderDelegate.Broadcast(dt);
 
-	const EResult lightResult = LightManager::Get().UpdateLightBuffer();
+	const EResult lightResult = (m_ActiveSnapshotPtr && m_ActiveSnapshotPtr->HasExtractedLights)
+		? LightManager::Get().UpdateLightBufferFromSnapshot(*m_ActiveSnapshotPtr)
+		: LightManager::Get().UpdateLightBuffer();
 	if (IsFailure(lightResult))
 		return lightResult;
 
@@ -181,7 +197,10 @@ EResult Renderer::Render(f32 dt)
 
 void Renderer::ClearFrameQueues()
 {
-	m_LastSpriteStats = m_SpriteStats;
+	{
+		std::lock_guard<std::mutex> lock(m_StatsMutex);
+		m_LastSpriteStats = m_SpriteStats;
+	}
 	m_SpriteStats = {};
 	for (auto& [passID, queue] : m_CustomRenderQueues) queue.clear();
 	for (auto& [passID, queue] : m_StaticDrawCommands) queue.clear();
@@ -195,10 +214,308 @@ void Renderer::ClearFrameQueues()
 	for (auto& [passID, queue] : m_UIImageDrawCommands) queue.clear();
 	for (auto& [passID, jobs] : m_ViewportJobsPerPass) jobs.clear();
 
-	m_ViewportCameras.clear();
-	m_WorldStamps.clear();
+	m_RenderViewportCameras.clear();
 	if (RaytracingSceneManager::IsCreated())
 		RaytracingSceneManager::Get().ClearRequests();
+}
+
+void Renderer::ClearStagingQueues()
+{
+	for (auto& [passID, queue] : m_StagingCustomRenderQueues) queue.clear();
+	for (auto& [passID, queue] : m_StagingStaticDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_StagingFoliageDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_StagingSkinnedDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_StagingSpriteDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_StagingGpuParticleDrawCommands) queue.clear();
+	m_StagingGpuParticleUpdates.clear();
+	m_StagingPendingParticleCollisionViews.clear();
+	for (auto& [passID, queue] : m_StagingDynamicGeometryDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_StagingUIImageDrawCommands) queue.clear();
+	m_ViewportCameras.clear();
+	m_WorldStamps.clear();
+}
+
+void Renderer::MoveStagingToRenderQueues()
+{
+	for (auto& [passID, queue] : m_CustomRenderQueues) queue.clear();
+	for (auto& [passID, queue] : m_StaticDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_FoliageDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_SkinnedDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_SpriteDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_GpuParticleDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_DynamicGeometryDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_UIImageDrawCommands) queue.clear();
+
+	for (auto& [passID, queue] : m_StagingCustomRenderQueues)
+		if (!queue.empty()) m_CustomRenderQueues[passID] = std::move(queue);
+	for (auto& [passID, queue] : m_StagingStaticDrawCommands)
+		if (!queue.empty()) m_StaticDrawCommands[passID] = std::move(queue);
+	for (auto& [passID, queue] : m_StagingFoliageDrawCommands)
+		if (!queue.empty()) m_FoliageDrawCommands[passID] = std::move(queue);
+	for (auto& [passID, queue] : m_StagingSkinnedDrawCommands)
+		if (!queue.empty()) m_SkinnedDrawCommands[passID] = std::move(queue);
+	for (auto& [passID, queue] : m_StagingSpriteDrawCommands)
+		if (!queue.empty()) m_SpriteDrawCommands[passID] = std::move(queue);
+	for (auto& [passID, queue] : m_StagingGpuParticleDrawCommands)
+		if (!queue.empty()) m_GpuParticleDrawCommands[passID] = std::move(queue);
+	for (auto& [passID, queue] : m_StagingDynamicGeometryDrawCommands)
+		if (!queue.empty()) m_DynamicGeometryDrawCommands[passID] = std::move(queue);
+	for (auto& [passID, queue] : m_StagingUIImageDrawCommands)
+		if (!queue.empty()) m_UIImageDrawCommands[passID] = std::move(queue);
+
+	m_GpuParticleUpdates = std::move(m_StagingGpuParticleUpdates);
+	m_PendingParticleCollisionViews = std::move(m_StagingPendingParticleCollisionViews);
+	m_RenderViewportCameras = std::move(m_ViewportCameras);
+	ClearStagingQueues();
+}
+
+void Renderer::SetRenderThreadEnabled(bool enabled)
+{
+#if defined(__EMSCRIPTEN__)
+	(void)enabled;
+	m_RenderThreadEnabled.store(false, std::memory_order_release);
+	return;
+#else
+	const bool wasEnabled = m_RenderThreadEnabled.load(std::memory_order_acquire);
+	if (wasEnabled == enabled)
+		return;
+
+	if (enabled)
+	{
+		m_SnapshotBuffers.Reset();
+		if (m_RenderThread.Start())
+			m_RenderThreadEnabled.store(true, std::memory_order_release);
+	}
+	else
+	{
+		m_RenderThreadEnabled.store(false, std::memory_order_release);
+		m_RenderThread.Flush();
+		m_RenderThread.Shutdown();
+		m_SnapshotBuffers.Reset();
+	}
+#endif
+}
+
+void Renderer::FlushRenderThread()
+{
+	m_RenderThread.Flush();
+}
+
+EResult Renderer::WaitForRenderThreadFrame(uint64 sequenceId)
+{
+	return m_RenderThread.WaitForFrame(sequenceId);
+}
+
+uint64 Renderer::EnqueueRenderThreadFrame(const RenderSceneSnapshot* snapshot, RenderThread::FrameTask task,
+	RenderThread::CompletionCallback onComplete)
+{
+	return m_RenderThread.EnqueueFrame(snapshot, std::move(task), std::move(onComplete));
+}
+
+void Renderer::CaptureFrameSnapshot(RenderSceneSnapshot& dst, uint64 frameIndex, f32 dt, f64 totalTime,
+	std::span<Scene* const> scenes)
+{
+	dst.FrameIndex = frameIndex;
+	dst.DeltaTime = dt;
+	dst.TotalTime = totalTime;
+	dst.GlobalMaterialParams = m_GlobalMaterialParams;
+	dst.WorldStampRefillRate = m_WorldStampRefillRate;
+
+	dst.WorldStamps.reserve(m_WorldStamps.size());
+	for (const auto& stamp : m_WorldStamps)
+		dst.WorldStamps.push_back({ stamp.position, stamp.radius, stamp.depth, stamp.rim });
+
+	dst.ViewportCameras.reserve(m_ViewportCameras.size());
+	for (const auto& vp : m_ViewportCameras)
+	{
+		SnapshotCameraItem item{};
+		item.Camera = vp.cameraBuffer;
+		item.HasCamera = vp.hasCamera;
+		item.RenderPassPtr = vp.renderPass;
+		item.PassID = vp.renderPass ? vp.renderPass->GetID() : INVALID_PASS_ID;
+		item.ViewID = vp.viewID;
+		item.AcceptsSceneSubmissions = vp.acceptsSceneSubmissions;
+		item.LodCamera = vp.lodCamera;
+		item.HasLodCamera = vp.hasLODCamera;
+		item.UIViewCamera = vp.uiViewCamera;
+		item.HasUIViewCamera = vp.hasUIViewCamera;
+		item.UIScene = vp.uiScene;
+		item.UICanvas = vp.uiCanvas;
+		item.FilterUICanvas = vp.filterUICanvas;
+		dst.ViewportCameras.push_back(item);
+	}
+
+	for (auto& [passID, queue] : m_StagingStaticDrawCommands)
+	{
+		if (!queue.empty())
+			dst.PassQueues[passID].StaticDraws = std::move(queue);
+	}
+	for (auto& [passID, queue] : m_StagingFoliageDrawCommands)
+	{
+		if (!queue.empty())
+			dst.PassQueues[passID].FoliageDraws = std::move(queue);
+	}
+	for (auto& [passID, queue] : m_StagingSkinnedDrawCommands)
+	{
+		if (!queue.empty())
+		{
+			auto& dstSkinned = dst.PassQueues[passID].SkinnedDraws;
+			dstSkinned.reserve(queue.size());
+			for (const auto& cmd : queue)
+				dstSkinned.emplace_back(cmd);
+		}
+	}
+	for (auto& [passID, queue] : m_StagingSpriteDrawCommands)
+	{
+		if (!queue.empty())
+			dst.PassQueues[passID].SpriteDraws = std::move(queue);
+	}
+	for (auto& [passID, queue] : m_StagingGpuParticleDrawCommands)
+	{
+		if (!queue.empty())
+			dst.PassQueues[passID].GpuParticleDraws = std::move(queue);
+	}
+	for (auto& [passID, queue] : m_StagingDynamicGeometryDrawCommands)
+	{
+		if (!queue.empty())
+			dst.PassQueues[passID].DynamicGeometryDraws = std::move(queue);
+	}
+	for (auto& [passID, queue] : m_StagingUIImageDrawCommands)
+	{
+		if (!queue.empty())
+			dst.PassQueues[passID].UIImageDraws = std::move(queue);
+	}
+	for (auto& [passID, queue] : m_StagingCustomRenderQueues)
+	{
+		if (!queue.empty())
+			dst.PassQueues[passID].CustomCommands = std::move(queue);
+	}
+
+	dst.GpuParticleUpdates = std::move(m_StagingGpuParticleUpdates);
+	dst.PendingParticleCollisionViews.reserve(m_StagingPendingParticleCollisionViews.size());
+	for (auto& view : m_StagingPendingParticleCollisionViews)
+	{
+		dst.PendingParticleCollisionViews.push_back({
+			view.scene,
+			std::move(view.diffuse),
+			std::move(view.normal),
+			std::move(view.position),
+			view.viewProj,
+			view.cameraPosition
+		});
+	}
+
+	dst.ExtractFromScenes(scenes);
+	ClearStagingQueues();
+	m_SubmittedSnapshotFrame.store(frameIndex, std::memory_order_release);
+}
+
+void Renderer::LoadSnapshotIntoRenderQueues(const RenderSceneSnapshot& snapshot)
+{
+	for (auto& [passID, queue] : m_CustomRenderQueues) queue.clear();
+	for (auto& [passID, queue] : m_StaticDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_FoliageDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_SkinnedDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_SpriteDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_GpuParticleDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_DynamicGeometryDrawCommands) queue.clear();
+	for (auto& [passID, queue] : m_UIImageDrawCommands) queue.clear();
+	m_GpuParticleUpdates.clear();
+	m_PendingParticleCollisionViews.clear();
+	m_RenderViewportCameras.clear();
+
+	m_RenderViewportCameras.reserve(snapshot.ViewportCameras.size());
+	for (const auto& item : snapshot.ViewportCameras)
+	{
+		ViewportCameraInfo vp{};
+		vp.cameraBuffer = item.Camera;
+		vp.hasCamera = item.HasCamera;
+		vp.renderPass = item.RenderPassPtr;
+		vp.uiScene = item.UIScene;
+		vp.uiCanvas = item.UICanvas;
+		vp.filterUICanvas = item.FilterUICanvas;
+		vp.acceptsSceneSubmissions = item.AcceptsSceneSubmissions;
+		vp.viewID = item.ViewID;
+		vp.lodCamera = item.LodCamera;
+		vp.hasLODCamera = item.HasLodCamera;
+		vp.uiViewCamera = item.UIViewCamera;
+		vp.hasUIViewCamera = item.HasUIViewCamera;
+		m_RenderViewportCameras.push_back(vp);
+	}
+
+	for (const auto& [passID, bucket] : snapshot.PassQueues)
+	{
+		if (!bucket.StaticDraws.empty())
+			m_StaticDrawCommands[passID] = bucket.StaticDraws;
+		if (!bucket.FoliageDraws.empty())
+			m_FoliageDrawCommands[passID] = bucket.FoliageDraws;
+		if (!bucket.SkinnedDraws.empty())
+		{
+			auto& dstSkinned = m_SkinnedDrawCommands[passID];
+			dstSkinned.reserve(bucket.SkinnedDraws.size());
+			for (const auto& item : bucket.SkinnedDraws)
+				dstSkinned.push_back(item.Command);
+		}
+		if (!bucket.SpriteDraws.empty())
+			m_SpriteDrawCommands[passID] = bucket.SpriteDraws;
+		if (!bucket.GpuParticleDraws.empty())
+			m_GpuParticleDrawCommands[passID] = bucket.GpuParticleDraws;
+		if (!bucket.DynamicGeometryDraws.empty())
+			m_DynamicGeometryDrawCommands[passID] = bucket.DynamicGeometryDraws;
+		if (!bucket.UIImageDraws.empty())
+			m_UIImageDrawCommands[passID] = bucket.UIImageDraws;
+		if (!bucket.CustomCommands.empty())
+			m_CustomRenderQueues[passID] = bucket.CustomCommands;
+	}
+
+	m_GpuParticleUpdates = snapshot.GpuParticleUpdates;
+	m_PendingParticleCollisionViews.reserve(snapshot.PendingParticleCollisionViews.size());
+	for (const auto& view : snapshot.PendingParticleCollisionViews)
+	{
+		m_PendingParticleCollisionViews.push_back({
+			view.ScenePtr,
+			view.Diffuse,
+			view.Normal,
+			view.Position,
+			view.ViewProj,
+			view.CameraPosition
+		});
+	}
+}
+
+EResult Renderer::RenderSnapshot(const RenderSceneSnapshot& snapshot)
+{
+	LoadSnapshotIntoRenderQueues(snapshot);
+
+	struct ScopedActiveSnapshot
+	{
+		Renderer& Owner;
+		ScopedActiveSnapshot(Renderer& owner, const RenderSceneSnapshot& snap)
+			: Owner(owner)
+		{
+			Owner.m_HasActiveSnapshot = true;
+			Owner.m_ActiveSnapshotPtr = &snap;
+			Owner.m_ActiveSnapshotTotalTime = snap.TotalTime;
+		}
+		~ScopedActiveSnapshot()
+		{
+			Owner.m_HasActiveSnapshot = false;
+			Owner.m_ActiveSnapshotPtr = nullptr;
+			Owner.m_ActiveSnapshotTotalTime = 0.0;
+		}
+	};
+
+	const ScopedActiveSnapshot scope(*this, snapshot);
+	const EResult result = Render(snapshot.DeltaTime);
+	m_RenderedSnapshotFrame.store(snapshot.FrameIndex, std::memory_order_release);
+	return result;
+}
+
+f32 Renderer::GetActiveFrameTime() const
+{
+	if (m_HasActiveSnapshot)
+		return static_cast<f32>(m_ActiveSnapshotTotalTime);
+	return TimeManager::IsCreated() ? static_cast<f32>(TimeManager::Get().GetTotalTime()) : 0.0f;
 }
 
 EResult Renderer::EndFrame()

@@ -110,11 +110,12 @@ EResult VulkanPipeline::CreateComputePipeline()
 	info.layout = pipelineLayout;
 
 	VkPipeline newPipeline = VK_NULL_HANDLE;
-	if (vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &info, nullptr, &newPipeline) != VK_SUCCESS)
+	if (vkCreateComputePipelines(device, vkRHI->GetPipelineCache(), 1, &info, nullptr, &newPipeline) != VK_SUCCESS)
 	{
 		ENGINE_LOG_ERROR("VulkanPipeline: vkCreateComputePipelines failed.");
 		return EResult::Fail;
 	}
+	vkRHI->MarkPipelineCacheDirty();
 
 	DestroyPipeline();
 	m_Pipeline = newPipeline;
@@ -377,11 +378,12 @@ EResult VulkanPipeline::CreateGraphicsPipeline()
 	pipelineInfo.subpass = 0;
 
 	VkPipeline newPipeline = VK_NULL_HANDLE;
-	if (vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &newPipeline) != VK_SUCCESS)
+	if (vkCreateGraphicsPipelines(device, vkRHI->GetPipelineCache(), 1, &pipelineInfo, nullptr, &newPipeline) != VK_SUCCESS)
 	{
 		ENGINE_LOG_ERROR("VulkanPipeline: vkCreateGraphicsPipelines failed.");
 		return EResult::Fail;
 	}
+	vkRHI->MarkPipelineCacheDirty();
 
 	std::array<EVulkanImageDim, VulkanShader::SET1_SRV_SLOTS> set1Dims = vs->GetSet1ImageDims();
 	std::array<EVulkanImageDim, VulkanShader::SET3_SRV_SLOTS> set3Dims = vs->GetSet3ImageDims();

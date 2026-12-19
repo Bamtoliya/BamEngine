@@ -1,6 +1,8 @@
 #include "WaterQuery.h"
 #include "WaterBodyComponent.h"
 #include "ShallowWaterSolver.h"
+#include "OceanFFTSolver.h"
+#include "ShallowWater2DSolver.h"
 #include "TerrainComponent.h"
 #include "TerrainUtility.h"
 #include "SplineComponent.h"
@@ -216,6 +218,109 @@ namespace Engine
 		return WaterSurface::DepthWaveScale(spectrum, restLevel - ground.WorldY);
 	}
 
+	RenderWaterSample WaterQuery::ToRenderWaterSample(const WaterQueryResult& query) noexcept
+	{
+		RenderWaterSample sample{};
+		sample.HasWater = query.HasWater;
+		sample.WaterHeight = std::isfinite(query.WaterHeight) ? query.WaterHeight : 0.0f;
+		sample.TerrainHeight = std::isfinite(query.TerrainHeight) ? query.TerrainHeight : 0.0f;
+		sample.Depth = (std::isfinite(query.Depth) && query.Depth > 0.0f) ? query.Depth : 0.0f;
+		sample.Velocity = (std::isfinite(query.Velocity.x) && std::isfinite(query.Velocity.y) && std::isfinite(query.Velocity.z))
+			? query.Velocity : vec3(0.0f);
+		const f32 nLen = glm::length(query.SurfaceNormal);
+		sample.SurfaceNormal = (std::isfinite(nLen) && nLen > 1.0e-5f)
+			? (query.SurfaceNormal / nLen) : vec3(0.0f, 1.0f, 0.0f);
+		sample.RestOffset = (std::isfinite(query.RestOffset.x) && std::isfinite(query.RestOffset.y))
+			? query.RestOffset : vec2(0.0f);
+		return sample;
+	}
+
+	bool WaterQuery::SampleUnified(
+		const entt::registry& registry,
+		f32 worldX,
+		f32 worldZ,
+		f32 time,
+		const OceanFFTSolver* oceanFft,
+		const ShallowWater2DSolver* shallowWater2D,
+		WaterQueryResult& outResult,
+		f32* outJacobian,
+		f32* outFoamHint)
+	{
+		if (outJacobian) *outJacobian = 1.0f;
+		if (outFoamHint) *outFoamHint = 0.0f;
+
+		if (!std::isfinite(worldX) || !std::isfinite(worldZ))
+		{
+			outResult = {};
+			return false;
+		}
+
+		const f32 safeTime = std::isfinite(time) ? time : 0.0f;
+		bool hasWater = SampleAt(registry, worldX, worldZ, safeTime, outResult);
+
+		vec2 combinedSlope(0.0f);
+		if (hasWater)
+		{
+			const f32 ny = (std::max)(outResult.SurfaceNormal.y, 0.05f);
+			combinedSlope = vec2(-outResult.SurfaceNormal.x / ny, -outResult.SurfaceNormal.z / ny);
+		}
+
+		// U2: Couple AsyncCompute OceanFFTSolver displacement/normal/Jacobian directly into the unified water surface query.
+		if (oceanFft && oceanFft->IsInitialized())
+		{
+			const OceanFFTSample fftSample = oceanFft->SampleAt(worldX, worldZ);
+			if (hasWater)
+			{
+				outResult.WaterHeight += std::isfinite(fftSample.Displacement.y) ? fftSample.Displacement.y : 0.0f;
+				outResult.RestOffset += vec2(
+					std::isfinite(fftSample.Displacement.x) ? fftSample.Displacement.x : 0.0f,
+					std::isfinite(fftSample.Displacement.z) ? fftSample.Displacement.z : 0.0f);
+				const f32 ny = (std::max)(fftSample.Normal.y, 0.05f);
+				combinedSlope += vec2(-fftSample.Normal.x / ny, -fftSample.Normal.z / ny);
+			}
+			if (outJacobian) *outJacobian = std::isfinite(fftSample.Jacobian) ? fftSample.Jacobian : 1.0f;
+			if (outFoamHint) *outFoamHint = std::isfinite(fftSample.FoamMask) ? std::clamp(fftSample.FoamMask, 0.0f, 1.0f) : 0.0f;
+		}
+
+		// U3: Couple 2D SWE dynamic ripple height, velocity, and obstacle mask into the same unified result.
+		if (shallowWater2D && shallowWater2D->IsInitialized())
+		{
+			ShallowWater2DSample swe{};
+			if (shallowWater2D->SampleAt(worldX, worldZ, swe) && !swe.BlockedByObstacle)
+			{
+				if (!hasWater)
+				{
+					outResult.HasWater = true;
+					outResult.WaterHeight = swe.SurfaceHeight;
+					outResult.Depth = swe.Depth;
+					outResult.Velocity = vec3(swe.VelocityXZ.x, 0.0f, swe.VelocityXZ.y);
+					outResult.SurfaceNormal = swe.Normal;
+					hasWater = swe.Depth > 0.0f;
+				}
+				else
+				{
+					outResult.WaterHeight += swe.HeightDelta;
+					outResult.Velocity += vec3(swe.VelocityXZ.x, 0.0f, swe.VelocityXZ.y);
+					const f32 ny = (std::max)(swe.Normal.y, 0.05f);
+					combinedSlope += vec2(-swe.Normal.x / ny, -swe.Normal.z / ny);
+				}
+			}
+		}
+
+		if (!hasWater)
+			return false;
+
+		vec3 blendedNormal(-combinedSlope.x, 1.0f, -combinedSlope.y);
+		const f32 nLen = glm::length(blendedNormal);
+		outResult.SurfaceNormal = (std::isfinite(nLen) && nLen > 1.0e-5f) ? (blendedNormal / nLen) : vec3(0.0f, 1.0f, 0.0f);
+		if (!std::isfinite(outResult.WaterHeight))
+			outResult.WaterHeight = 0.0f;
+		outResult.Depth = outResult.HasTerrain
+			? (std::max)(0.0f, outResult.WaterHeight - outResult.TerrainHeight)
+			: (std::max)(outResult.Depth, 0.01f);
+		return outResult.Depth > 0.0f;
+	}
+
 	namespace
 	{
 		bool IsWaterEntityActive(const entt::registry& registry, entt::entity entity)
@@ -242,9 +347,7 @@ namespace Engine
 					WaterQueryResult query{};
 					if (!WaterQuery::SampleAt(world, worldX, worldZ, time, query))
 						return false;
-					outSample.HasWater = query.HasWater;
-					outSample.WaterHeight = query.WaterHeight;
-					outSample.TerrainHeight = query.TerrainHeight;
+					outSample = WaterQuery::ToRenderWaterSample(query);
 					return true;
 				};
 				hooks.FindTerrainOrWaterBodyMaterial = [](const entt::registry& world) -> const MaterialInterface*

@@ -28,10 +28,16 @@ EResult PipelineManager::Initialize(void* arg)
 	CAST_DESC
 	m_RHI = desc->rhi;
 	Safe_AddRef(m_RHI);
+	m_PrewarmManager = std::make_unique<PSOPrewarmManager>();
 	return EResult::Success;
 }
 void PipelineManager::Free()
 {
+	if (m_PrewarmManager)
+	{
+		m_PrewarmManager->WaitForPrewarm();
+		m_PrewarmManager.reset();
+	}
 	ClearPipelineCache();
 	Safe_Release(m_DefaultPipeline);
 	Safe_Release(m_RHI);
@@ -44,28 +50,40 @@ RHIPipeline* PipelineManager::GetOrCreatePipeline(const RHIPipelineDesc& desc)
 {
 	if (!m_RHI) return nullptr;
 
-	if (m_LastPipelineDesc && m_LastPipeline && *m_LastPipelineDesc == desc)
-		return m_LastPipeline;
-
-	auto it = m_Pipelines.find(desc);
-	if (it == m_Pipelines.end())
+	bool newlyCreated = false;
+	RHIPipeline* result = nullptr;
 	{
-		RHIPipeline* pipeline = m_RHI->CreatePipeline(desc);
-		if (!pipeline) return nullptr;
+		std::lock_guard lock(m_PipelineMutex);
+		if (m_LastPipelineDesc && m_LastPipeline && *m_LastPipelineDesc == desc)
+			return m_LastPipeline;
 
-		const auto [entry, inserted] = m_Pipelines.emplace(desc, pipeline);
-		if (!inserted) Safe_Release(pipeline);
-		it = entry;
+		auto it = m_Pipelines.find(desc);
+		if (it == m_Pipelines.end())
+		{
+			RHIPipeline* pipeline = m_RHI->CreatePipeline(desc);
+			if (!pipeline) return nullptr;
+
+			const auto [entry, inserted] = m_Pipelines.emplace(desc, pipeline);
+			if (!inserted) Safe_Release(pipeline);
+			else newlyCreated = true;
+			it = entry;
+		}
+
+		m_LastPipelineDesc = &it->first;
+		m_LastPipeline = it->second;
+		result = m_LastPipeline;
 	}
 
-	m_LastPipelineDesc = &it->first;
-	m_LastPipeline = it->second;
-	return m_LastPipeline;
+	if (newlyCreated && m_PrewarmManager)
+		static_cast<void>(m_PrewarmManager->RecordPipeline(desc));
+
+	return result;
 }
 
 void PipelineManager::RebuildPipelinesWithShader(RHIShader* shader)
 {
 	if (!shader) return;
+	std::lock_guard lock(m_PipelineMutex);
 	for (auto& [desc, pipeline] : m_Pipelines)
 	{
 		if (desc.vertexShader == shader || desc.pixelShader == shader ||
@@ -82,8 +100,31 @@ void PipelineManager::RebuildPipelinesWithShader(RHIShader* shader)
 
 void PipelineManager::ClearPipelineCache()
 {
+	std::lock_guard lock(m_PipelineMutex);
 	m_LastPipelineDesc = nullptr;
 	m_LastPipeline = nullptr;
 	RELEASE_MAP(m_Pipelines);
+}
+
+EResult PipelineManager::FlushPSOManifest(const std::filesystem::path& manifestPath) const
+{
+	if (!m_PrewarmManager)
+		return EResult::Fail;
+	return m_PrewarmManager->SaveManifest(manifestPath);
+}
+
+EResult PipelineManager::PrewarmFromManifest(
+	const std::filesystem::path& manifestPath,
+	bool asyncViaJobSystem,
+	PSOPrewarmManager::PipelineDescResolver descResolver)
+{
+	if (!m_PrewarmManager)
+		return EResult::Fail;
+
+	const EResult loadRes = m_PrewarmManager->LoadManifest(manifestPath, true);
+	if (loadRes != EResult::Success)
+		return loadRes;
+
+	return m_PrewarmManager->PrewarmManifest(this, m_RHI, asyncViaJobSystem, std::move(descResolver));
 }
 #pragma endregion

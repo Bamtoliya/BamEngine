@@ -80,14 +80,34 @@ EResult DirectX12Texture::Initialize(const DESC& desc)
     }
 
     m_CurrentState = D3D12_RESOURCE_STATE_COMMON;
-    HRESULT hr = dxDevice->CreateCommittedResource(
-        &heapProps,
-        D3D12_HEAP_FLAG_NONE,
-        &resourceDesc,
-        m_CurrentState,
-        pClearValue,
-        IID_PPV_ARGS(&m_Texture)
-    );
+    HRESULT hr = E_FAIL;
+    if (desc.placedHeap != nullptr)
+    {
+        hr = dxDevice->CreatePlacedResource(
+            desc.placedHeap,
+            desc.placedHeapOffset,
+            &resourceDesc,
+            m_CurrentState,
+            pClearValue,
+            IID_PPV_ARGS(&m_Texture)
+        );
+        if (SUCCEEDED(hr) && desc.placedHeapOwner != nullptr)
+        {
+            m_PlacedHeapOwner = desc.placedHeapOwner;
+            Safe_AddRef(m_PlacedHeapOwner);
+        }
+    }
+    else
+    {
+        hr = dxDevice->CreateCommittedResource(
+            &heapProps,
+            D3D12_HEAP_FLAG_NONE,
+            &resourceDesc,
+            m_CurrentState,
+            pClearValue,
+            IID_PPV_ARGS(&m_Texture)
+        );
+    }
     if (FAILED(hr))
         return EResult::Fail;
 
@@ -213,6 +233,13 @@ void DirectX12Texture::Free()
 
         dxRHI->DeferDescriptorFree(dxRHI->GetSRVAllocator(), m_SRVDescriptorIndex);
 
+        for (uint32 uavIndex : m_UAVDescriptorIndices)
+        {
+            if (uavIndex != INVALID_DESCRIPTOR_INDEX)
+                dxRHI->DeferDescriptorFree(dxRHI->GetSRVAllocator(), uavIndex);
+        }
+        m_UAVDescriptorIndices.clear();
+
         for (auto& index : m_CubeDSVDescriptorIndices)
         {
             if (index != INVALID_DESCRIPTOR_INDEX)
@@ -235,6 +262,7 @@ void DirectX12Texture::Free()
         handle = {};
 
     m_Texture.Reset();
+    Safe_Release(m_PlacedHeapOwner);
     RHIResource::Free();
 }
 #pragma endregion

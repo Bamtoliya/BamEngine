@@ -19,6 +19,10 @@ struct DirectX12RHIDesc : public RHIDesc
 };
 
 BEGIN(Engine)
+class DX12Device;
+class DX12Queue;
+class DX12CommandList;
+
 class DirectX12RHI : public RHI
 {
 private:
@@ -139,6 +143,8 @@ private:
 #pragma region Draw
 private:
 	EResult ApplyShaderResources();
+	// 영속 전역 Bindless 힙 테이블([12]/[13]) 및 루트 상수([14])를 Graphics/Compute에 통합 바인딩한다.
+	void EnsureBindlessRootTablesBound(bool isCompute);
 	// 슬롯별로 기록한 샘플러 설정으로 재질·패스 샘플러 표를 찾거나 만들어 루트 파라미터 2·8에 묶는다.
 	EResult BindSamplerTables(bool isCompute);
 	D3D12_VERTEX_BUFFER_VIEW GetBoundVertexBufferView(uint32 slot) const;
@@ -195,6 +201,13 @@ public:
 	// DXR 사용 가능 여부는 인터페이스 존재가 아니라 GetCapabilities()의 SupportsInlineRaytracing으로 판정한다.
 	ID3D12Device5* GetDevice5() const { return m_Device5.Get(); }
 	ID3D12GraphicsCommandList4* GetCommandList4() const { return m_CommandList4.Get(); }
+	ID3D12GraphicsCommandList7* GetCommandList7() const { return m_CommandList7.Get(); }
+	ID3D12QueryHeap* GetTimestampQueryHeap() const { return m_TimestampQueryHeap.Get(); }
+	ID3D12Resource* GetCurrentTimestampReadbackBuffer() const
+	{
+		return (m_CurrentBackBufferIndex < MAX_SWAPCHAIN_BUFFERS) ? m_TimestampReadbackBuffers[m_CurrentBackBufferIndex].Get() : nullptr;
+	}
+	uint32 GetMaxTimestampQueries() const { return MAX_TIMESTAMP_QUERIES; }
 	bool IsFrameRecording() const { return m_FrameRecording; }
 	// 버퍼는 커맨드 리스트 제출이 끝나면 COMMON으로 감쇠한다. 추적 상태가 실제 상태와 같은 것은
 	// 이번 프레임 커맨드 리스트에서 전환을 기록한 버퍼뿐이다(현재는 프레임 내 업로드).
@@ -209,7 +222,9 @@ public:
 	ID3D12RootSignature* GetGlobalRootSignature() const { return m_GlobalRootSignature.Get(); }
 	// 전역 루트 시그니처 구성이 바뀔 때마다 올린다. PSO 디스크 캐시 키에 섞여 이전 구성의 PSO를 불러오지 않게 한다.
 	// 2: [11] Compute Storage Texture UAV Table(u2-u5, space3) 추가
-	static constexpr uint32 GLOBAL_ROOT_SIGNATURE_LAYOUT_VERSION = 3;
+	// 3: [12]-[13] Bindless Texture/Buffer Table(space4/space5) 추가
+	// 4: SM 6.6 Direct Heap Indexing 플래그 + [14] Bindless Root Constants(b0, space4) + Graphics/Compute 통합 바인딩
+	static constexpr uint32 GLOBAL_ROOT_SIGNATURE_LAYOUT_VERSION = 4;
 #pragma endregion
 
 
@@ -218,8 +233,37 @@ public:
 	virtual uint32 GetBindlessIndex(RHITexture* texture) override;
 	virtual uint32 PeekBindlessIndex(RHITexture* texture) const override;
 	virtual uint32 GetBindlessIndex(RHIBuffer* buffer) override;
+	virtual uint32 GetBindlessUAVIndex(RHITexture* texture, uint32 mip = 0) override;
+	virtual uint32 GetBindlessSamplerIndex(RHISampler* sampler) override;
+	virtual EResult SetBindlessRootConstants(const uint32* constants, uint32 count, uint32 offset = 0) override;
 	// 버퍼가 해제될 때 번호를 지연 반환한다.
 	void ReleaseBindlessBuffer(uint32 descriptorIndex);
+#pragma endregion
+
+#pragma region Transient Memory Aliasing
+public:
+	virtual bool SupportsTransientHeapAliasing() const override { return m_Device != nullptr; }
+	virtual RHIResourceMemoryRequirements GetTextureMemoryRequirements(const RHITextureDesc& desc) const override;
+	virtual RHIResourceMemoryRequirements GetBufferMemoryRequirements(uint64 sizeBytes, uint32 stride, ERHIBufferType type) const override;
+	virtual RHITransientHeap* AllocateTransientHeap(const RHITransientHeapDesc& desc) override;
+	virtual RHITexture* CreateAliasedTexture(RHITransientHeap* heap, uint64 heapOffset, const RHITextureDesc& desc) override;
+	virtual RHIBuffer* CreateAliasedBuffer(RHITransientHeap* heap, uint64 heapOffset, uint32 size, uint32 stride, ERHIBufferType type) override;
+	virtual EResult ResourceBarrierAliasing(RHIResource* beforeResource, RHIResource* afterResource) override;
+#pragma endregion
+
+#pragma region Explicit RHI 2.0
+public:
+	virtual RHIDevice* GetRHIDevice() const override;
+	virtual RHIQueue* GetQueue(ERHIQueueType type) const override;
+	virtual RHICommandList* CreateCommandList(ERHIQueueType type) override;
+	virtual RHIFence* CreateFence(uint64 initialValue = 0ull) override;
+	virtual RHICommandList* GetPrimaryCommandList() const override;
+	virtual bool SupportsAsyncCompute() const override { return m_AsyncComputeSupported; }
+	virtual bool SupportsEnhancedBarriers() const override { return m_EnhancedBarriersSupported; }
+	virtual EResult GetGpuMemoryStats(RHIGpuMemoryStats& outStats) const override;
+private:
+	void InitializeExplicitRHI();
+	void DestroyExplicitRHI();
 #pragma endregion
 
 #pragma region Frame Metrics
@@ -265,9 +309,21 @@ private:
 	Microsoft::WRL::ComPtr<ID3D12Device5> m_Device5; // DXR 가속 구조 생성용, 미지원 시 nullptr
 
 	Microsoft::WRL::ComPtr<ID3D12CommandQueue> m_CommandQueue;
+	Microsoft::WRL::ComPtr<ID3D12CommandQueue> m_ComputeCommandQueue;
+	Microsoft::WRL::ComPtr<ID3D12CommandQueue> m_CopyCommandQueue;
 	Microsoft::WRL::ComPtr<ID3D12CommandAllocator> m_CommandAllocators[MAX_SWAPCHAIN_BUFFERS];
 	Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> m_CommandList;
 	Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList4> m_CommandList4; // 같은 커맨드 리스트의 DXR 인터페이스, 미지원 시 nullptr
+	Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList7> m_CommandList7; // Enhanced Barriers 인터페이스, 미지원 시 nullptr
+
+	bool m_EnhancedBarriersSupported = false;
+	bool m_AsyncComputeSupported = false;
+	bool m_CopyQueueSupported = false;
+	DX12Device* m_ExplicitDevice = nullptr;
+	DX12Queue* m_DirectQueue = nullptr;
+	DX12Queue* m_AsyncComputeQueue = nullptr;
+	DX12Queue* m_CopyQueue = nullptr;
+	DX12CommandList* m_PrimaryCommandList = nullptr;
 
 	Microsoft::WRL::ComPtr<IDXGISwapChain3> m_SwapChain;
 
@@ -324,45 +380,44 @@ private:
 	// 번호로 읽는 배열은 SRV 힙 전체를 가리킨다. 텍스처는 자기 SRV 번호를, 버퍼는 처음 요청할 때 만든 원시 SRV 번호를 쓴다.
 	static constexpr uint32 BINDLESS_TEXTURE_ROOT_INDEX = 12;
 	static constexpr uint32 BINDLESS_BUFFER_ROOT_INDEX = 13;
+	static constexpr uint32 BINDLESS_CONSTANTS_ROOT_INDEX = 14;
 	static constexpr uint32 MAX_BINDLESS_BUFFERS = 16384;
 	bool m_BindlessSupported = false;
+	bool m_SM66DynamicResourcesSupported = false;
+	D3D12_RESOURCE_HEAP_TIER m_ResourceHeapTier = D3D12_RESOURCE_HEAP_TIER_1;
 	uint32 m_BindlessBufferCount = 0;
+	bool m_BindlessGraphicsTablesBound = false;
+	bool m_BindlessComputeTablesBound = false;
+	bool m_BindlessConstantsDirty = true;
+	bool m_ExplicitBindlessConstants = false;
 	// 빈 슬롯(Null SRV/UAV)을 매번 40~44회 CreateShaderResourceView/UAV로 만들지 않고
 	// Non-Shader-Visible CPU-only 템플릿 힙에서 CopyDescriptorsSimple 1회로 일괄 복사한다.
 	static constexpr uint32 NULL_TEMPLATE_STRIDE = SRV_TABLE_SIZE + UAV_TABLE_SIZE;
 	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_NullDescriptorTemplateHeap;
-	bool m_SrvBindingsDirty = true;
-	uint32 m_LastAppliedSrvTableIndex = UINT32_MAX;
+	bool m_MaterialSrvDirty = true;
+	bool m_PassSrvDirty = true;
+	bool m_ComputeUavDirty = true;
+	bool m_LastPassTableWasLighting = false;
+	uint32 m_LastAppliedMaterialTableIndex = UINT32_MAX;
+	uint32 m_LastAppliedPassTableIndex = UINT32_MAX;
+	uint32 m_LastAppliedComputeUavTableIndex = UINT32_MAX;
 	bool m_LastAppliedWasCompute = false;
 	RHITexture* m_CurrentPassOutputTextures[MAX_RENDER_TARGET_COUNT + 1] = {};
 	uint32 m_CurrentPassOutputCount = 0;
 
 	uint32 m_SRVTableStartIndices[MAX_SWAPCHAIN_BUFFERS] = {};
-	// 같은 프레임에서 리소스 조합이 같은 그래픽스 드로우는 SRV 테이블을 공유한다. 드로우마다 새 테이블을 쓰면
-	// 캐스케이드처럼 드로우가 많은 프레임이 FRAME_SRV_DESCRIPTOR_COUNT를 넘는다.
-	// 뷰 설정은 리소스·텍스처·조명 패스 여부로 정해진다. 해제된 리소스는 프레임이 끝날 때까지 지연되므로 주소가 겹치지 않는다.
-	struct SRVTableKey
+	// 레거시 space1/space3 슬롯 호환용 고정 크기 직접 매핑 캐시(힙 할당·해시맵 없음).
+	static constexpr uint32 LEGACY_TABLE_CACHE_SIZE = 128u;
+	struct LegacyTableCacheEntry
 	{
-		std::array<ID3D12Resource*, SRV_TABLE_SIZE> Resources{};
-		std::array<const class DirectX12Texture*, SRV_TABLE_SIZE> Textures{};
-		bool IsLighting = false;
-		bool operator==(const SRVTableKey&) const = default;
+		uint64 HashA = 0ull;
+		uint64 HashB = 0ull;
+		uint32 TableIndex = UINT32_MAX;
+		uint32 FrameId = 0u;
 	};
-	struct SRVTableKeyHash
-	{
-		size_t operator()(const SRVTableKey& key) const
-		{
-			size_t seed = key.IsLighting ? 1u : 0u;
-			const auto combine = [&seed](const void* value)
-				{
-					seed ^= std::hash<const void*>()(value) + 0x9e3779b97f4a7c15ull + (seed << 6) + (seed >> 2);
-				};
-			for (const auto* resource : key.Resources) combine(resource);
-			for (const auto* texture : key.Textures) combine(texture);
-			return seed;
-		}
-	};
-	std::unordered_map<SRVTableKey, uint32, SRVTableKeyHash> m_FrameSRVTables; // 값은 힙 안의 테이블 시작 인덱스
+	uint32 m_LegacyTableCacheFrameId = 1u;
+	std::array<LegacyTableCacheEntry, LEGACY_TABLE_CACHE_SIZE> m_MaterialTableCache{};
+	std::array<LegacyTableCacheEntry, LEGACY_TABLE_CACHE_SIZE> m_PassTableCache{};
 
 	DirectX12DescriptorAllocator* m_RtvAllocator = nullptr; // 렌더타겟용 주차장
 	DirectX12DescriptorAllocator* m_DsvAllocator = nullptr; // 뎁스용 주차장

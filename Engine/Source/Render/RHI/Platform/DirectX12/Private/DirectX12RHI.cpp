@@ -6,6 +6,7 @@
 #include "DirectX12Texture.h"
 #include "DirectX12Pipeline.h"
 #include "DirectX12AccelerationStructure.h"
+#include "DirectX12ExplicitRHI.h"
 #include "RenderTargetManager.h"
 #include "RenderPass.h"
 
@@ -199,9 +200,25 @@ EResult DirectX12RHI::Initialize(void* arg)
     if (FAILED(m_CommandList->Close()))
         return EResult::Fail;
 
-    // DXR 인터페이스는 선택 사항이다. 실패해도 기존 래스터 경로는 계속 사용한다.
+    // DXR 및 Enhanced Barriers 인터페이스는 선택 사항이다. 실패해도 기존 래스터 경로는 계속 사용한다.
     m_Device.As(&m_Device5);
     m_CommandList.As(&m_CommandList4);
+    m_CommandList.As(&m_CommandList7);
+
+    // 선택적 전용 Async Compute / Copy 커맨드 큐 생성 (실패 시 Direct 큐 폴백)
+    {
+        D3D12_COMMAND_QUEUE_DESC computeDesc = {};
+        computeDesc.Type = D3D12_COMMAND_LIST_TYPE_COMPUTE;
+        computeDesc.Flags = D3D12_COMMAND_QUEUE_FLAG_NONE;
+        if (SUCCEEDED(m_Device->CreateCommandQueue(&computeDesc, IID_PPV_ARGS(&m_ComputeCommandQueue))))
+            m_AsyncComputeSupported = true;
+
+        D3D12_COMMAND_QUEUE_DESC copyDesc = {};
+        copyDesc.Type = D3D12_COMMAND_LIST_TYPE_COPY;
+        copyDesc.Flags = D3D12_COMMAND_QUEUE_FLAG_NONE;
+        if (SUCCEEDED(m_Device->CreateCommandQueue(&copyDesc, IID_PPV_ARGS(&m_CopyCommandQueue))))
+            m_CopyQueueSupported = true;
+    }
 
 	// Swap Chain 생성
 	DXGI_SWAP_CHAIN_DESC1 swapChainDesc = {};
@@ -292,7 +309,7 @@ EResult DirectX12RHI::Initialize(void* arg)
         srvRanges[2].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 2);      // Object SRV: t0, space2
         srvRanges[3].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, MAX_PASS_TEXTURE_SLOTS, 0, 3);     // Pass SRV: t0-t23, space3
 
-        CD3DX12_ROOT_PARAMETER rootParameters[14];
+        CD3DX12_ROOT_PARAMETER rootParameters[15];
         UINT rootParameterCount = 12;
 
         // [0] Global CBV (b0, space0) — Root Descriptor (직접 GPU 주소 바인딩)
@@ -336,11 +353,20 @@ EResult DirectX12RHI::Initialize(void* arg)
         computeUavRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, UAV_TABLE_SIZE, 2, 3);
         rootParameters[COMPUTE_UAV_TABLE_ROOT_INDEX].InitAsDescriptorTable(1, &computeUavRange, D3D12_SHADER_VISIBILITY_ALL);
 
-        // [12], [13] 번호로 읽는 2D 텍스처(t0.., space4)와 원시 버퍼(t0.., space5) — SRV 힙 전체. Compute만 묶는다.
-        // SRV를 무제한으로 둘 수 있는 Binding Tier 2 이상에서만 추가한다. 그보다 낮은 장치는 레이트레이싱도 지원하지 않는다.
+        // [12], [13] 번호로 읽는 2D 텍스처(t0.., space4)와 원시 버퍼(t0.., space5) — SRV 힙 전체. Graphics+Compute 통합 바인딩.
+        // [14] Bindless 리소스 인덱스용 32비트 루트 상수(b0, space4).
+        // SRV를 무제한으로 둘 수 있는 Binding Tier 2 이상에서만 추가한다. SM 6.6 + Tier 3이면 Direct Heap Indexing 플래그도 활성화한다.
         D3D12_FEATURE_DATA_D3D12_OPTIONS bindingOptions = {};
-        m_BindlessSupported = SUCCEEDED(m_Device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &bindingOptions, sizeof(bindingOptions))) &&
-            bindingOptions.ResourceBindingTier >= D3D12_RESOURCE_BINDING_TIER_2;
+        const bool hasOptions = SUCCEEDED(m_Device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &bindingOptions, sizeof(bindingOptions)));
+        m_ResourceHeapTier = hasOptions ? bindingOptions.ResourceHeapTier : D3D12_RESOURCE_HEAP_TIER_1;
+        m_BindlessSupported = hasOptions && (bindingOptions.ResourceBindingTier >= D3D12_RESOURCE_BINDING_TIER_2);
+
+        D3D12_FEATURE_DATA_SHADER_MODEL sm66Check = { D3D_SHADER_MODEL_6_6 };
+        const bool hasSM66 = SUCCEEDED(m_Device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm66Check, sizeof(sm66Check))) &&
+            sm66Check.HighestShaderModel >= D3D_SHADER_MODEL_6_6;
+        m_SM66DynamicResourcesSupported = hasOptions &&
+            (bindingOptions.ResourceBindingTier >= D3D12_RESOURCE_BINDING_TIER_3) && hasSM66;
+
         CD3DX12_DESCRIPTOR_RANGE bindlessRanges[2];
         bindlessRanges[0].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, UINT_MAX, 0, 4);
         bindlessRanges[1].Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, UINT_MAX, 0, 5);
@@ -351,15 +377,34 @@ EResult DirectX12RHI::Initialize(void* arg)
         {
             rootParameters[BINDLESS_TEXTURE_ROOT_INDEX].InitAsDescriptorTable(1, &bindlessRanges[0], D3D12_SHADER_VISIBILITY_ALL);
             rootParameters[BINDLESS_BUFFER_ROOT_INDEX].InitAsDescriptorTable(1, &bindlessRanges[1], D3D12_SHADER_VISIBILITY_ALL);
-            rootParameterCount = 14;
+            rootParameters[BINDLESS_CONSTANTS_ROOT_INDEX].InitAsConstants(MAX_BINDLESS_ROOT_CONSTANTS, 0, 4, D3D12_SHADER_VISIBILITY_ALL);
+            rootParameterCount = 15;
+        }
+
+        D3D12_ROOT_SIGNATURE_FLAGS rootFlags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+        if (m_SM66DynamicResourcesSupported)
+        {
+            rootFlags |= D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED |
+                D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED;
         }
 
         CD3DX12_ROOT_SIGNATURE_DESC rootSigDesc;
         rootSigDesc.Init(rootParameterCount, rootParameters, m_BindlessSupported ? 1 : 0, m_BindlessSupported ? &bindlessSampler : nullptr,
-            D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT);
+            rootFlags);
         ComPtr<ID3DBlob> signature;
         ComPtr<ID3DBlob> error;
-        if (FAILED(D3D12SerializeRootSignature(&rootSigDesc, D3D_ROOT_SIGNATURE_VERSION_1, &signature, &error)))
+        HRESULT serializeHr = D3D12SerializeRootSignature(&rootSigDesc, D3D_ROOT_SIGNATURE_VERSION_1, &signature, &error);
+        if (FAILED(serializeHr) && m_SM66DynamicResourcesSupported)
+        {
+            // Fallback for older D3D12 runtimes that reject SM 6.6 directly-indexed heap flags.
+            m_SM66DynamicResourcesSupported = false;
+            rootFlags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+            rootSigDesc.Init(rootParameterCount, rootParameters, m_BindlessSupported ? 1 : 0, m_BindlessSupported ? &bindlessSampler : nullptr,
+                rootFlags);
+            error.Reset();
+            serializeHr = D3D12SerializeRootSignature(&rootSigDesc, D3D_ROOT_SIGNATURE_VERSION_1, &signature, &error);
+        }
+        if (FAILED(serializeHr))
         {
             if (error) fmt::print(stderr, "Root signature error: {}\n", (char*)error->GetBufferPointer());
             return EResult::Fail;
@@ -389,9 +434,10 @@ EResult DirectX12RHI::Initialize(void* arg)
             ENGINE_LOG_ERROR("Failed to create the DrawIndexed command signature. Indirect draw is disabled.");
     }
 
-    InitializeCapabilities();
     InitializeTimestampQueries();
     InitializePipelineLibrary();
+    InitializeCapabilities();
+    InitializeExplicitRHI();
     return EResult::Success;
 }
 
@@ -414,6 +460,10 @@ void DirectX12RHI::Free()
     {
         ENGINE_LOG_ERROR("GPU synchronization failed during DirectX12RHI shutdown. Proceeding with resource cleanup.");
     }
+    DestroyExplicitRHI();
+    m_ComputeCommandQueue.Reset();
+    m_CopyCommandQueue.Reset();
+    m_CommandList7.Reset();
     SavePipelineLibrary();
     m_PipelineLibrary.Reset();
     m_PipelineLibraryData.clear();
@@ -609,10 +659,25 @@ EResult DirectX12RHI::BeginFrame()
     ResetFrameUploadArena();
 	m_BackBuffer = m_SwapChainBuffers[m_CurrentBackBufferIndex];
 	m_DynamicHeapCursor = 0;
-	m_FrameSRVTables.clear();
-	m_SrvBindingsDirty = true;
-	m_LastAppliedSrvTableIndex = UINT32_MAX;
+	if (++m_LegacyTableCacheFrameId == 0u)
+	{
+		m_MaterialTableCache.fill({});
+		m_PassTableCache.fill({});
+		m_LegacyTableCacheFrameId = 1u;
+	}
+	m_MaterialSrvDirty = true;
+	m_PassSrvDirty = true;
+	m_ComputeUavDirty = true;
+	m_LastPassTableWasLighting = false;
+	m_LastAppliedMaterialTableIndex = UINT32_MAX;
+	m_LastAppliedPassTableIndex = UINT32_MAX;
+	m_LastAppliedComputeUavTableIndex = UINT32_MAX;
 	m_LastAppliedWasCompute = false;
+	m_BindlessGraphicsTablesBound = false;
+	m_BindlessComputeTablesBound = false;
+	m_BindlessConstantsDirty = true;
+	m_ExplicitBindlessConstants = false;
+	for (auto& c : m_BindlessRootConstants) c = INVALID_BINDLESS_INDEX;
 	m_CurrentPassOutputCount = 0;
 	std::fill(std::begin(m_ComputeStorageTextures), std::end(m_ComputeStorageTextures), nullptr);
 	m_ComputeAccelerationStructure = nullptr;
@@ -648,7 +713,10 @@ EResult DirectX12RHI::BeginFrame()
     ID3D12DescriptorHeap* heaps[] = { m_SrvAllocator->GetHeap(), m_SamplerAllocator->GetHeap() };
 
     m_CommandList->SetDescriptorHeaps(_countof(heaps), heaps);
+    EnsureBindlessRootTablesBound(false);
     m_FrameRecording = true;
+    if (m_PrimaryCommandList)
+        m_PrimaryCommandList->SyncExternalRecordingState(true);
 
     return EResult::Success;
 }
@@ -690,6 +758,8 @@ EResult DirectX12RHI::EndFrame()
 
     ID3D12CommandList* commandLists[] = { m_CommandList.Get() };
     m_FrameRecording = false;
+    if (m_PrimaryCommandList)
+        m_PrimaryCommandList->SyncExternalRecordingState(false);
     m_CommandQueue->ExecuteCommandLists(_countof(commandLists), commandLists);
 
     const UINT syncInterval = m_VSyncEnabled ? 1u : 0u;
@@ -1758,7 +1828,23 @@ EResult DirectX12RHI::BindTexture(RHITexture* texture, uint32 slot)
         return EResult::Success;
     const EResult result = RHI::BindTexture(texture, slot);
     if (IsSuccess(result))
-        m_SrvBindingsDirty = true;
+    {
+        if (slot < MAX_MATERIAL_TEXTURE_SLOTS)
+            m_MaterialSrvDirty = true;
+        else
+            m_PassSrvDirty = true;
+
+        // 레거시 슬롯 0..3 바인딩을 루트 상수 기본 슬롯에도 투명하게 반영(명시적 SetBindlessRootConstants 미사용 시).
+        if (!m_ExplicitBindlessConstants && slot < MAX_BINDLESS_ROOT_CONSTANTS)
+        {
+            const uint32 bindlessIdx = m_BoundBindlessTextureIndices[slot];
+            if (m_BindlessRootConstants[slot] != bindlessIdx)
+            {
+                m_BindlessRootConstants[slot] = bindlessIdx;
+                m_BindlessConstantsDirty = true;
+            }
+        }
+    }
     return result;
 }
 
@@ -1768,7 +1854,14 @@ EResult DirectX12RHI::BindStorageBuffer(RHIBuffer* buffer, uint32 slot)
         return EResult::Success;
     const EResult result = RHI::BindStorageBuffer(buffer, slot);
     if (IsSuccess(result))
-        m_SrvBindingsDirty = true;
+    {
+        m_PassSrvDirty = true;
+        if (buffer && m_BindlessSupported)
+        {
+            const uint32 idx = static_cast<const DirectX12Buffer*>(buffer)->GetBindlessDescriptorIndex();
+            m_BoundBindlessStorageBufferIndices[slot] = (idx == UINT32_MAX) ? INVALID_BINDLESS_INDEX : idx;
+        }
+    }
     return result;
 }
 
@@ -1865,20 +1958,29 @@ EResult DirectX12RHI::BindPipeline(RHIPipeline* pipeline)
 
     m_CommandList->SetPipelineState(pipelineState);
 
-    if (pipeline->GetPipelineType() == EPipelineType::Compute)
+    const bool isCompute = (pipeline->GetPipelineType() == EPipelineType::Compute);
+    if (isCompute)
     {
         m_CommandList->SetComputeRootSignature(m_GlobalRootSignature.Get());
+        m_BindlessComputeTablesBound = false;
     }
     else
     {
         m_CommandList->SetGraphicsRootSignature(m_GlobalRootSignature.Get());
+        m_BindlessGraphicsTablesBound = false;
         D3D_PRIMITIVE_TOPOLOGY dxTopo = ToD3D12PrimitiveTopology(pipeline->GetTopology());
         m_CommandList->IASetPrimitiveTopology(dxTopo);
     }
 
     m_CurrentPipeline = pipeline;
+    EnsureBindlessRootTablesBound(isCompute);
     if (typeChanged)
-        m_SrvBindingsDirty = true;
+    {
+        m_MaterialSrvDirty = true;
+        m_PassSrvDirty = true;
+        m_ComputeUavDirty = true;
+        m_BindlessConstantsDirty = true;
+    }
     return EResult::Success;
 }
 EResult DirectX12RHI::BindSampler(RHISampler* sampler)
@@ -1969,7 +2071,9 @@ EResult DirectX12RHI::BindComputeStorageTexture(RHITexture* texture, uint32 slot
     }
     m_ComputeStorageTextures[slot] = texture;
     m_ComputeStorageTextureMips[slot] = mip;
-    m_SrvBindingsDirty = true;
+    if (texture && m_BindlessSupported)
+        (void)GetBindlessUAVIndex(texture, mip);
+    m_ComputeUavDirty = true;
     return EResult::Success;
 }
 #pragma endregion
@@ -2069,7 +2173,9 @@ EResult  DirectX12RHI::BeginRenderPass(RenderPass* renderPass)
         m_CurrentPassOutputTextures[m_CurrentPassOutputCount++] = renderTargets[i];
     if (depthTarget)
         m_CurrentPassOutputTextures[m_CurrentPassOutputCount++] = depthTarget;
-    m_SrvBindingsDirty = true;
+    m_MaterialSrvDirty = true;
+    m_PassSrvDirty = true;
+    m_ExplicitBindlessConstants = false;
     return EResult::Success;
 }
 EResult DirectX12RHI::EndRenderPass()
@@ -2123,7 +2229,9 @@ EResult DirectX12RHI::EndRenderPass()
         m_CommandList->ResourceBarrier(barrierCount, barriers);
     m_CurrentRenderPass = nullptr;
     m_CurrentPassOutputCount = 0;
-    m_SrvBindingsDirty = true;
+    m_MaterialSrvDirty = true;
+    m_PassSrvDirty = true;
+    m_ExplicitBindlessConstants = false;
     return EResult::Success;
 }
 EResult DirectX12RHI::ClearRenderPass()
@@ -2500,6 +2608,47 @@ EResult DirectX12RHI::BindSamplerTables(bool isCompute)
     return EResult::Success;
 }
 
+void DirectX12RHI::EnsureBindlessRootTablesBound(bool isCompute)
+{
+    if (!m_BindlessSupported || !m_CommandList || !m_SrvAllocator)
+        return;
+
+    if (isCompute)
+    {
+        if (!m_BindlessComputeTablesBound)
+        {
+            const D3D12_GPU_DESCRIPTOR_HANDLE heapBase = m_SrvAllocator->GetGPUHandle(0);
+            m_CommandList->SetComputeRootDescriptorTable(BINDLESS_TEXTURE_ROOT_INDEX, heapBase);
+            m_CommandList->SetComputeRootDescriptorTable(BINDLESS_BUFFER_ROOT_INDEX, heapBase);
+            m_BindlessComputeTablesBound = true;
+            m_BindlessConstantsDirty = true;
+        }
+        if (m_BindlessConstantsDirty)
+        {
+            m_CommandList->SetComputeRoot32BitConstants(BINDLESS_CONSTANTS_ROOT_INDEX,
+                MAX_BINDLESS_ROOT_CONSTANTS, m_BindlessRootConstants, 0);
+            m_BindlessConstantsDirty = false;
+        }
+    }
+    else
+    {
+        if (!m_BindlessGraphicsTablesBound)
+        {
+            const D3D12_GPU_DESCRIPTOR_HANDLE heapBase = m_SrvAllocator->GetGPUHandle(0);
+            m_CommandList->SetGraphicsRootDescriptorTable(BINDLESS_TEXTURE_ROOT_INDEX, heapBase);
+            m_CommandList->SetGraphicsRootDescriptorTable(BINDLESS_BUFFER_ROOT_INDEX, heapBase);
+            m_BindlessGraphicsTablesBound = true;
+            m_BindlessConstantsDirty = true;
+        }
+        if (m_BindlessConstantsDirty)
+        {
+            m_CommandList->SetGraphicsRoot32BitConstants(BINDLESS_CONSTANTS_ROOT_INDEX,
+                MAX_BINDLESS_ROOT_CONSTANTS, m_BindlessRootConstants, 0);
+            m_BindlessConstantsDirty = false;
+        }
+    }
+}
+
 EResult DirectX12RHI::ApplyShaderResources()
 {
     if (!m_CommandList) return EResult::Fail;
@@ -2532,145 +2681,56 @@ EResult DirectX12RHI::ApplyShaderResources()
     if (!m_CurrentRenderPass && !isCompute) return EResult::Fail;
     if (const EResult samplerResult = BindSamplerTables(isCompute); IsFailure(samplerResult)) return samplerResult;
 
-    // Fast path: 텍스처·스토리지버퍼·UAV·TLAS 바인딩이 변경되지 않았으면 직전 GPU 디스크립터 테이블을 즉시 재사용한다.
-    if (!m_SrvBindingsDirty && m_LastAppliedSrvTableIndex != UINT32_MAX && m_LastAppliedWasCompute == isCompute)
+    // 영속 전역 Bindless 힙 테이블([12]/[13])과 루트 상수([14])를 Graphics/Compute 공통으로 먼저 보장한다.
+    EnsureBindlessRootTablesBound(isCompute);
+
+    const bool isLighting = isCompute || (m_CurrentRenderPass && m_CurrentRenderPass->GetPassType() == ERenderPassType::Lighting);
+    const bool isWaterTransparent = !isCompute && m_CurrentRenderPass &&
+        m_CurrentRenderPass->GetPassType() == ERenderPassType::ForwardTransparent;
+    const bool hasComputeTlas = isCompute && (m_ComputeAccelerationStructure != nullptr);
+
+    const bool needMaterialUpdate = m_MaterialSrvDirty || (m_LastAppliedMaterialTableIndex == UINT32_MAX);
+    const bool needPassUpdate = m_PassSrvDirty || (m_LastAppliedPassTableIndex == UINT32_MAX) ||
+        (m_LastPassTableWasLighting != isLighting) || hasComputeTlas;
+    const bool needUavUpdate = isCompute && (m_ComputeUavDirty || (m_LastAppliedComputeUavTableIndex == UINT32_MAX));
+
+    // Fast path: 3개 영역(Material / Pass / ComputeUAV) 모두 clean이면 디스크립터 테이블 쓰기·복사 없이 즉시 반환.
+    if (!needMaterialUpdate && !needPassUpdate && !needUavUpdate)
     {
         if (isCompute)
         {
-            m_CommandList->SetComputeRootDescriptorTable(1, m_SrvAllocator->GetGPUHandle(m_LastAppliedSrvTableIndex));
-            m_CommandList->SetComputeRootDescriptorTable(7, m_SrvAllocator->GetGPUHandle(m_LastAppliedSrvTableIndex + MAX_MATERIAL_TEXTURE_SLOTS));
-            m_CommandList->SetComputeRootDescriptorTable(COMPUTE_UAV_TABLE_ROOT_INDEX, m_SrvAllocator->GetGPUHandle(m_LastAppliedSrvTableIndex + SRV_TABLE_SIZE));
-            if (m_BindlessSupported)
-            {
-                m_CommandList->SetComputeRootDescriptorTable(BINDLESS_TEXTURE_ROOT_INDEX, m_SrvAllocator->GetGPUHandle(0));
-                m_CommandList->SetComputeRootDescriptorTable(BINDLESS_BUFFER_ROOT_INDEX, m_SrvAllocator->GetGPUHandle(0));
-            }
+            m_CommandList->SetComputeRootDescriptorTable(1, m_SrvAllocator->GetGPUHandle(m_LastAppliedMaterialTableIndex));
+            m_CommandList->SetComputeRootDescriptorTable(7, m_SrvAllocator->GetGPUHandle(m_LastAppliedPassTableIndex));
+            m_CommandList->SetComputeRootDescriptorTable(COMPUTE_UAV_TABLE_ROOT_INDEX, m_SrvAllocator->GetGPUHandle(m_LastAppliedComputeUavTableIndex));
         }
         else
         {
-            m_CommandList->SetGraphicsRootDescriptorTable(1, m_SrvAllocator->GetGPUHandle(m_LastAppliedSrvTableIndex));
-            m_CommandList->SetGraphicsRootDescriptorTable(7, m_SrvAllocator->GetGPUHandle(m_LastAppliedSrvTableIndex + MAX_MATERIAL_TEXTURE_SLOTS));
-            if (m_BindlessSupported)
-                m_CommandList->SetGraphicsRootDescriptorTable(BINDLESS_TEXTURE_ROOT_INDEX, m_SrvAllocator->GetGPUHandle(0));
+            m_CommandList->SetGraphicsRootDescriptorTable(1, m_SrvAllocator->GetGPUHandle(m_LastAppliedMaterialTableIndex));
+            m_CommandList->SetGraphicsRootDescriptorTable(7, m_SrvAllocator->GetGPUHandle(m_LastAppliedPassTableIndex));
         }
+        m_LastAppliedWasCompute = isCompute;
         return EResult::Success;
     }
 
-    // Compute는 SRV 테이블 뒤에 쓰기 텍스처 UAV 테이블(u2-u5)을 이어서 기록한다.
-    const uint32 requiredDescriptors = SRV_TABLE_SIZE + (isCompute ? UAV_TABLE_SIZE : 0);
-    ID3D12Resource* resources[SRV_TABLE_SIZE] = {};
-    DirectX12Texture* samplingTextures[SRV_TABLE_SIZE] = {};
-    D3D12_SHADER_RESOURCE_VIEW_DESC views[SRV_TABLE_SIZE] = {};
-    bool customNullOrTlas[SRV_TABLE_SIZE] = {};
+    const uint32 descriptorSize = m_Device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    const D3D12_CPU_DESCRIPTOR_HANDLE srvHeapStart = m_SrvAllocator->GetHeap()->GetCPUDescriptorHandleForHeapStart();
+    const D3D12_RESOURCE_STATES sampledTargetState = isCompute
+        ? D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+        : D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 
-    const bool isLighting = isCompute || (m_CurrentRenderPass && m_CurrentRenderPass->GetPassType() == ERenderPassType::Lighting);
-
-    for (uint32 slot = 0; slot < SRV_TABLE_SIZE; ++slot)
+    auto hashCombinePair = [](uint64& hA, uint64& hB, uint64 v)
     {
-        auto& view = views[slot];
-        view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        hA ^= v;
+        hA *= 1099511628211ull;
+        hB ^= (v + 0x9e3779b97f4a7c15ull + (hB << 6) + (hB >> 2));
+        hB *= 0xbf58476d1ce4e5b9ull;
+    };
 
-        // Compute의 TLAS SRV: 리소스 없이 GPU 주소로 지정한다(가속 구조는 상태 전환을 하지 않는다).
-        if (isCompute && m_ComputeAccelerationStructure && slot == m_ComputeAccelerationStructureSlot)
-        {
-            if (m_CurrentTextures[slot])
-            {
-                ENGINE_LOG_ERROR("A texture and an acceleration structure are bound to the same compute SRV slot.");
-                return EResult::InvalidArgument;
-            }
-            view.Format = DXGI_FORMAT_UNKNOWN;
-            view.ViewDimension = D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE;
-            view.RaytracingAccelerationStructure.Location =
-                static_cast<DirectX12AccelerationStructure*>(m_ComputeAccelerationStructure)->GetGPUAddress();
-            customNullOrTlas[slot] = true;
-            continue;
-        }
-
-        // Lighting의 t6, space3은 Texture2D가 아니라 ByteAddressBuffer입니다. 조명 PS는 반드시 있어야 하고,
-        // Compute는 광원 버퍼를 쓰는 셰이더(타일 컬링 등)만 직접 묶으므로 없으면 아래 null SRV로 채운다
-        // (예: 조명 패스를 끈 프레임의 sceneColorMipsCS는 앞 패스가 남긴 광원 버퍼에 기대면 안 된다).
-        const bool hasLightBuffer = m_StorageBuffers[0] && m_StorageBuffers[0]->GetNativeHandle();
-        if (isLighting && slot == MAX_MATERIAL_TEXTURE_SLOTS + 6 && (hasLightBuffer || !isCompute))
-        {
-            RHIBuffer* buffer = m_StorageBuffers[0];
-            if (!buffer || !buffer->GetNativeHandle()) return EResult::Fail;
-
-            resources[slot] = static_cast<ID3D12Resource*>(buffer->GetNativeHandle());
-            const auto bufferDesc = resources[slot]->GetDesc();
-            if (bufferDesc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER) return EResult::Fail;
-            if (bufferDesc.Width == 0 || bufferDesc.Width % 4 != 0) return EResult::Fail;
-            if (bufferDesc.Width / 4 > 0xFFFFFFFFull) return EResult::Fail;
-
-            view.Format = DXGI_FORMAT_R32_TYPELESS;
-            view.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
-            view.Buffer.NumElements = static_cast<UINT>(bufferDesc.Width / 4);
-            view.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
-            continue;
-        }
-
-        // Lighting의 t8, space3: Tile Light Grid (StructuredBuffer<uint2>, stride 8)
-        if (isLighting && slot == MAX_MATERIAL_TEXTURE_SLOTS + 8)
-        {
-            RHIBuffer* buffer = m_StorageBuffers[1];
-            if (buffer && buffer->GetNativeHandle())
-            {
-                resources[slot] = static_cast<ID3D12Resource*>(buffer->GetNativeHandle());
-                const auto bufferDesc = resources[slot]->GetDesc();
-                if (bufferDesc.Width >= 8)
-                {
-                    view.Format = DXGI_FORMAT_UNKNOWN;
-                    view.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
-                    view.Buffer.FirstElement = 0;
-                    view.Buffer.NumElements = static_cast<UINT>(bufferDesc.Width / 8);
-                    view.Buffer.StructureByteStride = 8;
-                    view.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_NONE;
-                    continue;
-                }
-            }
-        }
-
-        // Lighting의 t9, space3: Tile Light Index List (StructuredBuffer<uint>, stride 4)
-        if (isLighting && slot == MAX_MATERIAL_TEXTURE_SLOTS + 9)
-        {
-            RHIBuffer* buffer = m_StorageBuffers[2];
-            if (buffer && buffer->GetNativeHandle())
-            {
-                resources[slot] = static_cast<ID3D12Resource*>(buffer->GetNativeHandle());
-                const auto bufferDesc = resources[slot]->GetDesc();
-                if (bufferDesc.Width >= 4)
-                {
-                    view.Format = DXGI_FORMAT_UNKNOWN;
-                    view.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
-                    view.Buffer.FirstElement = 0;
-                    view.Buffer.NumElements = static_cast<UINT>(bufferDesc.Width / 4);
-                    view.Buffer.StructureByteStride = 4;
-                    view.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_NONE;
-                    continue;
-                }
-            }
-        }
-
-        // 사용하지 않는 슬롯도 유효한 null SRV로 채웁니다.
-        view.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        const bool isWaterReflectionSlot = m_CurrentRenderPass && m_CurrentRenderPass->GetPassType() == ERenderPassType::ForwardTransparent &&
-            slot == MAX_MATERIAL_TEXTURE_SLOTS + 11;
-        if (isWaterReflectionSlot ||
-            (isLighting && (slot == MAX_MATERIAL_TEXTURE_SLOTS + 7 || slot == MAX_MATERIAL_TEXTURE_SLOTS + 10 || slot == MAX_MATERIAL_TEXTURE_SLOTS + 11)))
-        {
-            view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
-            view.TextureCube.MipLevels = 1;
-            view.TextureCube.MostDetailedMip = 0;
-            if (isWaterReflectionSlot && !isLighting)
-                customNullOrTlas[slot] = true;
-        }
-        else
-        {
-            view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-            view.Texture2D.MipLevels = 1;
-        }
-
+    auto prepareTextureSrv = [&](uint32 slot, ID3D12Resource*& outResource, DirectX12Texture*& outTexture,
+        D3D12_SHADER_RESOURCE_VIEW_DESC& view) -> EResult
+    {
         RHITexture* source = m_CurrentTextures[slot];
-        if (!source) continue;
+        if (!source) return EResult::Success;
         if (!HasFlag(source->GetUsage(), ETextureUsage::Sampler)) return EResult::Fail;
 
         auto* texture = static_cast<DirectX12Texture*>(source);
@@ -2727,16 +2787,286 @@ EResult DirectX12RHI::ApplyShaderResources()
             view.Texture2D.MipLevels = resourceDesc.MipLevels;
         }
 
-        resources[slot] = resource;
-        samplingTextures[slot] = texture;
+        outResource = resource;
+        outTexture = texture;
+        return EResult::Success;
+    };
+
+    auto transitionSampledTextures = [&](DirectX12Texture* const* textures, uint32 count)
+    {
+        for (uint32 i = 0; i < count; ++i)
+        {
+            DirectX12Texture* texture = textures[i];
+            if (!texture) continue;
+            const D3D12_RESOURCE_STATES before = texture->GetCurrentState();
+            if ((before & sampledTargetState) != 0) continue;
+
+            D3D12_RESOURCE_BARRIER barrier = {};
+            barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            barrier.Transition.pResource = static_cast<ID3D12Resource*>(texture->GetNativeHandle());
+            barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            barrier.Transition.StateBefore = before;
+            barrier.Transition.StateAfter = sampledTargetState;
+            m_CommandList->ResourceBarrier(1, &barrier);
+            texture->SetCurrentState(sampledTargetState);
+        }
+    };
+
+    // 1) Material SRV Table (t0-t15, space1) — Material 슬롯 변경 시에만 갱신, 고정 크기 캐시로 해시맵 제거
+    if (needMaterialUpdate)
+    {
+        ID3D12Resource* matResources[MAX_MATERIAL_TEXTURE_SLOTS] = {};
+        DirectX12Texture* matTextures[MAX_MATERIAL_TEXTURE_SLOTS] = {};
+        D3D12_SHADER_RESOURCE_VIEW_DESC matViews[MAX_MATERIAL_TEXTURE_SLOTS] = {};
+
+        uint64 hA = 14695981039346656037ull;
+        uint64 hB = 0x243f6a8885a308d3ull;
+        for (uint32 slot = 0; slot < MAX_MATERIAL_TEXTURE_SLOTS; ++slot)
+        {
+            auto& view = matViews[slot];
+            view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            view.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+            view.Texture2D.MipLevels = 1;
+
+            if (const EResult r = prepareTextureSrv(slot, matResources[slot], matTextures[slot], view); IsFailure(r))
+                return r;
+
+            hashCombinePair(hA, hB, reinterpret_cast<uintptr_t>(matResources[slot]));
+            hashCombinePair(hA, hB, reinterpret_cast<uintptr_t>(matTextures[slot]));
+        }
+
+        transitionSampledTextures(matTextures, MAX_MATERIAL_TEXTURE_SLOTS);
+
+        auto& cacheSlot = m_MaterialTableCache[static_cast<std::size_t>(hA & (LEGACY_TABLE_CACHE_SIZE - 1u))];
+        const bool cacheHit = (cacheSlot.FrameId == m_LegacyTableCacheFrameId) &&
+            (cacheSlot.HashA == hA) && (cacheSlot.HashB == hB) && (cacheSlot.TableIndex != UINT32_MAX);
+
+        uint32 matTableIndex = cacheSlot.TableIndex;
+        if (!cacheHit)
+        {
+            if (m_DynamicHeapCursor > FRAME_SRV_DESCRIPTOR_COUNT - MAX_MATERIAL_TEXTURE_SLOTS)
+            {
+                ENGINE_LOG_ERROR("Frame SRV table capacity exceeded (Material table).");
+                return EResult::Fail;
+            }
+            matTableIndex = m_SRVTableStartIndices[m_CurrentBackBufferIndex] + m_DynamicHeapCursor;
+            D3D12_CPU_DESCRIPTOR_HANDLE destination = srvHeapStart;
+            destination.ptr += static_cast<SIZE_T>(matTableIndex) * descriptorSize;
+
+            if (m_NullDescriptorTemplateHeap)
+            {
+                const D3D12_CPU_DESCRIPTOR_HANDLE tmplHandle = m_NullDescriptorTemplateHeap->GetCPUDescriptorHandleForHeapStart();
+                m_Device->CopyDescriptorsSimple(MAX_MATERIAL_TEXTURE_SLOTS, destination, tmplHandle, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+                for (uint32 slot = 0; slot < MAX_MATERIAL_TEXTURE_SLOTS; ++slot)
+                {
+                    if (matResources[slot] != nullptr)
+                    {
+                        D3D12_CPU_DESCRIPTOR_HANDLE slotDst = destination;
+                        slotDst.ptr += static_cast<SIZE_T>(slot) * descriptorSize;
+                        m_Device->CreateShaderResourceView(matResources[slot], &matViews[slot], slotDst);
+                    }
+                }
+            }
+            else
+            {
+                for (uint32 slot = 0; slot < MAX_MATERIAL_TEXTURE_SLOTS; ++slot)
+                {
+                    m_Device->CreateShaderResourceView(matResources[slot], &matViews[slot], destination);
+                    destination.ptr += descriptorSize;
+                }
+            }
+
+            m_DynamicHeapCursor += MAX_MATERIAL_TEXTURE_SLOTS;
+            cacheSlot = { hA, hB, matTableIndex, m_LegacyTableCacheFrameId };
+        }
+
+        m_LastAppliedMaterialTableIndex = matTableIndex;
+        m_MaterialSrvDirty = false;
     }
 
-    // Compute 쓰기 텍스처(u2-u5, space3) 검사. 빈 슬롯은 유효한 null UAV로 채운다.
-    ID3D12Resource* uavResources[UAV_TABLE_SIZE] = {};
-    DirectX12Texture* storageTextures[UAV_TABLE_SIZE] = {};
-    D3D12_UNORDERED_ACCESS_VIEW_DESC uavViews[UAV_TABLE_SIZE] = {};
-    if (isCompute)
+    // 2) Pass SRV Table (t0-t23, space3) — Pass 슬롯/조명/TLAS 변경 시에만 갱신
+    if (needPassUpdate)
     {
+        ID3D12Resource* passResources[MAX_PASS_TEXTURE_SLOTS] = {};
+        DirectX12Texture* passTextures[MAX_PASS_TEXTURE_SLOTS] = {};
+        D3D12_SHADER_RESOURCE_VIEW_DESC passViews[MAX_PASS_TEXTURE_SLOTS] = {};
+        bool customNullOrTlas[MAX_PASS_TEXTURE_SLOTS] = {};
+
+        uint64 hA = 14695981039346656037ull;
+        uint64 hB = 0x13198a2e03707344ull;
+        hashCombinePair(hA, hB, (isLighting ? 1ull : 0ull) | (isWaterTransparent ? 2ull : 0ull));
+
+        for (uint32 passSlot = 0; passSlot < MAX_PASS_TEXTURE_SLOTS; ++passSlot)
+        {
+            const uint32 slot = MAX_MATERIAL_TEXTURE_SLOTS + passSlot;
+            auto& view = passViews[passSlot];
+            view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+
+            if (isCompute && m_ComputeAccelerationStructure && slot == m_ComputeAccelerationStructureSlot)
+            {
+                if (m_CurrentTextures[slot])
+                {
+                    ENGINE_LOG_ERROR("A texture and an acceleration structure are bound to the same compute SRV slot.");
+                    return EResult::InvalidArgument;
+                }
+                view.Format = DXGI_FORMAT_UNKNOWN;
+                view.ViewDimension = D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE;
+                view.RaytracingAccelerationStructure.Location =
+                    static_cast<DirectX12AccelerationStructure*>(m_ComputeAccelerationStructure)->GetGPUAddress();
+                customNullOrTlas[passSlot] = true;
+                continue;
+            }
+
+            const bool hasLightBuffer = m_StorageBuffers[0] && m_StorageBuffers[0]->GetNativeHandle();
+            if (isLighting && passSlot == 6u && (hasLightBuffer || !isCompute))
+            {
+                RHIBuffer* buffer = m_StorageBuffers[0];
+                if (!buffer || !buffer->GetNativeHandle()) return EResult::Fail;
+
+                passResources[passSlot] = static_cast<ID3D12Resource*>(buffer->GetNativeHandle());
+                const auto bufferDesc = passResources[passSlot]->GetDesc();
+                if (bufferDesc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER) return EResult::Fail;
+                if (bufferDesc.Width == 0 || bufferDesc.Width % 4 != 0) return EResult::Fail;
+                if (bufferDesc.Width / 4 > 0xFFFFFFFFull) return EResult::Fail;
+
+                view.Format = DXGI_FORMAT_R32_TYPELESS;
+                view.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
+                view.Buffer.NumElements = static_cast<UINT>(bufferDesc.Width / 4);
+                view.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
+                hashCombinePair(hA, hB, reinterpret_cast<uintptr_t>(passResources[passSlot]) ^ 0x1001ull);
+                continue;
+            }
+
+            if (isLighting && passSlot == 8u)
+            {
+                RHIBuffer* buffer = m_StorageBuffers[1];
+                if (buffer && buffer->GetNativeHandle())
+                {
+                    passResources[passSlot] = static_cast<ID3D12Resource*>(buffer->GetNativeHandle());
+                    const auto bufferDesc = passResources[passSlot]->GetDesc();
+                    if (bufferDesc.Width >= 8)
+                    {
+                        view.Format = DXGI_FORMAT_UNKNOWN;
+                        view.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
+                        view.Buffer.FirstElement = 0;
+                        view.Buffer.NumElements = static_cast<UINT>(bufferDesc.Width / 8);
+                        view.Buffer.StructureByteStride = 8;
+                        view.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_NONE;
+                        hashCombinePair(hA, hB, reinterpret_cast<uintptr_t>(passResources[passSlot]) ^ 0x1002ull);
+                        continue;
+                    }
+                    passResources[passSlot] = nullptr;
+                }
+            }
+
+            if (isLighting && passSlot == 9u)
+            {
+                RHIBuffer* buffer = m_StorageBuffers[2];
+                if (buffer && buffer->GetNativeHandle())
+                {
+                    passResources[passSlot] = static_cast<ID3D12Resource*>(buffer->GetNativeHandle());
+                    const auto bufferDesc = passResources[passSlot]->GetDesc();
+                    if (bufferDesc.Width >= 4)
+                    {
+                        view.Format = DXGI_FORMAT_UNKNOWN;
+                        view.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
+                        view.Buffer.FirstElement = 0;
+                        view.Buffer.NumElements = static_cast<UINT>(bufferDesc.Width / 4);
+                        view.Buffer.StructureByteStride = 4;
+                        view.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_NONE;
+                        hashCombinePair(hA, hB, reinterpret_cast<uintptr_t>(passResources[passSlot]) ^ 0x1003ull);
+                        continue;
+                    }
+                    passResources[passSlot] = nullptr;
+                }
+            }
+
+            view.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            const bool isWaterReflectionSlot = isWaterTransparent && (passSlot == 11u);
+            if (isWaterReflectionSlot || (isLighting && (passSlot == 7u || passSlot == 10u || passSlot == 11u)))
+            {
+                view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
+                view.TextureCube.MipLevels = 1;
+                view.TextureCube.MostDetailedMip = 0;
+                if (isWaterReflectionSlot && !isLighting)
+                    customNullOrTlas[passSlot] = true;
+            }
+            else
+            {
+                view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+                view.Texture2D.MipLevels = 1;
+            }
+
+            if (const EResult r = prepareTextureSrv(slot, passResources[passSlot], passTextures[passSlot], view); IsFailure(r))
+                return r;
+
+            hashCombinePair(hA, hB, reinterpret_cast<uintptr_t>(passResources[passSlot]));
+            hashCombinePair(hA, hB, reinterpret_cast<uintptr_t>(passTextures[passSlot]));
+        }
+
+        transitionSampledTextures(passTextures, MAX_PASS_TEXTURE_SLOTS);
+
+        auto& cacheSlot = m_PassTableCache[static_cast<std::size_t>(hA & (LEGACY_TABLE_CACHE_SIZE - 1u))];
+        const bool cacheHit = !hasComputeTlas && (cacheSlot.FrameId == m_LegacyTableCacheFrameId) &&
+            (cacheSlot.HashA == hA) && (cacheSlot.HashB == hB) && (cacheSlot.TableIndex != UINT32_MAX);
+
+        uint32 passTableIndex = cacheSlot.TableIndex;
+        if (!cacheHit)
+        {
+            if (m_DynamicHeapCursor > FRAME_SRV_DESCRIPTOR_COUNT - MAX_PASS_TEXTURE_SLOTS)
+            {
+                ENGINE_LOG_ERROR("Frame SRV table capacity exceeded (Pass table).");
+                return EResult::Fail;
+            }
+            passTableIndex = m_SRVTableStartIndices[m_CurrentBackBufferIndex] + m_DynamicHeapCursor;
+            D3D12_CPU_DESCRIPTOR_HANDLE destination = srvHeapStart;
+            destination.ptr += static_cast<SIZE_T>(passTableIndex) * descriptorSize;
+
+            if (m_NullDescriptorTemplateHeap)
+            {
+                D3D12_CPU_DESCRIPTOR_HANDLE tmplHandle = m_NullDescriptorTemplateHeap->GetCPUDescriptorHandleForHeapStart();
+                if (isLighting)
+                    tmplHandle.ptr += static_cast<SIZE_T>(NULL_TEMPLATE_STRIDE) * descriptorSize;
+                tmplHandle.ptr += static_cast<SIZE_T>(MAX_MATERIAL_TEXTURE_SLOTS) * descriptorSize;
+                m_Device->CopyDescriptorsSimple(MAX_PASS_TEXTURE_SLOTS, destination, tmplHandle, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+
+                for (uint32 passSlot = 0; passSlot < MAX_PASS_TEXTURE_SLOTS; ++passSlot)
+                {
+                    if (passResources[passSlot] != nullptr || customNullOrTlas[passSlot])
+                    {
+                        D3D12_CPU_DESCRIPTOR_HANDLE slotDst = destination;
+                        slotDst.ptr += static_cast<SIZE_T>(passSlot) * descriptorSize;
+                        m_Device->CreateShaderResourceView(passResources[passSlot], &passViews[passSlot], slotDst);
+                    }
+                }
+            }
+            else
+            {
+                for (uint32 passSlot = 0; passSlot < MAX_PASS_TEXTURE_SLOTS; ++passSlot)
+                {
+                    m_Device->CreateShaderResourceView(passResources[passSlot], &passViews[passSlot], destination);
+                    destination.ptr += descriptorSize;
+                }
+            }
+
+            m_DynamicHeapCursor += MAX_PASS_TEXTURE_SLOTS;
+            if (!hasComputeTlas)
+                cacheSlot = { hA, hB, passTableIndex, m_LegacyTableCacheFrameId };
+        }
+
+        m_LastAppliedPassTableIndex = passTableIndex;
+        m_LastPassTableWasLighting = isLighting;
+        m_PassSrvDirty = false;
+    }
+
+    // 3) Compute Storage Texture UAV Table (u2-u5, space3) — Compute UAV 변경 시에만 갱신
+    if (needUavUpdate)
+    {
+        ID3D12Resource* uavResources[UAV_TABLE_SIZE] = {};
+        DirectX12Texture* storageTextures[UAV_TABLE_SIZE] = {};
+        D3D12_UNORDERED_ACCESS_VIEW_DESC uavViews[UAV_TABLE_SIZE] = {};
+
         for (uint32 slot = 0; slot < UAV_TABLE_SIZE; ++slot)
         {
             auto& uavView = uavViews[slot];
@@ -2747,9 +3077,9 @@ EResult DirectX12RHI::ApplyShaderResources()
             if (!source) continue;
 
             auto* texture = static_cast<DirectX12Texture*>(source);
-            for (const DirectX12Texture* sampled : samplingTextures)
+            for (uint32 srvSlot = 0; srvSlot < SRV_TABLE_SIZE; ++srvSlot)
             {
-                if (sampled == texture)
+                if (m_CurrentTextures[srvSlot] == source)
                 {
                     ENGINE_LOG_ERROR("A texture cannot be bound as both a compute SRV and a storage UAV in one dispatch.");
                     return EResult::InvalidArgument;
@@ -2794,152 +3124,74 @@ EResult DirectX12RHI::ApplyShaderResources()
             uavResources[slot] = resource;
             storageTextures[slot] = texture;
         }
-    }
 
-    // Compute 테이블은 TLAS·UAV가 이어지고 Dispatch 수가 적어 매번 새로 기록한다.
-    SRVTableKey tableKey;
-    auto cachedTable = m_FrameSRVTables.end();
-    if (!isCompute)
-    {
-        std::copy(std::begin(resources), std::end(resources), tableKey.Resources.begin());
-        std::copy(std::begin(samplingTextures), std::end(samplingTextures), tableKey.Textures.begin());
-        tableKey.IsLighting = isLighting;
-        cachedTable = m_FrameSRVTables.find(tableKey);
-    }
-    const bool reuseTable = cachedTable != m_FrameSRVTables.end();
-    if (!reuseTable && m_DynamicHeapCursor > FRAME_SRV_DESCRIPTOR_COUNT - requiredDescriptors)
-    {
-        ENGINE_LOG_ERROR("Frame SRV table capacity exceeded.");
-        return EResult::Fail;
-    }
+        for (auto* texture : storageTextures)
+        {
+            if (!texture) continue;
+            const D3D12_RESOURCE_STATES before = texture->GetCurrentState();
+            if (before == D3D12_RESOURCE_STATE_UNORDERED_ACCESS) continue;
 
-    // 입력 검사가 끝난 뒤 필요한 상태 전환을 기록합니다.
-    for (auto* texture : samplingTextures)
-    {
-        if (!texture) continue;
+            D3D12_RESOURCE_BARRIER barrier = {};
+            barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            barrier.Transition.pResource = static_cast<ID3D12Resource*>(texture->GetNativeHandle());
+            barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            barrier.Transition.StateBefore = before;
+            barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+            m_CommandList->ResourceBarrier(1, &barrier);
+            texture->SetCurrentState(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        }
 
-                const D3D12_RESOURCE_STATES targetState = isCompute
-            ? D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
-            : D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        if (m_DynamicHeapCursor > FRAME_SRV_DESCRIPTOR_COUNT - UAV_TABLE_SIZE)
+        {
+            ENGINE_LOG_ERROR("Frame SRV/UAV table capacity exceeded (Compute UAV table).");
+            return EResult::Fail;
+        }
+        const uint32 uavTableIndex = m_SRVTableStartIndices[m_CurrentBackBufferIndex] + m_DynamicHeapCursor;
+        D3D12_CPU_DESCRIPTOR_HANDLE destination = srvHeapStart;
+        destination.ptr += static_cast<SIZE_T>(uavTableIndex) * descriptorSize;
 
-        const D3D12_RESOURCE_STATES before = texture->GetCurrentState();
-        if ((before & targetState) != 0) continue;
-
-        D3D12_RESOURCE_BARRIER barrier = {};
-        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        barrier.Transition.pResource = static_cast<ID3D12Resource*>(texture->GetNativeHandle());
-        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        barrier.Transition.StateBefore = before;
-        barrier.Transition.StateAfter = targetState;
-
-        m_CommandList->ResourceBarrier(1, &barrier);
-        texture->SetCurrentState(targetState);
-    }
-
-    for (auto* texture : storageTextures)
-    {
-        if (!texture) continue;
-
-        const D3D12_RESOURCE_STATES before = texture->GetCurrentState();
-        if (before == D3D12_RESOURCE_STATE_UNORDERED_ACCESS) continue;
-
-        D3D12_RESOURCE_BARRIER barrier = {};
-        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        barrier.Transition.pResource = static_cast<ID3D12Resource*>(texture->GetNativeHandle());
-        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        barrier.Transition.StateBefore = before;
-        barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-
-        m_CommandList->ResourceBarrier(1, &barrier);
-        texture->SetCurrentState(D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-    }
-
-    const uint32 tableIndex = reuseTable ? cachedTable->second
-        : m_SRVTableStartIndices[m_CurrentBackBufferIndex] + m_DynamicHeapCursor;
-    const uint32 descriptorSize = m_Device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-
-    D3D12_CPU_DESCRIPTOR_HANDLE destination = m_SrvAllocator->GetHeap()->GetCPUDescriptorHandleForHeapStart();
-    destination.ptr += static_cast<SIZE_T>(tableIndex) * descriptorSize;
-
-    if (!reuseTable)
-    {
         if (m_NullDescriptorTemplateHeap)
         {
             D3D12_CPU_DESCRIPTOR_HANDLE tmplHandle = m_NullDescriptorTemplateHeap->GetCPUDescriptorHandleForHeapStart();
-            if (isLighting)
-                tmplHandle.ptr += static_cast<SIZE_T>(NULL_TEMPLATE_STRIDE) * descriptorSize;
-            m_Device->CopyDescriptorsSimple(requiredDescriptors, destination, tmplHandle, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-
-            for (uint32 slot = 0; slot < SRV_TABLE_SIZE; ++slot)
+            tmplHandle.ptr += static_cast<SIZE_T>(SRV_TABLE_SIZE) * descriptorSize;
+            m_Device->CopyDescriptorsSimple(UAV_TABLE_SIZE, destination, tmplHandle, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            for (uint32 slot = 0; slot < UAV_TABLE_SIZE; ++slot)
             {
-                if (resources[slot] != nullptr || customNullOrTlas[slot])
+                if (uavResources[slot] != nullptr)
                 {
-                    D3D12_CPU_DESCRIPTOR_HANDLE slotDst = destination;
-                    slotDst.ptr += static_cast<SIZE_T>(slot) * descriptorSize;
-                    m_Device->CreateShaderResourceView(resources[slot], &views[slot], slotDst);
-                }
-            }
-            if (isCompute)
-            {
-                for (uint32 slot = 0; slot < UAV_TABLE_SIZE; ++slot)
-                {
-                    if (uavResources[slot] != nullptr)
-                    {
-                        D3D12_CPU_DESCRIPTOR_HANDLE uavDst = destination;
-                        uavDst.ptr += static_cast<SIZE_T>(SRV_TABLE_SIZE + slot) * descriptorSize;
-                        m_Device->CreateUnorderedAccessView(uavResources[slot], nullptr, &uavViews[slot], uavDst);
-                    }
+                    D3D12_CPU_DESCRIPTOR_HANDLE uavDst = destination;
+                    uavDst.ptr += static_cast<SIZE_T>(slot) * descriptorSize;
+                    m_Device->CreateUnorderedAccessView(uavResources[slot], nullptr, &uavViews[slot], uavDst);
                 }
             }
         }
         else
         {
-            for (uint32 slot = 0; slot < SRV_TABLE_SIZE; ++slot)
+            for (uint32 slot = 0; slot < UAV_TABLE_SIZE; ++slot)
             {
-                m_Device->CreateShaderResourceView(resources[slot], &views[slot], destination);
+                m_Device->CreateUnorderedAccessView(uavResources[slot], nullptr, &uavViews[slot], destination);
                 destination.ptr += descriptorSize;
             }
-            if (isCompute)
-            {
-                for (uint32 slot = 0; slot < UAV_TABLE_SIZE; ++slot)
-                {
-                    m_Device->CreateUnorderedAccessView(uavResources[slot], nullptr, &uavViews[slot], destination);
-                    destination.ptr += descriptorSize;
-                }
-            }
         }
+
+        m_DynamicHeapCursor += UAV_TABLE_SIZE;
+        m_LastAppliedComputeUavTableIndex = uavTableIndex;
+        m_ComputeUavDirty = false;
     }
 
     if (isCompute)
     {
-        m_CommandList->SetComputeRootDescriptorTable(1, m_SrvAllocator->GetGPUHandle(tableIndex));
-        m_CommandList->SetComputeRootDescriptorTable(7, m_SrvAllocator->GetGPUHandle(tableIndex + MAX_MATERIAL_TEXTURE_SLOTS));
-        m_CommandList->SetComputeRootDescriptorTable(COMPUTE_UAV_TABLE_ROOT_INDEX, m_SrvAllocator->GetGPUHandle(tableIndex + SRV_TABLE_SIZE));
-        if (m_BindlessSupported)
-        {
-            m_CommandList->SetComputeRootDescriptorTable(BINDLESS_TEXTURE_ROOT_INDEX, m_SrvAllocator->GetGPUHandle(0));
-            m_CommandList->SetComputeRootDescriptorTable(BINDLESS_BUFFER_ROOT_INDEX, m_SrvAllocator->GetGPUHandle(0));
-        }
+        m_CommandList->SetComputeRootDescriptorTable(1, m_SrvAllocator->GetGPUHandle(m_LastAppliedMaterialTableIndex));
+        m_CommandList->SetComputeRootDescriptorTable(7, m_SrvAllocator->GetGPUHandle(m_LastAppliedPassTableIndex));
+        m_CommandList->SetComputeRootDescriptorTable(COMPUTE_UAV_TABLE_ROOT_INDEX, m_SrvAllocator->GetGPUHandle(m_LastAppliedComputeUavTableIndex));
     }
     else
     {
-        m_CommandList->SetGraphicsRootDescriptorTable(1, m_SrvAllocator->GetGPUHandle(tableIndex));
-        m_CommandList->SetGraphicsRootDescriptorTable(7, m_SrvAllocator->GetGPUHandle(tableIndex + MAX_MATERIAL_TEXTURE_SLOTS));
-        if (m_BindlessSupported)
-            m_CommandList->SetGraphicsRootDescriptorTable(BINDLESS_TEXTURE_ROOT_INDEX, m_SrvAllocator->GetGPUHandle(0));
+        m_CommandList->SetGraphicsRootDescriptorTable(1, m_SrvAllocator->GetGPUHandle(m_LastAppliedMaterialTableIndex));
+        m_CommandList->SetGraphicsRootDescriptorTable(7, m_SrvAllocator->GetGPUHandle(m_LastAppliedPassTableIndex));
     }
 
-    if (!reuseTable)
-    {
-        m_DynamicHeapCursor += requiredDescriptors;
-        if (!isCompute)
-            m_FrameSRVTables.emplace(tableKey, tableIndex);
-    }
-
-    m_SrvBindingsDirty = false;
-    m_LastAppliedSrvTableIndex = tableIndex;
     m_LastAppliedWasCompute = isCompute;
-
     return EResult::Success;
 }
 EResult DirectX12RHI::Draw(uint32 count)
@@ -3129,19 +3381,22 @@ EResult DirectX12RHI::Dispatch(uint32 threadGroupCountX, uint32 threadGroupCount
         m_CommandList->Dispatch(threadGroupCountX, threadGroupCountY, threadGroupCountZ);
 
     // 쓰기 텍스처·TLAS 바인딩은 이번 Dispatch에만 적용한다. 다음 Compute(예: 타일 컬링)가 이전 출력을 다시 쓰지 않게 한다.
-    bool clearedOneShot = (m_ComputeAccelerationStructure != nullptr);
+    bool clearedTlas = (m_ComputeAccelerationStructure != nullptr);
+    bool clearedUav = false;
     for (uint32 i = 0; i < UAV_TABLE_SIZE; ++i)
     {
         if (m_ComputeStorageTextures[i] != nullptr)
         {
             m_ComputeStorageTextures[i] = nullptr;
-            clearedOneShot = true;
+            clearedUav = true;
         }
     }
     m_ComputeAccelerationStructure = nullptr;
     m_ComputeAccelerationStructureSlot = UINT32_MAX;
-    if (clearedOneShot)
-        m_SrvBindingsDirty = true;
+    if (clearedTlas)
+        m_PassSrvDirty = true;
+    if (clearedUav)
+        m_ComputeUavDirty = true;
     return IsSuccess(applyResult) ? EResult::Success : EResult::Fail;
 }
 RHIAccelerationStructure* DirectX12RHI::CreateBottomLevelAS(const RHIRaytracingGeometryDesc& desc)
@@ -3225,6 +3480,189 @@ void DirectX12RHI::ReleaseBindlessBuffer(uint32 descriptorIndex)
     if (m_BindlessBufferCount > 0) --m_BindlessBufferCount;
 }
 
+uint32 DirectX12RHI::GetBindlessUAVIndex(RHITexture* texture, uint32 mip)
+{
+    if (!m_BindlessSupported || !m_Device || !m_SrvAllocator || !texture || !texture->GetNativeHandle())
+        return INVALID_BINDLESS_INDEX;
+    if (!HasFlag(texture->GetUsage(), ETextureUsage::ComputeReadWrite) || mip >= texture->GetMipLevels())
+        return INVALID_BINDLESS_INDEX;
+
+    auto* dxTexture = static_cast<DirectX12Texture*>(texture);
+    uint32 uavIndex = dxTexture->GetUAVDescriptorIndex(mip);
+    if (uavIndex == UINT32_MAX)
+    {
+        auto* resource = static_cast<ID3D12Resource*>(texture->GetNativeHandle());
+        const auto resourceDesc = resource->GetDesc();
+        if ((resourceDesc.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) == 0)
+            return INVALID_BINDLESS_INDEX;
+
+        D3D12_CPU_DESCRIPTOR_HANDLE handle = {};
+        if (!m_SrvAllocator->Allocate(handle, uavIndex))
+            return INVALID_BINDLESS_INDEX;
+
+        D3D12_UNORDERED_ACCESS_VIEW_DESC uavView = {};
+        uavView.Format = resourceDesc.Format;
+        const bool isCube = texture->GetDimension() == ETextureDimension::TextureCube && resourceDesc.DepthOrArraySize == 6;
+        const bool isTex3D = texture->GetDimension() == ETextureDimension::Texture3D && resourceDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D;
+        if (isTex3D)
+        {
+            uavView.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE3D;
+            uavView.Texture3D.MipSlice = mip;
+            uavView.Texture3D.FirstWSlice = 0;
+            uavView.Texture3D.WSize = (std::max)(1u, static_cast<uint32>(resourceDesc.DepthOrArraySize) >> mip);
+        }
+        else if (isCube || resourceDesc.DepthOrArraySize > 1)
+        {
+            uavView.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2DARRAY;
+            uavView.Texture2DArray.MipSlice = mip;
+            uavView.Texture2DArray.ArraySize = resourceDesc.DepthOrArraySize;
+        }
+        else
+        {
+            uavView.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+            uavView.Texture2D.MipSlice = mip;
+        }
+        m_Device->CreateUnorderedAccessView(resource, nullptr, &uavView, handle);
+        dxTexture->SetUAVDescriptorIndex(mip, uavIndex);
+    }
+    return uavIndex;
+}
+
+uint32 DirectX12RHI::GetBindlessSamplerIndex(RHISampler* sampler)
+{
+    if (!m_BindlessSupported || !sampler)
+        return INVALID_BINDLESS_INDEX;
+    const uint32 index = static_cast<DirectX12Sampler*>(sampler)->GetHeapIndex();
+    return (index == UINT32_MAX) ? INVALID_BINDLESS_INDEX : index;
+}
+
+EResult DirectX12RHI::SetBindlessRootConstants(const uint32* constants, uint32 count, uint32 offset)
+{
+    const EResult res = RHI::SetBindlessRootConstants(constants, count, offset);
+    if (IsFailure(res))
+        return res;
+    m_ExplicitBindlessConstants = true;
+    m_BindlessConstantsDirty = true;
+    if (m_BindlessSupported && m_CommandList && m_FrameRecording)
+    {
+        const bool isCompute = m_CurrentPipeline && m_CurrentPipeline->GetPipelineType() == EPipelineType::Compute;
+        EnsureBindlessRootTablesBound(isCompute);
+    }
+    return EResult::Success;
+}
+
+RHIResourceMemoryRequirements DirectX12RHI::GetTextureMemoryRequirements(const RHITextureDesc& desc) const
+{
+    if (!m_Device || desc.width == 0u || desc.height == 0u || desc.format == ETextureFormat::UNKNOWN)
+        return RHI::GetTextureMemoryRequirements(desc);
+
+    const DXGI_FORMAT dxgiFormat = ToDXGIFormat(desc.format);
+    const bool isDepth = IsDepthFormat(dxgiFormat);
+    const bool needsSRV = HasFlag(desc.usage, ETextureUsage::Sampler);
+
+    D3D12_RESOURCE_DESC resourceDesc = {};
+    resourceDesc.Width = desc.width;
+    resourceDesc.Height = desc.height;
+    resourceDesc.Dimension = ToD3D12ResourceDimension(desc.dimension);
+    resourceDesc.Alignment = 0;
+    resourceDesc.DepthOrArraySize = static_cast<UINT16>(
+        desc.dimension == ETextureDimension::Texture3D ? (std::max)(1u, desc.depth) : (std::max)(1u, desc.arraySize));
+    resourceDesc.MipLevels = static_cast<UINT16>((std::max)(1u, desc.mipLevels));
+    resourceDesc.Format = (isDepth && needsSRV) ? ToTypelessFormat(dxgiFormat) : dxgiFormat;
+    resourceDesc.SampleDesc.Count = static_cast<UINT>(desc.sampleCount);
+    resourceDesc.SampleDesc.Quality = 0;
+    resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+    resourceDesc.Flags = ToD3D12ResourceFlags(desc.usage);
+    if (isDepth && !needsSRV)
+        resourceDesc.Flags |= D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE;
+
+    const D3D12_RESOURCE_ALLOCATION_INFO info = m_Device->GetResourceAllocationInfo(0, 1, &resourceDesc);
+    if (info.SizeInBytes == UINT64_MAX)
+        return RHI::GetTextureMemoryRequirements(desc);
+
+    RHIResourceMemoryRequirements reqs{};
+    reqs.sizeBytes = info.SizeInBytes;
+    reqs.alignment = (info.Alignment > 0ull) ? info.Alignment : D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+    return reqs;
+}
+
+RHIResourceMemoryRequirements DirectX12RHI::GetBufferMemoryRequirements(uint64 sizeBytes, uint32 stride, ERHIBufferType type) const
+{
+    if (!m_Device || sizeBytes == 0ull)
+        return RHI::GetBufferMemoryRequirements(sizeBytes, stride, type);
+
+    D3D12_RESOURCE_DESC resourceDesc = {};
+    resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    resourceDesc.Alignment = 0;
+    resourceDesc.Width = (sizeBytes + 3ull) & ~3ull;
+    resourceDesc.Height = 1;
+    resourceDesc.DepthOrArraySize = 1;
+    resourceDesc.MipLevels = 1;
+    resourceDesc.Format = DXGI_FORMAT_UNKNOWN;
+    resourceDesc.SampleDesc.Count = 1;
+    resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+    resourceDesc.Flags = (type == ERHIBufferType::Storage || type == ERHIBufferType::IndirectArgs || type == ERHIBufferType::Structured)
+        ? D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS : D3D12_RESOURCE_FLAG_NONE;
+
+    const D3D12_RESOURCE_ALLOCATION_INFO info = m_Device->GetResourceAllocationInfo(0, 1, &resourceDesc);
+    if (info.SizeInBytes == UINT64_MAX)
+        return RHI::GetBufferMemoryRequirements(sizeBytes, stride, type);
+
+    RHIResourceMemoryRequirements reqs{};
+    reqs.sizeBytes = info.SizeInBytes;
+    reqs.alignment = (info.Alignment > 0ull) ? info.Alignment : D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+    return reqs;
+}
+
+RHITransientHeap* DirectX12RHI::AllocateTransientHeap(const RHITransientHeapDesc& desc)
+{
+    if (!m_Device || desc.sizeBytes == 0ull)
+        return nullptr;
+    return DX12TransientHeap::Create(this, m_Device.Get(), desc, m_ResourceHeapTier);
+}
+
+RHITexture* DirectX12RHI::CreateAliasedTexture(RHITransientHeap* heap, uint64 heapOffset, const RHITextureDesc& desc)
+{
+    if (!m_Device || !heap)
+        return nullptr;
+    auto* dxHeap = static_cast<ID3D12Heap*>(heap->GetNativeHandle());
+    if (!dxHeap)
+        return nullptr;
+
+    DirectX12TextureDesc dxDesc(desc);
+    dxDesc.placedHeap = dxHeap;
+    dxDesc.placedHeapOffset = heapOffset;
+    dxDesc.placedHeapOwner = heap;
+    return DirectX12Texture::Create(this, dxDesc, true);
+}
+
+RHIBuffer* DirectX12RHI::CreateAliasedBuffer(RHITransientHeap* heap, uint64 heapOffset, uint32 size, uint32 stride, ERHIBufferType type)
+{
+    if (!m_Device || !heap || size == 0u)
+        return nullptr;
+    auto* dxHeap = static_cast<ID3D12Heap*>(heap->GetNativeHandle());
+    if (!dxHeap)
+        return nullptr;
+
+    RHIBufferDesc bufDesc{};
+    bufDesc.bufferType = type;
+    bufDesc.size = size;
+    bufDesc.stride = stride;
+    return DirectX12Buffer::CreatePlaced(this, bufDesc, dxHeap, heapOffset, heap);
+}
+
+EResult DirectX12RHI::ResourceBarrierAliasing(RHIResource* beforeResource, RHIResource* afterResource)
+{
+    if (!m_CommandList || !m_FrameRecording)
+        return EResult::Fail;
+    D3D12_RESOURCE_BARRIER barrier = {};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_ALIASING;
+    barrier.Aliasing.pResourceBefore = beforeResource ? static_cast<ID3D12Resource*>(beforeResource->GetNativeHandle()) : nullptr;
+    barrier.Aliasing.pResourceAfter = afterResource ? static_cast<ID3D12Resource*>(afterResource->GetNativeHandle()) : nullptr;
+    m_CommandList->ResourceBarrier(1, &barrier);
+    return EResult::Success;
+}
+
 EResult DirectX12RHI::BindAccelerationStructure(RHIAccelerationStructure* topLevel, uint32 slot)
 {
     if (!m_CommandList || !m_FrameRecording)
@@ -3235,25 +3673,12 @@ EResult DirectX12RHI::BindAccelerationStructure(RHIAccelerationStructure* topLev
         return EResult::InvalidArgument;
     m_ComputeAccelerationStructure = topLevel;
     m_ComputeAccelerationStructureSlot = topLevel ? slot : UINT32_MAX;
-    m_SrvBindingsDirty = true;
+    m_PassSrvDirty = true;
     return EResult::Success;
 }
 static D3D12_RESOURCE_STATES ToD3D12ResourceState(RHI::ERHIResourceState state) noexcept
 {
-    switch (state)
-    {
-    case RHI::ERHIResourceState::Common:           return D3D12_RESOURCE_STATE_COMMON;
-    case RHI::ERHIResourceState::RenderTarget:     return D3D12_RESOURCE_STATE_RENDER_TARGET;
-    case RHI::ERHIResourceState::DepthWrite:       return D3D12_RESOURCE_STATE_DEPTH_WRITE;
-    case RHI::ERHIResourceState::DepthRead:        return D3D12_RESOURCE_STATE_DEPTH_READ;
-    case RHI::ERHIResourceState::ShaderResource:   return D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-    case RHI::ERHIResourceState::UnorderedAccess:  return D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-    case RHI::ERHIResourceState::CopySource:       return D3D12_RESOURCE_STATE_COPY_SOURCE;
-    case RHI::ERHIResourceState::CopyDest:         return D3D12_RESOURCE_STATE_COPY_DEST;
-    case RHI::ERHIResourceState::IndirectArgument: return D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
-    case RHI::ERHIResourceState::Present:          return D3D12_RESOURCE_STATE_PRESENT;
-    default:                                       return D3D12_RESOURCE_STATE_COMMON;
-    }
+    return ToD3D12LegacyResourceState(state);
 }
 
 EResult DirectX12RHI::ResourceBarriers(const RHIResourceBarrier* barriers, uint32 count)
@@ -3333,6 +3758,12 @@ void DirectX12RHI::RestoreDescriptorHeaps()
     ID3D12DescriptorHeap* heaps[] = { m_SrvAllocator->GetHeap(), m_SamplerAllocator->GetHeap() };
     m_CommandList->SetDescriptorHeaps(_countof(heaps), heaps);
     m_CurrentPipeline = nullptr;
+    m_BindlessGraphicsTablesBound = false;
+    m_BindlessComputeTablesBound = false;
+    m_BindlessConstantsDirty = true;
+    m_MaterialSrvDirty = true;
+    m_PassSrvDirty = true;
+    m_ComputeUavDirty = true;
 }
 
 EResult DirectX12RHI::ResourceBarrierUAV(RHITexture* texture)
@@ -3547,6 +3978,29 @@ void DirectX12RHI::InitializeCapabilities()
     if (SUCCEEDED(m_Device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof(options))))
         m_Capabilities.SupportsDescriptorIndexing = (options.ResourceBindingTier >= D3D12_RESOURCE_BINDING_TIER_3);
     m_Capabilities.SupportsBindlessResources = m_BindlessSupported;
+
+    // Enhanced Barriers (D3D12_OPTIONS12) 지원 여부 조회
+    D3D12_FEATURE_DATA_D3D12_OPTIONS12 options12 = {};
+    if (SUCCEEDED(m_Device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS12, &options12, sizeof(options12))))
+        m_EnhancedBarriersSupported = (options12.EnhancedBarriersSupported == TRUE) && (m_CommandList7 != nullptr);
+    else
+        m_EnhancedBarriersSupported = false;
+
+    ComPtr<IDXGIAdapter3> adapter3;
+    const bool hasMemoryBudget = m_Adapter && SUCCEEDED(m_Adapter.As(&adapter3));
+
+    m_Capabilities.SupportsAsyncCompute = m_AsyncComputeSupported;
+    m_Capabilities.SupportsCopyQueue = m_CopyQueueSupported;
+    m_Capabilities.SupportsEnhancedBarriers = m_EnhancedBarriersSupported;
+    m_Capabilities.SupportsTimestampQueries = (m_TimestampQueryHeap != nullptr) && (m_TimestampFrequency > 0);
+    m_Capabilities.SupportsMemoryBudgetQuery = hasMemoryBudget;
+    m_Capabilities.SupportsPipelineCache = (m_PipelineLibrary != nullptr);
+    m_Capabilities.SupportsTransientHeapAliasing = (m_Device != nullptr);
+    m_Capabilities.SupportsSM66DynamicResources = m_SM66DynamicResourcesSupported;
+
+    ENGINE_LOG_INFO("D3D12 Explicit RHI 2.0: enhancedBarriers={}, asyncCompute={}, copyQueue={}, timestamps={}, memoryBudget={}, pipelineCache={}",
+        m_EnhancedBarriersSupported, m_AsyncComputeSupported, m_CopyQueueSupported,
+        m_Capabilities.SupportsTimestampQueries, m_Capabilities.SupportsMemoryBudgetQuery, m_Capabilities.SupportsPipelineCache);
 }
 
 void DirectX12RHI::InitializeTimestampQueries()
@@ -3643,9 +4097,79 @@ void DirectX12RHI::EndMetricsFrame(bool renderSucceeded)
     m_LastFrameMetrics = m_CurrentFrameMetrics;
 }
 
-RHIMemoryStats DirectX12RHI::QueryMemoryStats()
+void DirectX12RHI::InitializeExplicitRHI()
 {
-    RHIMemoryStats stats{};
+    if (!m_Device || !m_CommandQueue)
+        return;
+
+    m_DirectQueue = DX12Queue::Create(m_Device.Get(), m_CommandQueue.Get(), ERHIQueueType::Direct);
+    if (m_ComputeCommandQueue)
+        m_AsyncComputeQueue = DX12Queue::Create(m_Device.Get(), m_ComputeCommandQueue.Get(), ERHIQueueType::AsyncCompute);
+    if (m_CopyCommandQueue)
+        m_CopyQueue = DX12Queue::Create(m_Device.Get(), m_CopyCommandQueue.Get(), ERHIQueueType::Copy);
+
+    if (m_CommandList)
+        m_PrimaryCommandList = DX12CommandList::CreatePrimaryWrapper(this, m_CommandList.Get(), m_CommandList7.Get(), m_EnhancedBarriersSupported);
+
+    m_ExplicitDevice = DX12Device::Create(this);
+}
+
+void DirectX12RHI::DestroyExplicitRHI()
+{
+    Safe_Release(m_ExplicitDevice);
+    Safe_Release(m_PrimaryCommandList);
+    Safe_Release(m_CopyQueue);
+    Safe_Release(m_AsyncComputeQueue);
+    Safe_Release(m_DirectQueue);
+}
+
+RHIDevice* DirectX12RHI::GetRHIDevice() const
+{
+    return m_ExplicitDevice;
+}
+
+RHIQueue* DirectX12RHI::GetQueue(ERHIQueueType type) const
+{
+    switch (type)
+    {
+    case ERHIQueueType::Direct:
+        return m_DirectQueue;
+    case ERHIQueueType::AsyncCompute:
+        return m_AsyncComputeQueue ? m_AsyncComputeQueue : m_DirectQueue;
+    case ERHIQueueType::Copy:
+        return m_CopyQueue ? m_CopyQueue : m_DirectQueue;
+    default:
+        return m_DirectQueue;
+    }
+}
+
+RHICommandList* DirectX12RHI::CreateCommandList(ERHIQueueType type)
+{
+    if (!m_Device)
+        return nullptr;
+    ERHIQueueType effectiveType = type;
+    if (type == ERHIQueueType::AsyncCompute && !m_AsyncComputeSupported)
+        effectiveType = ERHIQueueType::Direct;
+    else if (type == ERHIQueueType::Copy && !m_CopyQueueSupported)
+        effectiveType = ERHIQueueType::Direct;
+    return DX12CommandList::CreateStandalone(this, m_Device.Get(), effectiveType, m_EnhancedBarriersSupported);
+}
+
+RHIFence* DirectX12RHI::CreateFence(uint64 initialValue)
+{
+    if (!m_Device)
+        return nullptr;
+    return DX12Fence::Create(m_Device.Get(), initialValue);
+}
+
+RHICommandList* DirectX12RHI::GetPrimaryCommandList() const
+{
+    return m_PrimaryCommandList;
+}
+
+EResult DirectX12RHI::GetGpuMemoryStats(RHIGpuMemoryStats& outStats) const
+{
+    outStats = {};
     // 열거 순서의 첫 어댑터가 아니라 실제로 장치를 생성한 어댑터의 메모리를 조회한다.
     ComPtr<IDXGIAdapter3> adapter3;
     if (m_Adapter && SUCCEEDED(m_Adapter.As(&adapter3)))
@@ -3653,21 +4177,33 @@ RHIMemoryStats DirectX12RHI::QueryMemoryStats()
         DXGI_QUERY_VIDEO_MEMORY_INFO localInfo{};
         if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &localInfo)))
         {
-            stats.DedicatedVRAMBudgetMB = localInfo.Budget / (1024 * 1024);
-            stats.DedicatedVRAMUsageMB = localInfo.CurrentUsage / (1024 * 1024);
+            outStats.vramBudgetBytes = localInfo.Budget;
+            outStats.vramUsageBytes = localInfo.CurrentUsage;
+            outStats.vramBudgetMB = localInfo.Budget / (1024ull * 1024ull);
+            outStats.vramUsageMB = localInfo.CurrentUsage / (1024ull * 1024ull);
+            outStats.budgetQuerySupported = true;
         }
         DXGI_QUERY_VIDEO_MEMORY_INFO nonLocalInfo{};
         if (SUCCEEDED(adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &nonLocalInfo)))
         {
-            stats.SharedSystemMemoryUsageMB = nonLocalInfo.CurrentUsage / (1024 * 1024);
+            outStats.sharedBudgetBytes = nonLocalInfo.Budget;
+            outStats.sharedUsageBytes = nonLocalInfo.CurrentUsage;
+            outStats.sharedUsageMB = nonLocalInfo.CurrentUsage / (1024ull * 1024ull);
         }
     }
 
-    if (m_RtvAllocator) stats.AllocatedDescriptors += m_RtvAllocator->GetAllocatedCount();
-    if (m_DsvAllocator) stats.AllocatedDescriptors += m_DsvAllocator->GetAllocatedCount();
-    if (m_SrvAllocator) stats.AllocatedDescriptors += m_SrvAllocator->GetAllocatedCount();
-    if (m_SamplerAllocator) stats.AllocatedDescriptors += m_SamplerAllocator->GetAllocatedCount();
+    if (m_RtvAllocator) outStats.allocatedDescriptors += m_RtvAllocator->GetAllocatedCount();
+    if (m_DsvAllocator) outStats.allocatedDescriptors += m_DsvAllocator->GetAllocatedCount();
+    if (m_SrvAllocator) outStats.allocatedDescriptors += m_SrvAllocator->GetAllocatedCount();
+    if (m_SamplerAllocator) outStats.allocatedDescriptors += m_SamplerAllocator->GetAllocatedCount();
 
-    return stats;
+    return outStats.budgetQuerySupported ? EResult::Success : EResult::NotImplemented;
+}
+
+RHIMemoryStats DirectX12RHI::QueryMemoryStats()
+{
+    RHIGpuMemoryStats gpuStats{};
+    GetGpuMemoryStats(gpuStats);
+    return gpuStats.ToLegacyMemoryStats();
 }
 #pragma endregion

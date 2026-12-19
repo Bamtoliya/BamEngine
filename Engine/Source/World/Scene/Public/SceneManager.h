@@ -21,6 +21,7 @@ enum class EAsyncSceneLoadState : uint8
 };
 
 struct AsyncSceneLoadJob;
+struct AdditiveSceneStreamState;
 
 class ENGINE_API SceneManager : public Base
 {
@@ -73,6 +74,14 @@ public:
 	[[nodiscard]] Scene* GetAdditiveScene(const std::string& subSceneName);
 	[[nodiscard]] std::vector<std::string> GetAdditiveSceneNames() const;
 	EResult RegisterAdditiveScene(const std::string& subSceneName, Scene* scene);
+
+	// Time-sliced async additive subscene streaming (background I/O + BinaryDDC parse, bounded main-thread activation).
+	void SetFrameUploadBudgetMs(f32 budgetMs = 4.0f);
+	[[nodiscard]] f32 GetFrameUploadBudgetMs() const noexcept { return m_FrameUploadBudgetMs; }
+	EResult BeginLoadSceneAdditive(const std::filesystem::path& scenePath, const std::string& subSceneName);
+	size_t StepAdditiveSceneStreaming(f32 budgetMsOverride = -1.0f);
+	[[nodiscard]] size_t GetPendingAdditiveStreamCount() const noexcept;
+	void CancelAllPendingAdditiveStreams();
 #pragma endregion
 
 #pragma region Persistent Entities
@@ -115,6 +124,8 @@ protected:
 	std::vector<Scene*> m_ActiveScenes;
 	std::unordered_map<std::string, Scene*> m_AdditiveScenes;
 	std::shared_ptr<AsyncSceneLoadJob> m_AsyncLoad;
+	std::shared_ptr<AdditiveSceneStreamState> m_AdditiveStreamState;
+	f32 m_FrameUploadBudgetMs = 4.0f;
 #pragma endregion
 
 };

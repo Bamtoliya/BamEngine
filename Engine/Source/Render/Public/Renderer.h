@@ -10,12 +10,17 @@
 #include "RenderTarget.h"
 #include "FrustumCuller.h"
 #include "RenderCommands.h"
+#include "RenderSceneSnapshot.h"
+#include "RenderThread.h"
 #include "CameraBuffer.h"
 #include "SkyAtmosphereComponent.h"
 #include "GpuDrivenGeometry.h"
 #include <entt/entity/entity.hpp>
+#include <atomic>
 #include <functional>
 #include <map>
+#include <mutex>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -132,9 +137,35 @@ private: //Entity Render
 	void DispatchGpuParticleUpdates();
 	EResult RenderUIImages(const std::vector<UIImageDrawCommand>& commands, RenderPass* renderPass, uint32 width, uint32 height);
 	void ClearFrameQueues();
+	void ClearStagingQueues();
+	void LoadSnapshotIntoRenderQueues(const RenderSceneSnapshot& snapshot);
+	void MoveStagingToRenderQueues();
+	f32 GetActiveFrameTime() const;
 public:
 	// 뷰의 Geometry 패스에 제출된 물체를 기록하고, 직전 프레임에서 움직인 물체만 renderPass에 그린다. 패스의 커스텀 명령 안에서 호출한다.
 	EResult RenderMotionVectors(const MotionVectorInfo& info, MotionHistory& history, RenderPass* renderPass);
+#pragma endregion
+
+#pragma region Render Thread & Snapshot Pipelining
+public:
+	// Game Thread <-> Render Thread 1프레임 파이프라이닝 토글 (기본 false: 단일 스레드 동기 폴백).
+	void SetRenderThreadEnabled(bool enabled);
+	bool IsRenderThreadEnabled() const noexcept { return m_RenderThreadEnabled.load(std::memory_order_acquire); }
+	bool IsOnRenderThread() const noexcept { return m_RenderThread.IsOnRenderThread(); }
+	void FlushRenderThread();
+	EResult WaitForRenderThreadFrame(uint64 sequenceId = 0u);
+	EResult GetLastAsyncFrameResult() const noexcept { return m_RenderThread.GetLastFrameResult(); }
+	DoubleBufferedRenderSnapshot& GetSnapshotBuffers() noexcept { return m_SnapshotBuffers; }
+	const DoubleBufferedRenderSnapshot& GetSnapshotBuffers() const noexcept { return m_SnapshotBuffers; }
+	const RenderThread& GetRenderThread() const noexcept { return m_RenderThread; }
+	uint64 GetSubmittedSnapshotFrame() const noexcept { return m_SubmittedSnapshotFrame.load(std::memory_order_acquire); }
+	uint64 GetRenderedSnapshotFrame() const noexcept { return m_RenderedSnapshotFrame.load(std::memory_order_acquire); }
+
+	// Game Thread: 스테이징 큐 및 활성 씬에서 불변 RenderSceneSnapshot을 추출하고 스테이징 큐를 비운다.
+	void CaptureFrameSnapshot(RenderSceneSnapshot& dst, uint64 frameIndex, f32 dt, f64 totalTime, std::span<class Scene* const> scenes);
+	// Render Thread(또는 동기 폴백 스레드): 불변 스냅샷으로부터 프레임 렌더 패스를 실행한다.
+	EResult RenderSnapshot(const RenderSceneSnapshot& snapshot);
+	uint64 EnqueueRenderThreadFrame(const RenderSceneSnapshot* snapshot, RenderThread::FrameTask task, RenderThread::CompletionCallback onComplete = {});
 #pragma endregion
 
 #pragma region Queue Management
@@ -205,7 +236,11 @@ public:
 	// 지난 프레임 스프라이트(파티클 포함) 그리기의 CPU 기록 시간, 인스턴스 수, 그리기 호출 수. GPU 시간은 패스 메트릭을 본다.
 	// gpuInstances·gpuDraws는 GPU 입자 경로(정점 셰이더 시뮬레이션)의 인스턴스·그리기 수다.
 	struct SpriteFrameStats { f64 cpuMs = 0.0; uint32 instances = 0; uint32 draws = 0; uint32 gpuInstances = 0; uint32 gpuDraws = 0; };
-	const SpriteFrameStats& GetLastSpriteStats() const { return m_LastSpriteStats; }
+	SpriteFrameStats GetLastSpriteStats() const
+	{
+		std::lock_guard<std::mutex> lock(m_StatsMutex);
+		return m_LastSpriteStats;
+	}
 	// 끄면 CPU 가시 수 계산·읽기 복사·비교를 건너뛴다(기본 켜짐). 저장하지 않는 측정용 설정이다.
 	void SetGpuDrivenCompareEnabled(bool enabled) { m_GpuDrivenGeometry.SetCompareEnabled(enabled); }
 	bool IsGpuDrivenCompareEnabled() const { return m_GpuDrivenGeometry.IsCompareEnabled(); }
@@ -282,10 +317,31 @@ private:
 	GpuDrivenGeometry m_GpuDrivenGeometry;
 	SpriteFrameStats m_SpriteStats;
 	SpriteFrameStats m_LastSpriteStats;
+	mutable std::mutex m_StatsMutex;
 	bool m_GpuDrivenGeometryEnabled = false;
 	RenderDelegate m_PreRenderDelegate;
 	std::map<RenderPassID, RenderDelegate> m_RenderPassDelegates;
+	// Render Thread 실행 큐 (RenderSnapshot / Render 동안 Render Thread만 접근)
 	std::map<RenderPassID, std::vector<CustomRenderCommand>> m_CustomRenderQueues;
+	// Game Thread 스테이징 큐 (Submit* / RegisterViewportCamera가 기록, CaptureFrameSnapshot에서 스냅샷으로 이관)
+	std::map<RenderPassID, std::vector<CustomRenderCommand>> m_StagingCustomRenderQueues;
+	std::map<RenderPassID, std::vector<StaticDrawCommand>> m_StagingStaticDrawCommands;
+	std::map<RenderPassID, std::vector<FoliageDrawBatch>> m_StagingFoliageDrawCommands;
+	std::map<RenderPassID, std::vector<SkinnedDrawCommand>> m_StagingSkinnedDrawCommands;
+	std::map<RenderPassID, std::vector<SpriteDrawCommand>> m_StagingSpriteDrawCommands;
+	std::map<RenderPassID, std::vector<GpuParticleDrawCommand>> m_StagingGpuParticleDrawCommands;
+	std::vector<GpuParticleUpdateCommand> m_StagingGpuParticleUpdates;
+	std::map<RenderPassID, std::vector<DynamicGeometryDrawCommand>> m_StagingDynamicGeometryDrawCommands;
+	std::map<RenderPassID, std::vector<UIImageDrawCommand>> m_StagingUIImageDrawCommands;
+	// Game Thread <-> Render Thread 1프레임 파이프라이닝 상태
+	DoubleBufferedRenderSnapshot m_SnapshotBuffers;
+	RenderThread m_RenderThread;
+	std::atomic<bool> m_RenderThreadEnabled{ false };
+	std::atomic<uint64> m_SubmittedSnapshotFrame{ 0u };
+	std::atomic<uint64> m_RenderedSnapshotFrame{ 0u };
+	bool m_HasActiveSnapshot = false;
+	const RenderSceneSnapshot* m_ActiveSnapshotPtr = nullptr;
+	f64 m_ActiveSnapshotTotalTime = 0.0;
 private: // 순서 무관 투명·다층 굴절
 	// 순서 무관 투명 패스를 그리는 동안 true. 메시 파이프라인이 머티리얼 블렌드 대신 누적 블렌드를 쓴다.
 	bool m_OrderIndependentDraw = false;
@@ -315,6 +371,7 @@ private: //ECS Based Render Queue
 	};
 	std::vector<ParticleCollisionView> m_ParticleCollisionViews;        // 지난 프레임에 그린 G-Buffer(이번 Compute가 읽는다)
 	std::vector<ParticleCollisionView> m_PendingParticleCollisionViews; // 이번 프레임에 그릴 G-Buffer(다음 Compute가 읽는다)
+	std::vector<ParticleCollisionView> m_StagingPendingParticleCollisionViews;
 	std::map<RenderPassID, std::vector<DynamicGeometryDrawCommand>> m_DynamicGeometryDrawCommands;
 	std::map<RenderPassID, std::vector<UIImageDrawCommand>> m_UIImageDrawCommands;
 private:
@@ -328,6 +385,7 @@ private:
 	std::unordered_map<RenderPassID, FoliageHiZState> m_FoliageHiZ;
 	std::unordered_map<RenderPassID, class RHITexture*> m_FoliageTrail;
 	std::vector<ViewportCameraInfo> m_ViewportCameras;
+	std::vector<ViewportCameraInfo> m_RenderViewportCameras;
 	std::unordered_map<RenderPassID, std::vector<ViewportJob>> m_ViewportJobsPerPass;
 	std::vector<mat4> m_MotionPassScratchBones;
 private:

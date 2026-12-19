@@ -3,6 +3,7 @@
 // 잔물결은 같은 스펙트럼의 고주파 대역(R2b), 수심 광학(R3), 거품·커스틱(R5, 커스틱은 잔물결 곡률로 계산), 물속에서 본 수면(R4a: 스넬 창·전반사, R4d: 전반사 바닥 반사).
 #include "common.hlsli"
 #include "waterSurface.hlsli"
+#include "unifiedWater.hlsli"
 #include "rainRipples.hlsli"
 #include "weatherOcclusion.hlsli"
 
@@ -508,9 +509,18 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
         return float4(ShadeWaterUnderside(surface.Normal, V, input.WorldPos, depth, roughness, foam, absorption, backscattering, legacyZenith), 1.0f);
 
     const float3 transmittance = WaterTransmittance(absorption + backscattering, pathLength);
-    const float3 sceneColor = g_SceneColor.Sample(g_PassSampler, refractedUV).rgb * caustics;
+    // U1: Subtle chromatic dispersion caustics layered with residual ripple curvature caustics.
+    const float3 chromaticCaustics = (gMaterial.causticStrength > 0.0f && waterLighting.HasSceneLighting != 0u)
+        ? lerp(caustics.xxx, caustics.xxx * EvaluateUnifiedAnimatedCaustics(refractedBottom.xyz - flowShift, bottomDepth, rippleTime,
+            waterLighting.SunDirection, max(gMaterial.causticStrength, 0.0f) * 0.35f, 0.015f), 0.35f)
+        : caustics.xxx;
+    const float3 sceneColor = g_SceneColor.Sample(g_PassSampler, refractedUV).rgb * chromaticCaustics;
     const float3 transmitted = sceneColor * transmittance;
-    const float3 body = transmitted + WaterInscatter(absorption, backscattering, transmittance, legacyZenith) * max(gMaterial.scatterTint, 0.0f);
+    const float3 crestSss = waterLighting.HasSceneLighting != 0u
+        ? EvaluateUnifiedCrestSSS(surface.Elevation, N, V, waterLighting.SunDirection, waterLighting.SunColor,
+            waterLighting.SunIntensity, max(gMaterial.scatterTint, 0.0f), waves ? 0.45f : 0.15f)
+        : 0.0f.xxx;
+    const float3 body = transmitted + WaterInscatter(absorption, backscattering, transmittance, legacyZenith) * max(gMaterial.scatterTint, 0.0f) + crestSss;
 
     const float fresnel = WaterFresnel(dot(N, V));
     // 수평선 아래로 향한 반사는 맞은편 파도, 즉 바로 옆 물 자신을 비춘다. 하늘 큐브맵 아래 반구나 수평선 띠 대신
@@ -535,8 +545,14 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     const float3 plumeTint = lerp(exp(-extinction * 0.6f), exp(-extinction * 0.42f) * float3(0.72f, 1.18f, 1.15f), saturate(deepPlume));
     const float3 bubbleBody = lerp(body, WaterFoamRadiance(N, 1.0f, extinction, legacyZenith) * plumeTint, submergedCover);
     // 수면 거품은 반사·정반사·물 몸체를 모두 가리는 층이다. 덮는 정도와 색은 두께를 따른다(WaterFoamMask, WaterFoamRadiance).
+    // U1: Add micro-normal wet foam specular sheen so foam transitions catch sunlight cleanly.
+    const float2 foamGrad = float2(ddx(foamThickness), ddy(foamThickness));
+    const float3 foamWetSpec = waterLighting.HasSceneLighting != 0u
+        ? EvaluateUnifiedWetFoamSpecular(N, foamGrad, V, waterLighting.SunDirection, waterLighting.SunColor, waterLighting.SunIntensity, foamThickness)
+        : 0.0f.xxx;
+    const float3 foamLit = WaterFoamRadiance(N, foamThickness, extinction, legacyZenith) + foamWetSpec;
     const float3 color = lerp(lerp(bubbleBody, reflection, fresnel) + WaterSunSpecular(N, V, roughness),
-        WaterFoamRadiance(N, foamThickness, extinction, legacyZenith), foam);
+        foamLit, foam);
 
     // 굴절된 장면색에는 이미 대기·안개가 들어 있으므로 그 몫(투과분)은 다시 적용하지 않는다.
     // ApplyWaterAtmosphere는 넘긴 값에 (1 - surfaceWeight)를 곱해 이미 대기가 적용된 몫으로 본다.

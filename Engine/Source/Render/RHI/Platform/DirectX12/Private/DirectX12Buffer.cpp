@@ -114,6 +114,59 @@ DirectX12Buffer* DirectX12Buffer::Create(RHI* rhi, const DESC& desc)
 	return instance;
 }
 
+EResult DirectX12Buffer::InitializePlaced(const DESC& desc, ID3D12Heap* heap, uint64 heapOffset, RHITransientHeap* heapOwner)
+{
+	if (!m_RHI || !heap || desc.size == 0u)
+		return EResult::InvalidArgument;
+
+	auto* dxRHI = static_cast<DirectX12RHI*>(m_RHI);
+	auto* device = static_cast<ID3D12Device*>(dxRHI->GetNativeRHI());
+	if (!device)
+		return EResult::Fail;
+
+	D3D12_RESOURCE_FLAGS resourceFlags = D3D12_RESOURCE_FLAG_NONE;
+	if (m_BufferType == ERHIBufferType::Storage || m_BufferType == ERHIBufferType::IndirectArgs ||
+		m_BufferType == ERHIBufferType::Structured)
+	{
+		resourceFlags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+	}
+
+	m_CurrentState = D3D12_RESOURCE_STATE_COMMON;
+	D3D12_RESOURCE_DESC resourceDesc = {};
+	resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+	resourceDesc.Alignment = 0;
+	resourceDesc.Width = (static_cast<UINT64>(m_Size) + 3ull) & ~3ull;
+	resourceDesc.Height = 1;
+	resourceDesc.DepthOrArraySize = 1;
+	resourceDesc.MipLevels = 1;
+	resourceDesc.Format = DXGI_FORMAT_UNKNOWN;
+	resourceDesc.SampleDesc.Count = 1;
+	resourceDesc.SampleDesc.Quality = 0;
+	resourceDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+	resourceDesc.Flags = resourceFlags;
+
+	if (FAILED(device->CreatePlacedResource(heap, heapOffset, &resourceDesc, m_CurrentState, nullptr, IID_PPV_ARGS(&m_Buffer))))
+		return EResult::Fail;
+
+	if (heapOwner)
+	{
+		m_PlacedHeapOwner = heapOwner;
+		Safe_AddRef(m_PlacedHeapOwner);
+	}
+	return EResult::Success;
+}
+
+DirectX12Buffer* DirectX12Buffer::CreatePlaced(RHI* rhi, const DESC& desc, ID3D12Heap* heap, uint64 heapOffset, RHITransientHeap* heapOwner)
+{
+	DirectX12Buffer* instance = new DirectX12Buffer(rhi, desc);
+	if (IsFailure(instance->InitializePlaced(desc, heap, heapOffset, heapOwner)))
+	{
+		Safe_Release(instance);
+		return nullptr;
+	}
+	return instance;
+}
+
 void DirectX12Buffer::Free()
 {
 	if (m_Buffer && m_MappedData)
@@ -131,6 +184,7 @@ void DirectX12Buffer::Free()
 
 	m_HeapAllocation = {};
 	m_Buffer.Reset();
+	Safe_Release(m_PlacedHeapOwner);
 	__super::Free();
 }
 

@@ -8,6 +8,7 @@
 BEGIN(Engine)
 
 class VulkanRHI;
+class RHITransientHeap;
 
 class VulkanBuffer final : public RHIBuffer
 {
@@ -15,9 +16,11 @@ private:
 	VulkanBuffer(RHI* rhi, const DESC& desc) : RHIBuffer(rhi, desc) {}
 	virtual ~VulkanBuffer() = default;
 	EResult Initialize(const DESC& desc);
+	EResult InitializeAliased(const DESC& desc, VkDeviceMemory memory, uint64 memoryOffset, RHITransientHeap* heapOwner);
 
 public:
 	static VulkanBuffer* Create(RHI* rhi, const DESC& desc);
+	static VulkanBuffer* CreateAliased(RHI* rhi, const DESC& desc, VkDeviceMemory memory, uint64 memoryOffset, RHITransientHeap* heapOwner);
 	virtual void Free() override;
 
 public:
@@ -36,6 +39,8 @@ public:
 private:
 	VkBuffer m_Buffer = VK_NULL_HANDLE;
 	VkDeviceMemory m_Memory = VK_NULL_HANDLE;
+	RHITransientHeap* m_AliasedHeapOwner = nullptr;
+	bool m_OwnsMemory = true;
 	void* m_MappedData = nullptr;
 	VkDeviceAddress m_DeviceAddress = 0;
 	uint32 m_BindlessIndex = 0xFFFFFFFFu;

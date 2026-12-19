@@ -28,9 +28,36 @@ namespace Engine
         Graphics = 1u << 0,
         Compute = 1u << 1,
         Copy = 1u << 2,
-        NeverCull = 1u << 3
+        NeverCull = 1u << 3,
+        AsyncCompute = 1u << 4,
+        PreferAsyncCompute = 1u << 5
     };
     ENABLE_BITMASK_OPERATORS(ERGPassFlags)
+
+    using ERenderGraphPassFlags = ERGPassFlags;
+
+    enum class ERGQueueType : std::uint8_t
+    {
+        Direct = 0,
+        AsyncCompute = 1,
+        Copy = 2
+    };
+
+    struct RGFenceSync
+    {
+        ERGQueueType SourceQueue = ERGQueueType::Direct;
+        ERGQueueType TargetQueue = ERGQueueType::AsyncCompute;
+        std::uint32_t ProducerPassIndex = 0;
+        std::uint32_t ConsumerPassIndex = 0;
+        std::uint64_t FenceValue = 0;
+
+        bool operator==(const RGFenceSync&) const noexcept = default;
+    };
+
+    struct RGCompileOptions
+    {
+        bool AllowAsyncCompute = true;
+    };
 
     struct RGTextureHandle
     {

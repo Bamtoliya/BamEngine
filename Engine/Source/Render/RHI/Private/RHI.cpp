@@ -54,6 +54,7 @@ EResult RHI::BindTexture(RHITexture* texture, uint32 slot)
 	{
 		Safe_Release(m_CurrentTextures[slot]);
 		m_CurrentTextures[slot] = nullptr;
+		m_BoundBindlessTextureIndices[slot] = INVALID_BINDLESS_INDEX;
 		return EResult::Success;
 	}
 
@@ -61,6 +62,7 @@ EResult RHI::BindTexture(RHITexture* texture, uint32 slot)
 	if (m_CurrentTextures[slot]) Safe_Release(m_CurrentTextures[slot]);
 	m_CurrentTextures[slot] = texture;
 	Safe_AddRef(m_CurrentTextures[slot]);
+	m_BoundBindlessTextureIndices[slot] = PeekBindlessIndex(texture);
 	return EResult::Success;
 }
 #pragma endregion
@@ -158,6 +160,7 @@ EResult RHI::BindStorageBuffer(RHIBuffer* buffer, uint32 slot)
 	Safe_Release(m_StorageBuffers[slot]);
 	m_StorageBuffers[slot] = buffer;
 	Safe_AddRef(m_StorageBuffers[slot]);
+	m_BoundBindlessStorageBufferIndices[slot] = INVALID_BINDLESS_INDEX;
 
 	return EResult::Success;
 }
@@ -287,6 +290,103 @@ void RHI::RecordIndexedDraw(uint32 indexCount)
 {
 	++m_CurrentFrameMetrics.IndexedDrawCalls;
 	m_CurrentFrameMetrics.SubmittedIndices += indexCount;
+}
+#pragma endregion
+
+#pragma region Explicit RHI 2.0
+RHIQueue* RHI::GetQueue(ERHIQueueType type) const
+{
+	if (RHIDevice* device = GetRHIDevice())
+		return device->GetQueue(type);
+	return nullptr;
+}
+
+RHICommandList* RHI::CreateCommandList(ERHIQueueType type)
+{
+	if (RHIDevice* device = GetRHIDevice())
+		return device->CreateCommandList(type);
+	return nullptr;
+}
+
+RHIFence* RHI::CreateFence(uint64 initialValue)
+{
+	if (RHIDevice* device = GetRHIDevice())
+		return device->CreateFence(initialValue);
+	return nullptr;
+}
+
+EResult RHI::SetBindlessRootConstants(const uint32* constants, uint32 count, uint32 offset)
+{
+	if (!constants || count == 0u || offset >= MAX_BINDLESS_ROOT_CONSTANTS || count > MAX_BINDLESS_ROOT_CONSTANTS - offset)
+		return EResult::InvalidArgument;
+	for (uint32 i = 0u; i < count; ++i)
+		m_BindlessRootConstants[offset + i] = constants[i];
+	return EResult::Success;
+}
+
+RHIResourceMemoryRequirements RHI::GetTextureMemoryRequirements(const RHITextureDesc& desc) const
+{
+	RHIResourceMemoryRequirements reqs{};
+	reqs.alignment = 65536ull;
+	if (desc.width == 0u || desc.height == 0u)
+		return reqs;
+
+	uint64 bpp = 4ull;
+	switch (desc.format)
+	{
+	case ETextureFormat::R8_UNORM:
+	case ETextureFormat::R8_SNORM:
+	case ETextureFormat::R8_UINT:
+	case ETextureFormat::R8_INT:
+	case ETextureFormat::A8_UNORM:
+		bpp = 1ull; break;
+	case ETextureFormat::R16_UNORM:
+	case ETextureFormat::R16_SNORM:
+	case ETextureFormat::R16_FLOAT:
+	case ETextureFormat::R16_UINT:
+	case ETextureFormat::R16_INT:
+	case ETextureFormat::R8G8_UNORM:
+	case ETextureFormat::R8G8_SNORM:
+	case ETextureFormat::R8G8_UINT:
+	case ETextureFormat::R8G8_INT:
+	case ETextureFormat::D16_UNORM:
+		bpp = 2ull; break;
+	case ETextureFormat::R16G16B16A16_UNORM:
+	case ETextureFormat::R16G16B16A16_SNORM:
+	case ETextureFormat::R16G16B16A16_FLOAT:
+	case ETextureFormat::R16G16B16A16_UINT:
+	case ETextureFormat::R16G16B16A16_INT:
+	case ETextureFormat::R32G32_FLOAT:
+	case ETextureFormat::R32G32_UINT:
+	case ETextureFormat::R32G32_INT:
+	case ETextureFormat::D32_FLOAT_S8_UINT:
+		bpp = 8ull; break;
+	case ETextureFormat::R32G32B32A32_FLOAT:
+	case ETextureFormat::R32G32B32A32_UINT:
+	case ETextureFormat::R32G32B32A32_INT:
+		bpp = 16ull; break;
+	default:
+		bpp = 4ull; break;
+	}
+
+	const uint64 depthOrArray = (desc.dimension == ETextureDimension::Texture3D)
+		? static_cast<uint64>((std::max)(1u, desc.depth))
+		: static_cast<uint64>((std::max)(1u, desc.arraySize));
+	uint64 bytes = static_cast<uint64>(desc.width) * static_cast<uint64>(desc.height) * depthOrArray * bpp;
+	if (desc.mipLevels > 1u)
+		bytes = (bytes * 4ull) / 3ull;
+	reqs.sizeBytes = (bytes + reqs.alignment - 1ull) & ~(reqs.alignment - 1ull);
+	return reqs;
+}
+
+RHIResourceMemoryRequirements RHI::GetBufferMemoryRequirements(uint64 sizeBytes, uint32 stride, ERHIBufferType type) const
+{
+	(void)stride;
+	(void)type;
+	RHIResourceMemoryRequirements reqs{};
+	reqs.alignment = 65536ull;
+	reqs.sizeBytes = (sizeBytes + reqs.alignment - 1ull) & ~(reqs.alignment - 1ull);
+	return reqs;
 }
 #pragma endregion
 

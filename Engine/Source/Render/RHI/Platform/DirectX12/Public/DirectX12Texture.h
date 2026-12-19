@@ -11,6 +11,9 @@ struct DirectX12TextureDesc : public RHITextureDesc
 	ID3D12Resource* nativeHandle = nullptr;
 	D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = { 0 };
 	D3D12_RESOURCE_STATES initialState = D3D12_RESOURCE_STATE_COMMON;
+	ID3D12Heap* placedHeap = nullptr;
+	Engine::uint64 placedHeapOffset = 0ull;
+	Engine::RHITransientHeap* placedHeapOwner = nullptr;
 };
 
 BEGIN(Engine)
@@ -43,6 +46,17 @@ public:
 	uint32 GetSRVDescriptorIndex() const { return m_SRVDescriptorIndex; }
 	void SetSRVHandle(D3D12_CPU_DESCRIPTOR_HANDLE handle) { m_SRVHandle = handle; }
 
+	uint32 GetUAVDescriptorIndex(uint32 mip = 0) const
+	{
+		return (mip < m_UAVDescriptorIndices.size()) ? m_UAVDescriptorIndices[mip] : INVALID_DESCRIPTOR_INDEX;
+	}
+	void SetUAVDescriptorIndex(uint32 mip, uint32 index)
+	{
+		if (mip >= m_UAVDescriptorIndices.size())
+			m_UAVDescriptorIndices.resize(static_cast<std::size_t>(mip) + 1u, INVALID_DESCRIPTOR_INDEX);
+		m_UAVDescriptorIndices[mip] = index;
+	}
+
 	D3D12_GPU_DESCRIPTOR_HANDLE GetSRVGPUHandle() const { return m_SRVGPUHandle; }
 	void SetSRVGPUHandle(D3D12_GPU_DESCRIPTOR_HANDLE handle) { m_SRVGPUHandle = handle; }
 	
@@ -64,6 +78,7 @@ public:
 	}
 private:
 	Microsoft::WRL::ComPtr<ID3D12Resource> m_Texture = { nullptr };
+	RHITransientHeap* m_PlacedHeapOwner = nullptr;
 	bool m_IsOwned = { true };
 
 	D3D12_RESOURCE_STATES m_CurrentState = D3D12_RESOURCE_STATE_COMMON;
@@ -73,6 +88,7 @@ private:
 	uint32 m_RTVDescriptorIndex = INVALID_DESCRIPTOR_INDEX;
 	uint32 m_DSVDescriptorIndex = INVALID_DESCRIPTOR_INDEX;
 	uint32 m_SRVDescriptorIndex = INVALID_DESCRIPTOR_INDEX;
+	std::vector<uint32> m_UAVDescriptorIndices;
 
 	uint32 m_CubeDSVDescriptorIndices[6] = { INVALID_DESCRIPTOR_INDEX, INVALID_DESCRIPTOR_INDEX, INVALID_DESCRIPTOR_INDEX, INVALID_DESCRIPTOR_INDEX, INVALID_DESCRIPTOR_INDEX, INVALID_DESCRIPTOR_INDEX };
 	D3D12_CPU_DESCRIPTOR_HANDLE m_CubeDSVHandles[6] = {};

@@ -125,6 +125,50 @@ VulkanBuffer* VulkanBuffer::Create(RHI* rhi, const DESC& desc)
 	return instance;
 }
 
+EResult VulkanBuffer::InitializeAliased(const DESC& desc, VkDeviceMemory memory, uint64 memoryOffset, RHITransientHeap* heapOwner)
+{
+	if (!m_RHI || desc.size == 0 || memory == VK_NULL_HANDLE)
+		return EResult::InvalidArgument;
+
+	auto* vkRHI = static_cast<VulkanRHI*>(m_RHI);
+	VkDevice device = vkRHI->GetDevice();
+	if (!device)
+		return EResult::Fail;
+
+	m_OwnsMemory = false;
+	const bool enableDeviceAddress = vkRHI->IsRayQuerySupported();
+	VkBufferCreateInfo bufferInfo{};
+	bufferInfo.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+	bufferInfo.size = desc.size;
+	bufferInfo.usage = ToVkBufferUsageFlags(desc.bufferType, enableDeviceAddress);
+	bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+	if (vkCreateBuffer(device, &bufferInfo, nullptr, &m_Buffer) != VK_SUCCESS)
+		return EResult::Fail;
+
+	if (vkBindBufferMemory(device, m_Buffer, memory, memoryOffset) != VK_SUCCESS)
+		return EResult::Fail;
+
+	m_Memory = memory;
+	if (heapOwner)
+	{
+		m_AliasedHeapOwner = heapOwner;
+		Safe_AddRef(m_AliasedHeapOwner);
+	}
+	return EResult::Success;
+}
+
+VulkanBuffer* VulkanBuffer::CreateAliased(RHI* rhi, const DESC& desc, VkDeviceMemory memory, uint64 memoryOffset, RHITransientHeap* heapOwner)
+{
+	auto* instance = new VulkanBuffer(rhi, desc);
+	if (IsFailure(instance->InitializeAliased(desc, memory, memoryOffset, heapOwner)))
+	{
+		Safe_Release(instance);
+		return nullptr;
+	}
+	return instance;
+}
+
 void VulkanBuffer::Free()
 {
 	if (m_RHI)
@@ -138,19 +182,21 @@ void VulkanBuffer::Free()
 		}
 		if (VkDevice device = vkRHI->GetDevice())
 		{
-			if (m_MappedData && m_Memory != VK_NULL_HANDLE)
+			if (m_MappedData && m_OwnsMemory && m_Memory != VK_NULL_HANDLE)
 			{
 				vkUnmapMemory(device, m_Memory);
 				m_MappedData = nullptr;
 			}
 		}
-		if (m_Buffer != VK_NULL_HANDLE || m_Memory != VK_NULL_HANDLE)
+		VkDeviceMemory memToDestroy = m_OwnsMemory ? m_Memory : VK_NULL_HANDLE;
+		if (m_Buffer != VK_NULL_HANDLE || memToDestroy != VK_NULL_HANDLE)
 		{
-			vkRHI->DeferDestroyBuffer(m_Buffer, m_Memory);
+			vkRHI->DeferDestroyBuffer(m_Buffer, memToDestroy);
 			m_Buffer = VK_NULL_HANDLE;
 			m_Memory = VK_NULL_HANDLE;
 		}
 	}
+	Safe_Release(m_AliasedHeapOwner);
 	RHIResource::Free();
 }
 

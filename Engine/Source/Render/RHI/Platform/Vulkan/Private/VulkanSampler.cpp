@@ -68,6 +68,11 @@ void VulkanSampler::Free()
 	{
 		auto* vkRHI = static_cast<VulkanRHI*>(m_RHI);
 		vkRHI->InvalidateSamplerBinding(this);
+		if (m_BindlessIndex != RHI::INVALID_BINDLESS_INDEX)
+		{
+			vkRHI->ReleaseBindlessSampler(m_BindlessIndex);
+			m_BindlessIndex = RHI::INVALID_BINDLESS_INDEX;
+		}
 		vkRHI->DeferDestroySampler(m_Sampler);
 		m_Sampler = VK_NULL_HANDLE;
 	}

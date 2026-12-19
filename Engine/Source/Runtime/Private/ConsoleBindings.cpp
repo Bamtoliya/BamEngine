@@ -110,6 +110,23 @@ namespace Engine
             .Owner = owner
         });
 
+        // 5. r.RenderThread: Game Thread <-> Render Thread 1프레임 파이프라이닝 토글
+        bool initialRenderThread = false;
+        if (Renderer::IsCreated())
+            initialRenderThread = Renderer::Get().IsRenderThreadEnabled();
+
+        console.RegisterVariable({
+            .Name = "r.RenderThread",
+            .Description = "Enable 1-frame pipelined dedicated Render Thread (false = synchronous fallback).",
+            .DefaultValue = initialRenderThread,
+            .OnChanged = [](const CVarValue& val)
+            {
+                if (Renderer::IsCreated())
+                    Renderer::Get().SetRenderThreadEnabled(std::get<bool>(val));
+            },
+            .Owner = owner
+        });
+
         // 5. log.level [category] <trace|info|warn|error|fatal>
         console.RegisterCommand({
             .Name = "log.level",

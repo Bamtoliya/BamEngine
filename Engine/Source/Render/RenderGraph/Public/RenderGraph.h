@@ -11,10 +11,14 @@
 
 namespace Engine
 {
+    class RHI;
+    class RHIFence;
+
     struct RGPassContext
     {
         std::uint32_t PassIndex = 0;
         std::uint32_t ExecutionIndex = 0;
+        ERGQueueType Queue = ERGQueueType::Direct;
     };
 
     class ENGINE_API RenderGraph
@@ -23,6 +27,8 @@ namespace Engine
         using SetupCallback = std::function<void(RGPassBuilder&)>;
         using ExecuteCallback = std::function<void(const RGPassContext&)>;
         using BarrierCallback = std::function<void(std::span<const RGResourceBarrier>)>;
+        using FenceWaitCallback = std::function<void(const RGFenceSync&)>;
+        using FenceSignalCallback = std::function<void(const RGFenceSync&)>;
 
         RenderGraph() = default;
 
@@ -42,7 +48,12 @@ namespace Engine
         std::uint32_t AddPass(std::string name, ERGPassFlags flags, SetupCallback setup, ExecuteCallback execute = {});
 
         [[nodiscard]] RGCompileResult Compile();
+        [[nodiscard]] RGCompileResult Compile(const RGCompileOptions& options);
         void Execute(const BarrierCallback& onBarriers = {}) const;
+        void Execute(const BarrierCallback& onBarriers, const FenceWaitCallback& onFenceWait,
+            const FenceSignalCallback& onFenceSignal) const;
+        void ExecuteOnRHI(RHI& rhi, RHIFence* directFence, RHIFence* computeFence,
+            const BarrierCallback& onBarriers = {}) const;
 
         [[nodiscard]] const RGDebugSnapshot& GetDebugSnapshot() const noexcept { return m_Snapshot; }
         [[nodiscard]] bool IsCompiled() const noexcept { return m_Compiled; }
@@ -80,6 +91,10 @@ namespace Engine
             ExecuteCallback Execute;
             std::vector<ResourceAccess> Accesses;
             std::vector<RGResourceBarrier> PreBarriers;
+            ERGQueueType Queue = ERGQueueType::Direct;
+            bool OverlapsWithDirect = false;
+            std::vector<RGFenceSync> PreFenceWaits;
+            std::vector<RGFenceSync> PostFenceSignals;
             bool Culled = false;
             std::string CulledReason;
             std::int32_t ExecutionIndex = -1;
@@ -95,6 +110,7 @@ namespace Engine
         std::vector<PassNode> m_Passes;
         std::vector<std::uint32_t> m_ExecutionOrder;
         std::vector<RGResourceBarrier> m_EpilogueBarriers;
+        std::vector<RGFenceSync> m_CrossQueueSyncs;
         RGDebugSnapshot m_Snapshot;
         std::string m_SetupError;
         bool m_Compiled = false;

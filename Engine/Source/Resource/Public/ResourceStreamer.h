@@ -6,6 +6,7 @@
 #include "Types.h"
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -38,6 +39,17 @@ namespace Engine
         static constexpr uint32 DefaultBudgetMB = 512;
         static constexpr uint32 MinBudgetMB = 16;
         static constexpr uint32 MaxBudgetMB = 65536;
+        static constexpr f32 DefaultFrameUploadBudgetMs = 4.0f;
+        static constexpr f32 MinFrameUploadBudgetMs = 0.25f;
+        static constexpr f32 MaxFrameUploadBudgetMs = 16.0f;
+
+        struct StreamingCommitTask
+        {
+            std::string DebugName;
+            f32 Priority = 0.0f;
+            uint64 EstimatedBytes = 0;
+            std::function<void()> Execute;
+        };
 
         struct Stats
         {
@@ -52,6 +64,9 @@ namespace Engine
             uint64 LoadCount = 0;
             uint64 ReduceCount = 0;
             uint64 FailedCount = 0;
+            size_t PendingCommitCount = 0;
+            uint64 CompletedCommitCount = 0;
+            f64 LastFrameUploadMs = 0.0;
         };
 
         struct TextureInfo
@@ -61,7 +76,15 @@ namespace Engine
         };
 
         void SetBudgetMB(uint32 megabytes);
+        void SetFrameUploadBudgetMs(f32 budgetMs = DefaultFrameUploadBudgetMs);
+        [[nodiscard]] f32 GetFrameUploadBudgetMs() const noexcept;
         [[nodiscard]] Stats GetStats() const;
+
+        // Time-sliced main-thread commit/activation queue for scene streaming and GPU uploads.
+        void EnqueueCommitTask(StreamingCommitTask task);
+        size_t StepCommitQueue(f32 budgetMsOverride = -1.0f);
+        [[nodiscard]] size_t RemainingCount() const noexcept;
+        void ClearCommitQueue();
         // 작업 스레드가 파일을 읽고 있는지. 모듈을 다시 불러오기 전에 확인한다.
         [[nodiscard]] bool IsBusy() const;
         // 맡은 리소스가 있는지. 없으면 요청을 계산하지 않아도 된다.
@@ -80,8 +103,8 @@ namespace Engine
         // 재질의 텍스처를 모두 바로 읽는다. 한 번만 그려 저장하는 썸네일처럼 기다릴 수 없는 곳에서 쓴다.
         static void EnsureMaterialTextures(const MaterialInterface& material);
 
-        // 준비된 내용을 올리고 새 작업을 시작한다.
-        void Update(f64 budgetMilliseconds = 3.0, uint64 maxUploadBytes = 16ull * 1024 * 1024);
+        // 준비된 내용을 올리고 새 작업을 시작한다. budgetMilliseconds <= 0이면 SetFrameUploadBudgetMs 설정값을 사용한다.
+        void Update(f64 budgetMilliseconds = -1.0, uint64 maxUploadBytes = 16ull * 1024 * 1024);
 
     private:
         struct State;

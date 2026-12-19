@@ -1,4 +1,5 @@
 #include "ParticleFluidSimulationManager.h"
+#include "UnifiedWaterPipeline.h"
 
 #include "ColliderComponent.h"
 #include "ComponentEnable.h"
@@ -1254,12 +1255,14 @@ namespace Engine
                 f32 fallTime = 1.4f;
                 vec3 prevP = emitWorld;
                 const vec3 accel = vec3(0.0f, -9.81f, 0.0f) + windAccel;
+                const auto& terrainWaterHooks = RenderDomainHooks::GetTerrainWaterHooks();
                 for (int s = 0; s <= 28; ++s)
                 {
                     const f32 t = static_cast<f32>(s) * 0.15f;
                     const vec3 p = emitWorld + velWorld * t + 0.5f * accel * (t * t);
-                    WaterQueryResult ws{};
-                    if (WaterQuery::SampleAt(registry, p.x, p.z, 0.0f, ws) && ws.HasWater && p.y <= ws.WaterHeight + 0.2f)
+                    RenderWaterSample ws{};
+                    if (terrainWaterHooks.SampleWaterAt &&
+                        terrainWaterHooks.SampleWaterAt(registry, p.x, p.z, 0.0f, ws) && ws.HasWater && p.y <= ws.WaterHeight + 0.2f)
                     {
                         if (s > 0 && prevP.y > ws.WaterHeight)
                         {
@@ -1490,5 +1493,44 @@ namespace Engine
             m_ActiveViews.push_back(view);
         }
         rhi->EndPassMetrics();
+    }
+
+    uint32 ParticleFluidSimulationManager::CouplePlungeSplashes(
+        const entt::registry& registry,
+        f32 time,
+        ShallowWater2DSolver* shallowWaterSolver,
+        WaterFoamHistoryState* foamHistory,
+        std::vector<WaterSplashEvent>* outEvents) const
+    {
+        const auto& hooks = RenderDomainHooks::GetTerrainWaterHooks();
+        uint32 totalEmitted = 0u;
+
+        for (const auto& slot : m_Slots)
+        {
+            if (slot.Owner == entt::null || !slot.HasBakedPlunge || !slot.HasPlungeWater)
+                continue;
+
+            RenderWaterSample waterSample{};
+            if (hooks.SampleWaterAt && hooks.SampleWaterAt(registry, slot.PlungeWorld.x, slot.PlungeWorld.z, time, waterSample) && waterSample.HasWater)
+            {
+                // Use live unified water height/velocity from WaterQuery hook.
+            }
+            else
+            {
+                waterSample.HasWater = true;
+                waterSample.WaterHeight = slot.PlungeWorld.y;
+                waterSample.Depth = 1.0f;
+            }
+
+            ParticleSplashContact contact{};
+            contact.WorldPosition = vec3(slot.PlungeWorld.x, waterSample.WaterHeight, slot.PlungeWorld.z);
+            contact.WorldVelocity = vec3(0.0f, -(std::max)(slot.PlungeSpeed, 0.5f), 0.0f);
+            contact.ParticleRadius = std::clamp(slot.PlungeRadius * 0.25f, 0.08f, 0.65f);
+            contact.MassScale = std::clamp(slot.PlungeRadius, 0.5f, 2.5f);
+
+            const std::array<ParticleSplashContact, 1> batch{ contact };
+            totalEmitted += CoupleParticleSplashToWater(batch, waterSample, shallowWaterSolver, foamHistory, outEvents);
+        }
+        return totalEmitted;
     }
 }

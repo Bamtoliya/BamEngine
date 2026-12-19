@@ -2,6 +2,24 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-19] 대규모 구조 개편 Stage 3 완료 (`Q3-A` Explicit RHI 2.0 · `Q3-B` Bindless/RG 2.0 · `Q3-C` Render Thread · `Q4-B` Binary DDC/PSO Prewarm/Streaming · `#43 Water` U0~U4)
+
+- **`Q3-A` Explicit RHI 2.0 (`RHICommandList.h/.cpp`, `RHI.h/.cpp`, `RHIFrameMetrics.h`, `DirectX12ExplicitRHI.h/.cpp`, `DirectX12RHI.h/.cpp`, `VulkanExplicitRHI.h/.cpp`, `VulkanRHI.h/.cpp`, `VulkanPipeline.cpp`, `EditorBridgeTelemetry.cpp`, `RHIExplicit2Check.cpp`)**:
+  - `RHIDevice` / `RHIQueue`(`Direct`/`AsyncCompute`/`Copy`) / `RHICommandList` / `RHIFence` 추상화 및 DX12 Enhanced Barriers(`ID3D12GraphicsCommandList7::Barrier`, 미지원 시 레거시 폴백)·DXGI VRAM 계측·Timestamp Query를 구현했다.
+  - Vulkan 1.3 `vkCmdPipelineBarrier2`/`vkQueueSubmit2` Sync2, `VkPipelineCache` 디스크 영속화(`.bam/cache/shaders/vulkan.pipelinecache`), `vkCmdWriteTimestamp2` GPU 패스 타이밍, `VK_EXT_memory_budget` VRAM 계측을 구현했다.
+- **`Q3-B` 전면 Bindless + RenderGraph 2.0 (`RHITransientHeap.h`, `RGTransientHeapAllocator.h/.cpp`, `DirectX12*`, `Vulkan*`, `RenderGraph*`, `RenderGraphCheck.cpp`)**:
+  - DX12 `SRVTableKey` 및 프레임당 SRV 복사 경로를 제거하고 SM 6.6 `CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED` + Graphics/Compute 단일 Bindless 루트 시그니처(v4)로 통합했으며, Vulkan Set 4/5 `UPDATE_AFTER_BIND` Bindless 레이아웃을 통일했다.
+  - `RGTransientHeapAllocator`(DX12 `CreatePlacedResource` / Vulkan `vkBindImageMemory` 물리 힙 에일리어싱)와 Async Compute 큐 분배·교차 큐 `RHIFence` 자동 삽입을 구현하고 `RenderGraphCheck`에 에일리어싱(≥30% 절감) 및 Async Compute 검사를 추가했다.
+- **`Q3-C` Game ↔ Render 1프레임 파이프라이닝 (`RenderSceneSnapshot.h/.cpp`, `RenderThread.h/.cpp`, `LightManager.h/.cpp`, `Renderer*`, `Runtime*`, `ConsoleBindings.cpp`, `RenderPipelineThreadCheck.cpp`)**:
+  - 4-상태 더블 버퍼 `DoubleBufferedRenderSnapshot` 및 영구 `RenderThread` + `r.RenderThread` CVar(안전 동기 폴백 포함)를 구현하고 `RenderPipelineThreadCheck` CTest를 추가했다.
+- **`Q4-B` Binary DDC + PSO Pre-warming + 타임슬라이싱 스트리밍 (`BinaryDDC.h/.cpp`, `PSOPrewarmManager.h/.cpp`, `PipelineManager.h/.cpp`, `ResourceStreamer*`, `SceneManager*`, `ResourceManagerPersistence.cpp`, `ResourcePreloader.cpp`, `Runtime.cpp`, `BinaryDDCCheck.cpp`)**:
+  - `.bam/ddc/` LZ4+CRC32 `BinaryDDC`(JSON→BEVE 가속), `PSOPrewarmManager`(비동기 `JobSystem` 사전 컴파일 + `.bampak` 매니페스트), `SetFrameUploadBudgetMs(4ms)` 기반 `ResourceStreamer`·`SceneManager` 타임슬라이싱 스트리밍 및 `BinaryDDCCheck` CTest를 추가했다.
+- **`#43 Water` (`UnifiedWaterPipelinePlan` `U0~U4`, `OceanFFTSolver.h/.cpp`, `ShallowWater2DSolver.h/.cpp`, `UnifiedWaterPipeline.h/.cpp`, `ParticleFluidSimulationManager*`, `WaterQuery*`, `unifiedWater.hlsli`, `oceanSpectrumCS.hlsl`, `oceanFftCS.hlsl`, `shallowWater2DCS.hlsl`, `waterSurfacePS.hlsl`, `waterFoamHistoryCS.hlsl`, `UnifiedWaterCheck.cpp`)**:
+  - `U0` TAA 이전 수면 스테이지 분리, `U1` Beer-Lambert/프레넬/크레스트 SSS/분산 코스틱/다채널 거품 이력, `U2` Async Compute FFT 오션, `U3` 2D SWE 얕은 물 상호작용, `U4` 3D 입자 폭포·스플래시 통합 및 `UnifiedWaterCheck` CTest를 구현했다.
+- **검증 상태**:
+  - **정적 확인 완료**: `Tools/BuildShaders.py --check-only --targets dxil spirv wgsl --spirv-val` (**DXIL 151/151, SPIR-V 151/151 `spirv-val=OK`, WGSL 138/138, FAIL=0**), `audit_architecture.py` (SCC **0**, `Engine->Editor` **0**, 엣지 140), `audit_layer_boundaries.py` (회귀 0).
+  - **미검증 (사용자 일괄 빌드·테스트 대기)**: Debug/Release 빌드 및 `RHIExplicit2Check`, `RenderGraphCheck`, `RenderPipelineThreadCheck`, `BinaryDDCCheck`, `UnifiedWaterCheck` 등 전체 CTest, 실환경 GPU/PIX/VRAM 계측.
+
 ### [2026-12-19] 대규모 구조 개편 Stage 2 완료 (`Phase 1-4` Jolt 3D + Box2D v3 물리 교체 · `Phase 2-D` 분할 뷰포트/PiP/시각화/스냅 · 프로파일러 · Size Map · `GraphCommon`)
 
 - **`1-4` (`Q2`) Jolt Physics(3D) + Box2D v3(2D) 물리 코어 교체 (`Engine/CMake/Dependencies.cmake`, `Engine/CMakeLists.txt`, `Engine/CMake/Checks.cmake`, `THIRD_PARTY_NOTICES.txt`, `JoltJobSystemBridge.h/.cpp`, `JoltPhysicsWorld.h/.cpp`, `Box2DPhysicsWorld.h/.cpp`, `PhysicsSystem.h/.cpp`, `KinematicCharacterSystem.cpp`, `PhysicsJoltCheck.cpp`, `PhysicsBox2DCheck.cpp`)**:

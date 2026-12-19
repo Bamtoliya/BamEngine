@@ -44,6 +44,9 @@ public:
 	bool IsEnabled() const { return m_Desc.isEnabled; }
 	bool IsOrderIndependent() const { return m_Desc.orderIndependent; }
 	bool IsShadowTransmittance() const { return m_Desc.shadowTransmittance; }
+	EWaterTemporalStage GetWaterTemporalStage() const { return m_Desc.waterTemporalStage; }
+	bool IsPreTAAWaterStage() const { return m_Desc.waterTemporalStage == EWaterTemporalStage::PreTAAVelocityAndRefraction || m_Desc.passType == ERenderPassType::WaterPreTAA; }
+	bool IsPostTAAWaterStage() const { return m_Desc.waterTemporalStage == EWaterTemporalStage::PostTAAWaterSurface || m_Desc.waterTemporalStage == EWaterTemporalStage::PostTAAUnderwaterComposite || m_Desc.passType == ERenderPassType::WaterComposite; }
 	// 이 불투명 섀도 패스의 반투명 그림자를 투과율 패스가 맡는 동안 true. 디더링으로 섀도맵에 쓰지 않는다.
 	bool UsesTransmittanceShadow() const { return m_UsesTransmittanceShadow; }
 	void SetUsesTransmittanceShadow(bool uses) { m_UsesTransmittanceShadow = uses; }
@@ -75,6 +78,7 @@ public:
 	void SetAcceptedBlendModes(EBlendMode blendModes) { m_Desc.acceptedBlendModes = blendModes; }
 	void SetEnabled(bool enabled) { m_Desc.isEnabled = enabled; }
 	void SetPointSpriteSampling(bool enabled) { m_PointSpriteSampling = enabled; }
+	void SetWaterTemporalStage(EWaterTemporalStage stage) { m_Desc.waterTemporalStage = stage; }
 #pragma endregion
 
 #pragma region Pass Constant Buffer Interface

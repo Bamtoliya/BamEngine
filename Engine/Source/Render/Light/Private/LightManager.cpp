@@ -15,6 +15,7 @@
 #include "RHIPipeline.h"
 #include "RHITexture.h"
 #include "RenderDomainHooks.h"
+#include "RenderSceneSnapshot.h"
 
 namespace { Engine::EngineServiceSlot<LightManager> s_LightManagerSlot; }
 
@@ -190,6 +191,99 @@ EResult LightManager::UpdateLightBuffer(Scene* targetScene)
 		auto remaining = std::span<GPULight>{ gpuLights + currentLightIndex, MAX_LIGHTS - currentLightIndex };
 		if (const auto& vfxHooks = RenderDomainHooks::GetVFXHooks(); vfxHooks.CollectFlashLights)
 			currentLightIndex += vfxHooks.CollectFlashLights(*scene, remaining);
+	}
+
+	header->NumLights = currentLightIndex;
+	m_LightBuffers[frameIndex]->SetData(data.data(), totalSize);
+	m_BufferDirty[frameIndex] = false;
+	return EResult::Success;
+}
+
+EResult LightManager::UpdateLightBufferFromSnapshot(const RenderSceneSnapshot& snapshot)
+{
+	if (IsFailure(EnsureBuffer())) return EResult::Fail;
+	const uint32 frameIndex = m_RHI->GetFrameResourceIndex();
+	auto& atmosphereSunIndices = m_AtmosphereSunIndices[frameIndex];
+	atmosphereSunIndices.clear();
+
+	constexpr uint32 headerSize = sizeof(LightBufferHeader);
+	const uint32 totalSize = headerSize + static_cast<uint32>(sizeof(GPULight)) * MAX_LIGHTS;
+	std::vector<uint8> data(totalSize, 0);
+	auto* header = reinterpret_cast<LightBufferHeader*>(data.data());
+	auto* gpuLights = reinterpret_cast<GPULight*>(data.data() + headerSize);
+	uint32 currentLightIndex = 0u;
+
+	m_DirectionalShadow.reset();
+	m_ShadowLights = {};
+	m_HasSpotShadow = false;
+	m_HasPointShadow = false;
+	m_HasSkyLight = false;
+	m_SpotShadowParams = vec4(0.0f);
+	m_PointShadowParams = vec4(0.0f);
+
+	const uint32 requiredShadowFlags = static_cast<uint32>(ELightFlags::CastShadows | ELightFlags::UseInDeferredRendering);
+
+	for (const SnapshotLightItem& item : snapshot.Lights)
+	{
+		if (currentLightIndex >= MAX_LIGHTS) break;
+		if (!item.HasValidGpuDesc) continue;
+
+		const uint32 lightIndex = currentLightIndex++;
+		gpuLights[lightIndex] = item.GpuLight;
+
+		if (item.IsFlashLight)
+			continue;
+
+		if (item.Type == ELightType::Sky &&
+			(item.GpuLight.PackedFlags & static_cast<uint32>(ELightFlags::UseInDeferredRendering)) != 0u)
+		{
+			m_HasSkyLight = true;
+		}
+		if (item.IsAtmosphereSun && item.SceneKey)
+		{
+			atmosphereSunIndices.emplace(item.SceneKey, lightIndex);
+		}
+
+		if ((item.GpuLight.PackedFlags & requiredShadowFlags) == requiredShadowFlags)
+		{
+			uint32* owner = nullptr;
+			switch (item.Type)
+			{
+			case ELightType::Directional: owner = &m_ShadowLights.CascadeLight; break;
+			case ELightType::Spot: owner = &m_ShadowLights.SpotLight; break;
+			case ELightType::Point: owner = &m_ShadowLights.PointLight; break;
+			default: break;
+			}
+			if (owner)
+			{
+				if (*owner == INVALID_SHADOW_LIGHT)
+				{
+					*owner = lightIndex;
+					if (item.Type == ELightType::Point)
+						m_ShadowLights.PointShadowPosRange = vec4(item.GpuLight.Position, glm::max(item.GpuLight.Range, 0.1f));
+				}
+				m_ShadowLights.Lights.push_back({ lightIndex, item.RaytracedShadow, item.GpuLight.SourceSize });
+			}
+		}
+
+		if (lightIndex == m_ShadowLights.CascadeLight && item.DirectionalShadow.has_value())
+		{
+			m_DirectionalShadow = item.DirectionalShadow;
+		}
+		else if (lightIndex == m_ShadowLights.SpotLight && item.SpotShadowCamera.has_value())
+		{
+			m_SpotShadowCameraBuffer = *item.SpotShadowCamera;
+			m_SpotShadowViewProj = item.SpotShadowCamera->viewProjMatrix;
+			m_SpotShadowParams = item.SpotShadowParams;
+			m_HasSpotShadow = true;
+		}
+		else if (lightIndex == m_ShadowLights.PointLight && item.HasPointShadow)
+		{
+			for (uint32 f = 0u; f < 6u; ++f)
+				m_PointShadowCameraBuffers[f] = item.PointShadowCameras[f];
+			m_PointShadowParams = item.PointShadowParams;
+			m_HasPointShadow = true;
+		}
 	}
 
 	header->NumLights = currentLightIndex;

@@ -7,6 +7,22 @@
 
 namespace Engine
 {
+    struct RGTransientHeapStats
+    {
+        std::uint32_t TransientTextureCount = 0;
+        std::uint32_t TransientBufferCount = 0;
+        std::uint32_t AliasedResourceCount = 0;
+        std::uint32_t HeapCount = 0;
+        std::uint64_t UnaliasedBytes = 0;
+        std::uint64_t PeakAliasedBytes = 0;
+        std::uint64_t SavedBytes = 0;
+        double ReductionPercent = 0.0;
+        std::uint64_t UnaliasedTextureBytes = 0;
+        std::uint64_t PeakAliasedTextureBytes = 0;
+        std::uint64_t UnaliasedBufferBytes = 0;
+        std::uint64_t PeakAliasedBufferBytes = 0;
+    };
+
     struct RGDebugResourceInfo
     {
         bool IsTexture = true;
@@ -20,6 +36,10 @@ namespace Engine
         ERGResourceState FinalState = ERGResourceState::Common;
         RGTextureDesc TextureDesc{};
         RGBufferDesc BufferDesc{};
+        std::int32_t AliasFirstExecutionIndex = -1;
+        std::int32_t AliasLastExecutionIndex = -1;
+        bool UsedAsRenderTargetOrDepth = false;
+        bool UsedAsUAV = false;
     };
 
     struct RGDebugPassInfo
@@ -31,6 +51,10 @@ namespace Engine
         bool Culled = false;
         std::string CulledReason;
         std::vector<RGResourceBarrier> PreBarriers;
+        ERGQueueType Queue = ERGQueueType::Direct;
+        bool OverlapsWithDirect = false;
+        std::vector<RGFenceSync> PreFenceWaits;
+        std::vector<RGFenceSync> PostFenceSignals;
     };
 
     struct RGDebugSnapshot
@@ -40,5 +64,9 @@ namespace Engine
         std::vector<RGDebugResourceInfo> Textures;
         std::vector<RGDebugResourceInfo> Buffers;
         std::vector<RGResourceBarrier> EpilogueBarriers;
+        RGTransientHeapStats TransientHeapStats{};
+        std::vector<RGFenceSync> CrossQueueSyncs;
+        std::uint32_t AsyncComputePassCount = 0;
+        std::uint32_t OverlappingAsyncPassCount = 0;
     };
 }

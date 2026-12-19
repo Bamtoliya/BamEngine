@@ -20,11 +20,14 @@ public:
 
 public:
 	VkSampler GetVkSampler() const { return m_Sampler; }
+	uint32 GetBindlessIndex() const { return m_BindlessIndex; }
+	void SetBindlessIndex(uint32 index) { m_BindlessIndex = index; }
 	virtual void* GetNativeHandle() const override { return ToNativeVkHandle(m_Sampler); }
 	virtual void SetNativeHandle(void* nativeHandle) override { m_Sampler = FromNativeVkHandle<VkSampler>(nativeHandle); }
 
 private:
 	VkSampler m_Sampler = VK_NULL_HANDLE;
+	uint32 m_BindlessIndex = 0xFFFFFFFFu;
 };
 
 END

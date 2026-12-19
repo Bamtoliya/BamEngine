@@ -17,29 +17,49 @@
 #pragma region Queue Management
 void Renderer::SubmitCustomCommand(const CustomRenderCommand& command, RenderPassID passID)
 {
-	m_CustomRenderQueues[passID].push_back(command);
+	m_StagingCustomRenderQueues[passID].push_back(command);
 }
 
 void Renderer::ClearRenderQueue(RenderPassID passID)
 {
-	auto customIt = m_CustomRenderQueues.find(passID);
-	if (customIt != m_CustomRenderQueues.end())
+	auto clearMap = [passID](auto& table)
 	{
-		customIt->second.clear();
-		m_CustomRenderQueues.erase(customIt);
+		auto it = table.find(passID);
+		if (it != table.end())
+		{
+			it->second.clear();
+			table.erase(it);
+		}
+	};
+
+	clearMap(m_StagingCustomRenderQueues);
+	m_StagingStaticDrawCommands.erase(passID);
+	m_StagingFoliageDrawCommands.erase(passID);
+	m_StagingSkinnedDrawCommands.erase(passID);
+	m_StagingSpriteDrawCommands.erase(passID);
+	m_StagingGpuParticleDrawCommands.erase(passID);
+	m_StagingDynamicGeometryDrawCommands.erase(passID);
+	m_StagingUIImageDrawCommands.erase(passID);
+
+	if (!m_RenderThread.IsRunning())
+	{
+		clearMap(m_CustomRenderQueues);
+		m_StaticDrawCommands.erase(passID);
+		m_FoliageDrawCommands.erase(passID);
+		m_SkinnedDrawCommands.erase(passID);
+		m_SpriteDrawCommands.erase(passID);
+		m_GpuParticleDrawCommands.erase(passID);
+		m_DynamicGeometryDrawCommands.erase(passID);
+		m_UIImageDrawCommands.erase(passID);
+		m_ViewportJobsPerPass.erase(passID);
 	}
-	m_StaticDrawCommands.erase(passID);
-	m_FoliageDrawCommands.erase(passID);
-	m_SkinnedDrawCommands.erase(passID);
-	m_SpriteDrawCommands.erase(passID);
-	m_GpuParticleDrawCommands.erase(passID);
-	m_DynamicGeometryDrawCommands.erase(passID);
-	m_UIImageDrawCommands.erase(passID);
-	m_ViewportJobsPerPass.erase(passID);
 }
 
 void Renderer::ClearAllRenderQueues()
 {
+	FlushRenderThread();
+	ClearStagingQueues();
+
 	for (auto& pair : m_CustomRenderQueues)
 	{
 		pair.second.clear();
@@ -50,17 +70,29 @@ void Renderer::ClearAllRenderQueues()
 	m_SkinnedDrawCommands.clear();
 	m_SpriteDrawCommands.clear();
 	m_GpuParticleDrawCommands.clear();
+	m_GpuParticleUpdates.clear();
+	m_PendingParticleCollisionViews.clear();
 	m_DynamicGeometryDrawCommands.clear();
 	m_UIImageDrawCommands.clear();
 	m_ViewportJobsPerPass.clear();
-	m_ViewportCameras.clear();
+	m_RenderViewportCameras.clear();
 	if (RaytracingSceneManager::IsCreated())
 		RaytracingSceneManager::Get().ClearRequests();
 }
 
 void Renderer::ForgetRenderPass(RenderPassID passID)
 {
+	FlushRenderThread();
 	ClearRenderQueue(passID);
+	m_CustomRenderQueues.erase(passID);
+	m_StaticDrawCommands.erase(passID);
+	m_FoliageDrawCommands.erase(passID);
+	m_SkinnedDrawCommands.erase(passID);
+	m_SpriteDrawCommands.erase(passID);
+	m_GpuParticleDrawCommands.erase(passID);
+	m_DynamicGeometryDrawCommands.erase(passID);
+	m_UIImageDrawCommands.erase(passID);
+	m_ViewportJobsPerPass.erase(passID);
 	UnregisterViewportCamera(passID);
 	m_RenderPassDelegates.erase(passID);
 	m_FoliageHiZ.erase(passID);
@@ -103,37 +135,37 @@ void Renderer::ClearFoliageTrailMap(RenderPassID viewID)
 //Entity Submit
 void Renderer::SubmitFoliage(const FoliageDrawBatch& batch, RenderPassID passID)
 {
-	m_FoliageDrawCommands[passID].push_back(batch);
+	m_StagingFoliageDrawCommands[passID].push_back(batch);
 }
 
 void Renderer::SubmitStatic(const StaticDrawCommand& command, RenderPassID passID)
 {
-	auto& submitted = m_StaticDrawCommands[passID].emplace_back(command);
+	auto& submitted = m_StagingStaticDrawCommands[passID].emplace_back(command);
 	submitted.mirrored = submitted.foliageData != -4.0f && IsMirroredTransform(submitted.worldMatrix);
 }
 void Renderer::SubmitSkinned(const SkinnedDrawCommand& command, RenderPassID passID)
 {
-	m_SkinnedDrawCommands[passID].push_back(command);
+	m_StagingSkinnedDrawCommands[passID].push_back(command);
 }
 void Renderer::SubmitSprite(const SpriteDrawCommand& command, RenderPassID passID)
 {
-	m_SpriteDrawCommands[passID].push_back(command);
+	m_StagingSpriteDrawCommands[passID].push_back(command);
 }
 void Renderer::SubmitGpuParticleUpdate(GpuParticleUpdateCommand command)
 {
 	if (!command.state || command.count == 0) return;
 	// 적분은 단계마다 쌓이므로 합치지 않는다(미리보기는 한 프레임에 같은 버퍼를 여러 단계 보낸다). 제출 순서대로 실행한다.
-	m_GpuParticleUpdates.push_back(std::move(command));
+	m_StagingGpuParticleUpdates.push_back(std::move(command));
 }
 void Renderer::SetParticleCollisionView(const Scene* scene, const CameraBuffer& camera, const wstring& diffuse, const wstring& normal, const wstring& position)
 {
 	// shortcut: 장면마다 처음 등록한 뷰포트 하나만 쓴다(같은 장면을 두 뷰포트가 그리면 먼저 제출한 쪽). 뷰포트별 충돌이 필요하면 이미터 명령을 뷰포트마다 나눈다.
-	if (!scene || std::any_of(m_PendingParticleCollisionViews.begin(), m_PendingParticleCollisionViews.end(), [scene](const ParticleCollisionView& v) { return v.scene == scene; })) return;
-	m_PendingParticleCollisionViews.push_back({ scene, diffuse, normal, position, camera.viewProjMatrix, camera.cameraPosition });
+	if (!scene || std::any_of(m_StagingPendingParticleCollisionViews.begin(), m_StagingPendingParticleCollisionViews.end(), [scene](const ParticleCollisionView& v) { return v.scene == scene; })) return;
+	m_StagingPendingParticleCollisionViews.push_back({ scene, diffuse, normal, position, camera.viewProjMatrix, camera.cameraPosition });
 }
 void Renderer::SubmitGpuParticles(GpuParticleDrawCommand command, RenderPassID passID)
 {
-	m_GpuParticleDrawCommands[passID].push_back(std::move(command));
+	m_StagingGpuParticleDrawCommands[passID].push_back(std::move(command));
 }
 bool Renderer::SupportsGpuParticles() const
 {
@@ -200,7 +232,7 @@ void Renderer::DispatchGpuParticleUpdates()
 			}
 			else
 			{
-				for (const auto& vp : m_ViewportCameras)
+				for (const auto& vp : m_RenderViewportCameras)
 				{
 					if (vp.acceptsSceneSubmissions && vp.hasCamera)
 					{
@@ -246,11 +278,11 @@ void Renderer::DispatchGpuParticleUpdates()
 }
 void Renderer::SubmitDynamicGeometry(DynamicGeometryDrawCommand command, RenderPassID passID)
 {
-	m_DynamicGeometryDrawCommands[passID].push_back(std::move(command));
+	m_StagingDynamicGeometryDrawCommands[passID].push_back(std::move(command));
 }
 void Renderer::SubmitUIImage(const UIImageDrawCommand& command, RenderPassID passID)
 {
-	m_UIImageDrawCommands[passID].push_back(command);
+	m_StagingUIImageDrawCommands[passID].push_back(command);
 }
 const vector<StaticDrawCommand>& Renderer::GetStaticDrawCommands(RenderPassID passID) const
 {

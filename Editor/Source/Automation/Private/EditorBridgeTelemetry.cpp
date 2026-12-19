@@ -268,10 +268,22 @@ namespace Editor
                 capsObj["supportsDescriptorIndexing"] = BridgeJson::Bool(caps.SupportsDescriptorIndexing);
                 capsObj["supportsBindlessResources"] = BridgeJson::Bool(caps.SupportsBindlessResources);
                 capsObj["supportsExternalUpscaler"] = BridgeJson::Bool(caps.SupportsExternalUpscaler);
+                capsObj["supportsAsyncCompute"] = BridgeJson::Bool(caps.SupportsAsyncCompute);
+                capsObj["supportsCopyQueue"] = BridgeJson::Bool(caps.SupportsCopyQueue);
+                capsObj["supportsEnhancedBarriers"] = BridgeJson::Bool(caps.SupportsEnhancedBarriers);
+                capsObj["supportsTimestampQueries"] = BridgeJson::Bool(caps.SupportsTimestampQueries);
+                capsObj["supportsMemoryBudgetQuery"] = BridgeJson::Bool(caps.SupportsMemoryBudgetQuery);
+                capsObj["supportsPipelineCache"] = BridgeJson::Bool(caps.SupportsPipelineCache);
                 capsObj["raytracingTier"] = BridgeJson::Uint(caps.RaytracingTier);
                 capsObj["highestShaderModel"] = BridgeJson::Uint(caps.HighestShaderModel);
 
-                const auto& frameMem = rhi->GetLastFrameMetrics().MemoryStats;
+                Engine::RHIMemoryStats frameMem = rhi->GetLastFrameMetrics().MemoryStats;
+                if (frameMem.DedicatedVRAMBudgetMB == 0 && frameMem.DedicatedVRAMUsageMB == 0)
+                {
+                    Engine::RHIGpuMemoryStats liveStats{};
+                    if (Engine::IsSuccess(rhi->GetGpuMemoryStats(liveStats)) || liveStats.vramBudgetMB > 0)
+                        frameMem = liveStats.ToLegacyMemoryStats();
+                }
                 memObj["vramBudgetMB"] = BridgeJson::Uint(frameMem.DedicatedVRAMBudgetMB);
                 memObj["vramUsageMB"] = BridgeJson::Uint(frameMem.DedicatedVRAMUsageMB);
                 memObj["sharedSystemMemoryUsageMB"] = BridgeJson::Uint(frameMem.SharedSystemMemoryUsageMB);
@@ -373,6 +385,13 @@ namespace Editor
                 if (!pass.CulledReason.empty())
                     passObj["culledReason"] = BridgeJson::String(pass.CulledReason);
                 passObj["preBarrierCount"] = BridgeJson::Uint(pass.PreBarriers.size());
+                const char* queueName = (pass.Queue == Engine::ERGQueueType::AsyncCompute)
+                    ? "AsyncCompute"
+                    : ((pass.Queue == Engine::ERGQueueType::Copy) ? "Copy" : "Direct");
+                passObj["queue"] = BridgeJson::String(queueName);
+                passObj["overlapsWithDirect"] = BridgeJson::Bool(pass.OverlapsWithDirect);
+                passObj["preFenceWaitCount"] = BridgeJson::Uint(pass.PreFenceWaits.size());
+                passObj["postFenceSignalCount"] = BridgeJson::Uint(pass.PostFenceSignals.size());
 
                 if (frameMetrics != nullptr)
                 {
@@ -391,12 +410,16 @@ namespace Editor
             result["culledPassCount"] = BridgeJson::Uint(culledCount);
             result["totalPreBarriers"] = BridgeJson::Uint(totalPreBarriers);
             result["epilogueBarriers"] = BridgeJson::Uint(snapshot->EpilogueBarriers.size());
+            result["asyncComputePassCount"] = BridgeJson::Uint(snapshot->AsyncComputePassCount);
+            result["overlappingAsyncPassCount"] = BridgeJson::Uint(snapshot->OverlappingAsyncPassCount);
+            result["crossQueueFenceCount"] = BridgeJson::Uint(snapshot->CrossQueueSyncs.size());
             result["gpuTransientCachedCount"] = BridgeJson::Uint(!selectedView.empty()
                 ? Engine::DeferredProfilePasses::GetGpuTransientCachedCountForView(selectedView)
                 : Engine::DeferredProfilePasses::GetLatestGpuTransientCachedCount());
             result["transientAllocationFailed"] = BridgeJson::Bool(!selectedView.empty() &&
                 Engine::DeferredProfilePasses::HasTransientAllocationFailure(selectedView));
 
+            const auto& heapStats = snapshot->TransientHeapStats;
             BridgeJsonObject transientObj;
             transientObj["logicalTextureCount"] = BridgeJson::Uint(plan.Stats.LogicalTextureCount);
             transientObj["physicalTextureSlotCount"] = BridgeJson::Uint(plan.Stats.PhysicalTextureSlotCount);
@@ -407,6 +430,16 @@ namespace Editor
             transientObj["logicalBufferCount"] = BridgeJson::Uint(plan.Stats.LogicalBufferCount);
             transientObj["physicalBufferSlotCount"] = BridgeJson::Uint(plan.Stats.PhysicalBufferSlotCount);
             transientObj["reusedBufferCount"] = BridgeJson::Uint(plan.Stats.ReusedBufferCount);
+            transientObj["unaliasedBytes"] = BridgeJson::Uint(heapStats.UnaliasedBytes);
+            transientObj["peakAliasedBytes"] = BridgeJson::Uint(heapStats.PeakAliasedBytes);
+            transientObj["savedAliasedBytes"] = BridgeJson::Uint(heapStats.SavedBytes);
+            transientObj["aliasingReductionPercent"] = MakeDouble(static_cast<float>(heapStats.ReductionPercent));
+            transientObj["aliasedResourceCount"] = BridgeJson::Uint(heapStats.AliasedResourceCount);
+            transientObj["transientHeapCount"] = BridgeJson::Uint(heapStats.HeapCount);
+            transientObj["unaliasedTextureBytes"] = BridgeJson::Uint(heapStats.UnaliasedTextureBytes);
+            transientObj["peakAliasedTextureBytes"] = BridgeJson::Uint(heapStats.PeakAliasedTextureBytes);
+            transientObj["unaliasedBufferBytes"] = BridgeJson::Uint(heapStats.UnaliasedBufferBytes);
+            transientObj["peakAliasedBufferBytes"] = BridgeJson::Uint(heapStats.PeakAliasedBufferBytes);
             result["transient"] = BridgeJson::Object(std::move(transientObj));
             result["passes"] = BridgeJson::Array(std::move(passesArray));
         }

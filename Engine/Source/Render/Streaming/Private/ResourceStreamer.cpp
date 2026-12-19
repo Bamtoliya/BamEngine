@@ -116,6 +116,7 @@ namespace Engine
         std::vector<uint32> FreeEntries;
         uint64 Frame = 1;
         uint64 BudgetBytes = static_cast<uint64>(DefaultBudgetMB) * 1024 * 1024;
+        f32 FrameUploadBudgetMs = DefaultFrameUploadBudgetMs;
         Stats Values;
         size_t InFlight = 0;
 
@@ -126,6 +127,7 @@ namespace Engine
         mutable std::mutex Mutex;
         std::condition_variable IdleSignal;
         std::deque<Result> Results;
+        std::deque<StreamingCommitTask> CommitQueue;
         uint32 RunningJobs = 0u;
         bool Stopping = false;
 
@@ -361,6 +363,10 @@ namespace Engine
             delete result.Prepared;
         }
         state.Results.clear();
+        {
+            const std::lock_guard lock(state.Mutex);
+            state.CommitQueue.clear();
+        }
         // 리소스가 다음 스트리머의 번호로 오해되지 않게 한다.
         if (ResourceManager::IsCreated())
         {
@@ -376,12 +382,91 @@ namespace Engine
         m_State->BudgetBytes = static_cast<uint64>(std::clamp(megabytes, MinBudgetMB, MaxBudgetMB)) * 1024 * 1024;
     }
 
+    void ResourceStreamer::SetFrameUploadBudgetMs(f32 budgetMs)
+    {
+        m_State->FrameUploadBudgetMs = std::clamp(budgetMs, MinFrameUploadBudgetMs, MaxFrameUploadBudgetMs);
+    }
+
+    f32 ResourceStreamer::GetFrameUploadBudgetMs() const noexcept
+    {
+        return m_State->FrameUploadBudgetMs;
+    }
+
+    void ResourceStreamer::EnqueueCommitTask(StreamingCommitTask task)
+    {
+        auto& state = *m_State;
+        const std::lock_guard lock(state.Mutex);
+        auto it = state.CommitQueue.end();
+        while (it != state.CommitQueue.begin() && (it - 1)->Priority < task.Priority)
+            --it;
+        state.CommitQueue.insert(it, std::move(task));
+    }
+
+    size_t ResourceStreamer::StepCommitQueue(f32 budgetMsOverride)
+    {
+        auto& state = *m_State;
+        const f64 budgetMs = (budgetMsOverride > 0.0f)
+            ? static_cast<f64>(budgetMsOverride)
+            : static_cast<f64>(state.FrameUploadBudgetMs);
+        const auto begin = State::Clock::now();
+        size_t executed = 0;
+
+        while (true)
+        {
+            StreamingCommitTask task;
+            {
+                const std::lock_guard lock(state.Mutex);
+                if (state.CommitQueue.empty())
+                    break;
+                task = std::move(state.CommitQueue.front());
+                state.CommitQueue.pop_front();
+            }
+
+            if (task.Execute)
+            {
+                try
+                {
+                    task.Execute();
+                }
+                catch (const std::exception& error)
+                {
+                    ENGINE_LOG_WARN("Time-sliced streaming commit failed: task=\"{}\", error={}", task.DebugName, error.what());
+                }
+            }
+
+            ++executed;
+            ++state.Values.CompletedCommitCount;
+
+            const f64 elapsedMs = std::chrono::duration<f64, std::milli>(State::Clock::now() - begin).count();
+            if (elapsedMs >= budgetMs)
+                break;
+        }
+
+        state.Values.LastFrameUploadMs = std::chrono::duration<f64, std::milli>(State::Clock::now() - begin).count();
+        return executed;
+    }
+
+    size_t ResourceStreamer::RemainingCount() const noexcept
+    {
+        const auto& state = *m_State;
+        const std::lock_guard lock(state.Mutex);
+        return state.CommitQueue.size();
+    }
+
+    void ResourceStreamer::ClearCommitQueue()
+    {
+        auto& state = *m_State;
+        const std::lock_guard lock(state.Mutex);
+        state.CommitQueue.clear();
+    }
+
     ResourceStreamer::Stats ResourceStreamer::GetStats() const
     {
         const auto& state = *m_State;
         Stats stats = state.Values;
         stats.BudgetBytes = state.BudgetBytes;
         stats.InFlightCount = static_cast<uint32>(state.InFlight);
+        stats.PendingCommitCount = RemainingCount();
         for (const auto& entry : state.Entries)
         {
             if (!entry.Active) continue;
@@ -470,14 +555,24 @@ namespace Engine
 
     void ResourceStreamer::Update(f64 budgetMilliseconds, uint64 maxUploadBytes)
     {
-        if (!ResourceManager::IsCreated()) return;
         auto& state = *m_State;
+        const f64 effectiveBudgetMs = (budgetMilliseconds > 0.0)
+            ? budgetMilliseconds
+            : static_cast<f64>(state.FrameUploadBudgetMs);
+
+        if (!ResourceManager::IsCreated())
+        {
+            if (RemainingCount() > 0)
+                static_cast<void>(StepCommitQueue(static_cast<f32>(effectiveBudgetMs)));
+            return;
+        }
+
         const auto begin = State::Clock::now();
         state.Prune();
 
-        // 1. 끝난 작업을 올린다.
+        // 1. 끝난 작업을 프레임 업로드 예산 내에서 올린다.
         uint64 uploaded = 0;
-        while (uploaded < maxUploadBytes && std::chrono::duration<f64, std::milli>(State::Clock::now() - begin).count() < budgetMilliseconds)
+        while (uploaded < maxUploadBytes && std::chrono::duration<f64, std::milli>(State::Clock::now() - begin).count() < effectiveBudgetMs)
         {
             State::Result result;
             {
@@ -488,6 +583,18 @@ namespace Engine
             }
             uploaded += state.Apply(result);
         }
+
+        // 1b. 남은 프레임 예산으로 씬 스트리밍 활성화/업로드 커밋 큐를 시간 분할 실행한다.
+        if (RemainingCount() > 0)
+        {
+            const f64 spentMs = std::chrono::duration<f64, std::milli>(State::Clock::now() - begin).count();
+            const f64 remainingMs = effectiveBudgetMs - spentMs;
+            if (remainingMs > 0.0)
+            {
+                static_cast<void>(StepCommitQueue(static_cast<f32>(remainingMs)));
+            }
+        }
+        state.Values.LastFrameUploadMs = std::chrono::duration<f64, std::milli>(State::Clock::now() - begin).count();
 
         // 2. 지난 프레임의 요청으로 계획을 세운다.
         std::vector<StreamingItem> items;

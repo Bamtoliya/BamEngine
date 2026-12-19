@@ -73,6 +73,9 @@ public:
 	void Update(f32 dt, bool updateInput = true, uint8 phaseMask = static_cast<uint8>(ESystemPhase::All));
 	void LateUpdate(f32 dt);
 	EResult Render(f32 dt);
+	void SetRenderThreadEnabled(bool enabled);
+	bool IsRenderThreadEnabled() const noexcept;
+	void FlushRenderThread();
 #pragma endregion
 
 #pragma region Paths
@@ -112,6 +115,7 @@ private:
 	ModuleManager* m_ModuleManager = { nullptr };
 	RuntimeSettingsManager* m_RuntimeSettingsManager = { nullptr };
 	bool m_OwnsRuntimeSettings = false;
+	uint64 m_RenderFrameCounter = 0u;
 private:
 	std::filesystem::path m_ProjectRoot;
 	std::filesystem::path m_AssetRoot;

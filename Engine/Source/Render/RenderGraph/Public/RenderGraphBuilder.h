@@ -24,6 +24,8 @@ namespace Engine
         [[nodiscard]] RGTextureHandle ReadWrite(RGTextureHandle handle, ERGResourceState state = ERGResourceState::UnorderedAccess);
         [[nodiscard]] RGBufferHandle ReadWrite(RGBufferHandle handle, ERGResourceState state = ERGResourceState::UnorderedAccess);
 
+        void SetAsyncCompute(bool preferOnly = false);
+
     private:
         RenderGraph& m_Graph;
         std::uint32_t m_PassIndex = 0;

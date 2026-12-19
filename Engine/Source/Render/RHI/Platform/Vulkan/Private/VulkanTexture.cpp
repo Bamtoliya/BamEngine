@@ -126,6 +126,8 @@ EResult VulkanTexture::Initialize(const DESC& desc)
 	imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 	if (m_Dimension == ETextureDimension::TextureCube || m_Dimension == ETextureDimension::TextureCubeArray)
 		imageInfo.flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+	if (desc.aliasedMemory != VK_NULL_HANDLE)
+		imageInfo.flags |= VK_IMAGE_CREATE_ALIAS_BIT;
 
 	if (vkCreateImage(device, &imageInfo, nullptr, &m_Image) != VK_SUCCESS)
 	{
@@ -133,29 +135,45 @@ EResult VulkanTexture::Initialize(const DESC& desc)
 		return EResult::Fail;
 	}
 
-	VkMemoryRequirements memReqs{};
-	vkGetImageMemoryRequirements(device, m_Image, &memReqs);
-
-	uint32 memoryTypeIndex = 0;
-	if (!vkRHI->FindMemoryType(memReqs.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memoryTypeIndex))
+	if (desc.aliasedMemory != VK_NULL_HANDLE)
 	{
-		ENGINE_LOG_ERROR("VulkanTexture: failed to find device-local memory type.");
-		return EResult::OutOfMemory;
+		m_OwnsMemory = false;
+		m_Memory = desc.aliasedMemory;
+		if (vkBindImageMemory(device, m_Image, desc.aliasedMemory, desc.aliasedMemoryOffset) != VK_SUCCESS)
+			return EResult::Fail;
+		if (desc.aliasedHeapOwner != nullptr)
+		{
+			m_AliasedHeapOwner = desc.aliasedHeapOwner;
+			Safe_AddRef(m_AliasedHeapOwner);
+		}
 	}
-
-	VkMemoryAllocateInfo allocInfo{};
-	allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-	allocInfo.allocationSize = memReqs.size;
-	allocInfo.memoryTypeIndex = memoryTypeIndex;
-
-	if (vkAllocateMemory(device, &allocInfo, nullptr, &m_Memory) != VK_SUCCESS)
+	else
 	{
-		ENGINE_LOG_ERROR("VulkanTexture: vkAllocateMemory failed.");
-		return EResult::OutOfMemory;
-	}
+		m_OwnsMemory = true;
+		VkMemoryRequirements memReqs{};
+		vkGetImageMemoryRequirements(device, m_Image, &memReqs);
 
-	if (vkBindImageMemory(device, m_Image, m_Memory, 0) != VK_SUCCESS)
-		return EResult::Fail;
+		uint32 memoryTypeIndex = 0;
+		if (!vkRHI->FindMemoryType(memReqs.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, memoryTypeIndex))
+		{
+			ENGINE_LOG_ERROR("VulkanTexture: failed to find device-local memory type.");
+			return EResult::OutOfMemory;
+		}
+
+		VkMemoryAllocateInfo allocInfo{};
+		allocInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+		allocInfo.allocationSize = memReqs.size;
+		allocInfo.memoryTypeIndex = memoryTypeIndex;
+
+		if (vkAllocateMemory(device, &allocInfo, nullptr, &m_Memory) != VK_SUCCESS)
+		{
+			ENGINE_LOG_ERROR("VulkanTexture: vkAllocateMemory failed.");
+			return EResult::OutOfMemory;
+		}
+
+		if (vkBindImageMemory(device, m_Image, m_Memory, 0) != VK_SUCCESS)
+			return EResult::Fail;
+	}
 
 	VkImageViewCreateInfo viewInfo{};
 	viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
@@ -203,6 +221,12 @@ void VulkanTexture::Free()
 			vkRHI->ReleaseBindlessTexture(m_BindlessIndex);
 			m_BindlessIndex = RHI::INVALID_BINDLESS_INDEX;
 		}
+		for (uint32 uavIndex : m_BindlessUAVIndices)
+		{
+			if (uavIndex != RHI::INVALID_BINDLESS_INDEX)
+				vkRHI->ReleaseBindlessStorageImage(uavIndex);
+		}
+		m_BindlessUAVIndices.clear();
 
 		std::vector<VkImageView> viewsToDestroy;
 		viewsToDestroy.reserve(m_MipImageViews.size() + m_SliceImageViews.size() + 1u);
@@ -225,13 +249,14 @@ void VulkanTexture::Free()
 		}
 
 		VkImage imageToDestroy = m_IsOwned ? m_Image : VK_NULL_HANDLE;
-		VkDeviceMemory memToDestroy = m_IsOwned ? m_Memory : VK_NULL_HANDLE;
+		VkDeviceMemory memToDestroy = (m_IsOwned && m_OwnsMemory) ? m_Memory : VK_NULL_HANDLE;
 		m_Image = VK_NULL_HANDLE;
 		m_Memory = VK_NULL_HANDLE;
 
 		if (imageToDestroy != VK_NULL_HANDLE || memToDestroy != VK_NULL_HANDLE || !viewsToDestroy.empty())
 			vkRHI->DeferDestroyImage(imageToDestroy, memToDestroy, std::move(viewsToDestroy));
 	}
+	Safe_Release(m_AliasedHeapOwner);
 	RHIResource::Free();
 }
 

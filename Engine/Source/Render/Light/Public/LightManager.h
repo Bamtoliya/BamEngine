@@ -17,6 +17,8 @@ struct LightManagerDesc
 };
 
 BEGIN(Engine)
+struct RenderSceneSnapshot;
+
 class ENGINE_API LightManager : public Base
 {
 	NO_COPY(LightManager)
@@ -48,6 +50,8 @@ public:
 public:
 	EResult Bind(uint32 slot);
 	EResult UpdateLightBuffer(class Scene* targetScene = nullptr);
+	// 불변 RenderSceneSnapshot에서 GPU 광원 버퍼를 갱신한다(Render Thread 안전 경로 — ECS 미접근).
+	EResult UpdateLightBufferFromSnapshot(const RenderSceneSnapshot& snapshot);
 	// 광원 버퍼에 넣은 광원이 그림자를 만들면 목록에 더하고, 종류별 첫 광원을 섀도맵 소유자로 정한다.
 	static void AddShadowLight(ShadowLightSet& set, const struct LightComponent& light, const GPULight& gpuLight, uint32 lightIndex);
 	// UpdateLightBuffer와 같은 순서로 씬의 그림자 광원을 모은다.

@@ -16,6 +16,9 @@ namespace Engine
     class RHIPipeline;
     class RHISampler;
     class RHITexture;
+    class ShallowWater2DSolver;
+    class WaterFoamHistoryState;
+    struct WaterSplashEvent;
 
     inline constexpr uint32 PBF_MAX_INTERACTORS = 8u;
     inline constexpr uint32 PBF_MAX_OBSTACLES = 16u;
@@ -224,6 +227,15 @@ namespace Engine
         uint32 GetAllocatedSlotCount() const noexcept;
         void SetSolverIterations(uint32 iterations) noexcept;
         uint32 GetSolverIterations() const noexcept { return m_SolverIterations; }
+
+        // U4: Couples active waterfall/particle plunge contacts directly into U3 ShallowWater2DSolver and U1 WaterFoamHistoryState
+        // using the unified water surface query without duplicating simulation states.
+        uint32 CouplePlungeSplashes(
+            const entt::registry& registry,
+            f32 time,
+            ShallowWater2DSolver* shallowWaterSolver,
+            WaterFoamHistoryState* foamHistory,
+            std::vector<WaterSplashEvent>* outEvents = nullptr) const;
 
     private:
         struct VolumeSlot

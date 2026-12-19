@@ -75,6 +75,7 @@ EResult SceneManager::Initialize(void* /*arg*/)
 void SceneManager::Free()
 {
 	CancelAsyncLoadScene();
+	CancelAllPendingAdditiveStreams();
 	m_CurrentScene = nullptr;
 	m_ActiveScenes.clear();
 	m_AdditiveScenes.clear();

@@ -4,6 +4,8 @@
 #include "RenderTypes.h"
 #include "ShaderReflection.h"
 #include "RHIFrameMetrics.h"
+#include "RHICommandList.h"
+#include "RHITransientHeap.h"
 #include <chrono>
 
 struct RHIDesc
@@ -30,6 +32,7 @@ class RHISampler;
 class RHITexture;
 class RHIPipeline;
 class RHIAccelerationStructure;
+class RHIResource;
 struct RHIRaytracingGeometryDesc;
 struct RHIRaytracingInstanceDesc;
 
@@ -56,7 +59,12 @@ class ENGINE_API RHI : public Base
 {
 protected:
 	using DESC = RHIDesc;
-    RHI() {}
+    RHI()
+    {
+        for (auto& idx : m_BoundBindlessTextureIndices) idx = INVALID_BINDLESS_INDEX;
+        for (auto& idx : m_BoundBindlessStorageBufferIndices) idx = INVALID_BINDLESS_INDEX;
+        for (auto& idx : m_BindlessRootConstants) idx = INVALID_BINDLESS_INDEX;
+    }
     virtual ~RHI() = default;
     virtual EResult Initialize(void* arg) BAM_PURE;
 public:
@@ -169,19 +177,7 @@ public:
 
 #pragma region Compute
 public:
-    enum class ERHIResourceState : uint32
-    {
-        Common = 0,
-        RenderTarget,
-        DepthWrite,
-        DepthRead,
-        ShaderResource,
-        UnorderedAccess,
-        CopySource,
-        CopyDest,
-        IndirectArgument,
-        Present
-    };
+    using ERHIResourceState = Engine::ERHIResourceState;
 
     struct RHIResourceBarrier
     {
@@ -212,11 +208,43 @@ public:
 #pragma region Bindless
 public:
     static constexpr uint32 INVALID_BINDLESS_INDEX = 0xFFFFFFFFu;
-    // Compute 셰이더가 번호로 직접 읽는 SRV 번호. 이번 프레임에 읽을 수 있는 상태로 바꾸므로 사용하는 프레임마다 호출한다.
+    static constexpr uint32 MAX_BINDLESS_ROOT_CONSTANTS = 8u;
+    // Compute/Graphics 셰이더가 번호로 직접 읽는 SRV/UAV/Sampler 번호.
     // 2D 텍스처는 space4, 버퍼(ByteAddressBuffer)는 space5에서 읽는다. 지원하지 않거나 만들 수 없으면 INVALID_BINDLESS_INDEX.
     virtual uint32 GetBindlessIndex(RHITexture* texture) { return INVALID_BINDLESS_INDEX; }
     virtual uint32 PeekBindlessIndex(RHITexture* texture) const { return INVALID_BINDLESS_INDEX; }
     virtual uint32 GetBindlessIndex(RHIBuffer* buffer) { return INVALID_BINDLESS_INDEX; }
+    virtual uint32 GetBindlessUAVIndex(RHITexture* texture, uint32 mip = 0) { (void)texture; (void)mip; return INVALID_BINDLESS_INDEX; }
+    virtual uint32 GetBindlessSamplerIndex(RHISampler* sampler) { (void)sampler; return INVALID_BINDLESS_INDEX; }
+    virtual uint32 GetBoundBindlessTextureIndex(uint32 slot) const
+    {
+        return (slot < MAX_TEXTURE_SLOTS) ? m_BoundBindlessTextureIndices[slot] : INVALID_BINDLESS_INDEX;
+    }
+    virtual uint32 GetBoundBindlessStorageBufferIndex(uint32 slot) const
+    {
+        return (slot < MAX_STORAGE_BUFFERS) ? m_BoundBindlessStorageBufferIndices[slot] : INVALID_BINDLESS_INDEX;
+    }
+    virtual EResult SetBindlessRootConstants(const uint32* constants, uint32 count, uint32 offset = 0);
+#pragma endregion
+
+#pragma region Transient Memory Aliasing
+public:
+    virtual bool SupportsTransientHeapAliasing() const { return m_Capabilities.SupportsTransientHeapAliasing; }
+    virtual RHIResourceMemoryRequirements GetTextureMemoryRequirements(const RHITextureDesc& desc) const;
+    virtual RHIResourceMemoryRequirements GetBufferMemoryRequirements(uint64 sizeBytes, uint32 stride, ERHIBufferType type) const;
+    virtual RHITransientHeap* AllocateTransientHeap(const RHITransientHeapDesc& desc) { (void)desc; return nullptr; }
+    virtual RHITexture* CreateAliasedTexture(RHITransientHeap* heap, uint64 heapOffset, const RHITextureDesc& desc)
+    {
+        (void)heap; (void)heapOffset; (void)desc; return nullptr;
+    }
+    virtual RHIBuffer* CreateAliasedBuffer(RHITransientHeap* heap, uint64 heapOffset, uint32 size, uint32 stride, ERHIBufferType type)
+    {
+        (void)heap; (void)heapOffset; (void)size; (void)stride; (void)type; return nullptr;
+    }
+    virtual EResult ResourceBarrierAliasing(RHIResource* beforeResource, RHIResource* afterResource)
+    {
+        (void)beforeResource; (void)afterResource; return EResult::Success;
+    }
 #pragma endregion
 
 #pragma region Raytracing
@@ -264,6 +292,19 @@ public:
     uint32 GetFrameResourceIndex() const { return m_CurrentBackBufferIndex; }
 #pragma endregion
 
+#pragma region Explicit RHI 2.0
+public:
+    virtual RHIDevice* GetRHIDevice() const { return nullptr; }
+    RHIDevice* GetDevice() const { return GetRHIDevice(); }
+    virtual RHIQueue* GetQueue(ERHIQueueType type) const;
+    virtual RHICommandList* CreateCommandList(ERHIQueueType type);
+    virtual RHIFence* CreateFence(uint64 initialValue = 0ull);
+    virtual RHICommandList* GetPrimaryCommandList() const { return nullptr; }
+    virtual bool SupportsAsyncCompute() const { return m_Capabilities.SupportsAsyncCompute; }
+    virtual bool SupportsEnhancedBarriers() const { return m_Capabilities.SupportsEnhancedBarriers; }
+    virtual EResult GetGpuMemoryStats(RHIGpuMemoryStats& outStats) const { outStats = {}; return EResult::NotImplemented; }
+#pragma endregion
+
 #pragma region Frame Metrics
 public:
     virtual void BeginMetricsFrame();
@@ -308,6 +349,9 @@ protected:
     ConstantBufferBinding m_ConstantBuffers[MAX_CONSTANT_BUFFER_SLOTS];
 	RHITexture* m_CurrentTextures[MAX_TEXTURE_SLOTS] = { nullptr };
 	RHIBuffer*  m_StorageBuffers[MAX_STORAGE_BUFFERS] = { nullptr };
+    uint32 m_BoundBindlessTextureIndices[MAX_TEXTURE_SLOTS] = {};
+    uint32 m_BoundBindlessStorageBufferIndices[MAX_STORAGE_BUFFERS] = {};
+    uint32 m_BindlessRootConstants[MAX_BINDLESS_ROOT_CONSTANTS] = {};
 protected:
     static constexpr uint32 DYNAMIC_CONSTANT_BUFFER_SIZE = 1024 * 1024 * 4; // 4MB
     RHIBuffer* m_DynamicConstantBuffers[MAX_SWAPCHAIN_BUFFERS] = { nullptr };
