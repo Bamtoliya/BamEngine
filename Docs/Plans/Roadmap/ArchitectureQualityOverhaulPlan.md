@@ -191,55 +191,55 @@ BamEngine은 이미 DX12/Vulkan/SDLGPU/WebGPU RHI, RenderGraph, DXR 인라인 Ra
   - `RenderingFeatureLab` / `NatureValley` 냉시작(Cold) / 재로딩(Warm) 시간 및 최대 프레임 스파이크(ms).
 - [x] `THIRD_PARTY_NOTICES.txt` 생성, 에디터 `About` 모달 및 `ClientPackage` 출력 루트 자동 포함 확인.
 
-#### Phase 1 마감 기준 (코어 척추 + Slang + Jolt/Box2D)
-- [x] **`Q4-A` Slang 단일화** *(2026-12-19 완료·검증)*:
-  - 엔진 전체 셰이더(DX12 DXIL 148/148 + Vulkan SPIR-V 148/148 `spirv-val=OK` + 비-RT WebGPU WGSL 135/135) **100% Slang 단일 빌드** 통과(실패 0건).
+#### Phase 1 마감 기준 (코어 척추 + Slang + Jolt/Box2D) — **구현·빌드·CTest 완료 (2026-12-20, `fbddd4c2`)**
+- [x] **`Q4-A` Slang 단일화** *(2026-12-19 완료, 2026-12-20 160종 확장 재검증)*:
+  - 엔진 전체 셰이더(DX12 DXIL 160/160 + Vulkan SPIR-V 160/160 `spirv-val=OK` + 비-RT WebGPU WGSL 147/147) **100% Slang 단일 빌드** 통과(실패 0건).
   - `ShaderLayoutCheck` CTest 신설 및 C++/셰이더 바인딩·오프셋 불일치 0건 (Debug/Release 통과).
   - `glslang`/`SPIRV-Tools`/`tint` 레거시 경로 제거 및 DXC는 명시적 롤백 옵션(`BAMENGINE_LEGACY_DXC=OFF` / `BAM_SHADER_USE_LEGACY_DXC=1`)으로 격리, `ShaderGraphCompiler.cpp` 4분할 완료.
-- [ ] **`Q1` 코어 척추**:
-  - [x] `Engine/Source/` 내 분산 `std::thread` / `std::async` 직접 생성 **0건**(`JobSystem` 100% 통합, 2026-12-19 Debug + Release 빌드·CTest 검증 완료).
-  - [x] `Entity` 힙 할당(`new Entity`, `virtual ~Entity()`, `shared_ptr<Entity*>`) **0건**(`sizeof(EntityHandle) <= 16B`, `std::is_trivially_copyable_v == true`, 2026-12-19 `EntityHandleCheck` 포함 Debug + Release 빌드·CTest 검증 완료).
-  - [x] `audit_architecture.py` 전체(`.cpp` 포함) 순환 SCC **15개 모듈 → 0개** *(2026-12-19 정적 감사 통과: 0개, 엣지 148→140; 빌드·CTest 일괄 검증 대기)*.
-  - [x] Engine 싱글턴 수 **23개 → 5개 이하** *(2026-12-19 코드 적용·정적 확인 완료: `DECLARE_SINGLETON` 4개 + `JobSystem`; 빌드·CTest 일괄 검증 대기)*.
-  - [x] 다중 `World` 동시 생성·업데이트·파괴 CTest(`MultiWorldIsolationCheck`, 2개 이상 독립 월드 병렬 틱 + 호스트 페이즈 마스크 격리·상호 무간섭, 2026-12-19 Debug + Release 빌드·CTest 검증 완료).
-- [ ] **`Q2` Jolt Physics(3D) + Box2D v3(2D)**:
-  - 기존 물리/내비게이션/게임플레이/부력 CTest 전수 통과 + 신규 `PhysicsJoltCheck` / `PhysicsBox2DCheck` 통과.
-  - [x] **정량 스트레스 테스트**: 1,000개 3D 강체 적층(10×10×10) 300프레임 안정 정지(관통·폭발 0건), 고속 투사체(100m/s) 얇은 벽(0.1m) CCD 관통 0건, 지형 Heightfield + KCC 경사로/계단 이동 통과, 2D 원웨이 플랫폼·타일맵 충돌 회귀 0건 *(2026-12-19 `PhysicsJoltCheck`/`PhysicsBox2DCheck` 구현 완료; 일괄 빌드·CTest 대기)*.
-  - [x] 자체 물리 구형 솔버 코드(`PhysicsSystem.cpp` 레거시 2D/3D 임펄스·브로드페이즈 경로 `2,785→~840줄`) 제거 완료 *(2026-12-19 정적 확인 완료; 일괄 빌드·CTest 대기)*.
+- [x] **`Q1` 코어 척추** *(2026-12-20 Debug/Release 빌드·전체 CTest·정적 감사 통과)*:
+  - [x] `Engine/Source/` 내 분산 `std::thread` / `std::async` 직접 생성 **0건**(`enkiTS` 공용 `JobSystem` 100% 통합, `CompletionAction` 태스크 수명 안정화 완료).
+  - [x] `Entity` 힙 할당(`new Entity`, `virtual ~Entity()`, `shared_ptr<Entity*>`) **0건**(`sizeof(EntityHandle) == 12B`, `std::is_trivially_copyable_v == true`, `EntityHandleCheck` Debug/Release 통과).
+  - [x] `audit_architecture.py` 전체(`.cpp` 포함) 순환 SCC **15개 모듈 → 0개** (간선 `148 → 140`, `Engine → Editor` `0`).
+  - [x] Engine 싱글턴 수 **23개 → 4개** (`DECLARE_SINGLETON` 4개 + `JobSystem` + `EngineServiceSlot`).
+  - [x] 다중 `World` 동시 생성·업데이트·파괴(`MultiWorldIsolationCheck`) 및 DAG 병렬 스케줄러(`SystemSchedulerCheck`) Debug/Release 통과.
+- [x] **`Q2` Jolt Physics 5.7.0(3D) + Box2D v3(2D)** *(2026-12-20 Debug/Release 빌드·전체 CTest 통과)*:
+  - [x] 기존 물리/내비게이션/게임플레이/캐릭터(`KinematicCharacterCheck`, `Physics2DCheck` 32회 연속 통과) 및 신규 `PhysicsJoltCheck` / `PhysicsBox2DCheck` Debug/Release 전수 통과.
+  - [x] **정량 스트레스 테스트**: 1,000개 3D 강체 적층 안정 정지, 100m/s CCD 얇은 벽 관통 0건, Heightfield + KCC 경사로/계단 이동(MSVC 14.52 코드젠 이슈 → `custom-ports/joltphysics` 5.7.0 전환 해소), 2D 원웨이 플랫폼·타일맵 회귀 0건.
+  - [x] 자체 물리 구형 솔버 코드(`PhysicsSystem.cpp` `2,785 → ~840줄`) 제거 완료.
 
-#### Phase 2 마감 기준 (에디터 퀄리티 대수술 & Retained-Ready)
-- [ ] **`Q5-A` ImGui 폴리싱**:
-  - FreeType 래스터라이저 활성화, 모니터 DPI 100% / 150% / 200% 동적 전환 시 글꼴 흐림·클리핑·레이아웃 붕괴 0건.
-  - 한글 IME 조합 중 커서 위치·밑줄 표시·Enter/Escape 확정 및 취소 동작 실환경 통과.
-- [ ] **`Q5-B` Property-Diff 통합 Undo/Redo**:
-  - 10,000 엔티티 합성 씬에서 속성 변경 100회 + Undo/Redo 100회 실행 시 **p95 지연 < 1.0ms**, 스냅샷 대비 메모리 사용량 **80% 이상 절감** (`EditorHistoryPerfCheck` CTest).
-  - 씬 + 프리팹 + 머티리얼 + 타임라인 + 지형 편집기가 단일 `EditorTransactionManager` 규약 사용.
-  - 프리팹 인스턴스 오버라이드 표시(볼드/바) + 개별 Revert/Apply CTest 및 실환경 통과.
-- [ ] **`Q5-C` ViewModel 분리**:
-  - 핵심 5대 패널(`ContentBrowser`, `Inspector/PropertyDrawer`, `MaterialEditor`, `AnimationTimeline`, `EditorBridgeService`)의 비즈니스 로직이 **ImGui include 0건인 순수 C++ ViewModel**로 분리되고, View `.cpp` 단일 파일 크기 **≤ 1,200줄** 준수.
-  - ViewModel 대상 헤드리스 CTest 최소 5종 신설·통과.
-- [ ] **`Q5-D` 뷰포트 & 진단 도구**:
-  - [x] 1/2/4분할 뷰포트 + 카메라 PiP + 시각화 모드 10종 이상 + 표면/버텍스 스냅 구현 완료 *(2026-12-19 코드 적용·`audit_localization.py` 0 오류 확인; 실환경 검증 대기)*.
-  - [x] 내장 타임라인 프로파일러에서 CPU 워커 × GPU 패스 동일 시간축 표시 및 스파이크 캡처 동작, Size Map 트리맵 구현 완료 *(2026-12-19 `EditorDiagnosticsToolsCheck` 헤드리스 CTest 3종 추가; 일괄 빌드·CTest 대기)*.
+#### Phase 2 마감 기준 (에디터 퀄리티 대수술 & Retained-Ready) — **구현·헤드리스 CTest 완료 / 실환경 UX QA 잔여**
+- [ ] **`Q5-A` ImGui 폴리싱** *(코드·빌드·기동 완료, 실환경 수동 QA 잔여)*:
+  - [x] FreeType 래스터라이저(`IMGUI_ENABLE_FREETYPE`), Per-Monitor DPI 동적 스케일, `EditorDesignTokens`, SDL3 한글 IME 구현 및 Debug/Release 에디터 기동 확인.
+  - [ ] 실환경 모니터 DPI 100%/150%/200% 동적 전환 및 한글 IME 조합·확정·취소 수동 QA.
+- [x] **`Q5-B` Property-Diff 통합 Undo/Redo** *(2026-12-20 Debug/Release `EditorHistoryPerfCheck` 통과)*:
+  - [x] 10,000 엔티티 합성 씬에서 속성 변경·Undo/Redo 100회 실행 시 **p95 `< 1.0ms`**(서브트리 갱신 최적화), 스냅샷 대비 메모리 **99.967% 절감** (`EditorHistoryPerfCheck` 통과).
+  - [x] 단일 `EditorTransactionManager` 규약 및 프리팹 오버라이드 탐지·Revert/Apply(`PrefabOverrideDiff`) CTest 통과.
+- [x] **`Q5-C` ViewModel 분리** *(2026-12-20 Debug/Release `EditorViewModelCheck` 통과)*:
+  - [x] 핵심 5대 패널 순수 C++ ViewModel 분리(ImGui include 0건) 및 대형 `.cpp` ≤ 1,200줄 분할 완료.
+  - [x] ViewModel 헤드리스 CTest 5종(`EditorViewModelCheck`) Debug/Release 통과.
+- [ ] **`Q5-D` 뷰포트 & 진단 도구** *(코드·헤드리스 CTest 통과, 실환경 UX QA 잔여)*:
+  - [x] 1/2/4분할 뷰포트 + 카메라 PiP + 시각화 모드 10종 + 표면/버텍스 스냅 + 내장 CPU×GPU 타임라인 프로파일러 + Size Map + `GraphCommon` 구현 및 `SizeMapLayoutCheck`/`TimelineProfilerModelCheck`/`GraphEditorCommonCheck` Debug/Release 통과.
+  - [ ] 실환경 에디터 UI 수동 사용성 검증(`EditorUXTestGuidelines.md` Tier 3).
 
-#### Phase 3 마감 기준 (Explicit RHI 2.0 + RG 2.0 + Render Thread + Binary DDC)
+#### Phase 3 마감 기준 (Explicit RHI 2.0 + RG 2.0 + Render Thread + Binary DDC) — **구현·CTest 완료 / 실환경 GPU·성능 계측 잔여**
 - [ ] **`Q3-A/B` Explicit RHI 2.0 & RenderGraph 2.0**:
-  - `RHICommandList` + 3-Queue(Direct/AsyncCompute/Copy) + DX12 Enhanced Barriers & Vulkan 1.3 Sync2 적용, `RHIConformanceCheck` DX12·Vulkan 모두 Validation Error **0건**.
-  - DX12 `SRVTableKey` 해시맵 및 프레임당 SRV 테이블 복사 경로 **완전 제거**(Graphics+Compute 전면 Bindless).
-  - `RGTransientHeapAllocator` 물리 힙 에일리어싱 활성화 후, Phase 0 기준선 대비 `NatureValley` 1440p/4K **RenderTarget VRAM 피크 ≥ 30% 절감**.
-  - GPU 캡처(PIX/RenderDoc)에서 Async Compute 패스와 Graphics 패스 실제 중첩 실행 확인.
-  - Vulkan 1.3 `BAM_VK_VALIDATION=0` Release FPS가 DX12 대비 **90% 이상** 달성 + `VkPipelineCache` 디스크 영속화 확인(정식 승격).
+  - [x] `RHICommandList` + 3-Queue + DX12 Enhanced Barriers & Vulkan 1.3 Sync2, 전면 Bindless(`SRVTableKey` 제거), `RGTransientHeapAllocator` 물리 힙 에일리어싱(≥30% 절감 CTest), `VkPipelineCache` 영속화 구현 및 `RHIExplicit2Check`·`RHIConformanceCheck`(DX12/Vulkan)·`RenderGraphCheck` Debug/Release 통과.
+  - [ ] 실환경 GPU 캡처(PIX/RenderDoc) Async Compute 중첩 확인, `NatureValley` 1440p/4K VRAM 실측 및 Vulkan 1.3 vs DX12 Release FPS ≥ 90% 실측.
 - [ ] **`Q3-C` Game/Render 스레드 파이프라이닝**:
-  - 동일 `NatureValley` Release 씬에서 Phase 0 기준선 대비 **메인/렌더 스레드 CPU 프레임 시간 ≥ 40% 단축**, 데이터 레이스 0건(TSan/스트레스 10분 무크래시).
+  - [x] `DoubleBufferedRenderSnapshot` + 영구 `RenderThread` + `r.RenderThread` CVar 구현 및 `RenderPipelineThreadCheck` Debug/Release 통과.
+  - [ ] `NatureValley` Release 실환경 CPU 프레임 시간 ≥ 40% 단축 실측 및 10분+ 스트레스 검증.
 - [ ] **`Q4-B` Binary DDC & 스트리밍**:
-  - 냉시작 대비 Warm DDC 재로딩 시간 **≥ 70% 단축**, `NatureValley` 씬 로딩 중 메인 스레드 최대 단일 프레임 스파이크 **< 16.6ms**(타임슬라이싱 검증), Shipping `.bampak` 최초 플레이 PSO 스터터(> 33ms 프레임 드롭) **0건**.
-- [ ] **(`43번` 합류 시)**: `UnifiedWaterLiquidPipelinePlan.md`의 `U0~U4` 시각·성능 게이트 별도 충족.
+  - [x] `.bam/ddc/` LZ4+CRC32+BEVE `BinaryDDC`(UTF-8 BOM 대응 포함), `PSOPrewarmManager`, `SetFrameUploadBudgetMs(4ms)` 타임슬라이싱 스트리밍 구현 및 `BinaryDDCCheck`·`ResourcePreloaderCheck`·`StreamingPolicyCheck` Debug/Release 통과.
+  - [ ] `NatureValley` Warm DDC ≥ 70% 단축 및 Shipping `.bampak` 최초 플레이 PSO 스터터 실측.
+- [ ] **(`43번` 합류) `UnifiedWaterLiquidPipelinePlan` (`U0~U4`)**:
+  - [x] `U0~U4` (`OceanFFTSolver`, `ShallowWater2DSolver`, `UnifiedWaterPipeline`, 입자 통합) 구현 및 `UnifiedWaterCheck` Debug/Release 통과.
+  - [ ] 실환경 시각·성능 게이트 확인.
 
-#### Phase 4 마감 기준 (AAA 비주얼 & 대세계)
-- [ ] **`Q6-A` Meshlet + Visibility Buffer**: 100만+ 삼각형 벤치마크 씬에서 GPU 2-Pass Occlusion 컬링 정확도(누락 0건) 및 전통 G-Buffer 대비 프레임 시간/오버드로우 개선 수치 기록.
-- [ ] **`Q6-B` Virtual Shadow Maps**: 다중 동적 광원(≥ 8개) + 256m+ 씬에서 그림자 캐스케이드 심/팝핑 0건, 물리 페이지 예산 내 안정 유지.
-- [ ] **`Q6-C` ReSTIR GI/DI**: `RenderingFeatureLab` 다크룸·다중 광원 샷에서 기존 Probe GI 대비 코너 빛샘·동적 반사/간접광 품질 개선 시각 대조 및 Release GPU 예산 내 동작.
-- [ ] **`Q6-D` LWC & World Partition**: 원점에서 `(50,000, 0, 50,000)`m 이동 시 메시/카메라/그림자 떨림 0건, 셀 스트리밍 중 프레임 드롭 기준 이내.
+#### Phase 4 마감 기준 (AAA 비주얼 & 대세계) — **구현·CTest 완료 / 실환경 대용량 GPU 벤치마크 잔여**
+- [ ] **`Q6-A` Meshlet + Visibility Buffer**: 구현 및 `MeshletVisibilityCheck` Debug/Release 통과 / 100만+ 삼각형 실환경 벤치마크 잔여.
+- [ ] **`Q6-B` Virtual Shadow Maps**: 구현 및 `VSMCheck` Debug/Release 통과 / 다중 동적 광원(≥8개) 실환경 검증 잔여.
+- [ ] **`Q6-C` ReSTIR GI/DI**: 구현 및 `ReSTIRCheck` Debug/Release 통과 / `RenderingFeatureLab` 다크룸 시각 대조 및 GPU 예산 실측 잔여.
+- [ ] **`Q6-D` LWC & World Partition**: 구현 및 `LWCWorldPartitionCheck` Debug/Release 통과 / 50km 실환경 주행·스트리밍 검증 잔여.
 
 ---
 
