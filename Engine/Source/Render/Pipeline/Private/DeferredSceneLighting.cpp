@@ -17,6 +17,7 @@
 #include "Light.h"
 #include "LightComponent.h"
 #include "LightManager.h"
+#include "RaytracingSceneManager.h"
 #include "RenderPass.h"
 #include "RenderPassManager.h"
 #include "Renderer.h"
@@ -932,8 +933,14 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			}
 			else if (useRaytracedReflection && !m_RaytracedReflectionFailureLogged)
 			{
-				ENGINE_LOG_ERROR("Raytraced reflections were not produced; environment reflections are used instead.");
-				m_RaytracedReflectionFailureLogged = true;
+				// 첫 프레임 등 TLAS가 아직 빌드되지 않은 정상 준비 상태에서는 에러 로그를 남기지 않는다.
+				const bool hasReadyTlas = targetScene && Engine::RaytracingSceneManager::IsCreated() &&
+					Engine::RaytracingSceneManager::Get().GetTopLevelAS(targetScene, viewID) != nullptr;
+				if (hasReadyTlas)
+				{
+					ENGINE_LOG_ERROR("Raytraced reflections were not produced; environment reflections are used instead.");
+					m_RaytracedReflectionFailureLogged = true;
+				}
 			}
 			bool probeGIBound = false;
 			if (useProbeGI)

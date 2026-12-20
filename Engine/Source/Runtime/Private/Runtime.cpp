@@ -447,15 +447,9 @@ EResult Runtime::Render(f32 dt)
 
 	m_SystemManager->Submit(m_GlobalRegistry, activeScenes, dt);
 
-	auto& snapshots = renderer.GetSnapshotBuffers();
-	RenderSceneSnapshot& writeSnap = snapshots.BeginExtract(frameIndex, dt, totalTime);
-	renderer.CaptureFrameSnapshot(writeSnap, frameIndex, dt, totalTime, activeScenes);
-	(void)snapshots.EndExtract();
-	const RenderSceneSnapshot* activeSnap = snapshots.AcquireForRender();
-
-	const EResult renderResult = activeSnap ? renderer.RenderSnapshot(*activeSnap) : EResult::Fail;
+	// 단일 스레드 동기 경로에서는 불필요한 스냅샷 이중 복사·ECS 재추출 없이 직접 렌더한다.
+	const EResult renderResult = renderer.Render(dt);
 	const EResult endResult = renderer.EndFrame();
-	snapshots.ReleaseFromRender(activeSnap);
 
 	if (IsFailure(renderResult))
 		ENGINE_LOG_ERROR("Renderer Render failed");
