@@ -115,6 +115,7 @@ public:
 	virtual EResult DrawIndexed(uint32 count) override;
 	virtual EResult DrawInstanced(uint32 vertexCountPerInstance, uint32 instanceCount, uint32 startVertexLocation = 0, uint32 startInstanceLocation = 0) override;
 	virtual EResult DrawIndexedInstanced(uint32 indexCountPerInstance, uint32 instanceCount, uint32 startIndexLocation = 0, int32 baseVertexLocation = 0, uint32 startInstanceLocation = 0) override;
+	virtual EResult DrawIndexedInstancedIndirect(RHIBuffer* argumentBuffer, uint32 argumentOffset = 0, uint32 drawCount = 1) override;
 	virtual EResult DrawTexture(RHITexture* texture) override;
 	virtual EResult BlitTexture(RHITexture* src, RHITexture* dst) override;
 	virtual EResult CopyTexture(RHITexture* src, RHITexture* dst) override;

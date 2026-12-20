@@ -606,18 +606,27 @@ float CalcPointShadowFactor(Light light, float3 worldPosition, float3 normal, fl
 }
 float CalcContactShadow(float3 worldPosition, float3 normal, float3 lightDirection, float2 screenPos)
 {
+	const float cameraDist = length(worldPosition - commonData.CameraPos);
+	const float fadeStart = 15.0f;
+	const float fadeEnd = 25.0f;
+	if (cameraDist >= fadeEnd)
+		return 1.0f;
+	const float distanceWeight = 1.0f - smoothstep(fadeStart, fadeEnd, cameraDist);
+
 	const float maxDistance = 0.12f; // 최대 12cm (초근접 접촉부에 집중)
 	const int stepCount = 16;        // 16스텝 -> 스텝당 약 7.5mm로 정밀화
 	const float thickness = 0.04f;   // 차폐 판정 두께 (4cm)
 	const float stepSize = maxDistance / float(stepCount);
 
-	float dither = InterleavedGradientNoise(screenPos);
-	// 시작 오프셋을 1.5mm로 줄여 접촉면 틈새 밀착
-	float3 rayPos = worldPosition + normal * 0.0015f + lightDirection * (stepSize * dither);
+	const float dither = InterleavedGradientNoise(screenPos);
+	const float normalOffset = max(0.002f, cameraDist * 0.001f);
+	const float minDepthDiff = max(0.002f, cameraDist * 0.0015f);
+	float3 rayPos = worldPosition + normal * normalOffset + lightDirection * (stepSize * dither);
 
 	uint posW = 1u, posH = 1u;
 	gDepth.GetDimensions(posW, posH);
 	const float2 invDepthSize = 1.0f / float2(max(posW, 1u), max(posH, 1u));
+	const int2 startPixel = int2(screenPos);
 
 	float shadow = 1.0f;
 
@@ -634,6 +643,9 @@ float CalcContactShadow(float3 worldPosition, float3 normal, float3 lightDirecti
 
 		// 실루엣 보간 아티팩트를 피하기 위해 정수 텍셀 Load로 G-Buffer 깊이 조회
 		int2 coord = clamp(int2(uv * float2(posW, posH)), int2(0, 0), int2(int(posW) - 1, int(posH) - 1));
+		if (all(coord == startPixel))
+			continue;
+
 		float surfaceDepth = gDepth.Load(int3(coord, 0));
 		if (surfaceDepth >= 0.99999f) continue;
 		float3 surfacePos = ReconstructWorldPositionFromPixel(coord, invDepthSize, surfaceDepth);
@@ -642,11 +654,10 @@ float CalcContactShadow(float3 worldPosition, float3 normal, float3 lightDirecti
 		float surfaceDist = length(surfacePos - commonData.CameraPos);
 		float depthDiff = rayDist - surfaceDist;
 
-		// 1mm 이상 파고들면 접촉 그림자 차폐 (거리 끝 25% 구간에서 부드럽게 감쇠)
-		if (depthDiff > 0.001f && depthDiff < thickness)
+		if (depthDiff > minDepthDiff && depthDiff < thickness)
 		{
 			float distFade = smoothstep(1.0f, 0.75f, float(i + 1) / float(stepCount));
-			shadow = 1.0f - distFade;
+			shadow = 1.0f - distFade * distanceWeight;
 			break;
 		}
 	}
@@ -1016,7 +1027,7 @@ float3 ApplyDistanceEffects(float3 color, float3 worldPosition)
 
 PS_OUTPUT main(PS_INPUT input)
 {
-    int3 pixelCoord = int3(input.Position.xy, 0);
+    int3 pixelCoord = int3(int2(input.Position.xy), 0);
 
     float4 diffuseSample = gDiffuse.Load(pixelCoord);
     if (diffuseSample.a < 0.01f)

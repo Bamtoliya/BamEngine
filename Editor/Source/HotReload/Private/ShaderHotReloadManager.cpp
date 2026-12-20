@@ -17,13 +17,16 @@ namespace
 		return Engine::ToLowerAscii(path.lexically_normal().generic_string());
 	}
 
-	std::vector<std::filesystem::path> ExtractIncludedFiles(const std::filesystem::path& shaderFile)
+	std::vector<std::filesystem::path> ExtractIncludedFiles(
+		const std::filesystem::path& shaderFile,
+		const std::vector<std::filesystem::path>& extraIncludeDirs)
 	{
 		std::vector<std::filesystem::path> includes;
 		std::ifstream stream(shaderFile);
 		if (!stream.is_open()) return includes;
 
 		const std::filesystem::path parentDir = shaderFile.parent_path();
+		std::error_code ec;
 		std::string line;
 		while (std::getline(stream, line))
 		{
@@ -40,12 +43,28 @@ namespace
 			if (secondQuote == std::string::npos || secondQuote <= firstQuote + 1) continue;
 
 			const std::string relativeInclude = line.substr(firstQuote + 1, secondQuote - firstQuote - 1);
-			includes.push_back((parentDir / relativeInclude).lexically_normal());
+			std::filesystem::path resolved = (parentDir / relativeInclude).lexically_normal();
+			if (!std::filesystem::exists(resolved, ec))
+			{
+				for (const auto& extraDir : extraIncludeDirs)
+				{
+					const std::filesystem::path candidate = (extraDir / relativeInclude).lexically_normal();
+					if (std::filesystem::exists(candidate, ec))
+					{
+						resolved = candidate;
+						break;
+					}
+				}
+			}
+			includes.push_back(std::move(resolved));
 		}
 		return includes;
 	}
 
-	bool DependsOnAnyHeader(const std::filesystem::path& hlslPath, const std::unordered_set<std::string>& modifiedHeaderKeys)
+	bool DependsOnAnyHeader(
+		const std::filesystem::path& hlslPath,
+		const std::unordered_set<std::string>& modifiedIncludeKeys,
+		const std::vector<std::filesystem::path>& extraIncludeDirs)
 	{
 		std::unordered_set<std::string> visited;
 		std::vector<std::filesystem::path> queue = { hlslPath };
@@ -56,10 +75,10 @@ namespace
 			const std::filesystem::path current = queue.back();
 			queue.pop_back();
 
-			for (const std::filesystem::path& incPath : ExtractIncludedFiles(current))
+			for (const std::filesystem::path& incPath : ExtractIncludedFiles(current, extraIncludeDirs))
 			{
 				const std::string key = NormalizePathKey(incPath);
-				if (modifiedHeaderKeys.contains(key)) return true;
+				if (modifiedIncludeKeys.contains(key)) return true;
 
 				std::error_code ec;
 				if (std::filesystem::exists(incPath, ec) && visited.insert(key).second)
@@ -245,26 +264,39 @@ void ShaderHotReloadManager::Update()
 
 	std::vector<std::filesystem::path> targetHlslFiles;
 	std::unordered_set<std::string> targetHlslKeys;
-	std::unordered_set<std::string> modifiedHeaderKeys;
+	std::unordered_set<std::string> modifiedIncludeKeys;
+	bool hasHeaderChange = false;
 
 	for (const auto& file : readyFiles)
 	{
 		const std::string ext = Engine::ToLowerAscii(file.extension().string());
+		const std::string key = NormalizePathKey(file);
 
 		if (ext == ".hlsli")
 		{
-			modifiedHeaderKeys.insert(NormalizePathKey(file));
+			modifiedIncludeKeys.insert(key);
+			hasHeaderChange = true;
 		}
 		else if (ext == ".hlsl" || ext == ".slang")
 		{
-			if (targetHlslKeys.insert(NormalizePathKey(file)).second)
+			modifiedIncludeKeys.insert(key);
+			if (targetHlslKeys.insert(key).second)
 				targetHlslFiles.push_back(file);
 		}
 	}
 
-	if (!modifiedHeaderKeys.empty())
+	if (!modifiedIncludeKeys.empty())
 	{
 		std::error_code ec;
+		std::vector<std::filesystem::path> extraIncludeDirs;
+		const std::filesystem::path engineHlslDir = Engine::PlatformPath::ResolveUri(L"Engine://Shader/hlsl");
+		if (!engineHlslDir.empty() && std::filesystem::is_directory(engineHlslDir, ec))
+			extraIncludeDirs.push_back(engineHlslDir);
+		const std::filesystem::path projectHlslDir = Engine::PlatformPath::ResolveUri(L"Project://Shader/hlsl");
+		if (!projectHlslDir.empty() && std::filesystem::is_directory(projectHlslDir, ec))
+			extraIncludeDirs.push_back(projectHlslDir);
+
+		const size_t initialTargetCount = targetHlslFiles.size();
 		for (const auto& watchDir : GetWatchPaths())
 		{
 			if (!std::filesystem::exists(watchDir, ec)) continue;
@@ -278,14 +310,17 @@ void ShaderHotReloadManager::Update()
 				const std::string hlslKey = NormalizePathKey(entry.path());
 				if (targetHlslKeys.contains(hlslKey)) continue;
 
-				if (DependsOnAnyHeader(entry.path(), modifiedHeaderKeys))
+				if (DependsOnAnyHeader(entry.path(), modifiedIncludeKeys, extraIncludeDirs))
 				{
 					targetHlslKeys.insert(hlslKey);
 					targetHlslFiles.push_back(entry.path());
 				}
 			}
 		}
-		EDITOR_LOG_INFO("[Shader Hot Reload] Shared header modified (.hlsli). Recompiling {} affected shader(s)...", targetHlslFiles.size());
+		if (hasHeaderChange || targetHlslFiles.size() > initialTargetCount)
+		{
+			EDITOR_LOG_INFO("[Shader Hot Reload] Shared shader/header modified. Recompiling {} affected shader(s)...", targetHlslFiles.size());
+		}
 	}
 
 	for (const auto& file : targetHlslFiles)

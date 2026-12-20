@@ -1767,6 +1767,7 @@ void VulkanRHI::InitializeCapabilities()
 	// 4a~4d 범위: Compute, 인스턴싱, 동적 정점 버퍼, Storage Texture UAV, 리드백, 선택적 Bindless 및 Inline RayQuery 지원.
 	m_Capabilities.SupportsCompute = true;
 	m_Capabilities.SupportsInstancing = true;
+	m_Capabilities.SupportsIndirectDraw = true;
 	m_Capabilities.SupportsDynamicVertexBuffers = true;
 	m_Capabilities.SupportsStorageTextures = true;
 	m_Capabilities.SupportsTextureReadback = true;
@@ -4133,6 +4134,51 @@ EResult VulkanRHI::DrawIndexedInstanced(uint32 indexCountPerInstance, uint32 ins
 	}
 	vkCmdDrawIndexed(m_ActiveCommandBuffer, indexCountPerInstance, instanceCount, startIndexLocation, baseVertexLocation, startInstanceLocation);
 	RecordIndexedDraw(indexCountPerInstance * instanceCount);
+	return EResult::Success;
+}
+
+EResult VulkanRHI::DrawIndexedInstancedIndirect(RHIBuffer* argumentBuffer, uint32 argumentOffset, uint32 drawCount)
+{
+	if (!m_ActiveCommandBuffer || !m_FrameRecording || !m_IndexBuffer || drawCount == 0u)
+		return EResult::InvalidArgument;
+	if (!argumentBuffer || argumentBuffer->GetBufferType() != ERHIBufferType::IndirectArgs)
+		return EResult::InvalidArgument;
+	const uint64 argumentEnd = static_cast<uint64>(argumentOffset) + static_cast<uint64>(drawCount) * INDIRECT_DRAW_INDEXED_ARGUMENT_STRIDE;
+	if ((argumentOffset % 4u) != 0u || argumentEnd > argumentBuffer->GetSize())
+		return EResult::InvalidArgument;
+
+	auto* vkArgBuf = static_cast<VulkanBuffer*>(argumentBuffer);
+	const VkBuffer argHandle = vkArgBuf->GetVkBuffer();
+	if (argHandle == VK_NULL_HANDLE)
+		return EResult::InvalidArgument;
+
+	EnsureSampledTexturesReady();
+	if (m_DynamicRenderingSuspended)
+		ResumeDynamicRendering();
+	if (!m_DynamicRenderingActive)
+		return EResult::Fail;
+
+	if (IsFailure(ApplyGraphicsDescriptors()))
+		return EResult::Fail;
+	BindActiveVertexBuffers();
+	auto* vkIb = static_cast<VulkanBuffer*>(m_IndexBuffer);
+	const VkBuffer ibHandle = vkIb->GetVkBuffer();
+	const VkIndexType indexType = (vkIb->GetStride() == 2u) ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
+	if (m_LastBoundIndexBuffer != ibHandle || m_LastBoundIndexType != indexType)
+	{
+		vkCmdBindIndexBuffer(m_ActiveCommandBuffer, ibHandle, 0, indexType);
+		m_LastBoundIndexBuffer = ibHandle;
+		m_LastBoundIndexType = indexType;
+	}
+
+	// multiDrawIndirect 피처 미활성 장치에서도 안전하도록 1건씩 발행한다 (GpuDriven은 보통 drawCount=1).
+	for (uint32 i = 0u; i < drawCount; ++i)
+	{
+		const VkDeviceSize offset = static_cast<VkDeviceSize>(argumentOffset) +
+			static_cast<VkDeviceSize>(i) * INDIRECT_DRAW_INDEXED_ARGUMENT_STRIDE;
+		vkCmdDrawIndexedIndirect(m_ActiveCommandBuffer, argHandle, offset, 1u, INDIRECT_DRAW_INDEXED_ARGUMENT_STRIDE);
+	}
+	RecordIndexedDraw(0u);
 	return EResult::Success;
 }
 

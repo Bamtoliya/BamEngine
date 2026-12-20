@@ -2,6 +2,19 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-20] Vulkan 1.3 `DrawIndexedInstancedIndirect` 구현 및 DX12/Vulkan Release 실환경 Before/After MCP 계측 완료
+
+- **Vulkan 1.3 GPU-Driven Indirect Draw 활성화 (`VulkanRHI.h`, `VulkanRHI.cpp`)**:
+  - `VulkanRHI::InitializeCapabilities()`에 `m_Capabilities.SupportsIndirectDraw = true`를 설정하고 `VulkanRHI::DrawIndexedInstancedIndirect()`를 구현했다(`VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT` 및 Sync2 `TransitionBufferToIndirectArgument` 기존 인프라와 연결, `multiDrawIndirect` 미활성 장치도 안전하게 1건씩 발행).
+  - `NatureValley`의 Foliage 81개 배치가 CPU 폴백(`AppendFoliageCpuDraws`, 9,012만 인덱스)에서 GPU-Driven Indirect Draw로 전환되며 **`GeometryPassCPUMs` p50 `8.769 ms → 0.337 ms` (-96.2%, 26배 단축, DX12 `0.686 ms`의 2배 속도)**를 달성했고, `DrawCalls`도 `356 → 517`로 DX12와 기능 동등해졌다.
+- **실환경 DX12/Vulkan Release MCP 계측 및 런타임 정리 (`Runtime.cpp`, `DeferredSceneLighting.cpp`, `Locomotion.animator`, `Docs/Testing/OverhaulPostBenchmarks-2026-12-20.md`)**:
+  - `Runtime::Render()` 동기 폴백 경로(`r.RenderThread=false`)의 불필요한 스냅샷 이중 복사·ECS 재추출 제거 및 `Locomotion.animator`의 구 경로(`Fox_*.bamanim` → `Fox/Animations/Fox_*.bamanim`) 교정(`f724327d`).
+  - DX12 Release `NatureValley` 300프레임: `TotalGPUMs` p50 `9.912 → 7.475 ms` (-24.6%), p95 `12.636 → 8.807 ms` (-30.3%), `LightingPassGPUMs` `1.07 → 0.512 ms` (-52.1%).
+  - Vulkan 1.3 Release (`BAM_VK_VALIDATION=0`): Phase 0에서 `0`이었던 GPU 타임스탬프·`VK_EXT_memory_budget` VRAM(`2,921 MB`, DX12 대비 `-160 MB`)·`VkPipelineCache`·Sync2·RG 2.0 에일리어싱(`8.32 MB`, `7.37%`) 전 항목 정상 계측 확인.
+  - 상세 Before/After 비교표와 잔여 과제(RG 2.0 에일리어싱 확대, Vulkan GPU 시간 프로파일링)를 [OverhaulPostBenchmarks-2026-12-20.md](Docs/Testing/OverhaulPostBenchmarks-2026-12-20.md)에 기록했다.
+- **검증 상태**:
+  - **사용자 실행 검증 완료**: `x64-ninja-release` `Engine` 빌드, `RHIConformanceCheck_Vulkan` 통과, DX12 및 Vulkan 1.3 Release 에디터 라이브 MCP 300프레임 계측 완료.
+
 ### [2026-12-20] 대규모 구조 개편 Phase 1~4 전체 빌드·CTest·에디터 기동 안정화 완료
 
 - **컴파일·Unity 빌드·셰이더·로캘 정합성 수정**:
