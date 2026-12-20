@@ -39,13 +39,39 @@ namespace
             return prop;
         for (const auto& base : type.Bases)
         {
-            if (const auto* baseType = base.TypeId.IsValid() ? registry.FindType(base.TypeId) : nullptr)
+            const auto* baseType = registry.FindType(base.GetBaseCppType());
+            if (!baseType && !base.TypeName.empty())
+                baseType = registry.FindType(base.TypeName);
+            if (baseType)
             {
                 if (const auto* prop = FindPropertyInHierarchy(*baseType, registry, name))
                     return prop;
             }
         }
         return nullptr;
+    }
+
+    void UpdateTransformSubtree(entt::registry& world, entt::entity entity, const Engine::mat4& parentWorld, int depth = 0)
+    {
+        if (depth > 256 || !world.valid(entity)) return;
+        auto* transform = world.try_get<Engine::TransformComponent>(entity);
+        auto* worldTransform = world.try_get<Engine::WorldTransformComponent>(entity);
+        if (!transform || !worldTransform) return;
+        if (!Engine::TransformSystem::UpdateWorld(*transform, parentWorld, *worldTransform)) return;
+
+        if (auto* lwp = world.try_get<Engine::LargeWorldPositionComponent>(entity);
+            lwp && lwp->SyncFromLocalTransform)
+        {
+            const Engine::LargeWorldOrigin activeOrigin = Engine::GetWorldOrigin(world);
+            lwp->WorldPosition = activeOrigin.ToWorldDouble(glm::vec3(worldTransform->worldMatrix[3]));
+        }
+
+        if (const auto* hierarchy = world.try_get<Engine::HierarchyComponent>(entity))
+        {
+            const Engine::mat4 currentWorld = worldTransform->worldMatrix;
+            for (entt::entity child : hierarchy->children)
+                UpdateTransformSubtree(world, child, currentWorld, depth + 1);
+        }
     }
 
     void InvalidateComponentCaches(entt::registry& world, entt::entity entity, entt::id_type componentTypeId)
@@ -56,7 +82,17 @@ namespace
 
         if (entry->Type == std::type_index(typeid(Engine::TransformComponent)))
         {
-            Engine::TransformSystem::UpdateHierarchy(world);
+            Engine::mat4 parentWorld(1.0f);
+            if (const auto* hierarchy = world.try_get<Engine::HierarchyComponent>(entity);
+                hierarchy && hierarchy->parent != entt::null)
+            {
+                if (!Engine::TransformSystem::TryGetWorldMatrix(world, hierarchy->parent, parentWorld))
+                {
+                    Engine::TransformSystem::UpdateHierarchy(world);
+                    return;
+                }
+            }
+            UpdateTransformSubtree(world, entity, parentWorld);
         }
         else if (entry->Type == std::type_index(typeid(Engine::CameraComponent)))
         {

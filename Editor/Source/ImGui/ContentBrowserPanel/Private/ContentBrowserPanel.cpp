@@ -250,21 +250,6 @@ bool ContentBrowserPanel::IsExternalUnregisteredDirectory(const filesystem::path
 	return true;
 }
 
-static void RequestAssetReferenceScanRefresh(AssetReferenceChanges changes = { true, {} })
-{
-	auto* panel = ImGuiManager::Get().GetImGuiPanel(L"AssetReferenceChecker");
-	if (auto* plugin = dynamic_cast<PluginPanel*>(panel))
-		plugin->Command(PanelCommandV2::RefreshReferenceScan, changes.Documents, changes.RequiresFullScan ? PanelCommandFullScanV2 : 0);
-}
-
-static void PrimeAssetReferencePathRoots()
-{
-	static_cast<void>(Engine::PlatformPath::GetProjectRoot());
-	static_cast<void>(Engine::PlatformPath::GetProjectAssetRoot());
-	static_cast<void>(Engine::PlatformPath::GetEngineResourceRoot());
-	static_cast<void>(Engine::PlatformPath::GetVirtualSchemeRoot(L"Editor"));
-}
-
 void ContentBrowserPanel::Update(f32 dt)
 {
 	ProcessMovePreparation();

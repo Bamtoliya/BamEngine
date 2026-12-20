@@ -404,6 +404,9 @@ public:
     SceneEditSnapshot Before, After;
 };
 
+Editor::SceneEditHistory::SceneEditHistory() = default;
+Editor::SceneEditHistory::~SceneEditHistory() = default;
+
 void Editor::SceneEditHistory::Record(SceneEditSnapshot before, SceneEditSnapshot after, std::string label, bool merge)
 {
     if (!m_Enabled) return;

@@ -20,11 +20,17 @@ namespace
     constexpr uint32 SceneArchiveVersion = 1;
     constexpr std::size_t MaxHierarchyDepth = 256;
 
+    bool IsUIHierarchyEntity(const entt::registry& world, entt::entity entity)
+    {
+        const auto& uiHooks = Engine::SceneDomainHooks::GetUIHierarchyHooks();
+        return uiHooks.IsUIEntity && uiHooks.IsUIEntity(world, entity);
+    }
+
     bool SupportsHierarchyLink(const entt::registry& world, entt::entity child, entt::entity parent)
     {
         const auto& uiHooks = Engine::SceneDomainHooks::GetUIHierarchyHooks();
-        const bool childUI = uiHooks.IsUIEntity && uiHooks.IsUIEntity(world, child);
-        const bool parentUI = uiHooks.IsUIEntity && uiHooks.IsUIEntity(world, parent);
+        const bool childUI = IsUIHierarchyEntity(world, child);
+        const bool parentUI = IsUIHierarchyEntity(world, parent);
         if (childUI || parentUI)
             return uiHooks.CanLinkUIHierarchy && uiHooks.CanLinkUIHierarchy(world, child, parent);
         return world.all_of<Engine::TransformComponent>(child) && world.all_of<Engine::TransformComponent>(parent);
@@ -176,7 +182,7 @@ namespace
             {
                 // 프리팹 루트의 외부 부모는 제외한다. 나머지 프리팹 엔티티는 부모가 반드시 필요하다.
                 entity.HasHierarchy = !isPrefabRoot || !hierarchy->children.empty() ||
-                    world.any_of<Engine::CanvasComponent, Engine::RectTransformComponent>(entity.Handle);
+                    IsUIHierarchyEntity(world, entity.Handle);
                 const bool writeParent = isPrefab ? !isPrefabRoot : hierarchy->parent != entt::null;
                 if (writeParent)
                 {
@@ -953,8 +959,8 @@ archive::ArchiveResult Scene::InstantiatePrefabArchive(const archive::IArchive& 
 
     const Entity liveRoot = prefabToLive.at(rootId);
     const auto liveRootHandle = liveRoot.GetEntityHandle();
-    if (m_LocalRegistry.any_of<CanvasComponent, RectTransformComponent>(liveRootHandle))
-        m_LocalRegistry.get_or_emplace<HierarchyComponent>(liveRootHandle);
+    if (IsUIHierarchyEntity(m_LocalRegistry, liveRootHandle))
+        static_cast<void>(m_LocalRegistry.get_or_emplace<HierarchyComponent>(liveRootHandle));
 
     if (!parent.IsNull())
     {

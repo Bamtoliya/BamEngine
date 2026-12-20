@@ -197,6 +197,8 @@ namespace Editor::ReflectionDrawerDetail
 
 namespace
 {
+	using namespace Editor::ReflectionDrawerDetail;
+
 	template<typename T>
 	bool DrawCommonPrimitiveProperties(const reflection::TypeInfo& type,
 		std::span<const reflection::ObjectView> objects, const reflection::Registry* registry,

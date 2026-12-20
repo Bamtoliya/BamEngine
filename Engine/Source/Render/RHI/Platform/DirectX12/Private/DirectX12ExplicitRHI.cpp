@@ -317,16 +317,17 @@ EResult DX12CommandList::Begin()
 
         if (m_RHI && m_QueueType != ERHIQueueType::Copy)
         {
+            // SM 6.6 HEAP_DIRECTLY_INDEXED root signature requires SetDescriptorHeaps BEFORE Set*RootSignature.
+            if (m_RHI->GetSRVAllocator() && m_RHI->GetSamplerAllocator())
+            {
+                ID3D12DescriptorHeap* heaps[] = { m_RHI->GetSRVAllocator()->GetHeap(), m_RHI->GetSamplerAllocator()->GetHeap() };
+                m_CommandList->SetDescriptorHeaps(_countof(heaps), heaps);
+            }
             if (auto* rootSig = m_RHI->GetGlobalRootSignature())
             {
                 if (m_QueueType == ERHIQueueType::Direct)
                     m_CommandList->SetGraphicsRootSignature(rootSig);
                 m_CommandList->SetComputeRootSignature(rootSig);
-            }
-            if (m_RHI->GetSRVAllocator() && m_RHI->GetSamplerAllocator())
-            {
-                ID3D12DescriptorHeap* heaps[] = { m_RHI->GetSRVAllocator()->GetHeap(), m_RHI->GetSamplerAllocator()->GetHeap() };
-                m_CommandList->SetDescriptorHeaps(_countof(heaps), heaps);
             }
         }
     }

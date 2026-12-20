@@ -217,7 +217,7 @@ Entity PickingManager::PickEntityByRay(const Ray& ray, f32 maxDistance, HitResul
 			const Entity candidate = scene->FindEntity(entity);
 			if (!candidate) continue;
 
-			const auto testMesh = [&](Mesh* mesh, const mat4& matrix)
+			const auto testMesh = [&](const Mesh* mesh, const mat4& matrix)
 				{
 					if (!mesh) return;
 					HitResult hit{};

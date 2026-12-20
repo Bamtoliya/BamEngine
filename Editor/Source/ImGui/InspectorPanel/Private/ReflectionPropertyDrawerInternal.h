@@ -1,5 +1,5 @@
 #pragma once
-﻿#include "ReflectionPropertyDrawer.h"
+#include "ReflectionPropertyDrawer.h"
 #include "EditorDesignTokens.h"
 #include "EditorUI.h"
 #include "InputManager.h"
@@ -91,6 +91,7 @@ namespace Editor::ReflectionDrawerDetail
     bool DrawContainerPropertySection(const reflection::PropertyInfo& property,
         const reflection::ObjectView& object, const reflection::Registry* registry,
         ReflectionObjectEditSettings* editSettings, const char* fullWidthDisplayName);
+    bool DrawFloatCurveField(Engine::FloatCurve& curve);
 
     template<typename Matrix>
     bool DrawInspectorMatrix(Matrix& value)

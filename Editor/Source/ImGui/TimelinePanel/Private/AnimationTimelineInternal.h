@@ -1,5 +1,5 @@
 #pragma once
-﻿#include "AnimationTimelinePanel.h"
+#include "AnimationTimelinePanel.h"
 #include "ComponentEnable.h"
 #include "EditorUI.h"
 #include "AssetPathRelocation.h"

@@ -229,6 +229,8 @@ namespace Engine
 			f32 LastSyncedAngle = 0.0f;
 			vec2 LastSyncedLinVel = vec2(0.0f);
 			f32 LastSyncedAngVel = 0.0f;
+			vec2 PendingForce = vec2(0.0f);
+			f32 PendingTorque = 0.0f;
 			uint64 SeenFrame = 0u;
 		};
 
@@ -262,7 +264,7 @@ namespace Engine
 			worldDef.enableSleep = true;
 			worldDef.enableContinuous = true;
 			worldDef.contactHertz = 60.0f;
-			worldDef.contactDampingRatio = 1.0f;
+			worldDef.contactDampingRatio = 10.0f;
 			worldDef.maxContactPushSpeed = 10.0f;
 			WorldId = b2CreateWorld(&worldDef);
 			b2World_SetPreSolveCallback(WorldId, &PreSolveCallback, this);
@@ -675,15 +677,15 @@ namespace Engine
 				const f32 torque = rb->AccumulatedTorque;
 				rb->AccumulatedForce = vec2(0.0f);
 				rb->AccumulatedTorque = 0.0f;
-				if (IsFiniteVec2(force) && glm::dot(force, force) > 1.0e-8f)
-					b2Body_ApplyForceToCenter(rec.BodyId, { force.x, force.y }, true);
-				if (!rb->FreezeRotation && std::isfinite(torque) && std::abs(torque) > 1.0e-8f)
-					b2Body_ApplyTorque(rec.BodyId, torque, true);
+				rec.PendingForce = IsFiniteVec2(force) ? force : vec2(0.0f);
+				rec.PendingTorque = (!rb->FreezeRotation && std::isfinite(torque)) ? torque : 0.0f;
 			}
 			else if (rb && desiredType == ERigidBodyType::Kinematic)
 			{
 				rb->AccumulatedForce = vec2(0.0f);
 				rb->AccumulatedTorque = 0.0f;
+				rec.PendingForce = vec2(0.0f);
+				rec.PendingTorque = 0.0f;
 				const vec2 linVel = IsFiniteVec2(rb->LinearVelocity) ? rb->LinearVelocity : vec2(0.0f);
 				b2Body_SetLinearVelocity(rec.BodyId, { linVel.x, linVel.y });
 				rec.LastSyncedLinVel = linVel;
@@ -783,68 +785,93 @@ namespace Engine
 
 		SyncFromRegistry(world, settings, dt);
 
-		const int subSteps = std::clamp(static_cast<int>(std::ceil(dt * 240.0f)), 4, 24);
-		b2World_Step(m_Impl->WorldId, dt, subSteps);
+		// Box2D v3 runs narrowphase contact generation once per b2World_Step call.
+		// Subdivide large dt (> 1/60s) into multiple b2World_Step calls so contacts forming mid-step are not missed.
+		const int stepCount = std::clamp(static_cast<int>(std::ceil(dt * 60.0f)), 1, 16);
+		const f32 stepDt = dt / static_cast<f32>(stepCount);
+		const int subSteps = std::clamp(static_cast<int>(std::ceil(stepDt * 240.0f)), 4, 8);
 
-		// Box2D v3 이벤트 수집
 		m_Impl->FrameContacts.clear();
-		const b2ContactEvents contactEvents = b2World_GetContactEvents(m_Impl->WorldId);
-		for (int i = 0; i < contactEvents.beginCount; ++i)
-		{
-			const auto& ev = contactEvents.beginEvents[i];
-			if (!b2Shape_IsValid(ev.shapeIdA) || !b2Shape_IsValid(ev.shapeIdB))
-				continue;
-			const entt::entity eA = DecodeEntityPtr(b2Shape_GetUserData(ev.shapeIdA));
-			const entt::entity eB = DecodeEntityPtr(b2Shape_GetUserData(ev.shapeIdB));
-			if (eA == entt::null || eB == entt::null || eA == eB)
-				continue;
-			Box2DContactEvent out{};
-			out.EntityA = eA;
-			out.EntityB = eB;
-			out.ContactNormal = vec2(ev.manifold.normal.x, ev.manifold.normal.y);
-			if (ev.manifold.pointCount > 0)
-				out.ContactPoint = vec2(ev.manifold.points[0].point.x, ev.manifold.points[0].point.y);
-			out.IsBegin = true;
-			m_Impl->FrameContacts.push_back(out);
-		}
-		for (int i = 0; i < contactEvents.endCount; ++i)
-		{
-			const auto& ev = contactEvents.endEvents[i];
-			if (!b2Shape_IsValid(ev.shapeIdA) || !b2Shape_IsValid(ev.shapeIdB))
-				continue;
-			const entt::entity eA = DecodeEntityPtr(b2Shape_GetUserData(ev.shapeIdA));
-			const entt::entity eB = DecodeEntityPtr(b2Shape_GetUserData(ev.shapeIdB));
-			if (eA == entt::null || eB == entt::null || eA == eB)
-				continue;
-			Box2DContactEvent out{};
-			out.EntityA = eA;
-			out.EntityB = eB;
-			out.IsBegin = false;
-			m_Impl->FrameContacts.push_back(out);
-		}
-
 		m_Impl->FrameSensorBegins.clear();
 		m_Impl->FrameSensorEnds.clear();
-		const b2SensorEvents sensorEvents = b2World_GetSensorEvents(m_Impl->WorldId);
-		for (int i = 0; i < sensorEvents.beginCount; ++i)
+
+		for (int stepIdx = 0; stepIdx < stepCount; ++stepIdx)
 		{
-			const auto& ev = sensorEvents.beginEvents[i];
-			if (!b2Shape_IsValid(ev.sensorShapeId) || !b2Shape_IsValid(ev.visitorShapeId))
-				continue;
-			const entt::entity eA = DecodeEntityPtr(b2Shape_GetUserData(ev.sensorShapeId));
-			const entt::entity eB = DecodeEntityPtr(b2Shape_GetUserData(ev.visitorShapeId));
-			if (eA != entt::null && eB != entt::null && eA != eB)
-				m_Impl->FrameSensorBegins.emplace_back(eA, eB);
+			for (auto& [key, rec] : m_Impl->Bodies)
+			{
+				if (rec.BodyType != ERigidBodyType::Dynamic || !b2Body_IsValid(rec.BodyId))
+					continue;
+				if (glm::dot(rec.PendingForce, rec.PendingForce) > 1.0e-8f)
+					b2Body_ApplyForceToCenter(rec.BodyId, { rec.PendingForce.x, rec.PendingForce.y }, true);
+				if (std::abs(rec.PendingTorque) > 1.0e-8f)
+					b2Body_ApplyTorque(rec.BodyId, rec.PendingTorque, true);
+			}
+
+			b2World_Step(m_Impl->WorldId, stepDt, subSteps);
+
+			// Box2D v3 이벤트 수집 (각 스텝 누적)
+			const b2ContactEvents contactEvents = b2World_GetContactEvents(m_Impl->WorldId);
+			for (int i = 0; i < contactEvents.beginCount; ++i)
+			{
+				const auto& ev = contactEvents.beginEvents[i];
+				if (!b2Shape_IsValid(ev.shapeIdA) || !b2Shape_IsValid(ev.shapeIdB))
+					continue;
+				const entt::entity eA = DecodeEntityPtr(b2Shape_GetUserData(ev.shapeIdA));
+				const entt::entity eB = DecodeEntityPtr(b2Shape_GetUserData(ev.shapeIdB));
+				if (eA == entt::null || eB == entt::null || eA == eB)
+					continue;
+				Box2DContactEvent out{};
+				out.EntityA = eA;
+				out.EntityB = eB;
+				out.ContactNormal = vec2(ev.manifold.normal.x, ev.manifold.normal.y);
+				if (ev.manifold.pointCount > 0)
+					out.ContactPoint = vec2(ev.manifold.points[0].point.x, ev.manifold.points[0].point.y);
+				out.IsBegin = true;
+				m_Impl->FrameContacts.push_back(out);
+			}
+			for (int i = 0; i < contactEvents.endCount; ++i)
+			{
+				const auto& ev = contactEvents.endEvents[i];
+				if (!b2Shape_IsValid(ev.shapeIdA) || !b2Shape_IsValid(ev.shapeIdB))
+					continue;
+				const entt::entity eA = DecodeEntityPtr(b2Shape_GetUserData(ev.shapeIdA));
+				const entt::entity eB = DecodeEntityPtr(b2Shape_GetUserData(ev.shapeIdB));
+				if (eA == entt::null || eB == entt::null || eA == eB)
+					continue;
+				Box2DContactEvent out{};
+				out.EntityA = eA;
+				out.EntityB = eB;
+				out.IsBegin = false;
+				m_Impl->FrameContacts.push_back(out);
+			}
+
+			const b2SensorEvents sensorEvents = b2World_GetSensorEvents(m_Impl->WorldId);
+			for (int i = 0; i < sensorEvents.beginCount; ++i)
+			{
+				const auto& ev = sensorEvents.beginEvents[i];
+				if (!b2Shape_IsValid(ev.sensorShapeId) || !b2Shape_IsValid(ev.visitorShapeId))
+					continue;
+				const entt::entity eA = DecodeEntityPtr(b2Shape_GetUserData(ev.sensorShapeId));
+				const entt::entity eB = DecodeEntityPtr(b2Shape_GetUserData(ev.visitorShapeId));
+				if (eA != entt::null && eB != entt::null && eA != eB)
+					m_Impl->FrameSensorBegins.emplace_back(eA, eB);
+			}
+			for (int i = 0; i < sensorEvents.endCount; ++i)
+			{
+				const auto& ev = sensorEvents.endEvents[i];
+				if (!b2Shape_IsValid(ev.sensorShapeId) || !b2Shape_IsValid(ev.visitorShapeId))
+					continue;
+				const entt::entity eA = DecodeEntityPtr(b2Shape_GetUserData(ev.sensorShapeId));
+				const entt::entity eB = DecodeEntityPtr(b2Shape_GetUserData(ev.visitorShapeId));
+				if (eA != entt::null && eB != entt::null && eA != eB)
+					m_Impl->FrameSensorEnds.emplace_back(eA, eB);
+			}
 		}
-		for (int i = 0; i < sensorEvents.endCount; ++i)
+
+		for (auto& [key, rec] : m_Impl->Bodies)
 		{
-			const auto& ev = sensorEvents.endEvents[i];
-			if (!b2Shape_IsValid(ev.sensorShapeId) || !b2Shape_IsValid(ev.visitorShapeId))
-				continue;
-			const entt::entity eA = DecodeEntityPtr(b2Shape_GetUserData(ev.sensorShapeId));
-			const entt::entity eB = DecodeEntityPtr(b2Shape_GetUserData(ev.visitorShapeId));
-			if (eA != entt::null && eB != entt::null && eA != eB)
-				m_Impl->FrameSensorEnds.emplace_back(eA, eB);
+			rec.PendingForce = vec2(0.0f);
+			rec.PendingTorque = 0.0f;
 		}
 
 		// Box2D 결과를 ECS Transform/RigidBody2D로 역동기화
@@ -1165,7 +1192,7 @@ namespace Engine
 			SceneRaycastHit BestHit{};
 		};
 
-		RayContext ctx{ &query, effectiveDist, false, 1.0f, {} };
+		RayContext ctx{ &query, effectiveDist, false, 2.0f, {} };
 		b2World_CastRay(
 			m_Impl->WorldId,
 			b2Origin,
@@ -1181,7 +1208,7 @@ namespace Engine
 					return -1.0f;
 				if (!c->Query->includeTrigger && b2Shape_IsSensor(shapeId))
 					return -1.0f;
-				if (fraction < c->BestFraction)
+				if (fraction <= c->BestFraction)
 				{
 					c->HasHit = true;
 					c->BestFraction = fraction;

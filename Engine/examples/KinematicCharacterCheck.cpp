@@ -781,14 +781,23 @@ namespace
 
             const BoundingSphere sphere(vec3(0.0f), 0.5f);
             if (!PhysicsSystem::Sweep(*scene, sphere, vec3(0.0f, 0.0f, 1.0f), hit, q))
+            {
+                std::cerr << "[Sweep1] no hit\n";
                 return false;
+            }
 
             if (hit.Entity != e1 || !hit.Hit.hasHit)
+            {
+                std::cerr << "[Sweep1] wrong entity hit=" << static_cast<uint32>(hit.Entity) << " expected=" << static_cast<uint32>(e1) << "\n";
                 return false;
+            }
 
             // e1의 앞면 z = 5.0 - 1.0 = 4.0. 구체 반경 0.5 -> 거리 = 3.5
             if (std::abs(hit.Hit.distance - 3.5f) > 0.05f)
+            {
+                std::cerr << "[Sweep1] wrong distance=" << hit.Hit.distance << "\n";
                 return false;
+            }
         }
 
         // ── Sweep 테스트 2: LayerMask 필터링 (Layer 2만 탐색) ──
@@ -801,13 +810,22 @@ namespace
 
             const BoundingSphere sphere(vec3(0.0f), 0.5f);
             if (!PhysicsSystem::Sweep(*scene, sphere, vec3(0.0f, 0.0f, 1.0f), hit, q))
+            {
+                std::cerr << "[Sweep2] no hit\n";
                 return false;
+            }
 
             if (hit.Entity != e2)
+            {
+                std::cerr << "[Sweep2] wrong entity hit=" << static_cast<uint32>(hit.Entity) << " expected=" << static_cast<uint32>(e2) << "\n";
                 return false;
+            }
             // e2의 앞면 z = 10.0 - 1.0 = 9.0. 거리 = 8.5
             if (std::abs(hit.Hit.distance - 8.5f) > 0.05f)
+            {
+                std::cerr << "[Sweep2] wrong distance=" << hit.Hit.distance << "\n";
                 return false;
+            }
         }
 
         // ── Sweep 테스트 3: includeTrigger 필터링 (트리거 포함) ──
@@ -822,10 +840,16 @@ namespace
 
             const BoundingSphere sphere(vec3(0.0f), 0.5f);
             if (!PhysicsSystem::Sweep(*scene, sphere, vec3(0.0f, 0.0f, 1.0f), hit, q))
+            {
+                std::cerr << "[Sweep3] no hit\n";
                 return false;
+            }
 
             if (hit.Entity != e3)
+            {
+                std::cerr << "[Sweep3] wrong entity hit=" << static_cast<uint32>(hit.Entity) << " expected=" << static_cast<uint32>(e3) << "\n";
                 return false;
+            }
         }
 
         // ── SweepAll 테스트: 거리 순 정렬 반환 ──
@@ -839,17 +863,26 @@ namespace
             auto allHits = PhysicsSystem::SweepAll(*scene, sphere, vec3(0.0f, 0.0f, 1.0f), q);
 
             if (allHits.size() != 4)
+            {
+                std::cerr << "[SweepAll] size=" << allHits.size() << " expected=4\n";
                 return false;
+            }
 
             // 거리 순서대로 e4, e3, e1, e2인지 확인
             if (allHits[0].Entity != e4 || allHits[1].Entity != e3 ||
                 allHits[2].Entity != e1 || allHits[3].Entity != e2)
+            {
+                std::cerr << "[SweepAll] order mismatch\n";
                 return false;
+            }
 
             for (size_t i = 1; i < allHits.size(); ++i)
             {
                 if (allHits[i].Hit.distance < allHits[i - 1].Hit.distance)
+                {
+                    std::cerr << "[SweepAll] not sorted\n";
                     return false;
+                }
             }
         }
 
@@ -865,19 +898,28 @@ namespace
 
             // 트리거 제외 시 e1만 감지
             if (overlaps.size() != 1 || overlaps[0].Entity != e1)
+            {
+                std::cerr << "[Overlap1] size=" << overlaps.size() << "\n";
                 return false;
+            }
 
             // 트리거 포함 시 e1과 e3 감지
             oq.includeTrigger = true;
             auto overlapsWithTrig = PhysicsSystem::OverlapAll(*scene, sphere, oq);
             if (overlapsWithTrig.size() != 2)
+            {
+                std::cerr << "[Overlap2] size=" << overlapsWithTrig.size() << "\n";
                 return false;
+            }
 
             // ignoreEntity 지정 시 제외 검증
             oq.ignoreEntity = e1;
             auto overlapsIgnored = PhysicsSystem::OverlapAll(*scene, sphere, oq);
             if (overlapsIgnored.size() != 1 || overlapsIgnored[0].Entity != e3)
+            {
+                std::cerr << "[Overlap3] size=" << overlapsIgnored.size() << "\n";
                 return false;
+            }
         }
 
         return true;

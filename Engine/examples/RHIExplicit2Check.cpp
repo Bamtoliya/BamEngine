@@ -119,7 +119,7 @@ namespace
 
         EResult Begin() override
         {
-            if (IsFailure(ValidateBeginTransition()))
+            if (!IsSuccess(ValidateBeginTransition()))
                 return EResult::Fail;
             m_RecordedCommandCount = 0u;
             m_RecordedBarrierCount = 0u;
@@ -129,19 +129,20 @@ namespace
 
         EResult End() override
         {
-            if (IsFailure(ValidateEndTransition()))
+            if (!IsSuccess(ValidateEndTransition()))
                 return EResult::Fail;
             m_State = ERHICommandListState::Closed;
             return EResult::Success;
         }
 
+        using RHICommandList::ResourceBarrier;
         EResult ResourceBarrier(const RHIBarrierDesc& desc) override
         {
-            if (IsFailure(ValidateRecordingState()))
+            if (!IsSuccess(ValidateRecordingState()))
                 return EResult::Fail;
             if (desc.IsEmpty())
                 return EResult::Success;
-            if (IsFailure(ValidateRHIBarrierDesc(m_QueueType, desc)))
+            if (!IsSuccess(ValidateRHIBarrierDesc(m_QueueType, desc)))
                 return EResult::InvalidArgument;
             m_RecordedBarrierCount += desc.textureBarrierCount + desc.bufferBarrierCount;
             ++m_RecordedCommandCount;
@@ -150,7 +151,7 @@ namespace
 
         EResult SetPipeline(RHIPipeline*) override
         {
-            if (IsFailure(ValidateRecordingState()))
+            if (!IsSuccess(ValidateRecordingState()))
                 return EResult::Fail;
             if (m_QueueType == ERHIQueueType::Copy)
                 return EResult::InvalidArgument;
@@ -160,7 +161,7 @@ namespace
 
         EResult SetRenderTargets(uint32, RHITexture* const*, RHITexture*) override
         {
-            if (IsFailure(ValidateRecordingState()))
+            if (!IsSuccess(ValidateRecordingState()))
                 return EResult::Fail;
             if (m_QueueType != ERHIQueueType::Direct)
                 return EResult::InvalidArgument;
@@ -170,7 +171,7 @@ namespace
 
         EResult DrawIndexedInstanced(uint32, uint32, uint32, int32, uint32) override
         {
-            if (IsFailure(ValidateRecordingState()))
+            if (!IsSuccess(ValidateRecordingState()))
                 return EResult::Fail;
             if (m_QueueType != ERHIQueueType::Direct)
                 return EResult::InvalidArgument;
@@ -180,7 +181,7 @@ namespace
 
         EResult Dispatch(uint32 x, uint32 y, uint32 z) override
         {
-            if (IsFailure(ValidateRecordingState()))
+            if (!IsSuccess(ValidateRecordingState()))
                 return EResult::Fail;
             if (m_QueueType == ERHIQueueType::Copy || x == 0u || y == 0u || z == 0u)
                 return EResult::InvalidArgument;
@@ -190,7 +191,7 @@ namespace
 
         EResult CopyBuffer(RHIBuffer* src, uint64, RHIBuffer* dst, uint64, uint64 size) override
         {
-            if (IsFailure(ValidateRecordingState()))
+            if (!IsSuccess(ValidateRecordingState()))
                 return EResult::Fail;
             if (!src || !dst || size == 0ull)
                 return EResult::InvalidArgument;
@@ -200,7 +201,7 @@ namespace
 
         EResult CopyTexture(RHITexture* src, RHITexture* dst) override
         {
-            if (IsFailure(ValidateRecordingState()))
+            if (!IsSuccess(ValidateRecordingState()))
                 return EResult::Fail;
             if (!src || !dst)
                 return EResult::InvalidArgument;
@@ -210,7 +211,7 @@ namespace
 
         EResult BeginTimestampQuery(uint32) override
         {
-            if (IsFailure(ValidateRecordingState()))
+            if (!IsSuccess(ValidateRecordingState()))
                 return EResult::Fail;
             ++m_RecordedCommandCount;
             return EResult::Success;
@@ -218,7 +219,7 @@ namespace
 
         EResult EndTimestampQuery(uint32) override
         {
-            if (IsFailure(ValidateRecordingState()))
+            if (!IsSuccess(ValidateRecordingState()))
                 return EResult::Fail;
             ++m_RecordedCommandCount;
             return EResult::Success;
@@ -231,6 +232,7 @@ namespace
         explicit MockQueue(ERHIQueueType queueType) : RHIQueue(queueType) {}
         void Free() override {}
 
+        using RHIQueue::Submit;
         EResult Submit(RHICommandList* const* lists, uint32 count) override
         {
             if (count == 0u)
@@ -353,20 +355,20 @@ namespace
         MockFence fence(0ull);
 
         Expect(cmd.GetState() == ERHICommandListState::Initial, "CommandList must start in Initial state");
-        Expect(IsFailure(cmd.End()), "End() before Begin() must fail");
-        Expect(IsFailure(cmd.ResourceBarrier(validTexBarrier)), "ResourceBarrier() before Begin() must fail");
-        Expect(IsFailure(cmd.Dispatch(1u, 1u, 1u)), "Dispatch() before Begin() must fail");
-        Expect(IsFailure(queue.Submit(&cmd)), "Submit() on Initial command list must fail");
+        Expect(!IsSuccess(cmd.End()), "End() before Begin() must fail");
+        Expect(!IsSuccess(cmd.ResourceBarrier(validTexBarrier)), "ResourceBarrier() before Begin() must fail");
+        Expect(!IsSuccess(cmd.Dispatch(1u, 1u, 1u)), "Dispatch() before Begin() must fail");
+        Expect(!IsSuccess(queue.Submit(&cmd)), "Submit() on Initial command list must fail");
 
         Expect(IsSuccess(cmd.Begin()), "Begin() must succeed from Initial");
         Expect(cmd.IsRecording(), "CommandList must be Recording after Begin()");
-        Expect(IsFailure(cmd.Begin()), "Nested Begin() must fail");
+        Expect(!IsSuccess(cmd.Begin()), "Nested Begin() must fail");
         Expect(IsSuccess(cmd.ResourceBarrier(batch)), "ResourceBarrier() while recording must succeed");
         Expect(cmd.GetRecordedBarrierCount() == 2u, "RecordedBarrierCount must equal 2");
         Expect(IsSuccess(cmd.BeginTimestampQuery(0u)), "BeginTimestampQuery while recording must succeed");
         Expect(IsSuccess(cmd.Dispatch(4u, 1u, 1u)), "Dispatch while recording must succeed");
         Expect(IsSuccess(cmd.EndTimestampQuery(1u)), "EndTimestampQuery while recording must succeed");
-        Expect(IsFailure(queue.Submit(&cmd)), "Submit() while still Recording must fail");
+        Expect(!IsSuccess(queue.Submit(&cmd)), "Submit() while still Recording must fail");
 
         Expect(IsSuccess(cmd.End()), "End() must succeed from Recording");
         Expect(cmd.GetState() == ERHICommandListState::Closed, "CommandList must be Closed after End()");

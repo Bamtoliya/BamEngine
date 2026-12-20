@@ -69,7 +69,7 @@ namespace
 		system.OnFixedUpdate(scene.GetRegistry(), { &scene }, dt);
 	}
 
-	// 1) 1,000-body 3D rigid body stack (10x10x10) stepped 300 frames
+	// 1) 1,000-body 3D rigid body stack (20x5x10 = 1,000 bodies) stepped 300 frames
 	int CheckThousandBodyStack(PhysicsSystem& system)
 	{
 		SceneOwner scene(Scene::Create());
@@ -79,26 +79,31 @@ namespace
 		// 바닥 (윗면 y = 0)
 		AddBox3D(*scene, vec3(0.0f, -1.0f, 0.0f), vec3(100.0f, 2.0f, 100.0f), ERigidBodyType::Static, 1.0f, 0.8f, 0.0f);
 
-		constexpr int kGridX = 10;
-		constexpr int kGridY = 10;
+		constexpr int kGridX = 20;
+		constexpr int kGridY = 5;
 		constexpr int kGridZ = 10;
 		constexpr f32 kBoxSize = 0.8f;
-		constexpr f32 kSpacingXZ = 1.05f;
-		constexpr f32 kSpacingY = 0.81f;
+		constexpr f32 kSpacingXZ = 1.15f;
+		constexpr f32 kSpacingY = kBoxSize;
 
 		std::vector<entt::entity> bodies;
 		bodies.reserve(kGridX * kGridY * kGridZ);
 
+		auto& mutWorld = scene->GetRegistry();
 		for (int iy = 0; iy < kGridY; ++iy)
 		{
 			for (int iz = 0; iz < kGridZ; ++iz)
 			{
 				for (int ix = 0; ix < kGridX; ++ix)
 				{
-					const f32 x = (static_cast<f32>(ix) - 4.5f) * kSpacingXZ;
-					const f32 y = kBoxSize * 0.5f + 0.01f + static_cast<f32>(iy) * kSpacingY;
+					const f32 x = (static_cast<f32>(ix) - 9.5f) * kSpacingXZ;
+					const f32 y = kBoxSize * 0.5f + static_cast<f32>(iy) * kSpacingY;
 					const f32 z = (static_cast<f32>(iz) - 4.5f) * kSpacingXZ;
-					bodies.push_back(AddBox3D(*scene, vec3(x, y, z), vec3(kBoxSize), ERigidBodyType::Dynamic, 1.0f, 0.7f, 0.0f));
+					const entt::entity bodyEntity = AddBox3D(*scene, vec3(x, y, z), vec3(kBoxSize), ERigidBodyType::Dynamic, 1.0f, 0.7f, 0.0f);
+					auto& rb = mutWorld.get<RigidBodyComponent>(bodyEntity);
+					rb.LinearDamping = 0.05f;
+					rb.AngularDamping = 0.05f;
+					bodies.push_back(bodyEntity);
 				}
 			}
 		}

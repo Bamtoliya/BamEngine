@@ -23,6 +23,10 @@ namespace Engine
 		// JPH::JobSystem 인터페이스
 		int GetMaxConcurrency() const override;
 		JobHandle CreateJob(const char* inName, JPH::ColorArg inColor, const JobFunction& inJobFunction, JPH::uint32 inNumDependencies = 0u) override;
+#if JPH_VERSION_MAJOR > 5 || (JPH_VERSION_MAJOR == 5 && JPH_VERSION_MINOR >= 7)
+		void CreateJobs(const char* inName, JPH::ColorArg inColor, const JobFunction& inJobFunction, JobHandle* outJobs, JPH::uint32 inNumJobs, JPH::uint32 inNumDependencies = 0u) override;
+#endif
+		void WaitForJobs(Barrier* inBarrier) override;
 
 	protected:
 		void QueueJob(Job* inJob) override;

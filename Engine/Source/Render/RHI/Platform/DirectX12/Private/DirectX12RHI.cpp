@@ -708,11 +708,11 @@ EResult DirectX12RHI::BeginFrame()
         return EResult::Fail;
 
     m_CurrentPipeline = nullptr;
-    m_CommandList->SetGraphicsRootSignature(m_GlobalRootSignature.Get());
 
+    // SM 6.6 HEAP_DIRECTLY_INDEXED root signature requires SetDescriptorHeaps BEFORE SetGraphicsRootSignature.
     ID3D12DescriptorHeap* heaps[] = { m_SrvAllocator->GetHeap(), m_SamplerAllocator->GetHeap() };
-
     m_CommandList->SetDescriptorHeaps(_countof(heaps), heaps);
+    m_CommandList->SetGraphicsRootSignature(m_GlobalRootSignature.Get());
     EnsureBindlessRootTablesBound(false);
     m_FrameRecording = true;
     if (m_PrimaryCommandList)
@@ -2445,8 +2445,8 @@ void DirectX12RHI::InitializePipelineLibrary()
         return;
     }
     const auto cacheDir = PlatformPath::GetProjectRoot() / ".bam" / "cache" / "shaders";
-    const auto cachePath = cacheDir / "pipeline.library";
-    const auto namesPath = cacheDir / "pipeline.names";
+    const auto cachePath = cacheDir / "pipeline_v2.library";
+    const auto namesPath = cacheDir / "pipeline_v2.names";
     std::error_code ec;
     const bool hasLibrary = std::filesystem::exists(cachePath, ec);
     const bool hasNames = std::filesystem::exists(namesPath, ec);
@@ -2529,10 +2529,10 @@ void DirectX12RHI::SavePipelineLibrary()
     std::error_code ec;
     std::filesystem::create_directories(cacheDir, ec);
 
-    const auto cachePath = cacheDir / "pipeline.library";
-    const auto tmpPath = cacheDir / "pipeline.library.tmp";
-    const auto namesPath = cacheDir / "pipeline.names";
-    const auto tmpNamesPath = cacheDir / "pipeline.names.tmp";
+    const auto cachePath = cacheDir / "pipeline_v2.library";
+    const auto tmpPath = cacheDir / "pipeline_v2.library.tmp";
+    const auto namesPath = cacheDir / "pipeline_v2.names";
+    const auto tmpNamesPath = cacheDir / "pipeline_v2.names.tmp";
 
     // 바이너리 라이브러리 저장
     std::ofstream outFile(tmpPath, std::ios::binary | std::ios::trunc);

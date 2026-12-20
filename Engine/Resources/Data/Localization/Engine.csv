@@ -1884,6 +1884,7 @@
 ,PROP_SUN_LATITUDE,Sun Latitude,태양 위도
 ,PROP_SUN_SIZE,Sun Size,태양 크기
 ,PROP_SURFACE_WETNESS,Wetness,젖음 정도
+,PROP_SYNC_FROM_LOCAL_TRANSFORM,Sync From Local Transform,로컬 트랜스폼에서 동기화
 ,PROP_SYNC_POSITION,Sync Position,위치 동기화
 ,PROP_SYNC_RATE,Sync Rate,동기화 주기
 ,PROP_SYNC_ROTATION,Sync Rotation,회전 동기화
@@ -2116,6 +2117,7 @@
 ,PROP_WIND_SPEED,Wind Speed,바람 속도
 ,PROP_WORLDMATRIX,World Matrix,월드 매트릭스
 ,PROP_WORLD_MATRIX,World Matrix,월드 매트릭스
+,PROP_WORLD_POSITION,World Position (Double),월드 위치 (배정밀도)
 ,PROP_WORLD_TEXT_BACKGROUND,Background Plate,배경 판
 ,PROP_WORLD_TEXT_BACKGROUND_COLOR,Plate Color,판 색
 ,PROP_WORLD_TEXT_HEIGHT,World Height (m),월드 높이 (m)
@@ -2188,6 +2190,7 @@
 ,STRUCT_JOINT_2D,Distance Joint 2D,2D 거리 조인트
 ,STRUCT_JOINT_3D,Distance Joint,거리 조인트
 ,STRUCT_LANDSCAPE,Landscape,랜드스케이프
+,STRUCT_LARGE_WORLD_POSITION,Large World Position,대세계 배정밀도 위치
 ,STRUCT_LIGHT,Light,빛
 ,STRUCT_LOCAL_FOG_VOLUME,Local Fog Volume,국소 안개 볼륨
 ,STRUCT_LOD_GROUP,LOD Group,LOD 그룹
@@ -2314,6 +2317,3 @@
 ,UI_SETTINGS_UNBOUND,Unbound,지정 안 됨
 ,UI_SETTINGS_VOICE_VOLUME,Voice Volume,음성 음량
 ,UI_SETTINGS_VSYNC,VSync,수직 동기화
-,STRUCT_LARGE_WORLD_POSITION,Large World Position,대세계 배정밀도 위치
-,PROP_WORLD_POSITION,World Position (Double),월드 위치 (배정밀도)
-,PROP_SYNC_FROM_LOCAL_TRANSFORM,Sync From Local Transform,로컬 트랜스폼에서 동기화

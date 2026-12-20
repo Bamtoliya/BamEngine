@@ -1735,6 +1735,14 @@
         {
           "name": "Distortion",
           "value": 8
+        },
+        {
+          "name": "WaterPreTAA",
+          "value": 9
+        },
+        {
+          "name": "WaterComposite",
+          "value": 10
         }
       ]
     },
@@ -3144,6 +3152,33 @@
         },
         {
           "name": "ShallowWater",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "name": "EWaterTemporalStage",
+      "qualifiedName": "Engine::EWaterTemporalStage",
+      "access": "none",
+      "isScoped": true,
+      "isUnsigned": true,
+      "underlyingType": "uint8",
+      "metadata": {},
+      "entries": [
+        {
+          "name": "None",
+          "value": 0
+        },
+        {
+          "name": "PreTAAVelocityAndRefraction",
+          "value": 1
+        },
+        {
+          "name": "PostTAAWaterSurface",
+          "value": 2
+        },
+        {
+          "name": "PostTAAUnderwaterComposite",
           "value": 3
         }
       ]
@@ -12789,6 +12824,52 @@
             "DisplayName": "PROP_TERRAIN_GPU_FOLIAGE",
             "Editable": true,
             "Optional": true
+          }
+        }
+      ],
+      "functions": []
+    },
+    {
+      "name": "LargeWorldPositionComponent",
+      "qualifiedName": "Engine::LargeWorldPositionComponent",
+      "kind": "struct",
+      "access": "none",
+      "isAbstract": false,
+      "bases": [],
+      "metadata": {
+        "Category": "CATEGORY_CORE",
+        "Component": true,
+        "DisplayName": "STRUCT_LARGE_WORLD_POSITION"
+      },
+      "properties": [
+        {
+          "name": "WorldPosition",
+          "qualifiedName": "Engine::LargeWorldPositionComponent::WorldPosition",
+          "access": "public",
+          "type": "glm::dvec3",
+          "canonicalType": "struct glm::vec<3, double>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_TRANSFORM",
+            "DisplayName": "PROP_WORLD_POSITION",
+            "Editable": true
+          }
+        },
+        {
+          "name": "SyncFromLocalTransform",
+          "qualifiedName": "Engine::LargeWorldPositionComponent::SyncFromLocalTransform",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_TRANSFORM",
+            "DisplayName": "PROP_SYNC_FROM_LOCAL_TRANSFORM",
+            "Editable": true
           }
         }
       ],

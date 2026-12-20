@@ -144,7 +144,6 @@ void SystemScheduler::Compile(std::span<ISystem* const> systems)
 		Node node;
 		node.System = sys;
 		node.Access = sys->GetAccessDesc();
-		node.TypeId = ResolveSystemTypeId(sys);
 		for (entt::id_type id : node.Access.WriteComponents)
 			node.Writes.insert(id);
 		for (entt::id_type id : node.Access.ReadComponents)
@@ -153,6 +152,11 @@ void SystemScheduler::Compile(std::span<ISystem* const> systems)
 				node.Reads.insert(id);
 		}
 		nodes.push_back(std::move(node));
+	}
+	// Resolve system TypeIds in a second pass after all GetAccessDesc() calls have registered type aliases.
+	for (Node& node : nodes)
+	{
+		node.TypeId = ResolveSystemTypeId(node.System);
 	}
 
 	const std::size_t n = nodes.size();

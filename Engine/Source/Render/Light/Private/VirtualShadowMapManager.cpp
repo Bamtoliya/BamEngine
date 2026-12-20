@@ -43,7 +43,7 @@ namespace Engine
             { 0u, 4u }, { 1u, 5u }, { 2u, 6u }, { 3u, 7u }
         } };
 
-        EResult EnsureComputePipeline(RHI* rhi, const wchar_t* key, RHIPipeline*& pipeline)
+        EResult VSMEnsureComputePipeline(RHI* rhi, const wchar_t* key, RHIPipeline*& pipeline)
         {
             if (pipeline)
                 return EResult::Success;
@@ -77,12 +77,12 @@ namespace Engine
             return (std::min)(dim, 64u);
         }
 
-        bool IsFiniteVec3(const vec3& v) noexcept
+        bool VSMIsFiniteVec3(const vec3& v) noexcept
         {
             return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
         }
 
-        bool IsFiniteMat4(const mat4& m) noexcept
+        bool VSMIsFiniteMat4(const mat4& m) noexcept
         {
             for (int col = 0; col < 4; ++col)
                 for (int row = 0; row < 4; ++row)
@@ -91,7 +91,7 @@ namespace Engine
             return true;
         }
 
-        vec3 SafeNormalize(const vec3& v, const vec3& fallback) noexcept
+        vec3 VSMSafeNormalize(const vec3& v, const vec3& fallback) noexcept
         {
             const f32 lenSq = glm::dot(v, v);
             if (!std::isfinite(lenSq) || lenSq <= 1.0e-12f)
@@ -247,7 +247,7 @@ namespace Engine
             return true;
         }
 
-        const RGDebugPassInfo* FindPassInfo(const RGDebugSnapshot& snapshot, uint32 passIndex) noexcept
+        const RGDebugPassInfo* VSMFindPassInfo(const RGDebugSnapshot& snapshot, uint32 passIndex) noexcept
         {
             if (passIndex == UINT32_MAX)
                 return nullptr;
@@ -412,9 +412,9 @@ namespace Engine
 
     EResult VirtualShadowMapManager::EnsureGPUPipelines()
     {
-        if (!IsSuccess(EnsureComputePipeline(m_RHI, L"Resources/Shader/vsmMarkPagesCS", m_MarkPagesPipeline)))
+        if (!IsSuccess(VSMEnsureComputePipeline(m_RHI, L"Resources/Shader/vsmMarkPagesCS", m_MarkPagesPipeline)))
             return EResult::Fail;
-        return EnsureComputePipeline(m_RHI, L"Resources/Shader/vsmResolveShadowCS", m_ResolveShadowPipeline);
+        return VSMEnsureComputePipeline(m_RHI, L"Resources/Shader/vsmResolveShadowCS", m_ResolveShadowPipeline);
     }
 
     // -------------------------------------------------------------------------
@@ -715,13 +715,13 @@ namespace Engine
             return;
 
         m_DirectionalLight = light;
-        if (!light.Enabled || !IsFiniteVec3(light.Direction) || !IsFiniteVec3(cameraWorldPos))
+        if (!light.Enabled || !VSMIsFiniteVec3(light.Direction) || !VSMIsFiniteVec3(cameraWorldPos))
         {
             m_Stats.ActiveClipmapLevels = 0u;
             return;
         }
 
-        const vec3 dir = SafeNormalize(light.Direction, vec3(0.0f, -1.0f, 0.0f));
+        const vec3 dir = VSMSafeNormalize(light.Direction, vec3(0.0f, -1.0f, 0.0f));
         const vec3 up = ChooseStableUp(dir);
         const bool directionChanged = !m_HasDirectionalHistory || (glm::dot(m_LastDirectionalDir, dir) < 0.999999f);
         m_LastDirectionalDir = dir;
@@ -753,8 +753,10 @@ namespace Engine
 
             const f32 depthRange = (std::max)(worldExtent * 4.0f, 1024.0f);
             const f32 pullback = depthRange * 0.5f;
-            const vec3 eye = snappedCenterWorld - dir * pullback;
-            const mat4 shadowView = glm::lookAtLH(eye, snappedCenterWorld, up);
+            // Construct shadowView directly from the invariant lightAxes rotation and integer-page translation
+            // so float32 lookAt re-orthonormalization cannot introduce sub-texel rotation drift at 16K resolution.
+            mat4 shadowView = lightAxes;
+            shadowView[3] = vec4(-snappedCenterLS.x, -snappedCenterLS.y, pullback - snappedCenterLS.z, 1.0f);
             const mat4 shadowProj = glm::orthoLH_ZO(-halfExtent, halfExtent, -halfExtent, halfExtent, 0.0f, depthRange);
             const mat4 shadowViewProj = shadowProj * shadowView;
 
@@ -806,11 +808,11 @@ namespace Engine
             const VSMLocalLightDesc& src = lights[i];
             if (src.LightType != VSM_LIGHT_TYPE_SPOT && src.LightType != VSM_LIGHT_TYPE_POINT)
                 continue;
-            if (!IsFiniteVec3(src.Position) || !std::isfinite(src.Range) || src.Range <= 0.1f)
+            if (!VSMIsFiniteVec3(src.Position) || !std::isfinite(src.Range) || src.Range <= 0.1f)
                 continue;
 
             const uint32 requiredMaps = (src.LightType == VSM_LIGHT_TYPE_POINT) ? 6u : 1u;
-            const vec3 normDir = SafeNormalize(src.Direction, vec3(0.0f, -1.0f, 0.0f));
+            const vec3 normDir = VSMSafeNormalize(src.Direction, vec3(0.0f, -1.0f, 0.0f));
             const f32 clampedInner = std::clamp(src.SpotInnerAngleDeg, 0.5f, 88.5f);
             const f32 clampedOuter = std::clamp(src.SpotOuterAngleDeg, clampedInner, 89.0f);
 
@@ -863,7 +865,7 @@ namespace Engine
                 const mat4 view = glm::lookAtLH(src.Position, src.Position + normDir, up);
                 const mat4 proj = glm::perspectiveLH_ZO(fovRad, 1.0f, nearZ, farZ);
                 const mat4 vp = proj * view;
-                if (!IsFiniteMat4(vp))
+                if (!VSMIsFiniteMat4(vp))
                 {
                     validMatrices = false;
                 }
@@ -884,7 +886,7 @@ namespace Engine
                 {
                     const mat4 view = glm::lookAtLH(src.Position, src.Position + kCubeFaceDirections[face], kCubeFaceUps[face]);
                     const mat4 vp = proj * view;
-                    if (!IsFiniteMat4(vp))
+                    if (!VSMIsFiniteMat4(vp))
                     {
                         validMatrices = false;
                         break;
@@ -1063,7 +1065,7 @@ namespace Engine
 
     uint32 VirtualShadowMapManager::MarkPagesForWorldPoint(const vec3& worldPos, const vec3& cameraWorldPos)
     {
-        if (!m_Initialized || !IsFiniteVec3(worldPos))
+        if (!m_Initialized || !VSMIsFiniteVec3(worldPos))
             return 0u;
 
         uint32 newlyMarked = 0u;
@@ -1652,10 +1654,10 @@ namespace Engine
     VSMOrderReport ValidateVSMPassOrder(const RGDebugSnapshot& snapshot, const VSMGraphHandles& handles)
     {
         VSMOrderReport report{};
-        const RGDebugPassInfo* pMark = FindPassInfo(snapshot, handles.MarkPagesPassIndex);
-        const RGDebugPassInfo* pAlloc = FindPassInfo(snapshot, handles.AllocatePagesPassIndex);
-        const RGDebugPassInfo* pRender = FindPassInfo(snapshot, handles.RenderDirtyPagesPassIndex);
-        const RGDebugPassInfo* pResolve = FindPassInfo(snapshot, handles.ResolveShadowPassIndex);
+        const RGDebugPassInfo* pMark = VSMFindPassInfo(snapshot, handles.MarkPagesPassIndex);
+        const RGDebugPassInfo* pAlloc = VSMFindPassInfo(snapshot, handles.AllocatePagesPassIndex);
+        const RGDebugPassInfo* pRender = VSMFindPassInfo(snapshot, handles.RenderDirtyPagesPassIndex);
+        const RGDebugPassInfo* pResolve = VSMFindPassInfo(snapshot, handles.ResolveShadowPassIndex);
 
         if (!pMark || !pAlloc || !pRender || !pResolve)
         {

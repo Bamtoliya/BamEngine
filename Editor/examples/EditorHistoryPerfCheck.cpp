@@ -69,6 +69,20 @@ namespace
         txManager.RegisterDomain(Editor::EEditorTransactionDomain::Scene, &sceneTarget);
         txManager.SetActiveDomain(Editor::EEditorTransactionDomain::Scene);
 
+        // Verify drag merge collapses 3 updates into 1 undo step (before filling the 100-command ring limit).
+        {
+            const uint32 undoBefore = history.Commands().GetUndoCount();
+            Check(history.RecordPropertyDiff(*scene, targetId, transformTypeId, "scale",
+                "[1,1,1]", "[2,2,2]", "DragScale", true), "Merge step 1 failed");
+            Check(history.RecordPropertyDiff(*scene, targetId, transformTypeId, "scale",
+                "[2,2,2]", "[3,3,3]", "DragScale", true), "Merge step 2 failed");
+            Check(history.RecordPropertyDiff(*scene, targetId, transformTypeId, "scale",
+                "[3,3,3]", "[4,4,4]", "DragScale", true), "Merge step 3 failed");
+            history.Flush();
+            Check(history.Commands().GetUndoCount() == undoBefore + 1, "Drag merge did not collapse");
+            Check(txManager.Undo(), "Undo merged drag failed");
+        }
+
         std::vector<double> recordMs, undoMs, redoMs;
         recordMs.reserve(kEditCount);
         undoMs.reserve(kEditCount);
@@ -94,20 +108,6 @@ namespace
                 std::move(beforeJson), std::move(afterJson), "History.Command.EditProperty", false),
                 "RecordPropertyDiff failed");
             recordMs.push_back(Ms(Clock::now() - t0).count());
-        }
-
-        // Verify drag merge collapses 3 updates into 1 undo step.
-        {
-            const uint32 undoBefore = history.Commands().GetUndoCount();
-            Check(history.RecordPropertyDiff(*scene, targetId, transformTypeId, "scale",
-                "[1,1,1]", "[2,2,2]", "DragScale", true), "Merge step 1 failed");
-            Check(history.RecordPropertyDiff(*scene, targetId, transformTypeId, "scale",
-                "[2,2,2]", "[3,3,3]", "DragScale", true), "Merge step 2 failed");
-            Check(history.RecordPropertyDiff(*scene, targetId, transformTypeId, "scale",
-                "[3,3,3]", "[4,4,4]", "DragScale", true), "Merge step 3 failed");
-            history.Flush();
-            Check(history.Commands().GetUndoCount() == undoBefore + 1, "Drag merge did not collapse");
-            Check(txManager.Undo(), "Undo merged drag failed");
         }
 
         for (std::size_t i = 0; i < kEditCount; ++i)
@@ -186,14 +186,17 @@ int main()
 {
     try
     {
+        Check(Engine::ReflectionRegistry::Create() != nullptr, "Failed to initialize ReflectionRegistry");
         RunPropertyDiffPerfCheck();
         RunPrefabOverrideDiffCheck();
+        Engine::ReflectionRegistry::Destroy();
         std::cout << "EditorHistoryPerfCheck PASSED\n";
         return 0;
     }
     catch (const std::exception& ex)
     {
         std::cerr << "EditorHistoryPerfCheck FAILED: " << ex.what() << "\n";
+        Engine::ReflectionRegistry::Destroy();
         return 1;
     }
 }

@@ -563,7 +563,6 @@ ComponentAccessDesc PhysicsSystem::GetAccessDesc() const
 		.Write<RigidBodyComponent>()
 		.Write<RigidBody2DComponent>()
 		.Write<CharacterControllerComponent>()
-		.Write<PhysicsComponent>()
 		.AllowParallel(false);
 }
 #pragma endregion

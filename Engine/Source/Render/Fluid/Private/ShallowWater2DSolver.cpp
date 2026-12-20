@@ -190,7 +190,10 @@ namespace Engine
                 if (m_ObstacleMask[idx] != 0u)
                     continue;
                 const f32 falloff = 1.0f - std::sqrt(dSq) / safeRadius;
-                m_HeightCurr[idx] = std::clamp(m_HeightCurr[idx] + clampedDelta * falloff * falloff,
+                const f32 impulse = clampedDelta * falloff * falloff;
+                m_HeightCurr[idx] = std::clamp(m_HeightCurr[idx] + impulse,
+                    -m_Config.MaxHeightClamp, m_Config.MaxHeightClamp);
+                m_HeightPrev[idx] = std::clamp(m_HeightPrev[idx] + impulse,
                     -m_Config.MaxHeightClamp, m_Config.MaxHeightClamp);
             }
         }
@@ -508,7 +511,7 @@ namespace Engine
         params.EdgeSpongeWidth = m_Config.EdgeSpongeWidth;
         params.MaxHeightClamp = m_Config.MaxHeightClamp;
 
-        const uint32 count = static_cast<uint32>((std::min)<std::size_t>(m_PendingImpulses.size(), SWE2D_MAX_IMPULSES));
+        const uint32 count = static_cast<uint32>((std::min)(m_PendingImpulses.size(), static_cast<std::size_t>(SWE2D_MAX_IMPULSES)));
         params.ImpulseCount = count;
         for (uint32 i = 0; i < count; ++i)
             params.Impulses[i] = m_PendingImpulses[i];

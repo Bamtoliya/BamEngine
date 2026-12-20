@@ -143,13 +143,28 @@ namespace
         ok &= Expect(selectionHistogram[15] == 0u,
             "RIS never selects zero-PDF backfacing light (count=0)");
 
-        // Check empirical selection frequency of hero light (index 0) closely matches analytical target PDF ratio
-        const f64 expectedHeroProb = static_cast<f64>(exactPdfs[0]) / sumPdf;
+        // Check empirical selection frequency of hero light (index 0) closely matches the exact finite-M RIS expectation.
+        // With M uniform draws with replacement from N lights, hero count K ~ Binomial(M, 1/N).
+        const f64 asymptoticHeroProb = static_cast<f64>(exactPdfs[0]) / sumPdf;
+        const f64 nLights = static_cast<f64>(lights.size());
+        const f64 avgOtherPdf = (sumPdf - static_cast<f64>(exactPdfs[0])) / (nLights - 1.0);
+        const uint32 M = cfg.InitialCandidateCount;
+        f64 expectedFiniteMHeroProb = 0.0;
+        f64 comb = 1.0;
+        const f64 pDraw = 1.0 / nLights;
+        for (uint32 k = 1u; k <= M; ++k)
+        {
+            comb *= static_cast<f64>(M - k + 1u) / static_cast<f64>(k);
+            const f64 pk = comb * std::pow(pDraw, static_cast<f64>(k)) * std::pow(1.0 - pDraw, static_cast<f64>(M - k));
+            const f64 wHero = static_cast<f64>(k) * static_cast<f64>(exactPdfs[0]);
+            const f64 wOther = static_cast<f64>(M - k) * avgOtherPdf;
+            expectedFiniteMHeroProb += pk * (wHero / (wHero + wOther));
+        }
         const f64 empiricalHeroProb = static_cast<f64>(selectionHistogram[0]) / static_cast<f64>(kTrials);
-        const f64 heroProbErr = std::abs(empiricalHeroProb - expectedHeroProb);
-        ok &= Expect(heroProbErr < 0.03,
-            "RIS selection probability tracks analytical target PDF (expected=" +
-            std::to_string(expectedHeroProb) + ", observed=" + std::to_string(empiricalHeroProb) + ")");
+        const f64 heroProbErr = std::abs(empiricalHeroProb - expectedFiniteMHeroProb);
+        ok &= Expect(heroProbErr < 0.03 && empiricalHeroProb > 0.65 && asymptoticHeroProb > 0.80,
+            "RIS selection probability tracks finite-M target PDF (expected=" +
+            std::to_string(expectedFiniteMHeroProb) + ", observed=" + std::to_string(empiricalHeroProb) + ")");
 
         return ok;
     }

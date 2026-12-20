@@ -145,10 +145,34 @@ inline void ResolveConflict(const FileDropConflict& conflict, int action)
 			LOCAL_FMT("ContentBrowser.AssetIdentityProblems", duplicates, issues), ELogLevel::Warn);
 	}
 
+	inline void RequestAssetReferenceScanRefresh(AssetReferenceChanges changes = { true, {} })
+	{
+		auto* panel = ImGuiManager::Get().GetImGuiPanel(L"AssetReferenceChecker");
+		if (auto* plugin = dynamic_cast<PluginPanel*>(panel))
+			plugin->Command(PanelCommandV2::RefreshReferenceScan, changes.Documents, changes.RequiresFullScan ? PanelCommandFullScanV2 : 0);
+	}
+
+	inline void PrimeAssetReferencePathRoots()
+	{
+		static_cast<void>(Engine::PlatformPath::GetProjectRoot());
+		static_cast<void>(Engine::PlatformPath::GetProjectAssetRoot());
+		static_cast<void>(Engine::PlatformPath::GetEngineResourceRoot());
+		static_cast<void>(Engine::PlatformPath::GetVirtualSchemeRoot(L"Editor"));
+	}
+
+	void CheckContentBrowserPath(const filesystem::path& path, const filesystem::path& root);
+	BY_HANDLE_FILE_INFORMATION ReadBrowserFileIdentity(const filesystem::path& path);
+	bool BrowserPathHasSelectedParent(const filesystem::path& source, const vector<filesystem::path>& paths);
+
 }
 using Editor::ContentBrowserPanelDetail::ContentBrowserPathWithin;
 using Editor::ContentBrowserPanelDetail::StringContainsCaseInsensitive;
 using Editor::ContentBrowserPanelDetail::PassesFilter;
 using Editor::ContentBrowserPanelDetail::ResolveConflict;
 using Editor::ContentBrowserPanelDetail::ReportAssetIdentityIssues;
+using Editor::ContentBrowserPanelDetail::RequestAssetReferenceScanRefresh;
+using Editor::ContentBrowserPanelDetail::PrimeAssetReferencePathRoots;
+using Editor::ContentBrowserPanelDetail::CheckContentBrowserPath;
+using Editor::ContentBrowserPanelDetail::ReadBrowserFileIdentity;
+using Editor::ContentBrowserPanelDetail::BrowserPathHasSelectedParent;
 

@@ -954,13 +954,10 @@ namespace Engine
 
     void ReSTIRManager::Free()
     {
-        if (m_RHI)
-        {
-            if (m_DiTemporalPipeline) { m_RHI->DestroyPipeline(m_DiTemporalPipeline); m_DiTemporalPipeline = nullptr; }
-            if (m_DiSpatialPipeline) { m_RHI->DestroyPipeline(m_DiSpatialPipeline); m_DiSpatialPipeline = nullptr; }
-            if (m_GiResamplePipeline) { m_RHI->DestroyPipeline(m_GiResamplePipeline); m_GiResamplePipeline = nullptr; }
-            if (m_CompositePipeline) { m_RHI->DestroyPipeline(m_CompositePipeline); m_CompositePipeline = nullptr; }
-        }
+        Safe_Release(m_DiTemporalPipeline);
+        Safe_Release(m_DiSpatialPipeline);
+        Safe_Release(m_GiResamplePipeline);
+        Safe_Release(m_CompositePipeline);
         m_RHI = nullptr;
         m_PipelineFailed = false;
         m_Initialized = false;

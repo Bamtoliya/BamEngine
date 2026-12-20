@@ -90,6 +90,7 @@ namespace Editor
     private:
         void PushUndoSnapshot();
         void SortTrackKeyframes(TimelineTrackModel& track);
+        void PruneInvalidSelection();
 
         TimelineSnapshot m_State;
         std::vector<TimelineSnapshot> m_UndoStack;

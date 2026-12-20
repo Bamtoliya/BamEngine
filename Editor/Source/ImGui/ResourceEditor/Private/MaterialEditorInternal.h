@@ -1,5 +1,5 @@
 #pragma once
-﻿#include "MaterialEditor.h"
+#include "MaterialEditor.h"
 #include "GraphCanvas.h"
 #include "EditorAssetFactory.h"
 #include "TextureMapRole.h"

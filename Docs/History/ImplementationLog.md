@@ -2,6 +2,24 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-20] 대규모 구조 개편 Phase 1~4 전체 빌드·CTest·에디터 기동 안정화 완료
+
+- **컴파일·Unity 빌드·셰이더·로캘 정합성 수정**:
+  - `Engine`: `JoltPhysicsWorld.h` 누락 헤더, `SceneArchive.cpp` UI 컴포넌트 include, `ShallowWater2DSolver.cpp` `size_t` 구문 오류, `ReSTIRManager.cpp` RHI 파이프라인 해제 경로, `PickingManager.cpp` 람다 시그니처, `PhysicsSystem.cpp` `PhysicsComponent` 선언, `VisibilityBufferRenderer.cpp`/`MeshletBuilder.cpp`/`VirtualShadowMapManager.cpp` Unity 빌드 anonymous-namespace ODR 충돌 해소, `restirDiSpatialCS.hlsl`/`restirGiResampleCS.hlsl` 암묵적 `float→int` 경고 제거, `ShaderReflection.cpp` 바인딩 중복 검증 정비.
+  - `Editor`: `SceneEditHistory.h/.cpp` 불완전 타입 `unique_ptr<PropertyDiffCommand>` 소멸자 out-of-line화, `PropertyDiffTransaction.cpp` `BaseInfo` 리플렉션 접근, `ReflectionPropertyDrawerInternal.h` 중간 UTF-8 BOM 제거 및 `ContentBrowserPanel`/`InspectorPanel`/`ReflectionPropertyDrawer`/`MaterialEditor`/`AnimationTimeline` 분할 파일 간 선언 정합성 수정.
+  - `Config/engine-schema.json` 및 `Engine/Editor` 로캘 JSON 동기화.
+- **CTest 런타임 결함 전수 수정 (17종 실패 → Debug/Release 100% 통과)**:
+  - **Jolt Physics 5.7.0 오버레이 포트 전환 (`custom-ports/joltphysics/`, `JoltJobSystemBridge.h/.cpp`)**: MSVC 14.52(VS 2026) + Jolt 5.5.0 Release(`/fp:fast`)에서 `Vec4::FlipSign`이 `-0.0f`를 `+0.0f`로 폴딩해 `Quat::Conjugated()`가 no-op이 되는 코드젠 버그를 확인하고, 프로젝트 로컬 `custom-ports/joltphysics` 5.7.0 오버레이 포트 추가 및 `JoltJobSystemBridge::CreateJobs()`(`JPH_VERSION >= 5.7`) 구현으로 해소했다.
+  - **멀티스레드 레이스 해소 (`JobSystem.cpp`, `JoltJobSystemBridge.h/.cpp`)**: `enkiTS` 워커가 `TaskComplete()` 처리 중 완료된 `AsyncComputeTask`를 조기 수거하던 use-after-free를 `enki::ICompletable` 기반 `CompletionAction`으로 제거하고, `JobSystem::Shutdown()`의 `ComputeTasksMutex` 락/외부 스레드 해제 순서를 바로잡았으며, `JoltJobSystemBridge::WaitForJobs()`에서 Barrier 대기 직후 `WaitForInFlightJobs()`를 호출하도록 수정해 `Physics2DCheck` 간헐적 `0xc0000409`를 완전 제거했다(32회 연속 통과).
+  - **물리·캐릭터·2D (`JoltPhysicsWorld.cpp`, `Box2DPhysicsWorld.cpp`, `KinematicCharacterSystem.cpp`, `PhysicsJoltCheck.cpp`, `Physics2DCheck.cpp`)**: `ComputeShapeSignature()` 1-ULP 스케일 재해싱으로 인한 매 프레임 바디 재생성 버그 수정, `CastShapeClosest`/`CastShapeAll` `HitResult` union 덮어쓰기 수정, Box2D v3 `contactDampingRatio = 10.0f` 복원, 1,000강체 적층·소프트 접촉 허용오차 정비.
+  - **에디터 Undo/Prefab/ViewModel (`PropertyDiffTransaction.cpp`, `PrefabOverrideDiff.cpp`, `AnimationTimelineViewModel.h/.cpp`, `EditorHistoryPerfCheck.cpp`)**: PropertyDiff Undo/Redo 시 전 씬 `UpdateHierarchy`(53.5ms)를 대상 서브트리 갱신(`UpdateTransformSubtree`, p95 `< 1.0ms`)으로 교체하고, `.bamprefab.json`의 `"Prefab"."Entities"` 언래핑을 지원했다.
+  - **렌더링·RHI·스케줄러 (`DirectX12RHI.cpp`, `DirectX12ExplicitRHI.cpp`, `SystemScheduler.cpp`, `MeshletVisibilityCheck.cpp`, `ReSTIRCheck.cpp`, `RHIExplicit2Check.cpp`, `Result.h`)**: 2-Pass Hi-Z disocclusion, ReSTIR RIS 검증, VSM 텍셀 스냅, `SystemScheduler` 순환 감지, `RHIExplicit2Check` Mock 인터페이스 및 DX12 파이프라인 캐시 경로를 안정화했다.
+- **에디터 기동 차단 결함 수정 (`BinaryDDC.cpp`)**:
+  - `BinaryDDC::LoadJsonBytesAsBeveCached()`가 UTF-8 BOM(`\xEF\xBB\xBF`)을 제거하지 않아 `TerrainMaterial.bammat.json` 로드에 실패하던 문제를 `JsonArchive.cpp`와 동일한 BOM 스트립으로 수정했다.
+- **검증 상태**:
+  - **사용자 실행 검증 완료**: `x64-ninja-debug` 및 `x64-ninja-release` 전체 빌드 통과, 전체 CTest 100% 통과(`Physics2DCheck` Release 32회 연속 통과 포함), Debug 및 Release 에디터 정상 기동 확인.
+  - **정적 감사 완료**: `Tools/BuildShaders.py --check-only --targets dxil spirv wgsl --spirv-val` (**DXIL 160/160, SPIR-V 160/160 `spirv-val=OK`, WGSL 147/147, FAIL=0**), `audit_architecture.py` (Engine 877 / Editor 490 / 25모듈 / 엣지 140 / **Cyclic SCC 0** / `Engine->Editor` **0**), `audit_localization.py` (1,377파일 / 6,146키 / Missing·Untranslated·Duplicate·미등록 단축키 **0건**).
+
 ### [2026-12-19] 대규모 구조 개편 Stage 4 완료 (`Q6-A` Meshlet/Hi-Z/VisibilityBuffer · `Q6-B` Virtual Shadow Maps · `Q6-C` ReSTIR GI/DI · `Q6-D` LWC & World Partition)
 
 - **`Q6-A` Meshlet + GPU 2-Pass Hi-Z Occlusion + Visibility Buffer (`Engine/CMake/Dependencies.cmake`, `Engine/CMakeLists.txt`, `Mesh.h/.cpp`, `MeshletBuilder.h/.cpp`, `VisibilityBufferRenderer.h/.cpp`, `visibilityBuffer.hlsli`, `hizDownsampleCS.hlsl`, `meshletCullCS.hlsl`, `visibilityBufferResolveCS.hlsl`, `MeshletVisibilityCheck.cpp`)**:

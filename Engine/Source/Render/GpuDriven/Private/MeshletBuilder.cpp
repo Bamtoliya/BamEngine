@@ -19,7 +19,7 @@ namespace Engine
                 (static_cast<uint32>(static_cast<uint8>(cutoff)) << 24u);
         }
 
-        bool IsFiniteVec3(const vec3& v) noexcept
+        bool MeshletIsFiniteVec3(const vec3& v) noexcept
         {
             return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
         }
@@ -45,7 +45,7 @@ namespace Engine
             const uint32 i2 = indices[static_cast<sizet>(t) * 3u + 2u];
             if (i0 >= vertexCount || i1 >= vertexCount || i2 >= vertexCount)
                 continue;
-            if (!IsFiniteVec3(positions[i0]) || !IsFiniteVec3(positions[i1]) || !IsFiniteVec3(positions[i2]))
+            if (!MeshletIsFiniteVec3(positions[i0]) || !MeshletIsFiniteVec3(positions[i1]) || !MeshletIsFiniteVec3(positions[i2]))
                 continue;
             validIndices.push_back(i0);
             validIndices.push_back(i1);
@@ -216,7 +216,7 @@ namespace Engine
     {
         if (!std::isfinite(meshlet.ConeCutoff) || meshlet.ConeCutoff >= 1.0f)
             return false;
-        if (!IsFiniteVec3(meshlet.ConeApex) || !IsFiniteVec3(meshlet.ConeAxis) || !IsFiniteVec3(localCameraPos))
+        if (!MeshletIsFiniteVec3(meshlet.ConeApex) || !MeshletIsFiniteVec3(meshlet.ConeAxis) || !MeshletIsFiniteVec3(localCameraPos))
             return false;
 
         const vec3 viewFromCamera = meshlet.ConeApex - localCameraPos;

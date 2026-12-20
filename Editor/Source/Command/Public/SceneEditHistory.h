@@ -33,6 +33,11 @@ namespace Editor
     class SceneEditHistory final
     {
     public:
+        SceneEditHistory();
+        ~SceneEditHistory();
+        SceneEditHistory(const SceneEditHistory&) = delete;
+        SceneEditHistory& operator=(const SceneEditHistory&) = delete;
+
         void Record(SceneEditSnapshot before, SceneEditSnapshot after, std::string label, bool merge = false);
         bool RecordPropertyDiff(Engine::Scene& scene, uint64 entityId, entt::id_type componentTypeId,
             std::string propertyPath, std::string beforeJson, std::string afterJson,

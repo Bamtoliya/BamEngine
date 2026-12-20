@@ -222,13 +222,18 @@ namespace Editor
         return removed;
     }
 
+    void AnimationTimelineViewModel::PruneInvalidSelection()
+    {
+        std::erase_if(m_SelectedKeyframes, [this](std::uint64_t id) { return FindKeyframe(id) == nullptr; });
+    }
+
     bool AnimationTimelineViewModel::Undo()
     {
         if (!CanUndo()) return false;
         m_RedoStack.push_back(m_State);
         m_State = std::move(m_UndoStack.back());
         m_UndoStack.pop_back();
-        m_SelectedKeyframes.clear();
+        PruneInvalidSelection();
         m_Dirty = true;
         return true;
     }
@@ -239,7 +244,7 @@ namespace Editor
         m_UndoStack.push_back(m_State);
         m_State = std::move(m_RedoStack.back());
         m_RedoStack.pop_back();
-        m_SelectedKeyframes.clear();
+        PruneInvalidSelection();
         m_Dirty = true;
         return true;
     }

@@ -7,6 +7,7 @@
 #include "HitResult.h"
 #include "PhysicsSettings.h"
 #include "PhysicsSystem.h"
+#include "PhysicsTypes.h"
 #include "Ray.h"
 #include "TriggerEvent.h"
 #include "Types.h"

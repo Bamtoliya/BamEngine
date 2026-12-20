@@ -96,6 +96,25 @@ namespace Engine
 		return handle;
 	}
 
+#if JPH_VERSION_MAJOR > 5 || (JPH_VERSION_MAJOR == 5 && JPH_VERSION_MINOR >= 7)
+	void JoltJobSystemBridge::CreateJobs(const char* inName, JPH::ColorArg inColor, const JobFunction& inJobFunction, JobHandle* outJobs, JPH::uint32 inNumJobs, JPH::uint32 inNumDependencies)
+	{
+		if (!outJobs || inNumJobs == 0u)
+			return;
+
+		for (JPH::uint32 i = 0u; i < inNumJobs; ++i)
+			outJobs[i] = CreateJob(inName, inColor, inJobFunction, inNumDependencies);
+	}
+#endif
+
+	void JoltJobSystemBridge::WaitForJobs(Barrier* inBarrier)
+	{
+		JobSystemWithBarrier::WaitForJobs(inBarrier);
+		// Jolt JobSystem.h 계약: Barrier가 Jolt 잡 완료를 대기한 뒤에도
+		// 엔진 잡 시스템(enkiTS)에 큐잉된 래퍼 태스크가 inJob->Execute()/Release()를 마칠 때까지 대기해야 한다.
+		WaitForInFlightJobs();
+	}
+
 	void JoltJobSystemBridge::QueueJob(Job* inJob)
 	{
 		if (!inJob)

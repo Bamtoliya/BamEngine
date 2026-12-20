@@ -146,7 +146,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     {
         const float angle = (float(n) + ReSTIRNextRand(rng)) * (RESTIR_TWO_PI / float(max(maxNeighbors, 1u)));
         const float dist = sqrt(ReSTIRNextRand(rng)) * radius;
-        const int2 offset = int2(round(cos(angle) * dist), round(sin(angle) * dist));
+        const int2 offset = int2(int(round(cos(angle) * dist)), int(round(sin(angle) * dist)));
         const int2 nbrPixel = pixel + offset;
 
         if (nbrPixel.x < 0 || nbrPixel.x >= int(width) || nbrPixel.y < 0 || nbrPixel.y >= int(height) ||

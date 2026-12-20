@@ -55,6 +55,42 @@ namespace
         return {};
     }
 
+    const JsonNode* FindPrefabEntitiesArray(const JsonNode& root)
+    {
+        if (!root.is_object()) return nullptr;
+        const auto& rootObj = root.get_object();
+        if (const auto prefabIt = rootObj.find("Prefab");
+            prefabIt != rootObj.end() && prefabIt->second.is_object())
+        {
+            const auto& prefabObj = prefabIt->second.get_object();
+            if (const auto entitiesIt = prefabObj.find("Entities");
+                entitiesIt != prefabObj.end() && entitiesIt->second.is_array())
+                return &entitiesIt->second;
+        }
+        if (const auto entitiesIt = rootObj.find("Entities");
+            entitiesIt != rootObj.end() && entitiesIt->second.is_array())
+            return &entitiesIt->second;
+        return nullptr;
+    }
+
+    JsonNode* FindPrefabEntitiesArray(JsonNode& root)
+    {
+        if (!root.is_object()) return nullptr;
+        auto& rootObj = root.get_object();
+        if (const auto prefabIt = rootObj.find("Prefab");
+            prefabIt != rootObj.end() && prefabIt->second.is_object())
+        {
+            auto& prefabObj = prefabIt->second.get_object();
+            if (const auto entitiesIt = prefabObj.find("Entities");
+                entitiesIt != prefabObj.end() && entitiesIt->second.is_array())
+                return &entitiesIt->second;
+        }
+        if (const auto entitiesIt = rootObj.find("Entities");
+            entitiesIt != rootObj.end() && entitiesIt->second.is_array())
+            return &entitiesIt->second;
+        return nullptr;
+    }
+
     uint64 ComputeLocalDfsIndex(const entt::registry& world, entt::entity root, entt::entity target)
     {
         uint64 nextId = 1;
@@ -140,11 +176,9 @@ namespace Editor
         doc.LastWriteTime = mtime;
         doc.RawJson = raw;
 
-        const auto& rootObj = root.get_object();
-        const auto entitiesIt = rootObj.find("Entities");
-        if (entitiesIt != rootObj.end() && entitiesIt->second.is_array())
+        if (const JsonNode* entitiesNode = FindPrefabEntitiesArray(root))
         {
-            for (const auto& entityNode : entitiesIt->second.get_array())
+            for (const auto& entityNode : entitiesNode->get_array())
             {
                 if (!entityNode.is_object()) continue;
                 const auto& entityObj = entityNode.get_object();
@@ -325,10 +359,9 @@ namespace Editor
             return false;
 
         bool updated = false;
-        auto& rootObj = root.get_object();
-        if (auto entitiesIt = rootObj.find("Entities"); entitiesIt != rootObj.end() && entitiesIt->second.is_array())
+        if (JsonNode* entitiesNode = FindPrefabEntitiesArray(root))
         {
-            for (auto& entityNode : entitiesIt->second.get_array())
+            for (auto& entityNode : entitiesNode->get_array())
             {
                 if (!entityNode.is_object()) continue;
                 auto& entityObj = entityNode.get_object();

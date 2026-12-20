@@ -19,7 +19,7 @@ namespace
 {
     constexpr f32 GroundContactTolerance = 1.0e-4f;
     constexpr f32 MinGroundSupportNormalY = 0.05f;
-    constexpr f32 SlopeNormalTolerance = 1.0e-5f;
+    constexpr f32 SlopeNormalTolerance = 1.0e-4f;
     constexpr f32 SoftLandingMinPrevSlopeDegrees = 5.0f;
     constexpr f32 SoftLandingAngleDeltaDegrees = 2.0f;
     constexpr f32 SoftLandingMaxSpeed = 3.5f;

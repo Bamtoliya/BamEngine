@@ -13,12 +13,12 @@ namespace Engine
 {
     namespace
     {
-        constexpr uint32 kFormatR32Uint = 10u;
-        constexpr uint32 kFormatD32Float = 11u;
-        constexpr uint32 kFormatR32Float = 12u;
-        constexpr uint32 kFormatRGBA16Float = 13u;
+        constexpr uint32 kVisBufFormatR32Uint = 10u;
+        constexpr uint32 kVisBufFormatD32Float = 11u;
+        constexpr uint32 kVisBufFormatR32Float = 12u;
+        constexpr uint32 kVisBufFormatRGBA16Float = 13u;
 
-        EResult EnsureComputePipeline(RHI* rhi, const wchar_t* key, RHIPipeline*& pipeline)
+        EResult VisBufEnsureComputePipeline(RHI* rhi, const wchar_t* key, RHIPipeline*& pipeline)
         {
             if (pipeline)
                 return EResult::Success;
@@ -43,7 +43,7 @@ namespace Engine
             return EResult::Success;
         }
 
-        bool IsSphereOutsideFrustumCPU(const vec3& center, f32 radius, const Frustum& frustum) noexcept
+        bool VisBufIsSphereOutsideFrustumCPU(const vec3& center, f32 radius, const Frustum& frustum) noexcept
         {
             for (const FrustumPlane& plane : frustum.Planes)
             {
@@ -53,7 +53,7 @@ namespace Engine
             return false;
         }
 
-        const RGDebugPassInfo* FindPassInfo(const RGDebugSnapshot& snapshot, uint32 passIndex) noexcept
+        const RGDebugPassInfo* VisBufFindPassInfo(const RGDebugSnapshot& snapshot, uint32 passIndex) noexcept
         {
             if (passIndex == UINT32_MAX)
                 return nullptr;
@@ -309,11 +309,11 @@ namespace Engine
 
     EResult VisibilityBufferRenderer::EnsurePipelines()
     {
-        if (!IsSuccess(EnsureComputePipeline(m_RHI, L"Resources/Shader/hizDownsampleCS", m_HiZDownsamplePipeline)))
+        if (!IsSuccess(VisBufEnsureComputePipeline(m_RHI, L"Resources/Shader/hizDownsampleCS", m_HiZDownsamplePipeline)))
             return EResult::Fail;
-        if (!IsSuccess(EnsureComputePipeline(m_RHI, L"Resources/Shader/meshletCullCS", m_MeshletCullPipeline)))
+        if (!IsSuccess(VisBufEnsureComputePipeline(m_RHI, L"Resources/Shader/meshletCullCS", m_MeshletCullPipeline)))
             return EResult::Fail;
-        return EnsureComputePipeline(m_RHI, L"Resources/Shader/visibilityBufferResolveCS", m_ResolvePipeline);
+        return VisBufEnsureComputePipeline(m_RHI, L"Resources/Shader/visibilityBufferResolveCS", m_ResolvePipeline);
     }
 
     f32 VisibilityBufferRenderer::ComputeWorldMaxScale(const mat4& worldMatrix) noexcept
@@ -378,7 +378,7 @@ namespace Engine
             const f32 worldRadius = meshlet.BoundsRadius * ComputeWorldMaxScale(inst.WorldMatrix);
 
             // 1. Frustum cull (current frame)
-            if (IsSphereOutsideFrustumCPU(worldCenter, worldRadius, frustum))
+            if (VisBufIsSphereOutsideFrustumCPU(worldCenter, worldRadius, frustum))
             {
                 ++out.Stats.FrustumCulledCount;
                 continue;
@@ -476,10 +476,10 @@ namespace Engine
         const uint64 queueBytes = static_cast<uint64>((std::max)(desc.MaxVisibleMeshlets, 64u)) * sizeof(VisibleMeshletCommand);
         const uint64 argsBytes = 64ull;
 
-        const RGTextureDesc visDesc{ width, height, kFormatR32Uint, 1u, 1u };
-        const RGTextureDesc depthDesc{ width, height, kFormatD32Float, 1u, 1u };
-        const RGTextureDesc hizDesc{ width, height, kFormatR32Float, hizMips, 1u };
-        const RGTextureDesc gbufDesc{ width, height, kFormatRGBA16Float, 1u, 1u };
+        const RGTextureDesc visDesc{ width, height, kVisBufFormatR32Uint, 1u, 1u };
+        const RGTextureDesc depthDesc{ width, height, kVisBufFormatD32Float, 1u, 1u };
+        const RGTextureDesc hizDesc{ width, height, kVisBufFormatR32Float, hizMips, 1u };
+        const RGTextureDesc gbufDesc{ width, height, kVisBufFormatRGBA16Float, 1u, 1u };
 
         handles.VisibilityBuffer = graph.CreateTexture("VisBuf_VisibilityId", visDesc);
         handles.SceneDepth = graph.CreateTexture("VisBuf_SceneDepth", depthDesc);
@@ -644,13 +644,13 @@ namespace Engine
     {
         VisibilityBufferOrderReport report{};
 
-        const RGDebugPassInfo* pCull1 = FindPassInfo(snapshot, handles.CullPass1PassIndex);
-        const RGDebugPassInfo* pRaster1 = FindPassInfo(snapshot, handles.RasterPass1PassIndex);
-        const RGDebugPassInfo* pHiZ1 = FindPassInfo(snapshot, handles.HiZBuildPass1PassIndex);
-        const RGDebugPassInfo* pCull2 = FindPassInfo(snapshot, handles.CullPass2PassIndex);
-        const RGDebugPassInfo* pRaster2 = FindPassInfo(snapshot, handles.RasterPass2PassIndex);
-        const RGDebugPassInfo* pHiZ2 = FindPassInfo(snapshot, handles.HiZBuildPostPass2PassIndex);
-        const RGDebugPassInfo* pResolve = FindPassInfo(snapshot, handles.MaterialResolvePassIndex);
+        const RGDebugPassInfo* pCull1 = VisBufFindPassInfo(snapshot, handles.CullPass1PassIndex);
+        const RGDebugPassInfo* pRaster1 = VisBufFindPassInfo(snapshot, handles.RasterPass1PassIndex);
+        const RGDebugPassInfo* pHiZ1 = VisBufFindPassInfo(snapshot, handles.HiZBuildPass1PassIndex);
+        const RGDebugPassInfo* pCull2 = VisBufFindPassInfo(snapshot, handles.CullPass2PassIndex);
+        const RGDebugPassInfo* pRaster2 = VisBufFindPassInfo(snapshot, handles.RasterPass2PassIndex);
+        const RGDebugPassInfo* pHiZ2 = VisBufFindPassInfo(snapshot, handles.HiZBuildPostPass2PassIndex);
+        const RGDebugPassInfo* pResolve = VisBufFindPassInfo(snapshot, handles.MaterialResolvePassIndex);
 
         if (!pCull1 || !pRaster1 || !pHiZ1 || !pResolve)
         {

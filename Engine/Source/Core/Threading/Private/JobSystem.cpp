@@ -80,19 +80,38 @@ namespace
 
 	struct AsyncComputeTask final : public enki::ITaskSet
 	{
+		struct CompletionAction final : public enki::ICompletable
+		{
+			enki::Dependency Dep;
+			std::atomic<bool> SafeToDelete{ false };
+
+			void OnDependenciesComplete(enki::TaskScheduler* pTaskScheduler_, uint32_t threadNum_) override
+			{
+				enki::ICompletable::OnDependenciesComplete(pTaskScheduler_, threadNum_);
+				// enkiTS는 OnDependenciesComplete 호출 이후 이 태스크와 부모 태스크에 더 이상 접근하지 않는다.
+				SafeToDelete.store(true, std::memory_order_release);
+			}
+		};
+
 		std::function<void()> Work;
-		std::atomic<bool> Finished{ false };
+		CompletionAction Cleanup;
 
 		explicit AsyncComputeTask(std::function<void()> work)
 			: enki::ITaskSet(1u), Work(std::move(work))
 		{
+			Cleanup.SetDependency(Cleanup.Dep, this);
 		}
 
 		void ExecuteRange(enki::TaskSetPartition, uint32_t) override
 		{
 			if (Work)
 				Work();
-			Finished.store(true, std::memory_order_release);
+		}
+
+		bool IsSafeToReap() const
+		{
+			return Cleanup.SafeToDelete.load(std::memory_order_acquire) &&
+				Cleanup.GetIsComplete() && GetIsComplete();
 		}
 	};
 #endif
@@ -158,7 +177,7 @@ struct JobSystem::Impl
 			std::remove_if(ActiveComputeTasks.begin(), ActiveComputeTasks.end(),
 				[](const std::shared_ptr<AsyncComputeTask>& task)
 				{
-					return !task || (task->Finished.load(std::memory_order_acquire) && task->GetIsComplete());
+					return !task || task->IsSafeToReap();
 				}),
 			ActiveComputeTasks.end());
 	}
@@ -248,15 +267,21 @@ void JobSystem::Shutdown()
 
 		// 2. enkiTS Compute 태스크 완료 대기 및 스케줄러 종료
 		{
-			std::lock_guard<std::mutex> taskLock(implToDelete->ComputeTasksMutex);
-			ScopedExternalEnkiThread guard(&implToDelete->Scheduler);
-			for (auto& task : implToDelete->ActiveComputeTasks)
+			std::vector<std::shared_ptr<AsyncComputeTask>> pendingTasks;
 			{
-				if (task && !task->GetIsComplete() && guard.CanSubmit())
-					implToDelete->Scheduler.WaitforTask(task.get());
+				std::lock_guard<std::mutex> taskLock(implToDelete->ComputeTasksMutex);
+				pendingTasks.swap(implToDelete->ActiveComputeTasks);
+			}
+			{
+				ScopedExternalEnkiThread guard(&implToDelete->Scheduler);
+				for (auto& task : pendingTasks)
+				{
+					if (task && !task->IsSafeToReap() && guard.CanSubmit())
+						implToDelete->Scheduler.WaitforTask(&task->Cleanup);
+				}
 			}
 			implToDelete->Scheduler.WaitforAllAndShutdown();
-			implToDelete->ActiveComputeTasks.clear();
+			pendingTasks.clear();
 		}
 	}
 #endif
@@ -426,7 +451,7 @@ void JobSystem::WaitAllCompute()
 			impl->ReapCompletedComputeTasksLocked();
 			for (auto& task : impl->ActiveComputeTasks)
 			{
-				if (task && !task->GetIsComplete())
+				if (task && !task->IsSafeToReap())
 				{
 					pending = task;
 					break;
@@ -437,7 +462,7 @@ void JobSystem::WaitAllCompute()
 		}
 
 		if (guard.CanSubmit())
-			impl->Scheduler.WaitforTask(pending.get());
+			impl->Scheduler.WaitforTask(&pending->Cleanup);
 		else
 			std::this_thread::yield();
 	}

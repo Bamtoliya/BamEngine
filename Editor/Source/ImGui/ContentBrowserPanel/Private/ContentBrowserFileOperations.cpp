@@ -31,7 +31,7 @@ static void CheckContentBrowserEntry(const filesystem::path& path)
 	}
 }
 
-static void CheckContentBrowserPath(const filesystem::path& path, const filesystem::path& root)
+void Editor::ContentBrowserPanelDetail::CheckContentBrowserPath(const filesystem::path& path, const filesystem::path& root)
 {
 	for (auto current = path; ContentBrowserPathWithin(current, root); current = current.parent_path())
 	{
@@ -135,7 +135,7 @@ static void MoveContentBrowserEntry(const filesystem::path& source, const filesy
 	}
 }
 
-static BY_HANDLE_FILE_INFORMATION ReadBrowserFileIdentity(const filesystem::path& path)
+BY_HANDLE_FILE_INFORMATION Editor::ContentBrowserPanelDetail::ReadBrowserFileIdentity(const filesystem::path& path)
 {
 	const auto native = filesystem::path(path).make_preferred();
 	const HANDLE handle = CreateFileW(native.c_str(), FILE_READ_ATTRIBUTES,
@@ -163,7 +163,7 @@ static bool SameBrowserFile(const BY_HANDLE_FILE_INFORMATION& lhs, const BY_HAND
 		lhs.nFileIndexHigh == rhs.nFileIndexHigh && lhs.nFileIndexLow == rhs.nFileIndexLow;
 }
 
-static bool BrowserPathHasSelectedParent(const filesystem::path& source, const vector<filesystem::path>& paths)
+bool Editor::ContentBrowserPanelDetail::BrowserPathHasSelectedParent(const filesystem::path& source, const vector<filesystem::path>& paths)
 {
 	return std::ranges::any_of(paths, [&source](const auto& candidate)
 	{

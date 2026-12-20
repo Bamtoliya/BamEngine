@@ -60,7 +60,7 @@ namespace Engine
 	{
 		EResult Result;
 		std::string Message;
-		ActionResult(EResult result = EResult::Success, const std::string& message = "")
+		ActionResult(EResult result = EResult::Success, const std::string& message = "")	
 			: Result(result), Message(message)
 		{
 		}

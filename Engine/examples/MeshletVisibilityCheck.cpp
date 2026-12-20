@@ -465,12 +465,12 @@ namespace
             const mat4 proj = glm::perspectiveFovLH_ZO(glm::radians(60.0f), static_cast<f32>(W), static_cast<f32>(H), 0.1f, 100.0f);
             const mat4 viewProj = proj * view;
 
-            // Previous frame wall covered x in [-4.5, +1.5], y in [-2.8, +2.8] at z = -4 (shadow at z=+2: x in [-9.0, +3.0]).
-            // Current frame wall shrunk to x in [-1.5, +1.5], y in [-2.8, +2.8] at z = -4 (shadow at z=+2: x in [-3.0, +3.0]).
+            // Previous frame wall covered x in [-7.0, +1.5], y in [-4.0, +4.0] at z = -4 (full screen height so mip-5 has no top/bottom sky bleed).
+            // Current frame wall shrunk to x in [-1.5, +1.5], y in [-4.0, +4.0] at z = -4 (shadow at z=+2: x in [-3.0, +3.0]).
             std::vector<f32> prevDepth(static_cast<sizet>(W) * H, 1.0f);
             std::vector<f32> currDepth(static_cast<sizet>(W) * H, 1.0f);
-            RasterizeWallDepth(W, H, viewProj, vec3(-4.5f, -2.8f, -4.0f), vec3(1.5f, 2.8f, -3.9f), prevDepth);
-            RasterizeWallDepth(W, H, viewProj, vec3(-1.5f, -2.8f, -4.0f), vec3(1.5f, 2.8f, -3.9f), currDepth);
+            RasterizeWallDepth(W, H, viewProj, vec3(-7.0f, -4.0f, -4.0f), vec3(1.5f, 4.0f, -3.9f), prevDepth);
+            RasterizeWallDepth(W, H, viewProj, vec3(-1.5f, -4.0f, -4.0f), vec3(1.5f, 4.0f, -3.9f), currDepth);
 
             HiZPyramid prevHiZ;
             HiZPyramid currHiZ;

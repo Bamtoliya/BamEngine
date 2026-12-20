@@ -290,7 +290,6 @@ namespace Editor::ReflectionDrawerDetail
 			return false;
 		}
 
-	{
 		const reflection::PropertyInfo* GetSingleInlinableProperty(const reflection::TypeInfo& elementType,
 			const ReflectionObjectEditSettings* editSettings)
 		{

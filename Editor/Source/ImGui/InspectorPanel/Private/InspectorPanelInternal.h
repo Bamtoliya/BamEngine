@@ -51,6 +51,22 @@
 #include <unordered_map>
 #include <cfloat>
 
+namespace Editor
+{
+	struct ComponentPresetModalState
+	{
+		Engine::Scene* Scene = nullptr;
+		uint64 EntityId = 0;
+		std::string ComponentType;
+		std::string ComponentDisplayName;
+		std::filesystem::path PresetPath;
+		ComponentPresetAsset Preset;
+		std::vector<ComponentPresetPropertyDiff> Diffs;
+		bool ChangedOnly = false;
+		bool OpenRequested = false;
+		bool Active = false;
+	};
+}
 
 namespace Editor::InspectorPanelDetail
 {

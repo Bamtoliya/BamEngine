@@ -634,7 +634,12 @@ archive::ArchiveResult BinaryDDC::LoadJsonBytesAsBeveCached(
         }
     }
 
-    std::string jsonText(reinterpret_cast<const char*>(rawJsonBytes.data()), rawJsonBytes.size());
+    std::string_view jsonView(reinterpret_cast<const char*>(rawJsonBytes.data()), rawJsonBytes.size());
+    constexpr std::string_view kUtf8Bom{ "\xEF\xBB\xBF", 3 };
+    if (jsonView.starts_with(kUtf8Bom))
+        jsonView.remove_prefix(kUtf8Bom.size());
+
+    std::string jsonText(jsonView);
     if (glz::validate_json(jsonText))
         return { archive::ArchiveErrorCode::InvalidDocument, {} };
 

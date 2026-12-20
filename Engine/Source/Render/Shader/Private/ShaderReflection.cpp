@@ -151,9 +151,12 @@ static void AppendResourceList(
         if (spvc_compiler_has_decoration(compiler, resource.id, SpvDecorationDescriptorSet))
             item.Set = spvc_compiler_get_decoration(compiler, resource.id, SpvDecorationDescriptorSet);
 
+        std::uint32_t rawBinding = 0u;
+        bool hasBinding = false;
         if (spvc_compiler_has_decoration(compiler, resource.id, SpvDecorationBinding))
         {
-            const std::uint32_t rawBinding = spvc_compiler_get_decoration(compiler, resource.id, SpvDecorationBinding);
+            rawBinding = spvc_compiler_get_decoration(compiler, resource.id, SpvDecorationBinding);
+            hasBinding = true;
             item.Binding = NormalizeLogicalBinding(item.Kind, rawBinding);
         }
 
@@ -203,7 +206,19 @@ static void AppendResourceList(
         }
 
         spvc_type type = spvc_compiler_get_type_handle(compiler, resource.type_id);
-        item.bWritable = spvc_type_get_image_is_storage(type) ? true : false;
+        if (item.Kind == EShaderResourceKind::StorageBuffer)
+        {
+            if (hasBinding && rawBinding >= 64u)
+                item.bWritable = true;
+            else if (hasBinding && rawBinding >= 16u && rawBinding < 48u)
+                item.bWritable = false;
+            else
+                item.bWritable = !spvc_compiler_has_decoration(compiler, resource.id, SpvDecorationNonWritable);
+        }
+        else
+        {
+            item.bWritable = spvc_type_get_image_is_storage(type) ? true : false;
+        }
 
         outInfo.Resources.push_back(std::move(item));
     }

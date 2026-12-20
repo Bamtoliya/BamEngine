@@ -149,20 +149,26 @@ namespace Engine
 		inline void DecomposeWorldMatrix(const mat4& worldMatrix, vec3& outPos, quat& outRot, vec3& outScale)
 		{
 			outPos = vec3(worldMatrix[3]);
-			const vec3 c0(worldMatrix[0]);
-			const vec3 c1(worldMatrix[1]);
-			const vec3 c2(worldMatrix[2]);
-			outScale = vec3(glm::length(c0), glm::length(c1), glm::length(c2));
-			mat3 rotMat(1.0f);
-			if (outScale.x > 1.0e-6f) rotMat[0] = c0 / outScale.x;
-			if (outScale.y > 1.0e-6f) rotMat[1] = c1 / outScale.y;
-			if (outScale.z > 1.0e-6f) rotMat[2] = c2 / outScale.z;
-			if (glm::determinant(rotMat) < 0.0f)
+			const glm::dvec3 c0(worldMatrix[0]);
+			const glm::dvec3 c1(worldMatrix[1]);
+			const glm::dvec3 c2(worldMatrix[2]);
+			glm::dvec3 dScale(glm::length(c0), glm::length(c1), glm::length(c2));
+			glm::dmat3 rotMat(1.0);
+			if (dScale.x > 1.0e-6) rotMat[0] = c0 / dScale.x;
+			if (dScale.y > 1.0e-6) rotMat[1] = c1 / dScale.y;
+			if (dScale.z > 1.0e-6) rotMat[2] = c2 / dScale.z;
+			if (glm::determinant(rotMat) < 0.0)
 			{
-				outScale.x = -outScale.x;
+				dScale.x = -dScale.x;
 				rotMat[0] = -rotMat[0];
 			}
-			outRot = glm::normalize(glm::quat_cast(rotMat));
+			outScale = vec3(static_cast<f32>(dScale.x), static_cast<f32>(dScale.y), static_cast<f32>(dScale.z));
+			const glm::dquat dRot = glm::normalize(glm::quat_cast(rotMat));
+			outRot = glm::normalize(quat(
+				static_cast<f32>(dRot.w),
+				static_cast<f32>(dRot.x),
+				static_cast<f32>(dRot.y),
+				static_cast<f32>(dRot.z)));
 			if (!IsFiniteQuat(outRot))
 				outRot = quat(1.0f, 0.0f, 0.0f, 0.0f);
 		}
@@ -194,16 +200,13 @@ namespace Engine
 			return bits;
 		}
 
-		inline uint64 ComputeShapeSignature(const ColliderComponent& col, const vec3& scale)
+		inline uint64 ComputeShapeSignature(const ColliderComponent& col)
 		{
 			uint64 h = 1469598103934665603ULL;
 			h = HashCombine(h, static_cast<uint64>(col.GetShapeType()));
 			h = HashCombine(h, HashFloat(col.GetOffset().x));
 			h = HashCombine(h, HashFloat(col.GetOffset().y));
 			h = HashCombine(h, HashFloat(col.GetOffset().z));
-			h = HashCombine(h, HashFloat(std::abs(scale.x)));
-			h = HashCombine(h, HashFloat(std::abs(scale.y)));
-			h = HashCombine(h, HashFloat(std::abs(scale.z)));
 			if (const auto* box = std::get_if<BoxShape>(&col.GetShape()))
 			{
 				h = HashCombine(h, HashFloat(box->Size.x));
@@ -235,7 +238,7 @@ namespace Engine
 					return nullptr;
 				const vec3 halfExtents = glm::max(box->Size * 0.5f * absScale, vec3(0.005f));
 				const f32 minHalf = std::min(halfExtents.x, std::min(halfExtents.y, halfExtents.z));
-				const f32 convexRadius = std::min(JPH::cDefaultConvexRadius, minHalf * 0.5f);
+				const f32 convexRadius = std::min(0.01f, minHalf * 0.1f);
 				JPH::BoxShapeSettings settings(ToJoltVec3(halfExtents), convexRadius);
 				auto result = settings.Create();
 				if (result.HasError())
@@ -546,6 +549,7 @@ namespace Engine
 			JPH::BodyID BodyId;
 			ERigidBodyType BodyType = ERigidBodyType::Static;
 			uint64 ShapeSignature = 0u;
+			vec3 ShapeScale = vec3(1.0f);
 			uint32 CollisionLayer = 1u;
 			uint32 CollisionMask = 0xFFFFFFFFu;
 			bool IsSensor = false;
@@ -587,6 +591,11 @@ namespace Engine
 			f32 SlopeLimitDegrees = 45.0f;
 		};
 
+		struct JoltRuntimeInitGuard
+		{
+			JoltRuntimeInitGuard() { EnsureJoltRuntime(); }
+		};
+
 		constexpr f32 kMaxQueryDistance = 1.0e5f;
 	}
 
@@ -598,6 +607,8 @@ namespace Engine
 		static constexpr JPH::uint cMaxContactConstraints = 32768u;
 		static constexpr JPH::uint cTempAllocatorBytes = 16u * 1024u * 1024u;
 
+		// Must be the very first member so JPH::RegisterDefaultAllocator() runs before TempAllocator / GroupFilter / PhysicsSystem!
+		JoltRuntimeInitGuard RuntimeGuard;
 		JPH::TempAllocatorImplWithMallocFallback TempAllocator;
 		BamBroadPhaseLayerInterface BroadPhaseLayerInterface;
 		BamObjectVsBroadPhaseLayerFilter ObjectVsBroadPhaseFilter;
@@ -777,7 +788,8 @@ namespace Engine
 			BodyRecord rec{};
 			rec.BodyId = bodyId;
 			rec.BodyType = bodyType;
-			rec.ShapeSignature = ComputeShapeSignature(col, worldScale);
+			rec.ShapeSignature = ComputeShapeSignature(col);
+			rec.ShapeScale = glm::abs(worldScale);
 			rec.CollisionLayer = settings.CollisionLayer;
 			rec.CollisionMask = settings.CollisionMask;
 			rec.IsSensor = isSensor;
@@ -931,7 +943,6 @@ namespace Engine
 			const JPH::Vec3 penAxis = res.mPenetrationAxis;
 			const f32 penLen = penAxis.Length();
 			outHit.Hit.normal = (penLen > 1.0e-6f) ? FromJoltVec3(-penAxis / penLen) : -dir;
-			outHit.Hit.denetrationDepth = std::max(0.0f, res.mPenetrationDepth);
 			return true;
 		}
 
@@ -981,7 +992,6 @@ namespace Engine
 				const JPH::Vec3 penAxis = res.mPenetrationAxis;
 				const f32 penLen = penAxis.Length();
 				hit.Hit.normal = (penLen > 1.0e-6f) ? FromJoltVec3(-penAxis / penLen) : -dir;
-				hit.Hit.denetrationDepth = std::max(0.0f, res.mPenetrationDepth);
 				outHits.push_back(hit);
 			}
 		}
@@ -1037,8 +1047,8 @@ namespace Engine
 		// 1. 물리 설정 동기화
 		m_Impl->System.SetGravity(ToJoltVec3(settings.Gravity3D));
 		JPH::PhysicsSettings joltSettings = m_Impl->System.GetPhysicsSettings();
-		joltSettings.mNumVelocitySteps = std::max<JPH::uint>(10u, static_cast<JPH::uint>(std::max(2, settings.PositionIterations)));
-		joltSettings.mNumPositionSteps = std::max<JPH::uint>(2u, static_cast<JPH::uint>(std::max(1, settings.VelocityIterations)));
+		joltSettings.mNumVelocitySteps = std::max<JPH::uint>(10u, static_cast<JPH::uint>(std::max(1, settings.VelocityIterations)));
+		joltSettings.mNumPositionSteps = 2u;
 		m_Impl->System.SetPhysicsSettings(joltSettings);
 
 		// 2. ColliderComponent를 가진 엔티티 동기화
@@ -1072,7 +1082,8 @@ namespace Engine
 			const uint32 key = static_cast<uint32>(entity);
 			auto it = m_Impl->Bodies.find(key);
 			const ERigidBodyType desiredType = rb ? rb->BodyType : ERigidBodyType::Static;
-			const uint64 shapeSig = ComputeShapeSignature(col, worldScale);
+			const uint64 shapeSig = ComputeShapeSignature(col);
+			const vec3 absScale = glm::abs(worldScale);
 			const bool desiredFreezeRot = rb ? rb->FreezeRotation : false;
 			const f32 desiredMass = (rb && std::isfinite(rb->Mass) && rb->Mass > 0.0f) ? rb->Mass : 1.0f;
 
@@ -1080,6 +1091,7 @@ namespace Engine
 				it->second.IsCustomBody ||
 				it->second.BodyType != desiredType ||
 				it->second.ShapeSignature != shapeSig ||
+				glm::length(absScale - it->second.ShapeScale) > 1.0e-3f ||
 				it->second.IsSensor != colSettings.IsTrigger ||
 				it->second.FreezeRotation != desiredFreezeRot ||
 				(desiredType == ERigidBodyType::Dynamic && std::abs(it->second.Mass - desiredMass) > 1.0e-4f);
@@ -1262,10 +1274,13 @@ namespace Engine
 			const auto* rb = IsComponentEnabled<RigidBodyComponent>(world, entity)
 				? world.try_get<RigidBodyComponent>(entity)
 				: nullptr;
-			const uint64 shapeSig = ComputeShapeSignature(col, worldScale);
+			const uint64 shapeSig = ComputeShapeSignature(col);
+			const vec3 absScale = glm::abs(worldScale);
 
 			if (it == m_Impl->Bodies.end() ||
-				(!it->second.IsCustomBody && (it->second.ShapeSignature != shapeSig || it->second.IsSensor != colSettings.IsTrigger)))
+				(!it->second.IsCustomBody && (it->second.ShapeSignature != shapeSig ||
+					glm::length(absScale - it->second.ShapeScale) > 1.0e-3f ||
+					it->second.IsSensor != colSettings.IsTrigger)))
 			{
 				if (!m_Impl->CreateOrRecreateEcsBody(entity, col, rb, worldPos, worldRot, worldScale))
 					continue;
@@ -1310,7 +1325,7 @@ namespace Engine
 			}
 		}
 
-		if (m_Impl->PendingBroadphaseAdds >= 16u || !m_Impl->BroadPhaseOptimized)
+		if (m_Impl->PendingBroadphaseAdds > 0u || !m_Impl->BroadPhaseOptimized)
 		{
 			m_Impl->System.OptimizeBroadPhase();
 			m_Impl->BroadPhaseOptimized = true;
@@ -1359,11 +1374,6 @@ namespace Engine
 			if (!IsFiniteVec3(newPos) || !IsFiniteQuat(newRot) || !IsFiniteVec3(newLinVel) || !IsFiniteVec3(newAngVel))
 				continue;
 
-			rec.LastSyncedPos = newPos;
-			rec.LastSyncedRot = newRot;
-			rec.LastSyncedLinVel = newLinVel;
-			rec.LastSyncedAngVel = newAngVel;
-
 			auto candidate = *tr;
 			auto candidateWorld = *worldTr;
 			bool updated = candidate.SetLocalPosition(newPos);
@@ -1373,7 +1383,21 @@ namespace Engine
 			{
 				*tr = candidate;
 				*worldTr = candidateWorld;
+				// Store the exact decomposed ECS worldMatrix pose so the next SyncFromRegistry does not mistake
+				// Euler/matrix round-trip epsilon for an external teleport and wake sleeping stacks.
+				vec3 syncedPos(0.0f), syncedScale(1.0f);
+				quat syncedRot(1.0f, 0.0f, 0.0f, 0.0f);
+				DecomposeWorldMatrix(worldTr->worldMatrix, syncedPos, syncedRot, syncedScale);
+				rec.LastSyncedPos = syncedPos;
+				rec.LastSyncedRot = syncedRot;
 			}
+			else
+			{
+				rec.LastSyncedPos = newPos;
+				rec.LastSyncedRot = newRot;
+			}
+			rec.LastSyncedLinVel = newLinVel;
+			rec.LastSyncedAngVel = newAngVel;
 
 			if (rec.BodyType == ERigidBodyType::Dynamic)
 			{
