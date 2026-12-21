@@ -111,7 +111,7 @@ float ApplySurfaceAccumulation(
 	if (altMask <= 0.001f)
 		return 0.0f;
 
-	const float skyExposure = occlusionExposure * SampleWeatherOcclusion(worldPos);
+	const float skyExposure = occlusionExposure * SampleWeatherOcclusion(worldPos, accumType == 1u && !isFoliage);
 	if (skyExposure <= 0.001f)
 		return 0.0f;
 
@@ -170,7 +170,10 @@ float ApplySurfaceAccumulation(
 		return 0.0f;
 
 	const float threshold = lerp(0.92f, 0.10f, localAmount);
-	const float cover = smoothstep(threshold - 0.16f, threshold + 0.16f, upMask + (macroNoise - 0.35f) * 0.38f);
+	// 수평면에서도 낮은 노출도와 적설량이 실제 덮임에 반영되어야 한다.
+	const float slopeCover = smoothstep(threshold - 0.16f, threshold + 0.16f, upMask + (macroNoise - 0.35f) * 0.38f);
+	const float snowFade = smoothstep(0.0f, 0.21f, localAmount) * smoothstep(0.0f, 0.92f, skyExposure);
+	const float cover = accumType == 1u ? slopeCover * snowFade : slopeCover;
 	if (cover <= 0.001f)
 		return 0.0f;
 
@@ -191,18 +194,23 @@ float ApplySurfaceAccumulation(
 		metallic = lerp(metallic, 0.0f, cover);
 
 		// 평평한 페인트 느낌을 없애는 눈더미 절차적 법선 요철
-		const float2 driftSlope = rawDriftSlope * (0.55f * cover * (0.4f + 0.6f * thickness));
-		const float3 snowNormal = normalize(float3(-driftSlope.x, 1.0f, -driftSlope.y));
-		worldNormal = normalize(lerp(worldNormal, snowNormal, cover * 0.82f));
+		const float2 driftSlope = rawDriftSlope * lerp(0.10f, 0.38f, thickness);
+		const float3 baseNormal = normalize(lerp(worldNormal, float3(0, 1, 0), 0.32f * thickness));
+		const float3 snowNormal = normalize(baseNormal - float3(driftSlope.x, 0, driftSlope.y));
+		worldNormal = normalize(lerp(worldNormal, snowNormal, cover));
 
 		float snowRoughness = lerp(0.50f, 0.32f, microNoise);
 		const float camDist = length(commonData.CameraPos - worldPos);
-		[branch] if (camDist < 22.0f)
+		[branch] if (camDist < 12.0f)
 		{
-			const float3 viewDir = normalize(commonData.CameraPos - worldPos);
-			const float2 sparkCell = floor(worldPos.xz * 24.0f + viewDir.xz * 4.0f);
-			const float spark = step(0.976f, WeatherHash21(sparkCell)) * (1.0f - smoothstep(10.0f, 22.0f, camDist));
-			snowRoughness = lerp(snowRoughness, 0.05f, spark * cover);
+			// 월드에 고정한 결정의 중심만 부드럽게 빛나게 한다.
+			const float2 grid = worldPos.xz * 24.0f;
+			const float2 cell = floor(grid);
+			const float2 center = 0.32f + 0.36f * float2(WeatherHash21(cell + 13.7f), WeatherHash21(cell + 51.2f));
+			const float2 delta = frac(grid) - center;
+			const float crystal = 1.0f - smoothstep(0.0f, 0.09f, dot(delta, delta));
+			const float spark = smoothstep(0.90f, 1.0f, WeatherHash21(cell)) * crystal * (1.0f - smoothstep(4.0f, 12.0f, camDist));
+			snowRoughness = lerp(snowRoughness, 0.20f, spark * cover);
 		}
 		roughness = lerp(roughness, snowRoughness, cover);
 

@@ -34,6 +34,22 @@ namespace Engine
     inline constexpr uint32 PBF_OBSTACLE_SPHERE = 1u;
     inline constexpr uint32 PBF_OBSTACLE_CAPSULE = 2u;
 
+    struct PbfBoundarySample
+    {
+        bool HasTerrain = false;
+        bool HasWater = false;
+        f32 TerrainY = 0.0f;
+        f32 WaterY = 0.0f;
+
+        bool DiffersFrom(const PbfBoundarySample& baked) const noexcept
+        {
+            constexpr f32 tolerance = 0.05f;
+            return HasTerrain != baked.HasTerrain || HasWater != baked.HasWater ||
+                (HasTerrain && glm::abs(TerrainY - baked.TerrainY) > tolerance) ||
+                (HasWater && glm::abs(WaterY - baked.WaterY) > tolerance);
+        }
+    };
+
     struct PbfInteractorData
     {
         vec4 LocalPositionAndRadius{ 0.0f };
@@ -73,7 +89,7 @@ namespace Engine
         f32 Friction = 0.25f;
     };
 
-    // pbfFluid.hlsli의 PbfSimParams (b0, space3, RHI CBV slot 2)와 1:1 일치 (1,728 bytes)
+    // pbfFluid.hlsli의 PbfSimParams (b0, space3, RHI CBV slot 2)와 1:1 일치 (1,920 bytes)
     struct PbfSimParams
     {
         uint32 MaxParticles = 32768u;
@@ -115,13 +131,18 @@ namespace Engine
         vec4 TerrainFloorPlane{ 0.0f, 1.0f, 0.0f, -10.0f };
         f32 DebugSdfMode = 1.0f;
         uint32 ObstacleCount = 0u;
-        uint32 Pad0 = 0u;
+        uint32 ContactCapacity = 0u;
         uint32 Pad1 = 0u;
 
         PbfInteractorData Interactors[PBF_MAX_INTERACTORS]{};
         PbfObstacleData Obstacles[PBF_MAX_OBSTACLES]{};
+        mat4 ContactLocalToWorld{ 1.0f };
+        mat4 ContactNormalToWorld{ 1.0f };
+        uint32 ObstacleOwners[PBF_MAX_OBSTACLES]{};
     };
-    static_assert(sizeof(PbfSimParams) == 1728, "PbfSimParams must match pbfFluid.hlsli (1728 bytes)");
+    static_assert(sizeof(PbfSimParams) == 1920, "PbfSimParams must match pbfFluid.hlsli (1920 bytes)");
+    static_assert(PBF_MAX_OBSTACLES == 16u && PBF_CONTACT_CAPACITY <= PBF_HASH_TABLE_SIZE);
+    static_assert((PBF_CONTACT_CAPACITY & (PBF_CONTACT_CAPACITY - 1u)) == 0u);
 
     inline constexpr uint32 PBF_WHITEWATER_MAX_PARTICLES = 4096u;
 
@@ -139,6 +160,8 @@ namespace Engine
         entt::entity Entity = entt::null;
         RHIBuffer* ParticleBuffer = nullptr;
         RHIBuffer* HashGridBuffer = nullptr;
+        // 이번 시뮬레이션 스텝의 u1 접촉 테이블. 0이면 이전 프레임 내용도 읽지 않는다.
+        uint32 ContactOffsetBytes = 0u;
         RHIBuffer* WhitewaterBuffer = nullptr;
         RHITexture* SdfVolumeSRV = nullptr;
         uint32 MaxParticles = 0u;
@@ -250,7 +273,12 @@ namespace Engine
             RHITexture* TerrainHeightTex = nullptr;
             vec3 BakedTerrainOrigin{ 0.0f };
             vec3 BakedTerrainExtents{ 0.0f };
+            vec3 BakedTerrainAxisX{ 1.0f, 0.0f, 0.0f };
+            vec3 BakedTerrainAxisZ{ 0.0f, 0.0f, 1.0f };
             bool HasBakedTerrain = false;
+            std::array<vec2, 3> BoundaryXZ{};
+            std::array<PbfBoundarySample, 3> BakedBoundary{};
+            uint64 NextBoundaryCheck = 0u;
             vec3 PlungeEmitCache{ 0.0f };
             vec3 PlungeVelCache{ 0.0f };
             vec3 PlungeWindCache{ 0.0f };
@@ -275,7 +303,7 @@ namespace Engine
         void EnsureWhitewaterFlipbooks();
         bool EnsureSlotBuffers(RHI* rhi, VolumeSlot& slot, EParticleFluidBudget budget);
         void EnsureSlotTerrainHeightmap(RHI* rhi, const entt::registry& registry, VolumeSlot& slot,
-            const mat4& worldMatrix, const mat4& worldToLocal, const vec3& halfExtents);
+            const mat4& worldMatrix, const mat4& worldToLocal, const vec3& halfExtents, const vec3& emitWorld);
         bool EnsureSsfrTextures(RHI* rhi, uint32 width, uint32 height);
         void ReleaseSsfrTextures();
         void ReleaseSlotBuffers(VolumeSlot& slot);

@@ -501,6 +501,7 @@ GraphDiagnostic ShaderGraphCompiler::GenerateGBufferMaterialHlsl(
 #include "specularAA.hlsli"
 #include "foliageCard.hlsli"
 #include "surfaceWetness.hlsli"
+#include "surfaceAccumulation.hlsli"
 #include "anisotropy.hlsli"
 
 struct PS_INPUT
@@ -555,20 +556,26 @@ if (input.GrassRoot.w > 0.0f) defaultMeshFlags |= FLAG_FOLIAGE_TRANSMISSION;
 
 ApplyGrassClumpVariation(input.GrassRoot, input.GrassVariation, diffuse.rgb);
 BlendGrassCardRoot(input.GrassRoot, input.CardHeight, diffuse.rgb, N, ao);
-const uint shadingModel = )" + std::string(aovPreview ? "SHADING_MODEL_UNLIT" : "GetMaterialShadingModel(gMaterial.materialFlags)") + R"(;
+uint shadingModel = )" + std::string(aovPreview ? "SHADING_MODEL_UNLIT" : "GetMaterialShadingModel(gMaterial.materialFlags)") + R"(;
+output.ShadingData = float4()" + shadingParams + R"(, saturate()" + specular + R"());
 if (shadingModel != SHADING_MODEL_UNLIT)
 {
     if (input.GrassRoot.w < 0.0f)
         ApplySkinnedSurfaceWetness(diffuse.rgb, roughness, metallic, input.GrassRoot, input.TexCoord, input.Color.a);
     else
         ApplySurfaceWetness(diffuse.rgb, roughness, metallic, input.WorldPos, normalize(input.Normal));
+
+    const bool isGrass = input.GrassRoot.w > 0.0f;
+    const bool isFoliageCard = isGrass || ((gMaterial.materialFlags >> MATERIAL_ALPHA_CUTOFF_SHIFT) != 0u);
+    const float foliageHeight = isGrass ? input.CardHeight : 1.0f;
+    ApplySurfaceAccumulation(input.WorldPos, N, diffuse.rgb, roughness, metallic,
+        emission, shadingModel, output.ShadingData.rgb, 1.0f, 0.0f, isFoliageCard, foliageHeight);
 }
 output.Diffuse = diffuse;
 output.Normal = float4(N * 0.5f + 0.5f, PackShadingData(shadingModel, defaultMeshFlags));
 output.PBR = float4(ApplySpecularAntiAliasing(roughness, N), metallic, cavity, ao);
 output.Emission = float4(emission, 1.0f);
 output.Picking = input.PickingId;
-output.ShadingData = float4()" + shadingParams + R"(, saturate()" + specular + R"());
 if (shadingModel == SHADING_MODEL_ANISOTROPIC)
     output.ShadingData.g = EncodeAnisotropyAngle(N, )" + anisotropyTangent + R"();
 return output;

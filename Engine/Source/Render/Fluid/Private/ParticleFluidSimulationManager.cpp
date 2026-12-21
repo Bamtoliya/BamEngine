@@ -32,6 +32,18 @@ namespace Engine
         constexpr f32 PbfPi = 3.14159265358979323846f;
         constexpr f32 MaxPbfDt = 1.0f / 45.0f;
 
+        PbfBoundarySample SamplePbfBoundary(const RenderTerrainWaterHooks& hooks, const entt::registry& registry, const vec2& xz)
+        {
+            PbfBoundarySample sample{};
+            sample.HasTerrain = hooks.SampleTerrainHeightWorld &&
+                hooks.SampleTerrainHeightWorld(registry, xz.x, xz.y, sample.TerrainY) && std::isfinite(sample.TerrainY);
+            RenderWaterSample water{};
+            sample.HasWater = hooks.SampleWaterAt &&
+                hooks.SampleWaterAt(registry, xz.x, xz.y, 0.0f, water) && water.HasWater && std::isfinite(water.WaterHeight);
+            sample.WaterY = water.WaterHeight;
+            return sample;
+        }
+
         // pbfSsfr.hlsli의 SsfrParams (224 bytes)
         struct SsfrParams
         {
@@ -338,7 +350,7 @@ namespace Engine
         for (auto [entity, collider, transform] : registry.view<const ColliderComponent, const WorldTransformComponent>().each())
         {
             const auto& settings = collider.GetSettings();
-            if (!settings.Enabled || settings.IsTrigger)
+            if (!settings.Enabled || settings.IsTrigger || !IsComponentEnabled(registry, entity, collider))
                 continue;
 
             const auto* flags = registry.try_get<FlagComponent>(entity);
@@ -450,6 +462,7 @@ namespace Engine
         {
             PbfObstacleData Data;
             f32 DistSq;
+            entt::entity Owner;
         };
         std::vector<Candidate> candidates;
         candidates.reserve(worldObstacles.size());
@@ -522,19 +535,23 @@ namespace Engine
             dst.LocalToObsRow2 = vec4(axisZ, -glm::dot(axisZ, localCenter));
             dst.ExtentsAndType = vec4(localExtents, static_cast<f32>(src.ShapeType));
             dst.VelocityAndFriction = vec4(localVel, std::clamp(src.Friction, 0.0f, 1.0f));
-            candidates.push_back({ dst, glm::dot(localCenter, localCenter) });
+            candidates.push_back({ dst, glm::dot(localCenter, localCenter), src.Owner });
         }
 
-        if (candidates.size() > PBF_MAX_OBSTACLES)
-        {
-            std::nth_element(candidates.begin(), candidates.begin() + PBF_MAX_OBSTACLES, candidates.end(),
-                [](const Candidate& a, const Candidate& b) { return a.DistSq < b.DistSq; });
-            candidates.resize(PBF_MAX_OBSTACLES);
-        }
-
-        const uint32 count = static_cast<uint32>(candidates.size());
+        // GPU 충돌 순서와 물보라 시드가 레지스트리 순회 순서에 의존하지 않도록 한다.
+        const auto count = static_cast<uint32>(std::min<size_t>(candidates.size(), PBF_MAX_OBSTACLES));
+        std::partial_sort(candidates.begin(), candidates.begin() + count, candidates.end(),
+            [](const Candidate& a, const Candidate& b)
+            {
+                if (a.DistSq != b.DistSq)
+                    return a.DistSq < b.DistSq;
+                return entt::to_integral(a.Owner) < entt::to_integral(b.Owner);
+            });
         for (uint32 i = 0u; i < count; ++i)
+        {
             params.Obstacles[i] = candidates[i].Data;
+            params.ObstacleOwners[i] = entt::to_integral(candidates[i].Owner);
+        }
         params.ObstacleCount = count;
         return count;
     }
@@ -713,7 +730,7 @@ namespace Engine
         ReleaseSlotBuffers(slot);
 
         const uint32 particleBufBytes = maxParticles * static_cast<uint32>(sizeof(GpuFluidParticleState));
-        const uint32 hashBufBytes = (PBF_HASH_TABLE_SIZE + maxParticles) * static_cast<uint32>(sizeof(uint32));
+        const uint32 hashBufBytes = PbfContactOffset(maxParticles) + PBF_CONTACT_BYTES;
         const uint32 whitewaterBufBytes = PBF_WHITEWATER_MAX_PARTICLES * static_cast<uint32>(sizeof(GpuWhitewaterParticle));
         slot.ParticleBuffer = rhi->CreateBuffer(nullptr, particleBufBytes, sizeof(GpuFluidParticleState), ERHIBufferType::Storage);
         slot.HashGridBuffer = rhi->CreateBuffer(nullptr, hashBufBytes, sizeof(uint32), ERHIBufferType::Storage);
@@ -748,14 +765,40 @@ namespace Engine
 
     void ParticleFluidSimulationManager::EnsureSlotTerrainHeightmap(
         RHI* rhi, const entt::registry& registry, VolumeSlot& slot,
-        const mat4& worldMatrix, const mat4& worldToLocal, const vec3& halfExtents)
+        const mat4& worldMatrix, const mat4& worldToLocal, const vec3& halfExtents, const vec3& emitWorld)
     {
         const vec3 origin(worldMatrix[3]);
+        const vec3 axisX(worldMatrix[0]);
+        const vec3 axisZ(worldMatrix[2]);
         const bool moved = !slot.TerrainHeightTex ||
             glm::length(origin - slot.BakedTerrainOrigin) > 0.25f ||
-            glm::length(halfExtents - slot.BakedTerrainExtents) > 0.1f;
-        if (!moved)
-            return;
+            glm::length(halfExtents - slot.BakedTerrainExtents) > 0.1f ||
+            glm::length(axisX - slot.BakedTerrainAxisX) > 0.02f ||
+            glm::length(axisZ - slot.BakedTerrainAxisZ) > 0.02f;
+        // 정지한 볼륨도 로딩 중 늦게 준비된 지형·수면을 감지한다.
+        const auto& terrainWaterHooks = RenderDomainHooks::GetTerrainWaterHooks();
+        constexpr uint64 checkInterval = 30u;
+        if (!moved && slot.NextBoundaryCheck != 0u)
+        {
+            if (m_FrameCounter < slot.NextBoundaryCheck)
+                return;
+            slot.NextBoundaryCheck = m_FrameCounter + checkInterval;
+            bool changed = false;
+            for (size_t i = 0; i < slot.BoundaryXZ.size(); ++i)
+            {
+                const auto current = SamplePbfBoundary(terrainWaterHooks, registry, slot.BoundaryXZ[i]);
+                if (current.DiffersFrom(slot.BakedBoundary[i]))
+                {
+                    changed = true;
+                    ENGINE_LOG_INFO("PBF boundary changed at ({}, {}), terrain {} -> {}, water {} -> {}",
+                        slot.BoundaryXZ[i].x, slot.BoundaryXZ[i].y, slot.BakedBoundary[i].TerrainY, current.TerrainY,
+                        slot.BakedBoundary[i].WaterY, current.WaterY);
+                    break;
+                }
+            }
+            if (!changed)
+                return;
+        }
 
         if (!slot.TerrainHeightTex)
         {
@@ -775,7 +818,14 @@ namespace Engine
             return;
 
         std::vector<vec2> heights(static_cast<size_t>(PBF_TERRAIN_HEIGHTMAP_DIM) * PBF_TERRAIN_HEIGHTMAP_DIM, vec2(-halfExtents.y, -1.0e5f));
-        const auto& terrainWaterHooks = RenderDomainHooks::GetTerrainWaterHooks();
+        // 같은 위치의 높이만 비교한다. 바람이나 방출 속도 변화로 전체 맵을 다시 굽지 않는다.
+        const vec2 end(origin.x, origin.z);
+        const vec2 start = IsFinite(emitWorld) ? vec2(emitWorld.x, emitWorld.z) : end;
+        slot.BoundaryXZ = { start, (start + end) * 0.5f, end };
+        for (size_t i = 0; i < slot.BoundaryXZ.size(); ++i)
+            slot.BakedBoundary[i] = SamplePbfBoundary(terrainWaterHooks, registry, slot.BoundaryXZ[i]);
+        slot.NextBoundaryCheck = m_FrameCounter + checkInterval;
+        slot.HasBakedPlunge = false;
         bool anyTerrain = false;
         for (uint32 z = 0u; z < PBF_TERRAIN_HEIGHTMAP_DIM; ++z)
         {
@@ -787,23 +837,12 @@ namespace Engine
                 const f32 lx = (u * 2.0f - 1.0f) * halfExtents.x;
                 const vec3 worldPt = vec3(worldMatrix * vec4(lx, 0.0f, lz, 1.0f));
                 vec2 cellHeight(-halfExtents.y, -1.0e5f);
-                f32 terrainWorldY = 0.0f;
-                if (terrainWaterHooks.SampleTerrainHeightWorld &&
-                    terrainWaterHooks.SampleTerrainHeightWorld(registry, worldPt.x, worldPt.z, terrainWorldY))
-                {
-                    const vec3 localTerrain = vec3(worldToLocal * vec4(worldPt.x, terrainWorldY, worldPt.z, 1.0f));
-                    cellHeight.x = localTerrain.y;
-                    anyTerrain = true;
-                }
-                RenderWaterSample waterSample{};
-                if (terrainWaterHooks.SampleWaterAt &&
-                    terrainWaterHooks.SampleWaterAt(registry, worldPt.x, worldPt.z, 0.0f, waterSample) &&
-                    waterSample.HasWater)
-                {
-                    const vec3 localWater = vec3(worldToLocal * vec4(worldPt.x, waterSample.WaterHeight, worldPt.z, 1.0f));
-                    cellHeight.y = localWater.y;
-                    anyTerrain = true;
-                }
+                const auto sample = SamplePbfBoundary(terrainWaterHooks, registry, vec2(worldPt.x, worldPt.z));
+                if (sample.HasTerrain)
+                    cellHeight.x = (worldToLocal * vec4(worldPt.x, sample.TerrainY, worldPt.z, 1.0f)).y;
+                if (sample.HasWater)
+                    cellHeight.y = (worldToLocal * vec4(worldPt.x, sample.WaterY, worldPt.z, 1.0f)).y;
+                anyTerrain |= sample.HasTerrain || sample.HasWater;
                 heights[static_cast<size_t>(z) * PBF_TERRAIN_HEIGHTMAP_DIM + x] = cellHeight;
             }
         }
@@ -822,6 +861,8 @@ namespace Engine
         // 실패 시 매 프레임 64x64 지형/수면 쿼리 무한 재시도 폭주를 방지하기 위해 원점/범위를 먼저 기록
         slot.BakedTerrainOrigin = origin;
         slot.BakedTerrainExtents = halfExtents;
+        slot.BakedTerrainAxisX = axisX;
+        slot.BakedTerrainAxisZ = axisZ;
         if (IsSuccess(rhi->UploadTextureData(slot.TerrainHeightTex, uploadDesc)))
         {
             slot.HasBakedTerrain = anyTerrain;
@@ -899,6 +940,7 @@ namespace Engine
         Safe_Release(slot.SdfVolume);
         Safe_Release(slot.TerrainHeightTex);
         slot.HasBakedTerrain = false;
+        slot.NextBoundaryCheck = 0u;
         slot.HasPlungeWater = false;
         slot.HasBakedPlunge = false;
         slot.Owner = entt::null;
@@ -941,6 +983,9 @@ namespace Engine
         if (!target || !EnsureSlotBuffers(rhi, *target, budget))
             return nullptr;
         target->Owner = entity;
+        target->NextBoundaryCheck = 0u;
+        target->HasBakedTerrain = false;
+        target->HasBakedPlunge = false;
         target->NeedsReset = true;
         target->LastUsedFrame = m_FrameCounter;
         return target;
@@ -1032,7 +1077,8 @@ namespace Engine
             IsSuccess(rhi->BindComputeStorageBuffer(slot.ParticleBuffer, 0u)) &&
             IsSuccess(rhi->BindComputeStorageBuffer(slot.HashGridBuffer, 1u)) &&
             IsSuccess(rhi->Dispatch(particleGroups, 1u, 1u)) &&
-            IsSuccess(rhi->ResourceBarrierUAV(slot.ParticleBuffer));
+            IsSuccess(rhi->ResourceBarrierUAV(slot.ParticleBuffer)) &&
+            (params.ContactCapacity == 0u || IsSuccess(rhi->ResourceBarrierUAV(slot.HashGridBuffer)));
         if (bindTerrain)
             rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS);
         if (!ok)
@@ -1236,11 +1282,12 @@ namespace Engine
             const vec3 safeBounds = IsFinite(volume->BoundsHalfExtents)
                 ? glm::clamp(volume->BoundsHalfExtents, vec3(0.5f), vec3(100.0f))
                 : vec3(8.0f, 10.0f, 8.0f);
+            const vec3 emitWorld = vec3(transform->worldMatrix * vec4(volume->EmitterOffset, 1.0f));
             if (volume->EnableTerrainCollision)
-                EnsureSlotTerrainHeightmap(rhi, registry, *slot, transform->worldMatrix, glm::inverse(transform->worldMatrix), safeBounds);
+                EnsureSlotTerrainHeightmap(rhi, registry, *slot, transform->worldMatrix,
+                    glm::inverse(transform->worldMatrix), safeBounds, emitWorld);
 
             // Phase Q3/Q6: 볼륨의 호수 착수 지점 및 낙하 시간 캐싱 (중력 + 씬 바람 포물선 일치)
-            const vec3 emitWorld = vec3(transform->worldMatrix * vec4(volume->EmitterOffset, 1.0f));
             const vec3 velWorld = mat3(transform->worldMatrix) * volume->InitialVelocity;
             const vec3 windAccel = volume->UseSceneWind ? sceneWorldWind : vec3(0.0f);
             const bool plungeDirty = !slot->HasBakedPlunge ||
@@ -1405,9 +1452,18 @@ namespace Engine
                 PopulatePbfLocalObstacles(params, entity, worldToLocal, worldObstacles);
 
             const bool needs3DSdf = (volume->SurfaceMode != EParticleFluidSurfaceMode::ScreenSpaceFluid);
+            bool contactsReady = false;
             if (params.DeltaTime > 0.0f || slot->NeedsReset)
             {
-                if (DispatchPbfSimulation(rhi, *slot, params, needs3DSdf) && spawnCount > 0u)
+                if (!slot->NeedsReset && (params.ObstacleCount > 0u || (params.Flags & PBF_FLAG_HAS_TERRAIN_HEIGHTMAP)))
+                {
+                    params.ContactCapacity = PBF_CONTACT_CAPACITY;
+                    params.ContactLocalToWorld = transform->worldMatrix;
+                    params.ContactNormalToWorld = glm::transpose(worldToLocal);
+                }
+                const bool dispatched = DispatchPbfSimulation(rhi, *slot, params, needs3DSdf);
+                contactsReady = dispatched && params.ContactCapacity > 0u;
+                if (dispatched && spawnCount > 0u)
                     slot->SpawnCursor = (slot->SpawnCursor + spawnCount) % slot->MaxParticles;
             }
 
@@ -1461,6 +1517,7 @@ namespace Engine
             view.Entity = entity;
             view.ParticleBuffer = slot->ParticleBuffer;
             view.HashGridBuffer = slot->HashGridBuffer;
+            view.ContactOffsetBytes = contactsReady ? PbfContactOffset(slot->MaxParticles) : 0u;
             view.WhitewaterBuffer = whitewaterReady ? slot->WhitewaterBuffer : nullptr;
             view.SdfVolumeSRV = slot->SdfVolume;
             view.MaxParticles = slot->MaxParticles;

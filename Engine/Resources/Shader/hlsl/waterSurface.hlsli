@@ -177,44 +177,108 @@ float3 WaterInscatter(float3 absorption, float backscattering, float3 transmitta
 // 마루 거품이 남아 옅어지는 지속성은 덮임 쪽에서 다룬다(waterSurfacePS의 거품 지속성 버퍼, R5c-1).
 // thickness(R5c-2): 밀도가 임계값을 넘은 정도(0 가장자리의 얇은 막 ~ 1 무늬 안쪽의 짙은 덩어리). 얇은 막은 반투명해 덮는 정도가 0.45까지 준다.
 // 멀어서 밉이 무늬를 평균하면 두께를 1로 둬 평균 밝기가 덮임 비율에 가깝게 남는다.
+float WaterOrganicHash21(float2 p)
+{
+    p = frac(p * float2(127.1f, 311.7f));
+    p += dot(p, p + 34.23f);
+    return frac(p.x * p.y);
+}
+
+float WaterOrganicNoise2D(float2 p)
+{
+    const float2 i = floor(p);
+    const float2 u = frac(p);
+    const float2 f = u * u * u * (u * (u * 6.0f - 15.0f) + 10.0f);
+    const float a = WaterOrganicHash21(i);
+    const float b = WaterOrganicHash21(i + float2(1.0f, 0.0f));
+    const float c = WaterOrganicHash21(i + float2(0.0f, 1.0f));
+    const float d = WaterOrganicHash21(i + float2(1.0f, 1.0f));
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+float WaterOrganicBubbleFbm(float2 p, float time)
+{
+    static const float2x2 kRot = float2x2(0.80f, -0.60f, 0.60f, 0.80f);
+    float2 q = p;
+    const float n0 = WaterOrganicNoise2D(q + float2(0.14f, -0.11f) * time);
+    q = mul(kRot, q * 2.07f) + float2(5.3f, 2.7f);
+    const float n1 = WaterOrganicNoise2D(q - float2(0.21f, 0.16f) * time);
+    q = mul(kRot, q * 2.13f) + float2(11.9f, 7.1f);
+    const float n2 = WaterOrganicNoise2D(q + float2(0.29f, 0.24f) * time);
+    q = mul(kRot, q * 1.97f) + float2(3.7f, 16.3f);
+    const float n3 = WaterOrganicNoise2D(q - float2(0.35f, -0.27f) * time);
+    return n0 * 0.40f + n1 * 0.30f + n2 * 0.19f + n3 * 0.11f;
+}
+
+// 해안·접촉·쇄파 거품의 덮임 배율(0~2, 평균 약 1). 3개 비조화 스케일(약 8 m, 2.7 m, 0.9 m)이 서로 다른 방향으로 흘러 반복 타일을 깬다.
+float WaterFoamPatchiness(float2 xz, float time)
+{
+    static const float2x2 kRot = float2x2(0.80f, -0.60f, 0.60f, 0.80f);
+    const float nMacro = WaterOrganicNoise2D(xz * 0.13f + float2(0.04f, -0.03f) * time);
+    const float nMid   = WaterOrganicNoise2D(mul(kRot, xz * 0.37f) + float2(0.09f, 0.06f) * time + 4.3f);
+    const float nFine  = WaterOrganicNoise2D(xz * 1.07f - float2(0.06f, 0.15f) * time + 11.7f);
+    const float n = nMacro * 0.44f + nMid * 0.36f + nFine * 0.20f;
+    return 2.0f * smoothstep(0.24f, 0.76f, n);
+}
+
+// 유기적 기포 클러스터 거품 마스크: C2 도메인 워프로 보로노이 그물망(Wireframe Net)과 격자 반복을 해체하고
+// 두 층의 교차 기포(sqrt(s0 * s1)) + 다중 옥타브 기포 FBM + 비조화 매크로 군집을 결합한다.
+// 반드시 균일한 흐름에서 부른다(내부에서 ddx/ddy를 쓴다).
 float WaterFoamMask(float2 restXZ, float time, float coverage, out float thickness)
 {
     thickness = 0.0f;
+    static const float2x2 kWarpRot = float2x2(0.80f, -0.60f, 0.60f, 0.80f);
     const float2 footprintDx = ddx(restXZ);
     const float2 footprintDy = ddy(restXZ);
     const float2 wind = normalize(waterLighting.OceanRipple.xy + float2(1.0e-5f, 0.0f));
-    const float baseTile = max(waterLighting.OceanRipple.w, 0.5f) * 0.5f;
-    float density = 0.0f;
+    const float baseTile = max(waterLighting.OceanRipple.w, 0.5f) * 0.55f;
+
+    const float2 warpMacro = float2(
+        WaterOrganicNoise2D(restXZ * 0.21f + float2(0.07f, -0.05f) * time),
+        WaterOrganicNoise2D(mul(kWarpRot, restXZ * 0.27f) + float2(-0.06f, 0.08f) * time + float2(4.1f, 8.3f))) - 0.5f;
+    const float2 warpMicro = float2(
+        WaterOrganicNoise2D(restXZ * 0.79f - float2(0.13f, 0.10f) * time + float2(11.7f, 2.9f)),
+        WaterOrganicNoise2D(mul(kWarpRot, restXZ * 0.93f) + float2(0.11f, -0.14f) * time + float2(6.4f, 15.2f))) - 0.5f;
+    const float2 warpedXZ = restXZ + warpMacro * (baseTile * 1.15f) + warpMicro * (baseTile * 0.38f);
+
+    float s0 = 0.0f;
+    float s1 = 0.0f;
     float texels = 0.0f;
     [unroll] for (uint i = 0; i < 2; ++i)
     {
-        const float tile = baseTile * (i == 0 ? 1.0f : 1.618034f);
+        const float tile = baseTile * (i == 0 ? 1.0f : 1.7320508f);
         const float2x2 toLayer = WaterLayerRotation(wind, i);
-        // shortcut: 바람 표류 속도를 층마다 고정값(0.25, 0.4 m/s)으로 둔다(풍속의 약 3%가 실제), 풍속을 상수 버퍼로 넘기면 바꾼다.
-        const float2 uv = (mul(toLayer, restXZ) - float2((i == 0 ? 0.25f : 0.4f) * time, 0.0f)) / tile;
+        const float2 drift = (i == 0) ? float2(0.23f * time, -0.07f * time) : float2(-0.19f * time, 0.31f * time);
+        const float2 uv = (mul(toLayer, warpedXZ) - drift) / tile;
         const float2 dx = mul(toLayer, footprintDx) / tile;
         const float2 dy = mul(toLayer, footprintDy) / tile;
         const float4 texel = g_WaterFoamCaustics.SampleGrad(g_WaterFoamCausticsSampler, uv, dx, dy);
         if (texel.a < 0.5f)
             return 0.0f;
-        density = max(density, texel.r);
+        if (i == 0u) s0 = texel.r;
+        else         s1 = texel.r;
         texels = max(texels, max(length(dx), length(dy)) * 512.0f);
     }
     if (coverage <= 0.0f)
         return 0.0f;
-    const float threshold = sqrt(saturate(1.0f - min(coverage, WATER_FOAM_MAX_COVERAGE)));
-    const float far = saturate(log2(max(texels, 1.0f)) / 6.0f);
-    const float softness = 0.06f + 0.4f * far;
-    thickness = lerp(saturate((density - threshold) / max(1.0f - threshold, 0.05f)), 1.0f, far);
-    return smoothstep(threshold - softness, threshold + softness, density) * saturate(coverage * 20.0f) * lerp(0.45f, 1.0f, thickness);
-}
 
-// 해안·접촉·쇄파 거품의 덮임 배율(0~2, 평균 약 1). 크기가 다른 두 얼룩(약 3 m, 1 m)이 서로 다른 방향으로 흘러 띠가 끊기고 모양이 바뀐다.
-float WaterFoamPatchiness(float2 xz, float time)
-{
-    const float n = WaterValueNoise2D(xz * 0.35f + float2(0.11f, 0.07f) * time) * 0.6f
-        + WaterValueNoise2D(xz * 1.1f - float2(0.05f, 0.19f) * time + 7.0f) * 0.4f;
-    return 2.0f * smoothstep(0.25f, 0.75f, n);
+    // max(s0, s1) 대신 교차곱 sqrt(s0 * s1)으로 선형 그물망을 끊어 둥근 기포 알갱이만 남기고 C2 FBM과 혼합
+    const float brokenBubbles = sqrt(max(s0 * s1, 0.0f));
+    const float organicFbm = WaterOrganicBubbleFbm(warpedXZ / max(baseTile * 0.85f, 0.35f), time * 0.85f);
+    const float macroClump = smoothstep(0.16f, 0.84f,
+        WaterOrganicNoise2D(warpedXZ * 0.16f + float2(0.035f, -0.025f) * time) * 0.58f +
+        WaterOrganicNoise2D(mul(kWarpRot, warpedXZ * 0.49f) - float2(0.055f, 0.045f) * time + 9.2f) * 0.42f);
+
+    const float effCoverage = saturate(min(coverage, WATER_FOAM_MAX_COVERAGE) * lerp(0.42f, 1.38f, macroClump));
+    if (effCoverage <= 1.0e-4f)
+        return 0.0f;
+
+    const float density = saturate(brokenBubbles * 0.36f + organicFbm * 0.64f);
+    const float threshold = lerp(0.76f, 0.24f, sqrt(effCoverage));
+    const float far = saturate(log2(max(texels, 1.0f)) / 6.0f);
+    const float softness = 0.085f + 0.34f * far;
+    thickness = lerp(saturate((density - threshold) / max(1.0f - threshold, 0.08f)), 0.85f, far);
+    return smoothstep(threshold - softness, threshold + softness, density) * saturate(effCoverage * 16.0f) * lerp(0.38f, 0.96f, thickness);
 }
 
 // 잔물결 맵 밉 L에서 한 텍셀 차분으로 잰 곡률 RMS의 log2(층 UV 단위). generate_water_ripple_slope.py 맵에서 잰 값이다(계획 3.10절).

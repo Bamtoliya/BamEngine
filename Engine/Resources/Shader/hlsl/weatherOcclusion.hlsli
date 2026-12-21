@@ -18,7 +18,13 @@ float EvaluateWeatherOcclusionTexel(uint texIdx, int2 coord, float topY, float w
 #endif
 }
 
-float SampleWeatherOcclusion(float3 worldPos)
+// 가장 가까운 셀을 중심으로 세 셀을 잇는 2차 B-스플라인. d는 [-0.5, 0.5].
+float3 SnowFilterWeights(float d)
+{
+	return float3(0.5f * (0.5f - d) * (0.5f - d), 0.75f - d * d, 0.5f * (0.5f + d) * (0.5f + d));
+}
+
+float SampleWeatherOcclusion(float3 worldPos, bool filterSnow = false)
 {
 #ifdef _WEBGPU_
 	return 1.0f;
@@ -39,6 +45,22 @@ float SampleWeatherOcclusion(float3 worldPos)
 	// 정수 텍셀 Load로 개별 깊이 비교 후 2x2 PCF 결과를 쌍선형 보간한다.
 	const float topY = bounds.z;
 	const float2 texelPos = uv * 512.0f - 0.5f;
+	if (filterSnow)
+	{
+		const int2 center = int2(round(texelPos));
+		const float3 wx = SnowFilterWeights(texelPos.x - center.x);
+		const float3 wy = SnowFilterWeights(texelPos.y - center.y);
+		float visibility = 0.0f;
+		[unroll] for (int y = 0; y < 3; ++y)
+		{
+			[unroll] for (int x = 0; x < 3; ++x)
+			{
+				const int2 coord = clamp(center + int2(x - 1, y - 1), int2(0, 0), int2(511, 511));
+				visibility += wx[x] * wy[y] * EvaluateWeatherOcclusionTexel(texIdx, coord, topY, worldPos.y);
+			}
+		}
+		return lerp(1.0f, visibility, smoothstep(0.0f, 0.08f, edgeDist));
+	}
 	const int2 p0 = clamp(int2(floor(texelPos)), int2(0, 0), int2(511, 511));
 	const int2 p1 = min(p0 + int2(1, 1), int2(511, 511));
 	const float2 f = saturate(texelPos - float2(p0));

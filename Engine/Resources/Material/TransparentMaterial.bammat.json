@@ -5,26 +5,88 @@
         "Version": 0
     },
     "m_BlendMode": 2,
-    "m_CullMode": 0,
+    "m_CullMode": 2,
     "m_DepthCompareOp": 1,
     "m_DepthMode": 1,
     "m_FillMode": 1,
     "m_FrontFace": 1,
-    "m_Key": "Resources/Material/TransparentMaterial",
-    "m_Parameters": [],
+    "m_Key": "Resources/Material/TransparentMaterial.bammat.json",
+    "m_Parameters": [
+        {
+            "Key": "BaseColor",
+            "Value": {
+                "data": [0, 0, 128, 63, 0, 0, 128, 63, 0, 0, 128, 63, 0, 0, 128, 63],
+                "defaultValue": [0, 0, 128, 63, 0, 0, 128, 63, 0, 0, 128, 63, 0, 0, 128, 63],
+                "displayNameKey": "",
+                "isColor": true,
+                "maxValue": 1,
+                "minValue": 0,
+                "offset": 0,
+                "type": 3
+            }
+        },
+        {
+            "Key": "Roughness",
+            "Value": {
+                "data": [0, 0, 0, 63],
+                "defaultValue": [0, 0, 0, 63],
+                "displayNameKey": "",
+                "isColor": false,
+                "maxValue": 1,
+                "minValue": 0,
+                "offset": 16,
+                "type": 0
+            }
+        },
+        {
+            "Key": "Metallic",
+            "Value": {
+                "data": [0, 0, 0, 0],
+                "defaultValue": [0, 0, 0, 0],
+                "displayNameKey": "",
+                "isColor": false,
+                "maxValue": 1,
+                "minValue": 0,
+                "offset": 20,
+                "type": 0
+            }
+        }
+    ],
     "m_PassShaders": [],
-    "m_Path": "",
+    "m_Path": "Resources/Material/TransparentMaterial.bammat.json",
     "m_PixelShaderHandle": {
-        "AssetKey": "Resources/Shader/DefaultPS",
-        "AssetPath": "Resources/Shader/bin/dxil/defaultPS.cso",
+        "AssetKey": "Resources/Shader/ForwardTransparentPS",
+        "AssetPath": "Engine://Shader/bin/dxil/forwardTransparentPS.cso",
         "Null": false
     },
+    "m_PrimaryPassType": 5,
     "m_ResourceType": 3,
-    "m_TextureBindings": [],
+    "m_TextureBindings": [
+        {
+            "hasCustomSampler": false,
+            "name": "Diffuse",
+            "samplerDesc": {
+                "AddressU": 0,
+                "AddressV": 0,
+                "AddressW": 0,
+                "BorderColor": [0, 0, 0, 0],
+                "MagFilter": 1,
+                "MaxAnisotropy": 1,
+                "MinFilter": 1,
+                "MipFilter": 1
+            },
+            "slot": 0,
+            "texture": {
+                "AssetKey": "Engine://Texture/white1x1.png",
+                "AssetPath": "Engine://Texture/white1x1.png",
+                "Null": false
+            }
+        }
+    ],
     "m_Version": 0,
     "m_VertexShaderHandle": {
-        "AssetKey": "Resources/Shader/DefaultVS",
-        "AssetPath": "Resources/Shader/bin/dxil/defaultVS.cso",
+        "AssetKey": "Resources/Shader/GBufferVS",
+        "AssetPath": "Engine://Shader/bin/dxil/gbufferVS.cso",
         "Null": false
     }
 }

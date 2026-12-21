@@ -127,6 +127,16 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
             }
             else
             {
+                // Predict에서 적용된 중력의 접선 성분을 남기고 법선 방향 침투만 보정한다.
+                float penetration = terrainY + ParticleRadius - newPos.y;
+                if (penetration > 0.0f && terrainY > floorY)
+                {
+                    float3 n = PbfTerrainNormal(gTerrainHeight, gLinearClamp, hUV);
+                    newPos += n * (penetration * n.y);
+                    // 급격한 곡률 변화에서는 이동한 XZ의 높이로 관통을 방지한다.
+                    hUV = saturate(newPos.xz / max(BoundsHalfExtents.xz * 2.0f, float2(0.1f, 0.1f)) + 0.5f);
+                    terrainY = gTerrainHeight.SampleLevel(gLinearClamp, hUV, 0.0f).x;
+                }
                 floorY = max(floorY, terrainY);
             }
         }

@@ -35,6 +35,15 @@ namespace Engine
     inline constexpr uint32 PBF_WORKGROUP_SIZE = 256u;
     inline constexpr uint32 PBF_MAX_ACTIVE_VOLUMES = 2u;
     inline constexpr uint32 PBF_HASH_TABLE_SIZE = 65536u;
+    inline constexpr uint32 PBF_CONTACT_CAPACITY = 2048u;
+    inline constexpr uint32 PBF_CONTACT_HEADER_BYTES = 16u;
+    inline constexpr uint32 PBF_CONTACT_STRIDE = 64u;
+    inline constexpr uint32 PBF_CONTACT_BYTES = PBF_CONTACT_HEADER_BYTES + PBF_CONTACT_CAPACITY * PBF_CONTACT_STRIDE;
+
+    constexpr uint32 PbfContactOffset(uint32 particleCount) noexcept
+    {
+        return (PBF_HASH_TABLE_SIZE + particleCount) * 4u;
+    }
     inline constexpr uint32 PBF_SDF_GRID_DIMENSION = 64u;
     inline constexpr uint32 PBF_DEFAULT_SOLVER_ITERATIONS = 4u;
 
@@ -84,7 +93,7 @@ namespace Engine
         const uint64 sdfBytes = (mode == EParticleFluidSurfaceMode::SdfVolume3D)
             ? (static_cast<uint64>(PBF_SDF_GRID_DIMENSION) * PBF_SDF_GRID_DIMENSION * PBF_SDF_GRID_DIMENSION * 2ull * 2ull)
             : 0ull;
-        return particleBytes + hashBytes + sdfBytes;
+        return particleBytes + hashBytes + sdfBytes + PBF_CONTACT_BYTES;
     }
 
     STRUCT(COMPONENT, DISPLAY_NAME("STRUCT_PARTICLE_FLUID_VOLUME"), CATEGORY("CATEGORY_RENDER"))

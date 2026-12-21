@@ -1,6 +1,8 @@
 #include "ParticleFluidVolumeComponent.h"
 #include "ParticleFluidSimulationManager.h"
 #include "ColliderComponent.h"
+#include "ComponentEnable.h"
+#include <algorithm>
 #include "FlagComponent.h"
 #include "RHITexture.h"
 #include "SceneEnvironment.h"
@@ -73,7 +75,12 @@ namespace
 
         const uint64 ssfrBytes = EstimateParticleFluidVramBytes(EParticleFluidBudget::High, EParticleFluidSurfaceMode::ScreenSpaceFluid);
         const uint64 sdfBytes = EstimateParticleFluidVramBytes(EParticleFluidBudget::High, EParticleFluidSurfaceMode::SdfVolume3D);
-        Expect(ssfrBytes == 32768ull * 64ull + 32768ull * 16ull + 65536ull * 8ull, "SSFR buffer VRAM calculation mismatch");
+        Expect(ssfrBytes == 32768ull * 64ull + 32768ull * 16ull + 65536ull * 8ull + PBF_CONTACT_BYTES,
+            "SSFR estimate must include the GPU contact table");
+        static_assert(PBF_CONTACT_BYTES == 16u + 2048u * 64u);
+        static_assert(PbfContactOffset(65536u) == 524288u);
+        static_assert(GetParticleFluidMaxCount(EParticleFluidBudget::Ultra) <= 65536u);
+        Expect(ActiveParticleFluidView{}.ContactOffsetBytes == 0u, "no contacts until a successful finalize");
         Expect(sdfBytes - ssfrBytes == 64ull * 64ull * 64ull * 4ull, "SDF mode must add exactly 1 MiB for 2x 64^3 R16F textures");
 
         RHITextureDesc sdfDesc{};
@@ -92,7 +99,11 @@ namespace
     {
         static_assert(sizeof(PbfInteractorData) == 32, "PbfInteractorData must be 32 bytes");
         static_assert(sizeof(PbfObstacleData) == 80, "PbfObstacleData must be 80 bytes");
-        static_assert(sizeof(PbfSimParams) == 1728, "PbfSimParams must be 1728 bytes");
+        static_assert(sizeof(PbfSimParams) == 1920, "PbfSimParams must be 1920 bytes");
+        static_assert(offsetof(PbfSimParams, ContactCapacity) == 184);
+        static_assert(offsetof(PbfSimParams, ContactLocalToWorld) == 1728);
+        static_assert(offsetof(PbfSimParams, ContactNormalToWorld) == 1792);
+        static_assert(offsetof(PbfSimParams, ObstacleOwners) == 1856);
 
         ParticleFluidVolumeComponent vol{};
         vol.ParticleBudget = EParticleFluidBudget::Medium; // 16384
@@ -226,6 +237,8 @@ namespace
             if (type == PBF_OBSTACLE_BOX)
             {
                 foundBox = true;
+                Expect(params.ObstacleOwners[i] == entt::to_integral(boxEntity),
+                    "Box contact must carry its entity ID after sorting");
                 Expect(Near(o.ExtentsAndType.x, 1.0f, 1e-4f) && Near(o.ExtentsAndType.y, 2.0f, 1e-4f) && Near(o.ExtentsAndType.z, 0.5f, 1e-4f),
                     "box obstacle half extents must match Size * 0.5");
                 Expect(Near(o.VelocityAndFriction.x, 2.0f, 1e-4f) && Near(o.VelocityAndFriction.w, 0.4f, 1e-4f),
@@ -241,16 +254,60 @@ namespace
             else if (type == PBF_OBSTACLE_SPHERE)
             {
                 foundSphere = true;
+                Expect(params.ObstacleOwners[i] == entt::to_integral(sphereEntity),
+                    "Sphere contact must carry its entity ID after sorting");
                 Expect(Near(o.ExtentsAndType.x, 1.25f, 1e-4f), "sphere obstacle radius must match");
             }
             else if (type == PBF_OBSTACLE_CAPSULE)
             {
                 foundCapsule = true;
+                Expect(params.ObstacleOwners[i] == entt::to_integral(capsuleEntity),
+                    "Capsule contact must carry its entity ID after sorting");
                 Expect(Near(o.ExtentsAndType.x, 0.5f, 1e-4f) && Near(o.ExtentsAndType.y, 1.0f, 1e-4f),
                     "capsule obstacle radius and half-cylinder height must match");
             }
         }
         Expect(foundBox && foundSphere && foundCapsule, "all three collider obstacle shapes must be populated");
+
+        Engine::detail::SetComponentEnabled<ColliderComponent>(registry, boxEntity, false);
+        const auto filtered = CollectPbfWorldObstacles(registry, prevPos, nextPos, 0.5f);
+        Expect(filtered.size() == 4u && nextPos.count(boxEntity) == 0u, "disabled component must leave PBF tracking");
+
+        std::vector<PbfWorldObstacle> tied(PBF_MAX_OBSTACLES + 1u);
+        for (uint32 i = 0; i < tied.size(); ++i)
+        {
+            tied[i].Owner = registry.create();
+            tied[i].WorldExtents.x = 0.1f + 0.01f * static_cast<f32>(i);
+        }
+        PopulatePbfLocalObstacles(params, fluidEntity, mat4(1.0f), tied);
+        const auto first = params;
+        std::reverse(tied.begin(), tied.end());
+        PopulatePbfLocalObstacles(params, fluidEntity, mat4(1.0f), tied);
+        Expect(first.ObstacleCount == PBF_MAX_OBSTACLES && params.ObstacleCount == PBF_MAX_OBSTACLES,
+            "equidistant obstacles must respect the slot limit");
+        for (uint32 i = 0; i < params.ObstacleCount; ++i)
+        {
+            Expect(first.Obstacles[i].ExtentsAndType.x == params.Obstacles[i].ExtentsAndType.x,
+                "equidistant obstacle slots must be independent of registry order");
+            Expect(first.ObstacleOwners[i] == params.ObstacleOwners[i], "contact receiver must follow selection");
+        }
+    }
+
+    void CheckPbfBoundaryChanges()
+    {
+        const PbfBoundarySample empty{};
+        const PbfBoundarySample terrain{ true, false, 19.0f, 0.0f };
+        const PbfBoundarySample stream{ true, true, 19.0f, 19.38f };
+        Expect(terrain.DiffersFrom(empty) && stream.DiffersFrom(terrain) && terrain.DiffersFrom(stream),
+            "late terrain, new water and removed water must invalidate the baked boundary");
+        auto current = stream;
+        current.WaterY += 0.01f;
+        Expect(!current.DiffersFrom(stream), "small water fluctuations must not trigger a full bake");
+        current.WaterY += 0.06f;
+        Expect(current.DiffersFrom(stream), "changed stream height must refresh the plunge prediction");
+        current = stream;
+        current.TerrainY -= 0.2f;
+        Expect(current.DiffersFrom(stream), "terrain changes must refresh the collision map");
     }
 
     void CheckSelectionAndInteractors()
@@ -302,6 +359,7 @@ int main()
     CheckBudgetAndBufferSpecs();
     CheckPbfSimParamsAndPhysics();
     CheckPbfObstacleCollectionAndTransform();
+    CheckPbfBoundaryChanges();
     CheckSelectionAndInteractors();
 
     if (g_Failures != 0)

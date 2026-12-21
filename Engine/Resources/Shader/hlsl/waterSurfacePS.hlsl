@@ -157,6 +157,71 @@ bool WaterProjectReflection(float3 p, out float2 uv, out float4 hit, out float b
     return true;
 }
 
+// 수면 위에서 바라본 화면 공간 반사(SSR): 절벽·침엽수·수변 바위를 24단계 비선형 행진 + 4회 이분 탐색으로 추적한다.
+// 배경 지형 절벽은 두꺼운 깊이 두께를 허용하고, 수면보다 앞쪽인 전경 실루엣만 엄격히 걸러 선명한 수면 반사를 만든다.
+float3 WaterAboveSurfaceReflection(float3 reflectionDir, float3 worldPos, float roughness, out float outConfidence)
+{
+    outConfidence = 0.0f;
+    const float roughnessFade = 1.0f - smoothstep(0.20f, 0.58f, roughness);
+    if (roughnessFade <= 0.001f || reflectionDir.y < -0.18f)
+        return 0.0f.xxx;
+
+    const float camDist = length(worldPos - commonData.CameraPos);
+    const float maxReach = clamp(camDist * 2.6f + 42.0f, 55.0f, 220.0f);
+    const float3 startPos = worldPos + float3(0.0f, 0.035f, 0.0f);
+    float previous = 0.0f;
+
+    [loop] for (int i = 1; i <= 24; ++i)
+    {
+        const float s = (float)i / 24.0f;
+        const float t = maxReach * (0.09f * s + 0.91f * s * s);
+        float2 uv;
+        float4 hit;
+        float behind;
+        if (!WaterProjectReflection(startPos + reflectionDir * t, uv, hit, behind))
+            break;
+        if (behind > 0.0f)
+        {
+            float lo = previous;
+            float hi = t;
+            [unroll] for (int k = 0; k < 4; ++k)
+            {
+                const float mid = 0.5f * (lo + hi);
+                float2 midUV;
+                float4 midHit;
+                float midBehind;
+                WaterProjectReflection(startPos + reflectionDir * mid, midUV, midHit, midBehind);
+                if (midBehind > 0.0f)
+                {
+                    hi = mid;
+                    uv = midUV;
+                    hit = midHit;
+                    behind = midBehind;
+                }
+                else
+                {
+                    lo = mid;
+                }
+            }
+            const float hitCamDist = length(hit.xyz - commonData.CameraPos);
+            // 수면 픽셀보다 뒤쪽 배경(절벽·산비탈)은 지형 솔리드 두께를 넉넉히 허용하고, 근접 물체만 얇은 두께로 제한
+            const float thicknessLimit = (hitCamDist > camDist * 1.02f)
+                ? (8.0f + 0.65f * hitCamDist)
+                : (0.65f + 0.12f * hitCamDist);
+            if (behind > 0.0f && behind < thicknessLimit && hit.y >= worldPos.y - 0.12f && hitCamDist > camDist * 0.93f)
+            {
+                const float2 edge = min(uv, 1.0f - uv);
+                const float edgeFade = smoothstep(0.01f, 0.10f, min(edge.x, edge.y));
+                const float distFade = 1.0f - smoothstep(maxReach * 0.78f, maxReach, hi);
+                outConfidence = saturate(edgeFade * distFade * roughnessFade);
+                return g_SceneColor.SampleLevel(g_PassSampler, uv, 0.0f).rgb;
+            }
+        }
+        previous = t;
+    }
+    return 0.0f.xxx;
+}
+
 // 물속에서 본 수면의 반사(R4d). 반사 시선을 20 m까지 16단계(가까울수록 촘촘)로 따라가 수면 아래 장면(바닥·물체)을 지나치면 그 색을 쓴다.
 // 스치는 카메라 시선에서는 바닥을 조금만 지나도 거리 차가 커지므로, 처음 지나친 단계를 이분법 4회로 좁힌 뒤 판정한다.
 // 수면에서 맞은 점까지 R3 감쇠·산란을 적용하고, 화면 가장자리에서는 깊은 물 색으로 서서히 섞는다. 못 찾거나 화면 밖이면 깊은 물 색이다.
@@ -314,9 +379,12 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
         return ShadeWaterSkirt(input, frontFace, screenUV, V, legacyZenith);
 
     // 강·천수 메시는 정점 색에 흐름을 담는다(rg 방향, b 속도/4, a < 0.5면 흐름: CreateRiverSplineMesh, ShallowWaterSolver, 기존 waterPS와 같은 약속).
+    // 반면 파도 바다/호수(waves == true, R6c-3)는 정점 색 a에 정지 수심(m)을 담으므로, 0.5m 미만 얕은 구역이 흐름으로 오판되어
+    // UV·애니메이션·거품이 직선 경계로 단절되지 않도록 !waves 조건을 함께 확인한다.
     // 흐름 맵 두 위상: 잔물결·거품·바닥 커스틱 표본 위치를 흐름 쪽으로 밀고, 한 위상이 처음으로 되돌아갈 때는 다른 위상이 가린다.
     // 흐름 여부는 메시 전체가 같으므로 분기 안의 ddx/ddy가 안전하다.
-    const bool flowing = input.Color.a < 0.5f;
+    const bool waves = input.WaveShading.y > 0.0f;
+    const bool flowing = !waves && input.Color.a < 0.5f;
     const float2 flow = flowing ? normalize(input.Color.rg * 2.0f - 1.0f + float2(1.0e-5f, 0.0f)) * (input.Color.b * 4.0f) : float2(0.0f, 0.0f);
     const float flowPeriod = 2.0f; // 초. 길수록 굽은 강에서 무늬가 더 늘어난다.
     const float flowPhase = frac(input.WaveShading.x / flowPeriod);
@@ -436,7 +504,6 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     // 해안·쇄파 거품은 흐르는 얼룩으로 띠를 끊는다.
     // 마루 거품은 지속성 버퍼(R5c-1)의 접힘 이력으로 마루가 지난 뒤에도 수 초 남아 옅어진다. 이력은 진폭 배율 1 기준이라 수심 감쇠 배율을 곱한다.
     // shortcut: 쇄파·해안 거품은 바닥 깊이가 화면 공간에만 있어 이력에 넣지 않는다(마루가 지나면 바로 사라진다), 바닥 높이를 Compute에서 읽게 되면 넣는다.
-    const bool waves = input.WaveShading.y > 0.0f;
     const bool hasBottom = frontFace && depth.HasBackground && !depth.IsOccluded; // 물속에서 보면 배경이 수면 위라 해안 판정이 없다
     // 항적 거품(B2)은 파도와 관계없이 더한다(파도 없는 호수의 배도 남긴다): 버퍼 g(선체 접촉·고물 난류 꼬리) + 항적 높이장 마루가
     // 가파른 곳(기울기 0.15~0.35, 깊은 물 쇄파 한계 약 0.45보다 낮게 시작). 작은 배의 V자 팔은 완만해 대부분 뱃머리 근처에만 생긴다.
@@ -445,11 +512,19 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     const float wakeCrest = wake.x > 0.0f ? smoothstep(0.15f, 0.35f, length(wake.yz)) : 0.0f;
     const float historyFold = waves ? input.WaveScale * history.x : 0.0f;
     const float crestCoverage = waves ? saturate((max(1.0f - surface.Jacobian, historyFold) - 0.2f) * 2.0f) : 0.0f;
-    const float shoreCoverage = hasBottom ? 1.0f - smoothstep(0.0f, max(gMaterial.shoreFoamWidth, 0.01f), depth.VerticalDepth) : 0.0f;
+    const float shoreWidth = max(gMaterial.shoreFoamWidth, 0.01f);
+    // 정점 보간 WorldPos.y 대신 픽셀 해석 파도 높이(RestWaterLevel + surface.Elevation)로 수심을 구해 1m 수면 메시 삼각형 패싯을 제거한다.
+    const float smoothWaterY = waves ? (input.RestWaterLevel + surface.Elevation) : input.WorldPos.y;
+    const float smoothVerticalDepth = max(0.0f, smoothWaterY - depth.BackgroundPosition.y);
+    // 수직 수심(완만한 해안)과 시선상 수면-배경 거리(가파른 바위·절벽 측면)를 결합해 물체 접촉 거품까지 자연스럽게 형성한다.
+    const float contactDepth = min(smoothVerticalDepth, depth.OpticalDepth * 0.65f);
+    const float shoreBand = hasBottom ? (1.0f - smoothstep(0.0f, shoreWidth * 1.55f, contactDepth)) : 0.0f;
+    const float shoreCoverage = shoreBand * 0.12f;
     const float restDepth = input.RestWaterLevel - depth.BackgroundPosition.y;
-    const float breakingCoverage = waves && hasBottom ? smoothstep(0.3f, 0.6f, surface.Elevation / max(restDepth, 0.05f)) : 0.0f;
-    const float edgeCoverage = (shoreCoverage + breakingCoverage) * WaterFoamPatchiness(input.RestXZ, input.WaveShading.x);
+    const float breakingCoverage = waves && hasBottom ? smoothstep(0.35f, 0.68f, surface.Elevation / max(restDepth, 0.08f)) : 0.0f;
+    const float edgeCoverage = (shoreCoverage + breakingCoverage * 0.65f) * WaterFoamPatchiness(input.RestXZ, input.WaveShading.x);
     const float foamCoverage = saturate((crestCoverage + edgeCoverage + history.y + wakeCrest) * max(gMaterial.foamStrength, 0.0f));
+    const float shoreZone = shoreBand * saturate(gMaterial.foamStrength);
     // Phase Q4/L6: 착수 풀(history.y) C2-연속 회전 FBM 기반 3단계 유기적 포말 (격자·직선 그물망 0%)
     const float plungeZone = smoothstep(0.02f, 0.28f, history.y) * saturate(gMaterial.foamStrength);
     const float boilCore = smoothstep(0.26f, 0.82f, history.y) * saturate(gMaterial.foamStrength);
@@ -485,21 +560,58 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     }
     if (plungeZone > 0.005f)
     {
-        // 고해상도 텍스처 미세 기포 질감(부드러운 Mip LOD 1.5)과 C2 회전 FBM 마스크 결합
-        const float2 texMicroA = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, flowXZ * 0.38f + float2(0.06f, -0.05f) * rippleTime, 1.5f).ra;
-        const float2 texMicroB = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, mul(float2x2(0.8f, -0.6f, 0.6f, 0.8f), flowXZ * 0.62f) - float2(0.07f, 0.08f) * rippleTime, 1.5f).ra;
+        // 도메인 워프된 교차 기포(sqrt(A*B))로 보로노이 그물망을 제거하고 C2 회전 FBM 기포 구름과 결합
+        const float2 plungeWarp = (plungeOrganic - 0.5f) * float2(0.85f, -0.72f);
+        const float2 texMicroA = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, (flowXZ + plungeWarp) * 0.36f + float2(0.06f, -0.05f) * rippleTime, 1.5f).ra;
+        const float2 texMicroB = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, mul(float2x2(0.8f, -0.6f, 0.6f, 0.8f), (flowXZ - plungeWarp) * 0.63f) - float2(0.07f, 0.08f) * rippleTime, 1.5f).ra;
         const float microBubbles = (texMicroA.y >= 0.5f && texMicroB.y >= 0.5f)
-            ? lerp(plungeFine, saturate(texMicroA.x * 0.55f + texMicroB.x * 0.45f), 0.55f)
+            ? lerp(plungeFine, sqrt(max(texMicroA.x * texMicroB.x, 0.0f)), 0.34f)
             : plungeFine;
 
         const float outerThreshold = lerp(0.58f, 0.24f, saturate(history.y * 1.15f));
         const float organicWisps = smoothstep(outerThreshold - 0.15f, outerThreshold + 0.24f, plungeOrganic);
         const float outerFade = smoothstep(0.02f, 0.38f, history.y);
-        const float wispyFilm = organicWisps * outerFade * lerp(0.28f, 0.72f, microBubbles) * saturate(gMaterial.foamStrength);
-        const float coreCream = boilCore * smoothstep(0.20f, 0.72f, plungeOrganic * 0.60f + microBubbles * 0.40f) * 0.84f;
+        const float wispyFilm = organicWisps * outerFade * lerp(0.32f, 0.78f, microBubbles) * saturate(gMaterial.foamStrength);
+        const float coreCream = boilCore * smoothstep(0.20f, 0.72f, plungeOrganic * 0.65f + microBubbles * 0.35f) * 0.84f;
 
         foam = max(foam * lerp(1.0f, 0.25f, plungeZone), max(wispyFilm, coreCream));
         foamThickness = max(foamThickness * lerp(1.0f, 0.35f, plungeZone), saturate(wispyFilm * 0.55f + coreCream * 0.95f));
+    }
+    // 해안선·바위 접촉 유기적 포말: C2 회전 FBM 도메인 워프 + 비조화 매크로 군집으로 그물망 패턴과 반복 띠를 원천 제거한다.
+    if (shoreZone > 0.005f)
+    {
+        float shoreFine = 0.0f;
+        const float shoreOrganic = PlungeRotatedFbm(flowXZ * 0.82f, rippleTime * 0.68f, shoreFine);
+        const float2 shoreWarp = float2(shoreOrganic - 0.5f, shoreFine - 0.5f) * 1.15f;
+        const float2 shoreTexA = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, (flowXZ + shoreWarp) * 0.43f + float2(0.04f, -0.03f) * rippleTime, 1.0f).ra;
+        const float2 shoreTexB = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, mul(float2x2(0.8f, -0.6f, 0.6f, 0.8f), (flowXZ - shoreWarp) * 0.79f) - float2(0.05f, 0.04f) * rippleTime, 1.0f).ra;
+        const float shoreBubbles = (shoreTexA.y >= 0.5f && shoreTexB.y >= 0.5f)
+            ? lerp(shoreFine, sqrt(max(shoreTexA.x * shoreTexB.x, 0.0f)), 0.32f)
+            : shoreFine;
+        const float shoreMacro = saturate(WaterFoamPatchiness(flowXZ * 0.55f, rippleTime * 0.40f) * 0.55f + 0.15f);
+
+        const float warpedDepth = max(0.0f, contactDepth + (shoreOrganic - 0.5f) * shoreWidth * 0.65f);
+        const float warpedBand = (1.0f - smoothstep(0.0f, shoreWidth * 1.45f, warpedDepth)) * lerp(0.45f, 1.15f, shoreMacro);
+        const float contactEdgeFeather = smoothstep(0.0f, 0.045f, contactDepth);
+
+        const float swashPhase = warpedDepth * (10.5f / max(shoreWidth, 0.35f)) - rippleTime * 1.65f + (shoreOrganic - 0.5f) * 4.2f;
+        const float swashRing = pow(saturate(0.5f + 0.5f * sin(swashPhase)), 3.0f)
+            * smoothstep(0.05f, 0.35f, warpedBand) * (1.0f - smoothstep(0.70f, 0.96f, warpedBand));
+
+        const float foamPattern = saturate(shoreBubbles * 0.52f + shoreOrganic * 0.48f);
+        const float innerCollar = smoothstep(0.66f, 0.96f, warpedBand)
+            * smoothstep(0.32f, 0.76f, foamPattern) * contactEdgeFeather;
+        const float laceThreshold = lerp(0.80f, 0.34f, saturate(warpedBand * 0.85f + swashRing * 0.55f));
+        const float laceMask = smoothstep(laceThreshold - 0.14f, laceThreshold + 0.18f, foamPattern);
+        const float outerLace = laceMask * smoothstep(0.04f, 0.50f, warpedBand + swashRing * 0.50f)
+            * lerp(0.25f, 0.78f, shoreBubbles) * contactEdgeFeather;
+
+        const float shoreFoam = saturate(max(innerCollar * 0.78f, outerLace * 0.70f) * saturate(gMaterial.foamStrength));
+        const float shoreFoamThick = saturate(innerCollar * 0.82f + outerLace * 0.45f);
+
+        foam = max(foam, shoreFoam);
+        foamThickness = max(foamThickness, shoreFoamThick);
+        submerged = max(submerged, warpedBand * smoothstep(0.34f, 0.80f, foamPattern) * 0.32f * contactEdgeFeather * saturate(gMaterial.foamStrength));
     }
     if (depth.IsOccluded || !WaterSurfaceVisibleFace(frontFace, input))
         discard;
@@ -509,12 +621,24 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
         return float4(ShadeWaterUnderside(surface.Normal, V, input.WorldPos, depth, roughness, foam, absorption, backscattering, legacyZenith), 1.0f);
 
     const float3 transmittance = WaterTransmittance(absorption + backscattering, pathLength);
-    // U1: Subtle chromatic dispersion caustics layered with residual ripple curvature caustics.
-    const float3 chromaticCaustics = (gMaterial.causticStrength > 0.0f && waterLighting.HasSceneLighting != 0u)
-        ? lerp(caustics.xxx, caustics.xxx * EvaluateUnifiedAnimatedCaustics(refractedBottom.xyz - flowShift, bottomDepth, rippleTime,
-            waterLighting.SunDirection, max(gMaterial.causticStrength, 0.0f) * 0.35f, 0.015f), 0.35f)
-        : caustics.xxx;
-    const float3 sceneColor = g_SceneColor.Sample(g_PassSampler, refractedUV).rgb * chromaticCaustics;
+    // 수중 바닥 휘도 기반 그림자 마스킹 + 수심 초점 엔벨로프(0.05m~3m) + 과포화 소프트 압축으로 과도한 형광 커스틱 억제
+    const float3 rawSceneColor = g_SceneColor.Sample(g_PassSampler, refractedUV).rgb;
+    const float bedLuma = dot(rawSceneColor, float3(0.2126f, 0.7152f, 0.0722f));
+    const float causticShadowMask = smoothstep(0.035f, 0.24f, bedLuma);
+    const float causticDepthMask = smoothstep(0.05f, 0.38f, bottomDepth) * exp(-bottomDepth * 0.48f);
+    const float causticFoamBlock = 1.0f - saturate(foam * 1.25f);
+    const float causticEnvelope = causticShadowMask * causticDepthMask * causticFoamBlock;
+    float3 chromaticCaustics = 1.0f.xxx;
+    if (gMaterial.causticStrength > 0.0f && waterLighting.HasSceneLighting != 0u && causticEnvelope > 0.005f)
+    {
+        const float3 rawAnim = EvaluateUnifiedAnimatedCaustics(refractedBottom.xyz - flowShift, bottomDepth, rippleTime,
+            waterLighting.SunDirection, max(gMaterial.causticStrength, 0.0f) * 0.22f, 0.012f);
+        const float3 combinedCaustics = lerp(caustics.xxx, caustics.xxx * rawAnim, 0.28f);
+        const float3 deltaC = combinedCaustics - 1.0f.xxx;
+        const float3 softDelta = deltaC / (1.0f.xxx + abs(deltaC) * 2.1f);
+        chromaticCaustics = max(1.0f.xxx + softDelta * causticEnvelope, 0.75f.xxx);
+    }
+    const float3 sceneColor = rawSceneColor * chromaticCaustics;
     const float3 transmitted = sceneColor * transmittance;
     const float3 crestSss = waterLighting.HasSceneLighting != 0u
         ? EvaluateUnifiedCrestSSS(surface.Elevation, N, V, waterLighting.SunDirection, waterLighting.SunColor,
@@ -522,16 +646,19 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
         : 0.0f.xxx;
     const float3 body = transmitted + WaterInscatter(absorption, backscattering, transmittance, legacyZenith) * max(gMaterial.scatterTint, 0.0f) + crestSss;
 
-    const float fresnel = WaterFresnel(dot(N, V));
-    // 수평선 아래로 향한 반사는 맞은편 파도, 즉 바로 옆 물 자신을 비춘다. 하늘 큐브맵 아래 반구나 수평선 띠 대신
-    // 이 픽셀의 물 몸체 색(바닥 투과 + 산란)으로 섞는다. 무한 수심 색을 쓰면 얕은 곳에서 파도 뒷면이 어두운 줄이 된다.
-    // shortcut: 맞은편 파도의 실제 기울기·하이라이트는 없음, 화면 공간 반사가 생기면 그것으로 바꾼다.
+    const float fresnel = saturate(lerp(0.036f, 1.0f, WaterFresnel(dot(N, V))));
     const float3 reflectionDir = reflect(-V, N);
     const float3 skyDir = normalize(float3(reflectionDir.x, max(reflectionDir.y, 0.0f), reflectionDir.z) + float3(0.0f, 1.0e-3f, 0.0f));
     float3 sky = SampleWaterSurfaceSky(skyDir, roughness, legacyZenith);
     if (WATER_SURFACE_DEBUG == 3u && waterLighting.HasSceneLighting != 0u)
         sky = lerp(waterLighting.SkyHorizon, waterLighting.SkyZenith, skyDir.y) * waterLighting.IBLIntensity;
-    const float3 reflection = lerp(sky, body, smoothstep(0.0f, 0.15f, -reflectionDir.y));
+    float3 reflection = lerp(sky, body, smoothstep(0.0f, 0.15f, -reflectionDir.y));
+    if (WATER_SURFACE_DEBUG != 3u)
+    {
+        float ssrConfidence = 0.0f;
+        const float3 ssrColor = WaterAboveSurfaceReflection(reflectionDir, input.WorldPos, roughness, ssrConfidence);
+        reflection = lerp(reflection, ssrColor, ssrConfidence);
+    }
     if (WATER_SURFACE_DEBUG == 1u)
         return float4(reflection * fresnel, 1.0f);
     if (WATER_SURFACE_DEBUG == 2u)

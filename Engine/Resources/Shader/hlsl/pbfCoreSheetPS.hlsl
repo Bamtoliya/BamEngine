@@ -60,12 +60,11 @@ float4 main(PSInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     }
 
     float depthDiff = sceneViewZ - input.ViewZ;
-    if (depthDiff <= -0.05f)
+    if (depthDiff <= 0.02f)
         discard;
-    float depthFade = smoothstep(-0.05f, 0.65f, depthDiff);
+    float depthFade = smoothstep(0.02f, 0.95f, depthDiff);
 
-    // 2. 3겹 레이어별 독립 위상 + 세로로 길게 늘어지는 폭포 낙하 수포 스트릭(u 고주파 / v 저주파 비등방성)
-    // 실제 폭포 포물선 유선(v 방향)을 따라 아래로 길게 흐르는 실타래 형태로 방향 불일치 제거
+    // 2. 3겹 레이어별 독립 위상 + 도메인 워프된 비등방성 폭포 수포 실타래(그물망 패턴 제거)
     float u = input.SheetUV.x;
     float v = input.SheetUV.y;
     float layerSeed = input.LayerInfo.y;
@@ -75,14 +74,16 @@ float4 main(PSInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     float mipLod = clamp(log2(max(camDist * 0.25f, 1.0f)), 0.0f, 4.5f);
 
     float accelV = v * (0.70f + 0.55f * v);
-    float2 uvLayer0 = float2(u * widthMeters * 0.68f + layerSeed * 1.9f, accelV * 1.35f - commonData.Time * scrollSpeed * (0.34f + layerSeed * 0.08f));
-    float2 uvLayer1 = float2(u * widthMeters * 1.22f + 0.41f - layerSeed * 1.3f, accelV * 2.40f - commonData.Time * scrollSpeed * (0.56f + layerSeed * 0.10f));
+    float lateralWarp = (WaterValueNoise2D(float2(u * 3.7f + layerSeed * 2.3f, accelV * 2.1f - commonData.Time * scrollSpeed * 0.42f)) - 0.5f) * 0.22f;
+    float2 uvLayer0 = float2((u + lateralWarp) * widthMeters * 0.64f + layerSeed * 1.9f, accelV * 1.30f - commonData.Time * scrollSpeed * (0.34f + layerSeed * 0.08f));
+    float2 uvLayer1 = float2((u - lateralWarp * 0.8f) * widthMeters * 1.18f + 0.41f - layerSeed * 1.3f, accelV * 2.35f - commonData.Time * scrollSpeed * (0.56f + layerSeed * 0.10f));
 
     float4 tex0 = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, uvLayer0, mipLod);
     float4 tex1 = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, uvLayer1, mipLod);
     float streak0 = (tex0.a >= 0.5f) ? tex0.r : WaterValueNoise2D(uvLayer0 * 3.2f);
     float streak1 = (tex1.a >= 0.5f) ? tex1.r : WaterValueNoise2D(uvLayer1 * 4.5f);
-    float combinedStreaks = saturate(streak0 * 0.56f + streak1 * 0.54f);
+    float procStreak = WaterValueNoise2D(float2((u + lateralWarp * 0.5f) * widthMeters * 2.4f, accelV * 1.8f - commonData.Time * scrollSpeed * 0.48f));
+    float combinedStreaks = saturate(sqrt(max(streak0 * streak1, 0.0f)) * 0.55f + procStreak * 0.45f);
 
     // 3. 좌우 가장자리 & 상하단 노이즈 찢어짐 페이드 + 측면 그레이징 각도 페이드(상단·좌우·측면 완전 커버)
     float edgeNoise = (streak0 - 0.5f) * 0.20f;

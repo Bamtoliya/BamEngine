@@ -1,6 +1,8 @@
 #ifndef PBF_FLUID_HLSLI
 #define PBF_FLUID_HLSLI
 
+#include "pbfContacts.hlsli"
+
 static const uint PBF_MAX_INTERACTORS = 8u;
 static const uint PBF_MAX_OBSTACLES = 16u;
 static const uint PBF_FLAG_RESET = 1u << 0u;
@@ -85,12 +87,40 @@ cbuffer PbfSimParams : register(b0, space3)
     float4 TerrainFloorPlane; // xyz: 로컬 바닥 법선, w: 로컬 바닥 Y
     float DebugSdfMode;
     uint ObstacleCount;
-    uint Pad0;
+    uint ContactCapacity;
     uint Pad1;
 
     PbfInteractorData Interactors[PBF_MAX_INTERACTORS];
     PbfObstacleData Obstacles[PBF_MAX_OBSTACLES];
+    float4x4 ContactLocalToWorld;
+    float4x4 ContactNormalToWorld;
+    uint4 ObstacleOwners[4];
 };
+
+// u1: 해시 헤드 → 입자별 next → 접촉 헤더(사용 슬롯, 누락, 예약 2개) → 64B 슬롯.
+uint PbfContactHeader()
+{
+    return (HashTableSize + MaxParticles) * 4u;
+}
+
+uint PbfContactSlot(uint slot)
+{
+    return PbfContactAddress(PbfContactHeader(), slot);
+}
+
+// 높이맵은 볼륨 로컬 XZ의 셀 중심에 저장된다. R만 미분해 수면 경계는 제외한다.
+float3 PbfTerrainNormal(Texture2D<float2> heights, SamplerState linearClamp, float2 uv)
+{
+    uint width, height;
+    heights.GetDimensions(width, height);
+    float2 texel = 1.0f / float2(width, height);
+    float2 stepXZ = texel * max(2.0f * BoundsHalfExtents.xz, float2(0.1f, 0.1f));
+    float dx = heights.SampleLevel(linearClamp, uv + float2(texel.x, 0), 0).x
+             - heights.SampleLevel(linearClamp, uv - float2(texel.x, 0), 0).x;
+    float dz = heights.SampleLevel(linearClamp, uv + float2(0, texel.y), 0).x
+             - heights.SampleLevel(linearClamp, uv - float2(0, texel.y), 0).x;
+    return normalize(float3(-dx / (2.0f * stepXZ.x), 1.0f, -dz / (2.0f * stepXZ.y)));
+}
 
 uint PbfPcgHash(uint v)
 {

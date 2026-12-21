@@ -57,10 +57,15 @@ VSOutput main(uint vertexId : SV_VertexID)
 
     float3 emitWorld = EmitWorldAndHalfWidth.xyz + float3(0.0f, 0.62f, 0.0f);
     float halfWidth = max(EmitWorldAndHalfWidth.w, 0.2f);
-    float3 axisX = normalize(AxisXAndThickness.xyz + float3(1e-5f, 0.0f, 0.0f));
-    float halfDepth = max(AxisXAndThickness.w, 0.12f);
     float3 vel0 = VelWorldAndFallTime.xyz;
     float3 accel = AccelWorldAndOpacity.xyz;
+    // InitialVelocity의 수평 방향(XZ)을 바꾸면 거품막 가로축(axisX)도 흐름 방향에 수직으로 자동 회전해 PBF 유체와 정렬한다.
+    float2 velHorizXZ = vel0.xz + accel.xz * (0.35f * fallTime);
+    float velHorizLen = length(velHorizXZ);
+    float3 axisX = (velHorizLen > 0.20f)
+        ? normalize(float3(-velHorizXZ.y, 0.0f, velHorizXZ.x))
+        : normalize(AxisXAndThickness.xyz + float3(1e-5f, 0.0f, 0.0f));
+    float halfDepth = max(AxisXAndThickness.w, 0.12f);
 
     // 실제 PBF 입자와 동일한 중력 + 바람 포물선 중심선(spinePos) 및 흐름 접선(tangent)
     float3 spinePos = emitWorld + vel0 * t + 0.5f * accel * (t * t);

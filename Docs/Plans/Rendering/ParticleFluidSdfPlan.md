@@ -8,6 +8,7 @@
   - [GpuParticleAndMaterialExtensionPlan.md](GpuParticleAndMaterialExtensionPlan.md) (GPU 파티클 인프라)
   - [WaterRenderingRebuildPlan.md](../World/WaterRenderingRebuildPlan.md) (`waterSurface.hlsli` 수면 광학 및 굴절·반사·커스틱)
   - [TerrainWaterPlan.md](../World/TerrainWaterPlan.md) (`ShallowWaterSolver` 2D 수면)
+  - [UnifiedWaterLiquidPipelinePlan.md](UnifiedWaterLiquidPipelinePlan.md) (2026-12-19 후속 통합 재설계 — TAA 이전 패스 분리, `ClearLiquid` 광택 복원, 통합 3종 스플래시, 하드웨어 이방성 SSFR 및 로컬 3D FLIP `Phase U0~U4`)
 
 ---
 

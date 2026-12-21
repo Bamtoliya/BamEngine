@@ -312,6 +312,10 @@ int main()
         { "ObstacleCount", static_cast<std::uint32_t>(offsetof(PbfSimParams, ObstacleCount)) },
         { "Interactors", static_cast<std::uint32_t>(offsetof(PbfSimParams, Interactors)) },
         { "Obstacles", static_cast<std::uint32_t>(offsetof(PbfSimParams, Obstacles)) },
+        { "ContactCapacity", static_cast<std::uint32_t>(offsetof(PbfSimParams, ContactCapacity)) },
+        { "ContactLocalToWorld", static_cast<std::uint32_t>(offsetof(PbfSimParams, ContactLocalToWorld)) },
+        { "ContactNormalToWorld", static_cast<std::uint32_t>(offsetof(PbfSimParams, ContactNormalToWorld)) },
+        { "ObstacleOwners", static_cast<std::uint32_t>(offsetof(PbfSimParams, ObstacleOwners)) },
     });
 
     CheckUboContract(spirvDir, "gpuParticleSpawnCS", 3u, 0u, static_cast<std::uint32_t>(sizeof(GpuParticleSpawnConstants)), false, {

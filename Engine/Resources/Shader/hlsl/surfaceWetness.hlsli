@@ -38,12 +38,42 @@ float SampleGroundWetness(float3 worldPos, float3 normal)
 #endif
 }
 
+float EvaluateWaterContactWetness(float3 worldPos)
+{
+	float waterWet = 0.0f;
+	// 1. 전역 호수/바다 수면선 습윤 (EnvironmentPadding.x = 수면 Y, EnvironmentPadding.y = 모세관 습윤 폭)
+	if (commonData.EnvironmentPadding.y > 0.001f)
+	{
+		const float hAboveWater = worldPos.y - commonData.EnvironmentPadding.x;
+		const float rippleNoise = frac(sin(dot(floor(worldPos.xz * 2.5f), float2(12.9898f, 78.233f))) * 43758.5453f) * 0.12f;
+		waterWet = max(waterWet, 1.0f - smoothstep(0.05f + rippleNoise, commonData.EnvironmentPadding.y + rippleNoise, hAboveWater));
+	}
+	// 2. 강 스플라인·폭포 물보라 구형 습윤 볼륨 (NormalAndHold.xyz == 0, NormalAndHold.w = 반경 m)
+	[loop] for (uint i = 0; i < min(commonData.RainWetnessCount, 24u) && waterWet < 1.0f; ++i)
+	{
+		const RainWetnessPatch patch = commonData.RainWetnessPatches[i];
+		if (dot(patch.NormalAndHold.xyz, patch.NormalAndHold.xyz) >= 0.05f || patch.NormalAndHold.w <= 0.05f)
+			continue;
+		const float radius = patch.NormalAndHold.w;
+		const float3 delta = worldPos - patch.PositionAndStrength.xyz;
+		const float distSq = dot(delta, delta);
+		if (distSq >= radius * radius)
+			continue;
+		const float dist = sqrt(distSq);
+		const float falloff = 1.0f - smoothstep(radius * 0.38f, radius, dist);
+		waterWet = max(waterWet, saturate(patch.PositionAndStrength.w * falloff));
+	}
+	return saturate(waterWet);
+}
+
 void ApplySurfaceWetness(inout float3 albedo, inout float roughness, float metallic, float3 worldPos, float3 worldNormal)
 {
 	float impactWetness = 0.0f;
 	[loop] for (uint i = 0; i < min(commonData.RainWetnessCount, 24u) && impactWetness < 1.0f; ++i)
 	{
 		const RainWetnessPatch patch = commonData.RainWetnessPatches[i];
+		if (dot(patch.NormalAndHold.xyz, patch.NormalAndHold.xyz) < 0.05f)
+			continue;
 		const float3 delta = worldPos - patch.PositionAndStrength.xyz;
 		const float distanceSquared = dot(delta, delta);
 		if (distanceSquared >= 0.55f * 0.55f) continue;
@@ -55,7 +85,14 @@ void ApplySurfaceWetness(inout float3 albedo, inout float roughness, float metal
 	}
 	const float skyExposure = SampleWeatherOcclusion(worldPos);
 	const float baseWetness = max(commonData.SurfaceWetness * skyExposure, SampleGroundWetness(worldPos, worldNormal));
-	ApplySurfaceWetnessAmount(albedo, roughness, metallic, max(baseWetness, impactWetness * skyExposure));
+	const float waterContactWet = EvaluateWaterContactWetness(worldPos);
+	ApplySurfaceWetnessAmount(albedo, roughness, metallic, max(max(baseWetness, impactWetness * skyExposure), waterContactWet));
+	if (waterContactWet > 0.001f)
+	{
+		const float porousDarken = waterContactWet * (1.0f - metallic);
+		albedo *= lerp(1.0f, 0.68f, porousDarken);
+		roughness = lerp(roughness, min(roughness, 0.11f), porousDarken * 0.90f);
+	}
 	const float impactContrast = max(0.0f, impactWetness - commonData.SurfaceWetness) * (1.0f - metallic);
 	albedo *= lerp(1.0f, 0.82f, impactContrast);
 }

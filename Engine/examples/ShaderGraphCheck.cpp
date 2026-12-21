@@ -304,6 +304,20 @@ int main()
 			"Generated GBuffer PS must sample the material diffuse texture using interpolated UV0.");
 		Expect(matPsSource.find("ApplySurfaceWetness(diffuse.rgb, roughness, metallic, input.WorldPos, normalize(input.Normal))") != std::string::npos,
 			"Generated mesh GBuffer shaders must apply scene surface wetness.");
+		const auto litGuard = matPsSource.find("if (shadingModel != SHADING_MODEL_UNLIT)");
+		const auto wetness = matPsSource.find("ApplySurfaceWetness(");
+		const auto accumulation = matPsSource.find("ApplySurfaceAccumulation(input.WorldPos, N, diffuse.rgb, roughness, metallic,");
+		const auto normalOutput = matPsSource.find("PackShadingData(shadingModel, defaultMeshFlags)");
+		Expect(matPsSource.find("#include \"surfaceAccumulation.hlsli\"") != std::string::npos &&
+			litGuard < wetness && wetness < accumulation && accumulation < normalOutput && normalOutput != std::string::npos,
+			"Lit mesh shaders must accumulate snow and ash after wetness and before packing the shading model.");
+		Expect(matPsSource.find("output.ShadingData = float4(") < accumulation &&
+			matPsSource.find("output.ShadingData = float4(", accumulation) == std::string::npos &&
+			matPsSource.find("emission, shadingModel, output.ShadingData.rgb, 1.0f, 0.0f, isFoliageCard, foliageHeight)") != std::string::npos,
+			"Accumulation must update emission and RT5 RGB without overwriting the graph specular level.");
+		Expect(matPsSource.find("isGrass || ((gMaterial.materialFlags >> MATERIAL_ALPHA_CUTOFF_SHIFT) != 0u)") != std::string::npos &&
+			matPsSource.find("isGrass ? input.CardHeight : 1.0f") != std::string::npos,
+			"Generated shaders must use the same grass and foliage accumulation inputs as the mesh GBuffer.");
 		std::string transparentPsSource;
 		Accept(ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(matGraph, registry, transparentPsSource));
 		Expect(transparentPsSource.find("diffuseMap.Sample(materialSampler, input.TexCoord)") != std::string::npos,
@@ -1798,7 +1812,7 @@ int main()
 			Expect(plainSource.find("8.12500000e-01f") == std::string::npos, "Custom outputs must not change the normal shader.");
 			Accept(ShaderGraphCompiler::GenerateAovPreviewHlsl(aovGraph, registry, custom, aovSource));
 			Expect(aovSource.find("float4((8.12500000e-01f).xxx, 1.0f)") != std::string::npos &&
-				aovSource.find("const uint shadingModel = SHADING_MODEL_UNLIT;") != std::string::npos, "AOV preview must output the custom value unlit.");
+				aovSource.find("uint shadingModel = SHADING_MODEL_UNLIT;") != std::string::npos, "AOV preview must output the custom value unlit.");
 			Expect(ShaderGraphCompiler::GenerateAovPreviewHlsl(aovGraph, registry, customValue, aovSource).Code == EGraphError::NodeNotFound,
 				"AOV preview must reject a node that is not a custom output.");
 			Expect(ShaderGraphCompiler::IsCustomOutputNode("Shader.CustomOutputFloat4") && !ShaderGraphCompiler::IsCustomOutputNode("Shader.MaterialOutput"),
