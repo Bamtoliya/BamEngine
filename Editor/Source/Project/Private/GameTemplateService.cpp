@@ -211,6 +211,7 @@ namespace Editor
                 cam.FOV = 60.0f;
                 cam.NearPlane = 0.1f;
                 cam.FarPlane = 500.0f;
+                cam.IsMainCamera = true;
 
                 const Engine::Entity sunEntity = CreateNamedEntity(*scene, L"DirectionalLight", { 0.0f, 10.0f, 0.0f }, { -45.0f, 35.0f, 0.0f });
                 sampleLightHandle = sunEntity.GetEntityHandle();
@@ -239,6 +240,7 @@ namespace Editor
                 cam.OrthographicSize = 7.0f;
                 cam.NearPlane = 0.1f;
                 cam.FarPlane = 100.0f;
+                cam.IsMainCamera = true;
 
                 const Engine::Entity lightEntity = CreateNamedEntity(*scene, L"GlobalLight2D", { 0.0f, 5.0f, -5.0f });
                 sampleLightHandle = lightEntity.GetEntityHandle();
@@ -272,6 +274,7 @@ namespace Editor
                 cam.FOV = 75.0f;
                 cam.NearPlane = 0.05f;
                 cam.FarPlane = 500.0f;
+                cam.IsMainCamera = true;
 
                 const Engine::Entity sunEntity = CreateNamedEntity(*scene, L"SunLight", { 0.0f, 12.0f, 0.0f }, { -50.0f, 25.0f, 0.0f });
                 sampleLightHandle = sunEntity.GetEntityHandle();

@@ -11,6 +11,8 @@ struct PS_INPUT
     float3 Tangent                  : TANGENT;
     float4 Color                    : COLOR0;
     nointerpolation float PickingId : TEXCOORD5;
+    float4 ParticleData             : TEXCOORD1;
+    nointerpolation float3 SpriteMeta : TEXCOORD6;
 };
 
 struct PS_OUTPUT
@@ -27,9 +29,21 @@ Texture2D texSampler : register(t0, space1);
 Texture2D normalSampler : register(t1, space1);
 SamplerState textureSampler : register(s0, space1);
 
+float3 DecodeSpriteSRGB(float3 srgb)
+{
+    srgb = max(srgb, 0.0f);
+    float3 lo = srgb / 12.92f;
+    float3 hi = pow((srgb + 0.055f) / 1.055f, 2.4f);
+    return lerp(hi, lo, step(srgb, 0.04045f.xxx));
+}
+
 PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 {
-    float4 texColor = texSampler.Sample(textureSampler, input.TexCoord) * input.Color;
+    float4 texSample = texSampler.Sample(textureSampler, input.TexCoord);
+    if (input.SpriteMeta.x > 0.5f)
+        texSample.rgb = DecodeSpriteSRGB(texSample.rgb);
+
+    float4 texColor = texSample * input.Color;
     clip(texColor.a - 0.5f); // Masked: 반투명 가장자리는 버린다
 
     float3 baseNormal = isFrontFace ? input.Normal : -input.Normal;
@@ -41,6 +55,11 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
     if (dot(normalSample, normalSample) > 1e-6f)
     {
         float3 tangentNormal = normalSample * 2.0f - 1.0f;
+        const float2 flipSign = float2(
+            input.SpriteMeta.y < 0.0f ? -1.0f : 1.0f,
+            input.SpriteMeta.z < 0.0f ? -1.0f : 1.0f);
+        tangentNormal.xy *= flipSign;
+
         float tangentNormalLenSq = dot(tangentNormal, tangentNormal);
         float tangentLenSq = dot(input.Tangent, input.Tangent);
         if (tangentNormalLenSq > 1e-6f && tangentLenSq > 1e-6f)

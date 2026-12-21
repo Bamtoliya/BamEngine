@@ -38,7 +38,7 @@ EResult CameraViewportPanel::OnInitialize(void* arg)
 	cameraSettings.NearPlane = defaultNear;
 	cameraSettings.FarPlane = defaultFar;
 	cameraSettings.AspectRatio = static_cast<f32>(desc->RenderTargetWidth) / static_cast<f32>(desc->RenderTargetHeight);
-	cameraSettings.OrthographicSize = static_cast<f32>(desc->RenderTargetHeight);
+	cameraSettings.OrthographicSize = 10.0f;
 
 	m_CameraController = EditorCameraController::Create(m_Name + L"_Camera", cameraSettings);
 	if (m_CameraController)
@@ -169,7 +169,7 @@ void CameraViewportPanel::DrawCameraMenu()
 				ImGui::TableSetupColumn("##Widget", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 16.0f);
 				EditorUI::PropertyRow("Viewport.CameraOrthographicSize");
 				ImGui::SetNextItemWidth(-FLT_MIN);
-				if (ImGui::DragFloat("##CameraOrthographicSize", &size, 1.0f, 1.0f, 10000.0f))
+				if (ImGui::DragFloat("##CameraOrthographicSize", &size, 0.25f, 0.1f, 10000.0f))
 				{
 					camera->OrthographicSize = size;
 					m_CameraController->RefreshMatrices();
@@ -215,18 +215,28 @@ void CameraViewportPanel::DrawCameraMenu()
 		ImGui::Spacing();
 		ImGui::Separator();
 
-		// 5. 빠른 이동 프리셋 버튼
+		// 5. 빠른 이동 프리셋 버튼 (2D 직교 모드에서는 XY 평면 정면 시점 유지)
 		if (EditorUI::TextButton("CameraResetOrigin", "Viewport.CameraResetOrigin"))
 		{
-			if (transform->SetLocalPosition(vec3(0.0f, 5.0f, -10.0f)))
+			if (IsOrthographic())
+			{
+				if (transform->SetLocalPosition(vec3(0.0f, 0.0f, -10.0f)))
+					m_CameraController->SetControlRotation(vec3(0.0f, 0.0f, 0.0f));
+			}
+			else if (transform->SetLocalPosition(vec3(0.0f, 5.0f, -10.0f)))
+			{
 				m_CameraController->SetControlRotation(vec3(15.0f, 0.0f, 0.0f));
+			}
 		}
-		EditorUI::TextButtonOptions topViewOpt;
-		topViewOpt.SameLine = true;
-		if (EditorUI::TextButton("CameraTopView", "Viewport.CameraTopView", topViewOpt))
+		if (IsPerspective())
 		{
-			if (transform->SetLocalPosition(vec3(pos.x, 50.0f, pos.z)))
-				m_CameraController->SetControlRotation(vec3(90.0f, 0.0f, 0.0f));
+			EditorUI::TextButtonOptions topViewOpt;
+			topViewOpt.SameLine = true;
+			if (EditorUI::TextButton("CameraTopView", "Viewport.CameraTopView", topViewOpt))
+			{
+				if (transform->SetLocalPosition(vec3(pos.x, 50.0f, pos.z)))
+					m_CameraController->SetControlRotation(vec3(90.0f, 0.0f, 0.0f));
+			}
 		}
 		ImGui::EndMenu();
 	}

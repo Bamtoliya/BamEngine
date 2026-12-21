@@ -1058,7 +1058,10 @@ PS_OUTPUT main(PS_INPUT input)
     float roughness = max(pbr.r, 0.04f);
     float metallic = pbr.g;
     float ambientOcclusion = pbr.a;
-    float3 viewDirection = normalize(commonData.CameraPos - worldPosition);
+    const bool isOrthographic = abs(commonData.Projection[3][3]) > 0.5f;
+    float3 viewDirection = isOrthographic
+        ? -normalize(float3(commonData.InvView[0][2], commonData.InvView[1][2], commonData.InvView[2][2]))
+        : normalize(commonData.CameraPos - worldPosition);
     // RT5가 RGBA16F라(G12) 이전 RGBA8이 저장 때 하던 0~1 고정을 여기서 한다. 이방성 세기(r)만 부호를 가진다.
     const float4 rawShadingData = gShadingData.Load(pixelCoord);
     // Subsurface의 rgb는 색 × 세기(SubsurfaceStrength)라 1을 넘을 수 있어 0~4로 둔다.

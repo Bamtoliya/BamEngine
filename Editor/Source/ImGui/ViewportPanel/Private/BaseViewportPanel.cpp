@@ -138,30 +138,29 @@ void BaseViewportPanel::DrawRenderTargetImage(const wstring& rtName, bool native
 	if (m_Focused)
 		s_ActiveViewport = this;
 
+	bool drewNativePixels = false;
 	if (nativePixels)
 	{
 		const ImGuiViewport* viewport = ImGui::GetWindowViewport();
 		const ImVec2 scale = viewport->FramebufferScale;
 		const ImVec2 start = ImGui::GetCursorScreenPos();
-		if (!(scale.x > 0.0f && scale.y > 0.0f))
-			return;
-
-		const float left = std::ceil((start.x - viewport->Pos.x) * scale.x);
-		const float top = std::ceil((start.y - viewport->Pos.y) * scale.y);
-		const float right = std::floor((start.x + panelSize.x - viewport->Pos.x) * scale.x);
-		const float bottom = std::floor((start.y + panelSize.y - viewport->Pos.y) * scale.y);
-		if (right - left < imageWidth || bottom - top < imageHeight)
+		if (scale.x > 0.0f && scale.y > 0.0f)
 		{
-			ImGui::TextWrapped("%s", LOCAL_CSTR("Viewport.PixelPerfectTargetTooLarge"));
-			return;
+			const float left = std::ceil((start.x - viewport->Pos.x) * scale.x);
+			const float top = std::ceil((start.y - viewport->Pos.y) * scale.y);
+			const float right = std::floor((start.x + panelSize.x - viewport->Pos.x) * scale.x);
+			const float bottom = std::floor((start.y + panelSize.y - viewport->Pos.y) * scale.y);
+			if (right - left >= imageWidth && bottom - top >= imageHeight)
+			{
+				finalSize = ImVec2(imageWidth / scale.x, imageHeight / scale.y);
+				const float x = left + std::floor((right - left - imageWidth) * 0.5f);
+				const float y = top + std::floor((bottom - top - imageHeight) * 0.5f);
+				ImGui::SetCursorScreenPos(ImVec2(viewport->Pos.x + x / scale.x, viewport->Pos.y + y / scale.y));
+				drewNativePixels = true;
+			}
 		}
-
-		finalSize = ImVec2(imageWidth / scale.x, imageHeight / scale.y);
-		const float x = left + std::floor((right - left - imageWidth) * 0.5f);
-		const float y = top + std::floor((bottom - top - imageHeight) * 0.5f);
-		ImGui::SetCursorScreenPos(ImVec2(viewport->Pos.x + x / scale.x, viewport->Pos.y + y / scale.y));
 	}
-	else
+	if (!drewNativePixels)
 	{
 		const float panelRatio = static_cast<float>(m_PanelWidth) / static_cast<float>(m_PanelHeight);
 		const float imageRatio = imageWidth / imageHeight;

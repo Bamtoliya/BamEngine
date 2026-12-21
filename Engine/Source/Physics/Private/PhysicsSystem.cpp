@@ -57,6 +57,12 @@ namespace
 		std::vector<TriggerEvent> Events;
 	};
 
+	struct PhysicsCollisionState2D
+	{
+		std::set<PhysicsCollisionPair> Previous;
+		std::vector<CollisionEvent> Events;
+	};
+
 	struct PhysicsCollisionState3D
 	{
 		std::set<PhysicsCollisionPair> Previous;
@@ -418,6 +424,42 @@ namespace
 		state.Previous = std::move(current);
 	}
 
+	template<typename TCollisionState>
+	void FinalizePhysicsCollisionEventsImpl(Scene& scene, const std::map<PhysicsCollisionPair, CollisionEvent>& frameCollisions)
+	{
+		auto& world = scene.GetRegistry();
+		auto& state = world.ctx().emplace<TCollisionState>();
+		state.Events.clear();
+
+		std::set<PhysicsCollisionPair> currentPairs;
+		for (const auto& [pair, contactEvent] : frameCollisions)
+		{
+			currentPairs.insert(pair);
+			CollisionEvent ev = contactEvent;
+			ev.type = state.Previous.contains(pair) ? ECollisionEventType::Stay : ECollisionEventType::Enter;
+			state.Events.push_back(ev);
+		}
+
+		for (const auto& pair : state.Previous)
+		{
+			if (currentPairs.contains(pair)) continue;
+			if (scene.FindEntity(pair.first) || scene.FindEntity(pair.second))
+			{
+				CollisionEvent exitEvent{};
+				exitEvent.entityA = pair.first;
+				exitEvent.entityB = pair.second;
+				exitEvent.type = ECollisionEventType::Exit;
+				state.Events.push_back(exitEvent);
+			}
+		}
+		state.Previous = std::move(currentPairs);
+	}
+
+	void FinalizePhysicsCollisionEvents2D(Scene& scene, const std::map<PhysicsCollisionPair, CollisionEvent>& frameCollisions)
+	{
+		FinalizePhysicsCollisionEventsImpl<PhysicsCollisionState2D>(scene, frameCollisions);
+	}
+
 	void FinalizePhysicsCollisionEvents3D(Scene& scene, const std::map<PhysicsCollisionPair, CollisionEvent>& frameCollisions)
 	{
 		auto& world = scene.GetRegistry();
@@ -586,6 +628,8 @@ void PhysicsSystem::OnFixedUpdate(entt::registry& registry, const std::vector<Sc
 				state->Events.clear();
 			if (auto* state3D = world.ctx().find<PhysicsTriggerState3D>())
 				state3D->Events.clear();
+			if (auto* colState2D = world.ctx().find<PhysicsCollisionState2D>())
+				colState2D->Events.clear();
 			if (auto* colState3D = world.ctx().find<PhysicsCollisionState3D>())
 				colState3D->Events.clear();
 			continue;
@@ -595,6 +639,8 @@ void PhysicsSystem::OnFixedUpdate(entt::registry& registry, const std::vector<Sc
 		{
 			if (auto* state = world.ctx().find<PhysicsTriggerState>())
 				state->Events.clear();
+			if (auto* colState2D = world.ctx().find<PhysicsCollisionState2D>())
+				colState2D->Events.clear();
 			continue;
 		}
 
@@ -630,8 +676,25 @@ void PhysicsSystem::OnFixedUpdate(entt::registry& registry, const std::vector<Sc
 			}
 		}
 
+		std::map<PhysicsCollisionPair, CollisionEvent> frameCollisions2D;
 		Box2DPhysicsWorld& world2D = GetOrCreateWorld2D(world);
 		world2D.Step(world, s_PhysicsSettings, dt);
+		{
+			std::vector<CollisionEvent> contacts2D;
+			world2D.CollectActiveContacts(contacts2D);
+			for (auto contactEvent : contacts2D)
+			{
+				PhysicsCollisionPair pair{ contactEvent.entityA, contactEvent.entityB };
+				if (pair.second < pair.first)
+				{
+					std::swap(pair.first, pair.second);
+					std::swap(contactEvent.entityA, contactEvent.entityB);
+					contactEvent.contactNormal = -contactEvent.contactNormal;
+					contactEvent.relativeVelocity = -contactEvent.relativeVelocity;
+				}
+				frameCollisions2D.try_emplace(pair, contactEvent);
+			}
+		}
 
 		// Tilemap One-Way Platform 착지 보정 (TilemapHooks 연동)
 		if (tilemapHooks.FindOneWayTileLanding && !preStep2D.empty())
@@ -795,6 +858,8 @@ void PhysicsSystem::OnFixedUpdate(entt::registry& registry, const std::vector<Sc
 		{
 			if (auto* state = world.ctx().find<PhysicsTriggerState>())
 				state->Events.clear();
+			if (auto* colState2D = world.ctx().find<PhysicsCollisionState2D>())
+				colState2D->Events.clear();
 			if (auto* colState = world.ctx().find<PhysicsCollisionState3D>())
 				colState->Events.clear();
 			continue;
@@ -845,7 +910,12 @@ void PhysicsSystem::OnFixedUpdate(entt::registry& registry, const std::vector<Sc
 		}
 #endif
 
-		// ── 5. 3D 충돌 이벤트 확정 및 디스패치 ──
+		// ── 5. 2D 및 3D 충돌 이벤트 확정 및 디스패치 ──
+#if defined(BAMENGINE_HAS_BOX2D)
+		FinalizePhysicsCollisionEvents2D(*scene, frameCollisions2D);
+		if (const auto* colState2D = world.ctx().find<PhysicsCollisionState2D>())
+			DispatchCollisionEvents(*scene, colState2D->Events);
+#endif
 		FinalizePhysicsCollisionEvents3D(*scene, frameCollisions3D);
 		if (const auto* colState3D = world.ctx().find<PhysicsCollisionState3D>())
 			DispatchCollisionEvents(*scene, colState3D->Events);
@@ -1092,11 +1162,23 @@ void PhysicsSystem::DispatchTriggerEvents(Scene& scene, const std::vector<Trigge
 	}
 }
 
+std::span<const CollisionEvent> PhysicsSystem::GetCollisionEvents2D(const Scene& scene)
+{
+	const auto* state = scene.GetRegistry().ctx().find<PhysicsCollisionState2D>();
+	if (!state) return {};
+	return { state->Events.data(), state->Events.size() };
+}
+
 std::span<const CollisionEvent> PhysicsSystem::GetCollisionEvents3D(const Scene& scene)
 {
 	const auto* state = scene.GetRegistry().ctx().find<PhysicsCollisionState3D>();
 	if (!state) return {};
 	return { state->Events.data(), state->Events.size() };
+}
+
+void PhysicsSystem::ResetCollisionState2D(Scene& scene)
+{
+	scene.GetRegistry().ctx().erase<PhysicsCollisionState2D>();
 }
 
 void PhysicsSystem::ResetCollisionState3D(Scene& scene)

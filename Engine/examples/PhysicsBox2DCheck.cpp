@@ -268,6 +268,64 @@ namespace
 		std::cout << "[PASS] Tilemap chain + Raycast2D + OverlapAABB2D + Sensor triggers passed.\n";
 		return 0;
 	}
+
+	// 4) 2D 일반 강체 충돌 이벤트 (Enter -> Stay -> Exit 및 CollisionCallbackComponent 디스패치)
+	int CheckCollisionEvents2D(PhysicsSystem& system)
+	{
+		SceneOwner scene(Scene::Create());
+		if (!scene) return Fail("Scene creation failed for 2D collision events.");
+		scene->SetActive(true);
+		auto& world = scene->GetRegistry();
+
+		const auto floor = AddBox2D(*scene, vec2(0.0f, -0.5f), vec2(10.0f, 1.0f), ERigidBodyType::Static, vec2(0.0f), 0.0f);
+		const auto box = AddBox2D(*scene, vec2(0.0f, 1.2f), vec2(1.0f, 1.0f), ERigidBodyType::Dynamic);
+
+		bool cbEnter = false;
+		bool cbStay = false;
+		bool cbExit = false;
+		auto& cb = world.emplace<CollisionCallbackComponent>(box);
+		cb.SetOnCollisionEnter([&](entt::entity, entt::entity other, const CollisionEvent&) { if (other == floor) cbEnter = true; });
+		cb.SetOnCollisionStay([&](entt::entity, entt::entity other, const CollisionEvent&) { if (other == floor) cbStay = true; });
+		cb.SetOnCollisionExit([&](entt::entity, entt::entity other, const CollisionEvent&) { if (other == floor) cbExit = true; });
+
+		constexpr f32 dt = 1.0f / 60.0f;
+		bool qEnter = false;
+		bool qStay = false;
+		for (int i = 0; i < 60; ++i)
+		{
+			Step(system, *scene, dt);
+			for (const auto& ev : PhysicsSystem::GetCollisionEvents2D(*scene))
+			{
+				if ((ev.entityA == floor && ev.entityB == box) || (ev.entityA == box && ev.entityB == floor))
+				{
+					if (ev.type == ECollisionEventType::Enter) qEnter = true;
+					else if (ev.type == ECollisionEventType::Stay) qStay = true;
+				}
+			}
+		}
+
+		// 위쪽으로 강제 분리 후 Exit 발생 확인
+		world.get<TransformComponent>(box).SetLocalPosition(vec3(0.0f, 5.0f, 0.0f));
+		TransformSystem::UpdateRootWorld(world.get<TransformComponent>(box), world.get<WorldTransformComponent>(box));
+		world.get<RigidBody2DComponent>(box).LinearVelocity = vec2(0.0f, 2.0f);
+		Step(system, *scene, dt);
+
+		bool qExit = false;
+		for (const auto& ev : PhysicsSystem::GetCollisionEvents2D(*scene))
+		{
+			if (((ev.entityA == floor && ev.entityB == box) || (ev.entityA == box && ev.entityB == floor)) &&
+				ev.type == ECollisionEventType::Exit)
+			{
+				qExit = true;
+			}
+		}
+
+		if (!cbEnter || !cbStay || !cbExit || !qEnter || !qStay || !qExit)
+			return Fail("2D rigid-body collision did not dispatch Enter -> Stay -> Exit.");
+
+		std::cout << "[PASS] 2D rigid-body CollisionEvent Enter -> Stay -> Exit passed.\n";
+		return 0;
+	}
 }
 
 int main()
@@ -281,6 +339,8 @@ int main()
 	if (const int r = CheckOneWayPlatform2D(*system); r != 0)
 		return r;
 	if (const int r = CheckChainRaycastAndSensors2D(*system); r != 0)
+		return r;
+	if (const int r = CheckCollisionEvents2D(*system); r != 0)
 		return r;
 
 	std::cout << "PhysicsBox2DCheck: ALL PASSED.\n";

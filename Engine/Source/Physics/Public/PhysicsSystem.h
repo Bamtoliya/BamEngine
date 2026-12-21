@@ -141,7 +141,9 @@ public:
 	// 2D & 3D 통합 이벤트 디스패처
 	static void DispatchTriggerEvents(Scene& scene, const std::vector<TriggerEvent>& events);
 
+	static std::span<const CollisionEvent> GetCollisionEvents2D(const Scene& scene);
 	static std::span<const CollisionEvent> GetCollisionEvents3D(const Scene& scene);
+	static void ResetCollisionState2D(Scene& scene);
 	static void ResetCollisionState3D(Scene& scene);
 
 	// 전역 3D 충돌 리스너 등록

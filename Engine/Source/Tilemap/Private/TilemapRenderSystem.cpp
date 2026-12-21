@@ -43,7 +43,7 @@ void TilemapRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*
 	(void)dt;
 
 	auto& renderer = Renderer::Get();
-	const auto geometryTargets = renderer.CollectGeometryViewportCameras();
+	const auto geometryTargets = renderer.CollectSpriteViewportCameras();
 	if (geometryTargets.empty()) return;
 
 	m_Batcher.Begin();

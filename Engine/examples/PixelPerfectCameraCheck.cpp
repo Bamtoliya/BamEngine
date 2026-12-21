@@ -1,6 +1,7 @@
 #include "CameraSystem.h"
 #include "ComponentEnable.h"
 #include "CameraComponent.h"
+#include "Camera2DRoomComponent.h"
 #include "PixelPerfectCameraComponent.h"
 #include "WorldTransformComponent.h"
 #include <entt/entt.hpp>
@@ -130,6 +131,28 @@ int main()
 			return Fail("Cropped ortho projMatrix[0][0] does not match refResolutionX");
 		if (!Near(buffer->projMatrix[1][1], 1.0f / 5.625f))
 			return Fail("Cropped ortho projMatrix[1][1] does not match refResolutionY");
+	}
+
+	// ── Test 6: Camera2DRoom 경계 클램핑 후에도 서브픽셀 격자 스냅이 유지되는지 검증 ──
+	{
+		pixelPerfect.cropFrameX = false;
+		pixelPerfect.cropFrameY = false;
+		camera.AspectRatio = 1377.0f / 773.0f;
+		auto& room = registry.emplace<Camera2DRoomComponent>(entity);
+		room.roomMin = vec2(-12.333f, -9.777f);
+		room.roomMax = vec2(12.333f, 9.777f);
+		transform.worldMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(50.0f, 50.0f, -10.0f));
+		if (!CameraSystem::UpdateCamera(registry, entity, 1377, 773))
+			return Fail("CameraSystem::UpdateCamera failed for room + pixel-perfect test");
+		const auto clampedBuf = camera.GetCameraBuffer();
+		if (!clampedBuf) return Fail("CameraBuffer empty in Test 6");
+		const f32 effectivePPU = pixelPerfect.assetsPPU * static_cast<f32>(pixelPerfect.currentZoom);
+		const f32 remX = std::fabs(clampedBuf->cameraPosition.x * effectivePPU - std::round(clampedBuf->cameraPosition.x * effectivePPU));
+		const f32 remY = std::fabs(clampedBuf->cameraPosition.y * effectivePPU - std::round(clampedBuf->cameraPosition.y * effectivePPU));
+		if (remX > 0.001f || remY > 0.001f)
+			return Fail("Camera2DRoom clamping broke PixelPerfect subpixel texel alignment");
+		registry.remove<Camera2DRoomComponent>(entity);
+		camera.AspectRatio = 1400.0f / 900.0f;
 	}
 
 	Engine::detail::SetComponentEnabled<PixelPerfectCameraComponent>(registry, entity, false);

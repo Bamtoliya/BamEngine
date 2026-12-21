@@ -49,6 +49,10 @@ std::vector<Engine::DeferredProfileShader> Engine::GetDeferredProfileShaders(con
 		{ L"Resources/Shader/ShadowDepthMaskedPS", L"shadowDepthMaskedPS.cso", Stage::Fragment },
 		{ L"Resources/Shader/ShadowDepthMaskedSkinningVS", L"shadowDepthMaskedSkinningVS.cso", Stage::Vertex },
 		{ L"Resources/Shader/ShadowTransmittancePS", L"shadowTransmittancePS.cso", Stage::Fragment },
+		{ L"Resources/Shader/GBufferSpriteVS", L"gbufferSpriteVS.cso", Stage::Vertex },
+		{ L"Resources/Shader/GBufferSpritePS", L"gbufferSpritePS.cso", Stage::Fragment },
+		{ L"Resources/Shader/GBufferSpriteLitPS", L"gbufferSpriteLitPS.cso", Stage::Fragment },
+		{ L"Resources/Shader/ForwardSpritePS", L"forwardSpritePS.cso", Stage::Fragment },
 		{ L"Resources/Shader/UIVS", L"uiVS.cso", Stage::Vertex },
 		{ L"Resources/Shader/UIPS", L"uiPS.cso", Stage::Fragment },
 		{ L"ClientPresentPS", L"clientPresentPS.cso", Stage::Fragment }

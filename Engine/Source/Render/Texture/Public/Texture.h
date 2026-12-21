@@ -26,7 +26,7 @@ class ENGINE_API Texture final : public Resource
 private:
 	Texture() : Resource(EResourceType::Texture) {}
 	EResult Initialize(void* arg = nullptr) override;
-	EResult InitializeFromEncodedMemory(const std::vector<uint8>& encodedData, bool generateMips = true);
+	EResult InitializeFromEncodedMemory(const std::vector<uint8>& encodedData, bool generateMips = true, bool sRGB = false);
 	EResult InitializeFromDDSMemory(const std::vector<uint8>& ddsData);
 	EResult InitializeFromHDRMemory(const std::vector<uint8>& hdrData, bool generateMips = true);
 public:

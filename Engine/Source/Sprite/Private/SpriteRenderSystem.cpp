@@ -100,8 +100,8 @@ void SpriteRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>
     ++m_Frame;
     while (!m_RetiredTexts.empty() && m_Frame - m_RetiredTexts.front().first > 3) m_RetiredTexts.pop_front();
 
-    // 뷰포트별 패스와 카메라 정보를 함께 보관
-    const auto geometryTargets = renderer.CollectGeometryViewportCameras();
+    // Geometry 및 ForwardTransparent 패스 카메라를 함께 수집하여 Masked와 AlphaBlend 스프라이트를 모두 지원한다.
+    const auto geometryTargets = renderer.CollectSpriteViewportCameras();
     if (geometryTargets.empty()) return;
 
     m_Batcher.Begin();
@@ -449,14 +449,59 @@ namespace
             Engine::RenderSpriteHooks hooks{};
             hooks.TryGetSpritePickingMesh = [](const entt::registry& world, entt::entity entity, Engine::Mesh*& outMesh, Engine::mat4& outLocalMatrix) -> bool
             {
-                if (const auto* renderer = Engine::TryGetEnabledComponent<Engine::SpriteRendererComponent>(world, entity))
+                const auto* renderer = Engine::TryGetEnabledComponent<Engine::SpriteRendererComponent>(world, entity);
+                if (!renderer || !renderer->spriteHandle.Get()) return false;
+                Engine::Sprite* sprite = renderer->spriteHandle.Get();
+                Engine::Mesh* mesh = renderer->meshHandle.Get();
+                if (!mesh)
                 {
-                    if (renderer->drawMode == Engine::ESpriteDrawMode::Simple && renderer->spriteHandle.Get() &&
-                        renderer->materialHandle.Get() && renderer->spriteHandle.Get()->TryGetQuadMatrix(outLocalMatrix))
+                    static Engine::ResourceHandle<Engine::Mesh> fallbackMesh = Engine::ResourceManager::Get().GetResourceHandle<Engine::Mesh>(L"QuadMesh");
+                    if (!fallbackMesh.IsValid()) fallbackMesh = Engine::ResourceManager::Get().GetResourceHandle<Engine::Mesh>(L"Engine://Mesh/Quad");
+                    mesh = fallbackMesh.Get();
+                }
+                if (!mesh) return false;
+                if (renderer->drawMode == Engine::ESpriteDrawMode::Simple)
+                {
+                    if (!sprite->TryGetQuadMatrix(outLocalMatrix)) return false;
+                    outMesh = mesh;
+                    return true;
+                }
+                const Engine::Texture* tex = sprite->GetTexture();
+                const Engine::RHITexture* rhiTex = tex ? tex->GetRHITexture() : nullptr;
+                if (!rhiTex || rhiTex->GetWidth() == 0 || rhiTex->GetHeight() == 0) return false;
+                const Engine::Rect region = sprite->GetRegion();
+                const Engine::f32 regionW = (region.width > 0.0f) ? region.width : static_cast<Engine::f32>(rhiTex->GetWidth());
+                const Engine::f32 regionH = (region.height > 0.0f) ? region.height : static_cast<Engine::f32>(rhiTex->GetHeight());
+                const Engine::f32 ppu = (sprite->GetPixelPerUnit() > 0.0f) ? sprite->GetPixelPerUnit() : 100.0f;
+                const Engine::vec2 baseSize = Engine::vec2(regionW, regionH) / ppu;
+                if (renderer->drawMode == Engine::ESpriteDrawMode::Sliced || renderer->drawMode == Engine::ESpriteDrawMode::Tiled)
+                {
+                    const Engine::vec2 targetSize((renderer->size.x > 0.0f) ? renderer->size.x : baseSize.x, (renderer->size.y > 0.0f) ? renderer->size.y : baseSize.y);
+                    if (targetSize.x <= 0.0f || targetSize.y <= 0.0f) return false;
+                    const Engine::vec2 offset = (Engine::vec2(0.5f) - sprite->GetPivot()) * targetSize;
+                    outLocalMatrix = glm::translate(Engine::mat4(1.0f), Engine::vec3(offset, 0.0f)) * glm::scale(Engine::mat4(1.0f), Engine::vec3(targetSize * 0.5f, 1.0f));
+                    outMesh = mesh;
+                    return true;
+                }
+                if (renderer->drawMode == Engine::ESpriteDrawMode::Filled)
+                {
+                    const Engine::f32 amount = std::clamp(renderer->fillAmount, 0.0f, 1.0f);
+                    if (amount <= 0.0001f) return false;
+                    Engine::vec2 filledSize = baseSize;
+                    Engine::vec2 pivotOffset = (Engine::vec2(0.5f) - sprite->GetPivot()) * baseSize;
+                    if (renderer->fillMethod == Engine::ESpriteFillMethod::Horizontal)
                     {
-                        outMesh = renderer->meshHandle.Get();
-                        return outMesh != nullptr;
+                        filledSize.x *= amount;
+                        pivotOffset.x = (-sprite->GetPivot().x + amount * 0.5f) * baseSize.x;
                     }
+                    else if (renderer->fillMethod == Engine::ESpriteFillMethod::Vertical)
+                    {
+                        filledSize.y *= amount;
+                        pivotOffset.y = (-sprite->GetPivot().y + amount * 0.5f) * baseSize.y;
+                    }
+                    outLocalMatrix = glm::translate(Engine::mat4(1.0f), Engine::vec3(pivotOffset, 0.0f)) * glm::scale(Engine::mat4(1.0f), Engine::vec3(filledSize * 0.5f, 1.0f));
+                    outMesh = mesh;
+                    return true;
                 }
                 return false;
             };

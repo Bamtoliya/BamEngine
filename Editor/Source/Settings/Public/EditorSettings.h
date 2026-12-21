@@ -186,7 +186,7 @@ namespace Editor
         float FOV = 60.0f;
 
         PROPERTY(META("Optional", true))
-        float OrthographicSize = 720.0f;
+        float OrthographicSize = 10.0f;
 
         PROPERTY(META("Optional", true))
         float CameraSpeed = 100.0f;

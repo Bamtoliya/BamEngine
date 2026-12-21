@@ -32,6 +32,13 @@ EResult Renderer::RenderSprite(f32 dt, vector<SpriteDrawCommand>& commands, ERen
 	if (commands.empty())
 		return EResult::Success;
 
+	// TilemapRenderSystem·SpriteRenderSystem 등 여러 제출 경로의 명령을 (sortingLayerID, orderInLayer) 순으로 통합 정렬한다.
+	// 동일 레이어·순서 내에서는 각 시스템 SpriteBatcher가 묶어 둔 (material, texture, mesh) 연속 구간을 보존한다.
+	std::stable_sort(commands.begin(), commands.end(), [](const SpriteDrawCommand& a, const SpriteDrawCommand& b) {
+		if (a.sortingLayerID != b.sortingLayerID) return a.sortingLayerID < b.sortingLayerID;
+		return a.orderInLayer < b.orderInLayer;
+	});
+
 	RHIPipelineDesc pipelineDesc;
 	const EResult prepareResult = PreparePassPipelineDesc(renderPass, pipelineDesc);
 	if (IsFailure(prepareResult))
@@ -141,11 +148,14 @@ EResult Renderer::RenderSprite(f32 dt, vector<SpriteDrawCommand>& commands, ERen
 		batchMesh = command.mesh;
 		batchTexture = command.texture;
 
+		const f32 needsSrgbDecode = IsSRGBFormat(texture->GetFormat()) ? 0.0f : 1.0f;
+		const f32 flipSignX = command.uvTransform.z < 0.0f ? -1.0f : 1.0f;
+		const f32 flipSignY = command.uvTransform.w < 0.0f ? -1.0f : 1.0f;
 		SpriteInstanceData inst{};
 		inst.worldMatrix = command.worldMatrix;
 		inst.color = command.color;
 		inst.uvTransform = command.uvTransform;
-		inst.pickingData = vec4(static_cast<float>(command.pickingId), 0.0f, 0.0f, 0.0f);
+		inst.pickingData = vec4(static_cast<float>(command.pickingId), needsSrgbDecode, flipSignX, flipSignY);
 		instanceBatch.push_back(inst);
 	}
 
@@ -243,11 +253,12 @@ EResult Renderer::RenderDynamicGeometry(const vector<DynamicGeometryDrawCommand>
 			IsFailure(m_RHI->BindDynamicVertexBuffer(1, command.attributes.data(), vertexCount, sizeof(VertexMaterial))))
 			return EResult::Fail;
 
+		const f32 needsSrgbDecode = IsSRGBFormat(rhiTexture->GetFormat()) ? 0.0f : 1.0f;
 		SpriteInstanceData instance{};
 		instance.worldMatrix = glm::identity<mat4>();
 		instance.color = command.color;
 		instance.uvTransform = vec4(0.0f, 0.0f, 1.0f, 1.0f);
-		instance.pickingData = vec4(static_cast<f32>(command.pickingId), 0.0f, 0.0f, 0.0f);
+		instance.pickingData = vec4(static_cast<f32>(command.pickingId), needsSrgbDecode, 1.0f, 1.0f);
 
 		if (IsFailure(m_RHI->BindTextureSampler(rhiTexture, sampler, 0)) ||
 			IsFailure(m_RHI->BindInstanceBuffer(&instance, 1, sizeof(SpriteInstanceData))) ||

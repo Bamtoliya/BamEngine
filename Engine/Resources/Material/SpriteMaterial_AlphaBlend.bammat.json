@@ -1,30 +1,30 @@
-﻿{
-  "AssetHeader": {
-    "MagicNumber": 6072351289621954882,
-    "ResourceType": 3,
-    "Version": 0
-  },
-  "m_BlendMode": 2,
-  "m_CullMode": 0,
-  "m_DepthCompareOp": 1,
-  "m_DepthMode": 1,
-  "m_FillMode": 1,
-  "m_FrontFace": 1,
-  "m_Key": "Resources/Material/SpriteMaterial_AlphaBlend.bammat.json",
-  "m_Parameters": [],
-  "m_PassShaders": [],
-  "m_Path": "Resources/Material/SpriteMaterial_AlphaBlend.bammat.json",
-  "m_PixelShaderHandle": {
-    "AssetKey": "Resources/Shader/GBufferSpritePS",
-    "AssetPath": "Resources/Shader/bin/dxil/gbufferSpritePS.cso",
-    "Null": false
-  },
-  "m_ResourceType": 3,
-  "m_TextureBindings": [],
-  "m_Version": 0,
-  "m_VertexShaderHandle": {
-    "AssetKey": "Resources/Shader/GBufferSpriteVS",
-    "AssetPath": "Engine://Shader/bin/dxil/gbufferSpriteVS.cso",
-    "Null": false
-  }
+{
+    "AssetHeader": {
+        "MagicNumber": 6072351289621954882,
+        "ResourceType": 3,
+        "Version": 0
+    },
+    "m_BlendMode": 2,
+    "m_CullMode": 0,
+    "m_DepthCompareOp": 3,
+    "m_DepthMode": 1,
+    "m_FillMode": 1,
+    "m_FrontFace": 1,
+    "m_Key": "Resources/Material/SpriteMaterial_AlphaBlend.bammat.json",
+    "m_Parameters": [],
+    "m_PassShaders": [],
+    "m_Path": "Resources/Material/SpriteMaterial_AlphaBlend.bammat.json",
+    "m_PixelShaderHandle": {
+        "AssetKey": "Resources/Shader/ForwardSpritePS",
+        "AssetPath": "Engine://Shader/bin/dxil/forwardSpritePS.cso",
+        "Null": false
+    },
+    "m_ResourceType": 3,
+    "m_TextureBindings": [],
+    "m_Version": 0,
+    "m_VertexShaderHandle": {
+        "AssetKey": "Resources/Shader/GBufferSpriteVS",
+        "AssetPath": "Engine://Shader/bin/dxil/gbufferSpriteVS.cso",
+        "Null": false
+    }
 }

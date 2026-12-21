@@ -318,10 +318,11 @@ void Renderer::RegisterViewportCamera(const CameraBuffer& cameraBuffer, RenderPa
 	m_ViewportCameras.push_back(viewport);
 }
 
-void Renderer::RegisterShadowPassForView(RenderPass* renderPass, const CameraBuffer& viewCamera, RenderPassID viewID)
+void Renderer::RegisterShadowPassForView(RenderPass* renderPass, const CameraBuffer& viewCamera, RenderPassID viewID, bool acceptsSceneSubmissions)
 {
 	if (!renderPass) return;
 	ViewportCameraInfo viewport{ {}, false, renderPass };
+	viewport.acceptsSceneSubmissions = acceptsSceneSubmissions;
 	viewport.viewID = viewID;
 	viewport.lodCamera = viewCamera;
 	viewport.hasLODCamera = true;
@@ -360,6 +361,23 @@ vector<ViewportCameraInfo> Renderer::CollectGeometryViewportCameras() const
 	{
 		auto* pass = viewport.renderPass;
 		if (!pass || !viewport.hasCamera || !viewport.acceptsSceneSubmissions || pass->GetPassType() != ERenderPassType::Geometry) continue;
+
+		if (std::ranges::find(targets, pass, &ViewportCameraInfo::renderPass) == targets.end())
+			targets.push_back(viewport);
+	}
+
+	return targets;
+}
+vector<ViewportCameraInfo> Renderer::CollectSpriteViewportCameras() const
+{
+	vector<ViewportCameraInfo> targets;
+	for (const auto& viewport : m_ViewportCameras)
+	{
+		auto* pass = viewport.renderPass;
+		if (!pass || !viewport.hasCamera || !viewport.acceptsSceneSubmissions || !pass->IsEnabled() || pass->IsOrderIndependent()) continue;
+		const ERenderPassType type = pass->GetPassType();
+		if (type != ERenderPassType::Geometry && type != ERenderPassType::Forward && type != ERenderPassType::ForwardTransparent) continue;
+		if (pass->GetAcceptedBlendModes() == EBlendMode::None) continue;
 
 		if (std::ranges::find(targets, pass, &ViewportCameraInfo::renderPass) == targets.end())
 			targets.push_back(viewport);

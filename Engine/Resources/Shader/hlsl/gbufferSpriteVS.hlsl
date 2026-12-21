@@ -17,6 +17,8 @@ struct VS_OUTPUT
     float3 Tangent : TANGENT;
     float4 Color : COLOR0;
     nointerpolation float PickingId : TEXCOORD5;
+    float4 ParticleData : TEXCOORD1;
+    nointerpolation float3 SpriteMeta : TEXCOORD6;
 };
 
 struct SpriteInstanceData
@@ -43,6 +45,8 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
     output.Tangent = normalize(mul((float3x3) inst.WorldMatrix, float3(1.0f, 0.0f, 0.0f)));
     output.Color = input.Color * inst.Color;
     output.PickingId = inst.PickingData.x;
+    output.ParticleData = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    output.SpriteMeta = inst.PickingData.yzw;
 
     return output;
 }

@@ -279,66 +279,70 @@ bool CameraSystem::UpdateCamera(entt::registry& registry, entt::entity entity, u
 		finalWorld = finalWorld * shakeRot;
 	}
 
-	// ── 픽셀 퍼펙트 카메라 연동 2단계: 서브픽셀 카메라 스냅 (Sub-pixel Position Snapping) ──
-	if (pixelPerfect && camera.CameraType == ECameraType::Orthographic && pixelPerfect->assetsPPU > 0.0f)
+	f32 halfHeight = orthographicSize * 0.5f;
+	f32 halfWidth = halfHeight * camera.AspectRatio;
+	if (camera.CameraType == ECameraType::Orthographic && pixelPerfect && pixelPerfect->assetsPPU > 0.0f)
 	{
-		if (pixelPerfect->snapSubpixel)
-		{
-			if (pixelPerfect->snapToCameraAxes)
-			{
-				const f32 orthoHeight = pixelPerfect->cropFrameY
-					? (static_cast<f32>(pixelPerfect->refResolutionY) / pixelPerfect->assetsPPU)
-					: orthographicSize;
-				const f32 renderHeight = static_cast<f32>(resolvedVpH);
-				const f32 worldUnitsPerTexel = (renderHeight > 0.0f) ? (orthoHeight / renderHeight) : 0.0f;
-
-				const vec3 rightRaw = vec3(finalWorld[0]);
-				const vec3 upRaw = vec3(finalWorld[1]);
-				const f32 rightLen = glm::length(rightRaw);
-				const f32 upLen = glm::length(upRaw);
-
-				if (worldUnitsPerTexel > 0.0f && rightLen > 1e-6f && upLen > 1e-6f)
-				{
-					const vec3 rightAxis = rightRaw / rightLen;
-					const vec3 upAxis = upRaw / upLen;
-
-					const f32 projRight = glm::dot(camPos, rightAxis);
-					const f32 projUp = glm::dot(camPos, upAxis);
-
-					const f32 snappedRight = std::floor(projRight / worldUnitsPerTexel + 0.5f) * worldUnitsPerTexel;
-					const f32 snappedUp = std::floor(projUp / worldUnitsPerTexel + 0.5f) * worldUnitsPerTexel;
-
-					camPos += rightAxis * (snappedRight - projRight) + upAxis * (snappedUp - projUp);
-					finalWorld[3] = vec4(camPos, finalWorld[3].w);
-				}
-			}
-			else
-			{
-				// 화면 픽셀 단위 격자로 카메라 위치를 스냅하여 서브픽셀 떨림(Jittering & Shimmering) 0% 달성
-				const f32 effectivePPU = pixelPerfect->assetsPPU * static_cast<f32>(pixelPerfect->currentZoom);
-				if (effectivePPU > 0.0f)
-				{
-					camPos.x = std::floor(camPos.x * effectivePPU + 0.5f) / effectivePPU;
-					camPos.y = std::floor(camPos.y * effectivePPU + 0.5f) / effectivePPU;
-
-					finalWorld[3][0] = camPos.x;
-					finalWorld[3][1] = camPos.y;
-				}
-			}
-		}
+		if (pixelPerfect->cropFrameY)
+			halfHeight = (static_cast<f32>(pixelPerfect->refResolutionY) / pixelPerfect->assetsPPU) * 0.5f;
+		if (pixelPerfect->cropFrameX)
+			halfWidth = (static_cast<f32>(pixelPerfect->refResolutionX) / pixelPerfect->assetsPPU) * 0.5f;
 	}
 
+	// 룸 경계 클램핑을 서브픽셀 스냅보다 먼저 수행하여, 경계 접촉 시에도 최종 픽셀 격자 정렬이 깨지지 않도록 보장한다.
 	if (camera.CameraType == ECameraType::Orthographic)
 	{
 		if (const auto* room = TryGetEnabledComponent<Camera2DRoomComponent>(registry, entity))
 		{
-			const vec2 halfViewSize(orthographicSize * camera.AspectRatio * 0.5f, orthographicSize * 0.5f);
-			const vec2 clampedPos = ClampCamera2DToRoomBounds(
-				vec2(camPos.x, camPos.y), halfViewSize, room->roomMin, room->roomMax);
+			const vec2 clampedPos = ClampCamera2DToRoomBounds(vec2(camPos.x, camPos.y), vec2(halfWidth, halfHeight), room->roomMin, room->roomMax);
 			camPos.x = clampedPos.x;
 			camPos.y = clampedPos.y;
 			finalWorld[3][0] = camPos.x;
 			finalWorld[3][1] = camPos.y;
+		}
+	}
+
+	// ── 픽셀 퍼펙트 카메라 연동 2단계: 서브픽셀 카메라 스냅 (Sub-pixel Position Snapping) ──
+	if (pixelPerfect && camera.CameraType == ECameraType::Orthographic && pixelPerfect->assetsPPU > 0.0f && pixelPerfect->snapSubpixel)
+	{
+		if (pixelPerfect->snapToCameraAxes)
+		{
+			const f32 orthoHeight = halfHeight * 2.0f;
+			const f32 renderHeight = static_cast<f32>(resolvedVpH);
+			const f32 worldUnitsPerTexel = (renderHeight > 0.0f) ? (orthoHeight / renderHeight) : 0.0f;
+
+			const vec3 rightRaw = vec3(finalWorld[0]);
+			const vec3 upRaw = vec3(finalWorld[1]);
+			const f32 rightLen = glm::length(rightRaw);
+			const f32 upLen = glm::length(upRaw);
+
+			if (worldUnitsPerTexel > 0.0f && rightLen > 1e-6f && upLen > 1e-6f)
+			{
+				const vec3 rightAxis = rightRaw / rightLen;
+				const vec3 upAxis = upRaw / upLen;
+
+				const f32 projRight = glm::dot(camPos, rightAxis);
+				const f32 projUp = glm::dot(camPos, upAxis);
+
+				const f32 snappedRight = std::floor(projRight / worldUnitsPerTexel + 0.5f) * worldUnitsPerTexel;
+				const f32 snappedUp = std::floor(projUp / worldUnitsPerTexel + 0.5f) * worldUnitsPerTexel;
+
+				camPos += rightAxis * (snappedRight - projRight) + upAxis * (snappedUp - projUp);
+				finalWorld[3] = vec4(camPos, finalWorld[3].w);
+			}
+		}
+		else
+		{
+			// 화면 픽셀 단위 격자로 카메라 위치를 스냅하여 서브픽셀 떨림(Jittering & Shimmering) 0% 달성
+			const f32 effectivePPU = pixelPerfect->assetsPPU * static_cast<f32>(pixelPerfect->currentZoom);
+			if (effectivePPU > 0.0f)
+			{
+				camPos.x = std::floor(camPos.x * effectivePPU + 0.5f) / effectivePPU;
+				camPos.y = std::floor(camPos.y * effectivePPU + 0.5f) / effectivePPU;
+
+				finalWorld[3][0] = camPos.x;
+				finalWorld[3][1] = camPos.y;
+			}
 		}
 	}
 
@@ -348,28 +352,11 @@ bool CameraSystem::UpdateCamera(entt::registry& registry, entt::entity entity, u
 
 	if (camera.CameraType == ECameraType::Perspective)
 	{
-		result.projMatrix = glm::perspectiveLH_ZO(
-			glm::radians(effectiveFOV), camera.AspectRatio, camera.NearPlane, camera.FarPlane);
+		result.projMatrix = glm::perspectiveLH_ZO(glm::radians(effectiveFOV), camera.AspectRatio, camera.NearPlane, camera.FarPlane);
 	}
 	else
 	{
-		f32 halfHeight = orthographicSize * 0.5f;
-		f32 halfWidth = halfHeight * camera.AspectRatio;
-
-		if (pixelPerfect && pixelPerfect->assetsPPU > 0.0f)
-		{
-			if (pixelPerfect->cropFrameY)
-			{
-				halfHeight = (static_cast<f32>(pixelPerfect->refResolutionY) / pixelPerfect->assetsPPU) * 0.5f;
-			}
-			if (pixelPerfect->cropFrameX)
-			{
-				halfWidth = (static_cast<f32>(pixelPerfect->refResolutionX) / pixelPerfect->assetsPPU) * 0.5f;
-			}
-		}
-
-		result.projMatrix = glm::orthoLH_ZO(
-			-halfWidth, halfWidth, -halfHeight, halfHeight, camera.NearPlane, camera.FarPlane);
+		result.projMatrix = glm::orthoLH_ZO(-halfWidth, halfWidth, -halfHeight, halfHeight, camera.NearPlane, camera.FarPlane);
 	}
 
 	result.invProjMatrix = glm::inverse(result.projMatrix);

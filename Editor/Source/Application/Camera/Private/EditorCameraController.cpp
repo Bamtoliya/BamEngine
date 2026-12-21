@@ -58,6 +58,11 @@ bool EditorCameraController::Initialize(const std::wstring& name, const Engine::
         if (!transform.SetEulerRotation(m_ControlRotation))
             return false;
     }
+    else
+    {
+        if (!transform.SetLocalPosition(Engine::vec3(0.f, 0.f, -10.f)))
+            return false;
+    }
 
     RefreshMatrices();
     return GetCameraBuffer().has_value();

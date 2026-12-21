@@ -6,7 +6,7 @@
     },
     "m_BlendMode": 16,
     "m_CullMode": 0,
-    "m_DepthCompareOp": 1,
+    "m_DepthCompareOp": 3,
     "m_DepthMode": 2,
     "m_FillMode": 1,
     "m_FrontFace": 1,

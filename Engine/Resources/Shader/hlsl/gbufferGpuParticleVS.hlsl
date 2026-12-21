@@ -22,6 +22,7 @@ struct VS_OUTPUT
     float4 Color : COLOR0;
     nointerpolation float PickingId : TEXCOORD5;
     float4 ParticleData : TEXCOORD1;
+    nointerpolation float3 SpriteMeta : TEXCOORD6;
 };
 
 StructuredBuffer<GpuParticleState> g_Particles : register(t0, space2);
@@ -146,5 +147,6 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
     output.Tangent = normalize(axisX);
     output.Color = input.Color * color;
     output.PickingId = SubUV.w;
+    output.SpriteMeta = float3(0.0f, 1.0f, 1.0f);
     return output;
 }

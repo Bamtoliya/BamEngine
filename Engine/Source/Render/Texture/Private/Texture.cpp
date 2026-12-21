@@ -28,8 +28,120 @@ ETextureFormat ToTextureFormat(uint32 channels, bool sRGB)
 	{
 	case 1: return ETextureFormat::R8_UNORM;
 	case 2: return ETextureFormat::R8G8_UNORM;
-	case 4: return sRGB ? ETextureFormat::B8G8R8A8_UNORM_SRGB : ETextureFormat::R8G8B8A8_UNORM;
+	case 4: return sRGB ? ETextureFormat::R8G8B8A8_UNORM_SRGB : ETextureFormat::R8G8B8A8_UNORM;
 	default: return ETextureFormat::UNKNOWN;
+	}
+}
+
+namespace
+{
+	// 투명(A == 0) 픽셀의 검은 RGB(0,0,0)가 양선형 보간·밉맵에서 외곽선으로 번지지 않도록 인접 유색 RGB로 확장한다.
+	void DilateTransparentPixelsRGBA8(uint8* rgba, uint32 width, uint32 height, uint32 passes = 2)
+	{
+		if (!rgba || width == 0 || height == 0) return;
+		const size_t pixelCount = static_cast<size_t>(width) * height;
+		bool hasTransparent = false;
+		bool hasOpaque = false;
+		for (size_t i = 0; i < pixelCount; ++i)
+		{
+			const uint8 a = rgba[i * 4 + 3];
+			if (a == 0) hasTransparent = true;
+			else if (a > 16) hasOpaque = true;
+			if (hasTransparent && hasOpaque) break;
+		}
+		if (!hasTransparent || !hasOpaque) return;
+
+		vector<uint8> scratch(pixelCount * 4);
+		for (uint32 pass = 0; pass < passes; ++pass)
+		{
+			std::memcpy(scratch.data(), rgba, scratch.size());
+			for (uint32 y = 0; y < height; ++y)
+			{
+				for (uint32 x = 0; x < width; ++x)
+				{
+					const size_t idx = (static_cast<size_t>(y) * width + x) * 4;
+					if (scratch[idx + 3] != 0) continue;
+					uint32 rSum = 0, gSum = 0, bSum = 0, wSum = 0;
+					for (int dy = -1; dy <= 1; ++dy)
+					{
+						const int ny = static_cast<int>(y) + dy;
+						if (ny < 0 || ny >= static_cast<int>(height)) continue;
+						for (int dx = -1; dx <= 1; ++dx)
+						{
+							const int nx = static_cast<int>(x) + dx;
+							if (nx < 0 || nx >= static_cast<int>(width) || (dx == 0 && dy == 0)) continue;
+							const size_t nIdx = (static_cast<size_t>(ny) * width + static_cast<uint32>(nx)) * 4;
+							const uint32 w = scratch[nIdx + 3];
+							if (w > 0)
+							{
+								rSum += scratch[nIdx + 0] * w;
+								gSum += scratch[nIdx + 1] * w;
+								bSum += scratch[nIdx + 2] * w;
+								wSum += w;
+							}
+						}
+					}
+					if (wSum > 0)
+					{
+						rgba[idx + 0] = static_cast<uint8>((rSum + wSum / 2) / wSum);
+						rgba[idx + 1] = static_cast<uint8>((gSum + wSum / 2) / wSum);
+						rgba[idx + 2] = static_cast<uint8>((bSum + wSum / 2) / wSum);
+					}
+				}
+			}
+		}
+	}
+
+	// 알파 가중 2x2 다운샘플링으로 밉맵에서도 투명 영역의 RGB 번짐을 방지한다.
+	void DownsampleMipAlphaWeightedRGBA8(const uint8* src, uint32 srcW, uint32 srcH, uint8* dst, uint32 dstW, uint32 dstH)
+	{
+		for (uint32 y = 0; y < dstH; ++y)
+		{
+			const uint32 sy0 = (std::min)(y * 2u, srcH - 1u);
+			const uint32 sy1 = (std::min)(sy0 + 1u, srcH - 1u);
+			for (uint32 x = 0; x < dstW; ++x)
+			{
+				const uint32 sx0 = (std::min)(x * 2u, srcW - 1u);
+				const uint32 sx1 = (std::min)(sx0 + 1u, srcW - 1u);
+				const size_t idx[4] = {
+					(static_cast<size_t>(sy0) * srcW + sx0) * 4,
+					(static_cast<size_t>(sy0) * srcW + sx1) * 4,
+					(static_cast<size_t>(sy1) * srcW + sx0) * 4,
+					(static_cast<size_t>(sy1) * srcW + sx1) * 4,
+				};
+				uint32 rAcc = 0, gAcc = 0, bAcc = 0, aAcc = 0, wAcc = 0;
+				uint32 rRaw = 0, gRaw = 0, bRaw = 0;
+				for (size_t k = 0; k < 4; ++k)
+				{
+					const uint32 r = src[idx[k] + 0];
+					const uint32 g = src[idx[k] + 1];
+					const uint32 b = src[idx[k] + 2];
+					const uint32 a = src[idx[k] + 3];
+					rRaw += r;
+					gRaw += g;
+					bRaw += b;
+					aAcc += a;
+					rAcc += r * a;
+					gAcc += g * a;
+					bAcc += b * a;
+					wAcc += a;
+				}
+				const size_t outIdx = (static_cast<size_t>(y) * dstW + x) * 4;
+				if (wAcc > 0)
+				{
+					dst[outIdx + 0] = static_cast<uint8>((rAcc + wAcc / 2) / wAcc);
+					dst[outIdx + 1] = static_cast<uint8>((gAcc + wAcc / 2) / wAcc);
+					dst[outIdx + 2] = static_cast<uint8>((bAcc + wAcc / 2) / wAcc);
+				}
+				else
+				{
+					dst[outIdx + 0] = static_cast<uint8>((rRaw + 2) / 4);
+					dst[outIdx + 1] = static_cast<uint8>((gRaw + 2) / 4);
+					dst[outIdx + 2] = static_cast<uint8>((bRaw + 2) / 4);
+				}
+				dst[outIdx + 3] = static_cast<uint8>((aAcc + 2) / 4);
+			}
+		}
 	}
 }
 
@@ -166,7 +278,7 @@ EResult Texture::Initialize(void* arg)
 			return EResult::InvalidArgument;
 
 	if ((desc->dimension != ETextureDimension::Texture2D && desc->dimension != ETextureDimension::TextureCube) ||
-		desc->usage != ETextureUsage::Sampler || desc->sRGB)
+		desc->usage != ETextureUsage::Sampler)
 	{
 		return EResult::NotImplemented;
 	}
@@ -189,10 +301,10 @@ EResult Texture::Initialize(void* arg)
 	if (ext == ".hdr" || stbi_is_hdr_from_memory(buffer.data(), static_cast<int>(buffer.size())) != 0)
 		return InitializeFromHDRMemory(buffer, desc->generateMips);
 
-	return InitializeFromEncodedMemory(buffer, desc->generateMips);
+	return InitializeFromEncodedMemory(buffer, desc->generateMips, desc->sRGB);
 }
 
-EResult Texture::InitializeFromEncodedMemory(const vector<uint8>& encodedData, bool generateMips)
+EResult Texture::InitializeFromEncodedMemory(const vector<uint8>& encodedData, bool generateMips, bool sRGB)
 {
 	if (encodedData.empty() || encodedData.size() > static_cast<size_t>((std::numeric_limits<int>::max)()))
 		return EResult::InvalidArgument;
@@ -219,7 +331,7 @@ EResult Texture::InitializeFromEncodedMemory(const vector<uint8>& encodedData, b
 	header.depth = 1;
 	header.mipLevels = (generateMips && (width > 1 || height > 1)) ? CalculateMipLevels(header.width, header.height) : 1;
 	header.arraySize = 1;
-	header.format = ETextureFormat::R8G8B8A8_UNORM;
+	header.format = ToTextureFormat(4, sRGB);
 	header.dimension = ETextureDimension::Texture2D;
 
 	uint32 byteCount = 0;
@@ -242,6 +354,7 @@ EResult Texture::InitializeFromEncodedMemory(const vector<uint8>& encodedData, b
 
 	const uint32 mip0Bytes = header.width * header.height * 4;
 	std::memcpy(pixelData.data(), pixels.get(), mip0Bytes);
+	DilateTransparentPixelsRGBA8(pixelData.data(), header.width, header.height, 2u);
 
 	if (header.mipLevels > 1)
 	{
@@ -258,9 +371,7 @@ EResult Texture::InitializeFromEncodedMemory(const vector<uint8>& encodedData, b
 			const uint8* prevPixels = pixelData.data() + prevOffset;
 			uint8* curPixels = pixelData.data() + curOffset;
 
-			stbir_resize_uint8_linear(prevPixels, static_cast<int>(prevW), static_cast<int>(prevH), 0,
-				curPixels, static_cast<int>(curW), static_cast<int>(curH), 0,
-				STBIR_RGBA);
+			DownsampleMipAlphaWeightedRGBA8(prevPixels, prevW, prevH, curPixels, curW, curH);
 
 			prevOffset = curOffset;
 			prevW = curW;

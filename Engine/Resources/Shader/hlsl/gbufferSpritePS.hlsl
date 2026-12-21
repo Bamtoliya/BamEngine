@@ -9,6 +9,8 @@ struct PS_INPUT
     float3 Tangent                  : TANGENT;
     float4 Color                    : COLOR0;
     nointerpolation float PickingId : TEXCOORD5;
+    float4 ParticleData             : TEXCOORD1;
+    nointerpolation float3 SpriteMeta : TEXCOORD6;
 };
 
 struct PS_OUTPUT
@@ -24,16 +26,29 @@ struct PS_OUTPUT
 Texture2D texSampler : register(t0, space1);
 SamplerState textureSampler : register(s0, space1);
 
+float3 DecodeSpriteSRGB(float3 srgb)
+{
+    srgb = max(srgb, 0.0f);
+    float3 lo = srgb / 12.92f;
+    float3 hi = pow((srgb + 0.055f) / 1.055f, 2.4f);
+    return lerp(hi, lo, step(srgb, 0.04045f.xxx));
+}
+
 PS_OUTPUT main(PS_INPUT input)
 {
-    float4 texColor = texSampler.Sample(textureSampler, input.TexCoord) * input.Color;
+    float4 texSample = texSampler.Sample(textureSampler, input.TexCoord);
+    if (input.SpriteMeta.x > 0.5f)
+        texSample.rgb = DecodeSpriteSRGB(texSample.rgb);
 
-    clip(texColor.a - 0.01f);
-    if (texColor.a < 0.01f) discard;
+    float4 texColor = texSample * input.Color;
+
+    // 불투명 G-Buffer 패스는 Masked(0.5) 기준을 적용해 반투명 AA 외곽선이 검은 테두리로 남지 않게 한다.
+    clip(texColor.a - 0.5f);
+    if (texColor.a < 0.5f) discard;
 
     PS_OUTPUT output;
-    output.Diffuse = texColor;
-    // 2D 스프라이트는 Z축을 바라보는 기본 노멀(0, 0, 1 -> 0.5, 0.5, 1.0)과 Unlit 플래그(1.0f) 저장
+    output.Diffuse = float4(texColor.rgb, 1.0f);
+    // 2D 스프라이트는 Z축을 바라보는 기본 노멀(0, 0, -1 -> 0.5, 0.5, 0.0) 대신 Unlit 플래그를 기록
     output.Normal = float4(0.5f, 0.5f, 1.0f, PackShadingData(SHADING_MODEL_UNLIT, 0u));
     output.PBR = float4(1.0f, 0.0f, 0.0f, 1.0f);
     // 일반 스프라이트 과노출(albedo + emission 중복 더하기) 방지: 기본 Emission은 0

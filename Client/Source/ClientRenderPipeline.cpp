@@ -167,8 +167,10 @@ void Client::ClientRenderPipeline::Submit(const CameraBuffer& camera, Engine::Sc
     }
 
     const auto geometry = m_Passes.GetPass("GBuffer");
+    const auto forwardTransparent = m_Passes.GetPass("ForwardTransparent");
     const auto& inputs = m_Passes.GetLightingInputs();
-    passes.GetRenderPassByID(geometry)->SetPointSpriteSampling(pixelPerfect);
+    if (auto* geomPass = passes.GetRenderPassByID(geometry)) geomPass->SetPointSpriteSampling(pixelPerfect);
+    if (auto* transPass = passes.GetRenderPassByID(forwardTransparent)) transPass->SetPointSpriteSampling(pixelPerfect);
     // 피사계 심도가 켜져 있으면 반투명 표면의 깊이를 기록한다. 장면 설정은 Submit 뒤에 적용되므로 이전 프레임의 켜짐 상태를 따른다.
     m_SceneRenderer.SetTranslucentDepthEnabled(m_PostProcess.UsesTranslucentDepth());
     m_SceneRenderer.Submit(camera, &scene, {

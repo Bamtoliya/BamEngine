@@ -2,6 +2,36 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-21] 2D 스프라이트 선형 색 공간·투명 외곽 번짐 제거·2D 라이팅 대비 보정 및 DemoProjectModule 2D 캐릭터 조작 연결
+
+- **스프라이트 선형 색 공간(sRGB→Linear) 정합 및 투명 PNG 검은 외곽선(Color Bleed) 제거 (`RHITextureTypes.h`, `Texture.h/.cpp`, `RendererDraws.cpp`, `gbufferSpriteVS.hlsl`, `gbufferGpuParticleVS.hlsl`, `gbufferSpritePS.hlsl`, `gbufferSpriteLitPS.hlsl`, `forwardSpritePS.hlsl`)**:
+  - `Texture::InitializeFromEncodedMemory`에 2패스 투명 픽셀 RGB 확장(`DilateTransparentPixelsRGBA8`)과 알파 가중 밉맵 다운샘플링(`DownsampleMipAlphaWeightedRGBA8`)을 적용해 투명 배경(`A=0, RGB=0`)이 양선형 보간·밉맵에서 검은 외곽선으로 번지는 현상을 차단하고, `ToTextureFormat` 4채널 sRGB 매핑을 `R8G8B8A8_UNORM_SRGB`로 교정했다.
+  - 에디터 ImGui/UI의 비-sRGB `.png` 표시 밝기를 깨지 않으면서 3D/2D 씬 렌더 패스만 향후 2D Lighting·블룸과 동일한 Linear HDR 공간으로 통일하기 위해 `RHITextureTypes.h`에 `IsSRGBFormat`을 추가하고 `Renderer::RenderSprite`·`RenderDynamicGeometry`에서 `SpriteInstanceData.pickingData.yzw`로 `(needsSrgbDecode, flipSignX, flipSignY)`를 전달해 `gbufferSpritePS`·`gbufferSpriteLitPS`·`forwardSpritePS`에서 IEEE `DecodeSpriteSRGB` 디코딩을 수행하도록 연결했다.
+  - 불투명 G-Buffer 스프라이트(`gbufferSpritePS.hlsl`)의 알파 컷오프를 `0.01f`에서 `0.5f`(Masked)로 상향해 반투명 AA 테두리가 불투명 검은 픽셀로 박히는 현상을 해소하고, `gbufferSpriteLitPS.hlsl`에서 `flipX`/`flipY` UV 반전 부호를 탄젠트 노멀 `xy`에 반영해 향후 2D 노멀맵 라이팅 도입 시 반전 캐릭터의 광원 방향 정합성을 확보했다.
+- **DemoProjectModule 2D 캐릭터 이동 스크립트 및 `06_2DShowcase` 시각·조작 구성 (`DemoProject/Source/DemoProjectModule/*`, `Assets/Scenes/06_2DShowcase.bamscene.json`, `Docs/DemoGuide.md`)**:
+  - `DemoProjectModule` 내부에 `Character2DController`(`demo.Character2DController`) 네이티브 스크립트를 추가·등록했다(`Gameplay` 액션 맵 `MoveLeft`/`MoveRight`/`Jump`/`Sprint` 및 방향키 지원, 발바닥 3점 `PhysicsSystem::Raycast2D` + `GetCollisionEvents2D` 접지 판정, 코요테 타임·점프 버퍼링, `flipX` 및 Idle/Walk/Jump 스프라이트 자동 전환, 직교 메인 카메라 부드러운 추적, 낙하 리스폰).
+  - `06_2DShowcase`의 `PlayerCharacter2D`에 `Capsule2DShape` 콜라이더·동적 `RigidBody2D`·`NativeScriptComponent`(`demo.Character2DController`, `unordered_map` 필드는 `ReflectionArchive` 배열 규약 `[]` 준수)와 `SpriteMaterial_AlphaBlend`를 연결하고, 곡선 외곽 에셋(코인·점퍼)을 `SpriteMaterial_AlphaBlend`로 전환했으며, `PostProcessVolume2D`(`Mode=3` None + `Srgb=1`, 대기 안개 비활성)를 추가해 색 빠짐 없는 원색 출력을 구성했다(`PixelPerfectCameraComponent`는 토글 비교용 비활성 상태로 유지).
+- **검증 상태**:
+  - **정적 확인 완료**: VS(`gbufferSpriteVS`, `gbufferGpuParticleVS`) ↔ PS(`gbufferSpritePS`, `gbufferSpriteLitPS`, `forwardSpritePS`, `forwardParticlePS`) 입출력 시그니처 일치, `DemoProjectModule` 공개 엔진 헤더 경계 및 리플렉션 매크로(`DEMO_PROJECT_HAS_REFLECTION`), `06_2DShowcase.bamscene.json` 스키마·리소스 참조 점검 완료.
+  - **미검증 (사용자 실행 필요)**: 엔진·셰이더 빌드(`CompileShaders`, `Engine`, `Editor`, `Client`), `DemoProjectModule` DLL 빌드(에디터 툴바 모듈 컴파일 또는 CMake 빌드), `SpriteLighting2DCheck`·`PixelPerfectCameraCheck`·`PhysicsBox2DCheck` CTest 실행 및 `06_2DShowcase` PIE 캐릭터 조작·색감·외곽선·`PixelPerfectCamera` 토글 비교 확인.
+
+### [2026-12-21] DemoProject 3D/2D 씬 분리(`05_CharacterAndAudio`, `06_2DShowcase`) 및 2D 전용 카메라·정렬·반투명·충돌 파이프라인 점검 수정
+
+- **데모 씬 분리 및 PIE 정지 원인 해소 (`DemoProject/Assets/Scenes/05_CharacterAndAudio.bamscene.json`, `06_2DShowcase.bamscene.json`, `Assets/Sprites2D/*`, `Docs/DemoGuide.md`)**:
+  - 기존 혼재 씬(`05_CharacterAnd2D`)에서 동적 Box2D 오브젝트 3종의 `BodyType`이 `Dynamic(1)` 대신 `Kinematic(2)`으로 직렬화되고 `AudioSourceComponent`가 `Enabled=false`였던 문제를 해소하며 두 씬으로 분리했다.
+  - `05_CharacterAndAudio`: 3D 캐릭터(`Hero_SuperheroMale` + 3단 LOD) 중앙 단상 배치, 탄성 바운스 패드 위 동적 3D `AudioBeacon_SFX`(`Enabled=true`) 및 `SkyAtmosphere` 실시간 태양 진행으로 구성했다.
+  - `06_2DShowcase`: Kenney PNG 8종을 `.bamsprite.json`(PPU 64, 9-Slice 보더 포함) 및 `character_beige_walk.spriteanim`으로 구성하고, 직교 `MainCamera2D`(`Camera2DRoomComponent` + 토글 가능한 `PixelPerfectCameraComponent`), `Z=0` 동일 평면 `Tilemap(Layer 0) -> Sprite(Layer 1) -> Tilemap(Layer 2)` 교차 정렬, 9-Slice 배너, `SpriteMaterial_AlphaBlend` 반투명 스프라이트, Box2D v3 18° 경사로 구르는 `Circle2DShape` 코인 2개·적층 상자 2개·낙하 점퍼 캐릭터(`BodyType=1`) 및 2D 루프 오디오(`is3D=false`)를 배치했다.
+- **스프라이트·타일맵 깊이 탈락·교차 정렬 및 반투명 패스 복구 (`SpriteMaterial.bammat.json`, `SpriteMaterial_AlphaBlend.bammat.json`, `forwardSpritePS.hlsl`, `02_Shaders.json`, `DeferredProfileShaders.cpp`, `Renderer.h`, `RendererQueues.cpp`, `RendererDraws.cpp`, `SpriteRenderSystem.cpp`, `TilemapRenderSystem.cpp`)**:
+  - `SpriteMaterial`의 `m_DepthCompareOp`를 `Less(1)`에서 `LessOrEqual(3)`로 교정하고, `Renderer::RenderSprite()` 진입부에 `(sortingLayerID, orderInLayer)` `std::stable_sort`를 추가해 동일 `Z=0` 평면의 전경 스프라이트 깊이 탈락과 타일맵-스프라이트 간 레이어 역전을 해결했다.
+  - 단일 컬러 타깃용 `forwardSpritePS.hlsl`(`ForwardSpritePS`)과 `Renderer::CollectSpriteViewportCameras()`를 추가해 `SpriteMaterial_AlphaBlend`가 `ForwardTransparentPass`로 정상 제출·렌더링되도록 연결하고, CPU 스프라이트 피킹 폴백(`TryGetSpritePickingMesh`)을 `Sliced`/`Tiled`/`Filled` 모드까지 확장했다.
+- **2D 전용 직교 카메라 및 에디터·물리 충돌 정합성 보강 (`CameraSystem.cpp`, `GameViewportPanel.cpp`, `BaseViewportPanel.cpp`, `CameraViewportPanel.cpp`, `EditorCameraController.cpp`, `EditorSettings.h`, `GameTemplateService.cpp`, `lightingPS.hlsl`, `Box2DPhysicsWorld.h/.cpp`, `PhysicsSystem.h/.cpp`, `PixelPerfectCameraCheck.cpp`, `PhysicsBox2DCheck.cpp`)**:
+  - `CameraSystem::UpdateCamera()`에서 크롭 투영 반폭(`halfWidth`, `halfHeight`) 확정 후 `Camera2DRoomComponent` 클램핑 → `PixelPerfectCameraComponent` 서브픽셀 스냅 순으로 실행 순서를 바로잡아 룸 경계 접촉 시 픽셀 격자 스냅 파손을 방지했다.
+  - `GameViewportPanel`의 자유 해상도 모드에서 `cropFrameX/Y` 활성 시 정수 배율 렌더 타깃 크롭을 적용하고, 도킹 패널보다 큰 픽셀 퍼펙트 프리셋은 빈 화면 경고 대신 비율 유지 축소 표시로 폴백했다.
+  - 에디터 직교 카메라 초기 `Z=-10` 배치·기본 `OrthographicSize=10.0f`·2D 원점 리셋 시 무회전 보존, `GameTemplateService` 기본 카메라 `IsMainCamera=true`, `lightingPS.hlsl` 직교 평행 시선 벡터 분기, 그리고 `Box2DPhysicsWorld::CollectActiveContacts()` 기반 `PhysicsSystem` 2D 일반 강체 `CollisionEvent`(`Enter`/`Stay`/`Exit`) 디스패치를 연결했다.
+- **검증 상태**:
+  - **정적 확인 완료**: 수정 파일 전체의 타입·열거형·셰이더 입출력 시그니처(`gbufferSpriteVS` ↔ `forwardSpritePS`), `02_Shaders.json` / `DeferredProfileShaders` 키 일치, 씬 JSON 참조 에셋 경로 일치 점검 완료.
+  - **미검증 (사용자 실행 필요)**: `CompileShaders`·`Engine`·`Editor`·`Client` 빌드, `PixelPerfectCameraCheck`·`PhysicsBox2DCheck`·`Physics2DCheck`·`CameraBlendCheck`·`GameTemplateCheck` CTest 실행, 에디터에서 `05_CharacterAndAudio` 및 `06_2DShowcase` PIE 실화면·오디오·충돌 검증.
+
 ### [2026-12-20] Vulkan 1.3 `DrawIndexedInstancedIndirect` 구현 및 DX12/Vulkan Release 실환경 Before/After MCP 계측 완료
 
 - **Vulkan 1.3 GPU-Driven Indirect Draw 활성화 (`VulkanRHI.h`, `VulkanRHI.cpp`)**:

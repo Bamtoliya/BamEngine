@@ -119,12 +119,49 @@ void GameViewportPanel::SubmitFrame(f32 dt)
 		return;
 	}
 	m_TimeSinceLastRender = 0.0f;
-	if (!CalculateRenderResolution(m_PanelWidth, m_PanelHeight))
+	uint32 targetWidth = m_PanelWidth;
+	uint32 targetHeight = m_PanelHeight;
+	if (m_ResolutionMode == EViewportResolutionMode::Free && m_AspectRatioMode == EAspectRatioMode::Free &&
+		m_PanelWidth > 0 && m_PanelHeight > 0)
+	{
+		if (Engine::Scene* scene = Engine::SceneManager::Get().GetCurrentScene())
+		{
+			auto& reg = scene->GetRegistry();
+			auto camView = reg.view<Engine::CameraComponent, Engine::FlagComponent>();
+			for (int pass = 0; pass < 2; ++pass)
+			{
+				bool resolvedCrop = false;
+				for (const auto ent : camView)
+				{
+					if (!Engine::IsComponentEnabled<Engine::CameraComponent>(reg, ent)) continue;
+					const auto& cam = camView.get<Engine::CameraComponent>(ent);
+					if (cam.IsMainCamera != (pass == 0)) continue;
+					const auto& flag = camView.get<Engine::FlagComponent>(ent);
+					if (!flag.IsActiveInHierarchy() || Engine::HasFlag(flag.effectiveFlags, Engine::EEntityFlag::Dead)) continue;
+					const auto* pp = Engine::TryGetEnabledComponent<Engine::PixelPerfectCameraComponent>(reg, ent);
+					if (cam.CameraType == Engine::ECameraType::Orthographic && pp && pp->assetsPPU > 0.0f && (pp->cropFrameX || pp->cropFrameY))
+					{
+						const int32 refX = std::max(1, pp->refResolutionX);
+						const int32 refY = std::max(1, pp->refResolutionY);
+						const int32 zoom = std::max(1, std::min(static_cast<int32>(m_PanelWidth) / refX, static_cast<int32>(m_PanelHeight) / refY));
+						if (pp->cropFrameX) targetWidth = std::min(m_PanelWidth, static_cast<uint32>(refX * zoom));
+						if (pp->cropFrameY) targetHeight = std::min(m_PanelHeight, static_cast<uint32>(refY * zoom));
+					}
+					resolvedCrop = true;
+					break;
+				}
+				if (resolvedCrop) break;
+			}
+		}
+	}
+	if (!CalculateRenderResolution(targetWidth, targetHeight))
 		return;
 
 	const auto cameraBuffer = FindActiveGameCameraBuffer();
 	if (auto* pass = RenderPassManager::Get().GetRenderPassByID(m_Pipeline.GetGeometryPassID()))
 		pass->SetPointSpriteSampling(m_UsePixelPerfectView);
+	if (auto* transPass = RenderPassManager::Get().GetRenderPassByID(m_Pipeline.GetForwardTransparentPassID()))
+		transPass->SetPointSpriteSampling(m_UsePixelPerfectView);
 	m_HasActiveCamera = cameraBuffer.has_value();
 	m_GameplayCameraScene = nullptr;
 	if (!m_HasActiveCamera) return;

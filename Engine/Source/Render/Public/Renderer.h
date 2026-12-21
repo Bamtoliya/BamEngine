@@ -205,7 +205,8 @@ public:
 	void RegisterViewportCamera(const CameraBuffer& cameraBuffer, RenderPass* renderPass, bool acceptsSceneSubmissions = true,
 		RenderPassID viewID = INVALID_PASS_ID);
 	// 자체 카메라가 없는 그림자 패스를 뷰의 카메라와 함께 등록한다. 카메라는 LOD 선택과 방향광 캐스케이드에 쓴다.
-	void RegisterShadowPassForView(RenderPass* renderPass, const CameraBuffer& viewCamera, RenderPassID viewID);
+	// acceptsSceneSubmissions=false: 독립 프리뷰 뷰. 활성 씬(인접 씬)의 그림자 캐스터를 받지 않는다.
+	void RegisterShadowPassForView(RenderPass* renderPass, const CameraBuffer& viewCamera, RenderPassID viewID, bool acceptsSceneSubmissions = true);
 	void RegisterViewportCamera(RenderPass* renderPass);
 	// UI 패스를 등록하되 viewCamera를 월드 앵커 투영용으로 함께 넘긴다. 이 카메라로는 씬을 제출하지 않는다.
 	void RegisterUIPass(RenderPass* uiPass, const CameraBuffer& viewCamera);
@@ -213,6 +214,7 @@ public:
 	void UnregisterViewportCamera(RenderPassID passID);
 	std::vector<ViewportCameraInfo>& GetActiveViewportCameras() { return m_ViewportCameras; }
 	std::vector<ViewportCameraInfo> CollectGeometryViewportCameras() const;
+	std::vector<ViewportCameraInfo> CollectSpriteViewportCameras() const;
 #pragma endregion
 
 #pragma region Binding

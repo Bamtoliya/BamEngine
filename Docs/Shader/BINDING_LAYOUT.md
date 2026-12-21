@@ -476,7 +476,8 @@ G-Buffer 정점 셰이더(`gbufferVS`, `gbufferSkinningVS`, 셰이더 그래프 
 | `u0, space3` | `gpuParticleSpawnCS` | 칸 버퍼 `RWStructuredBuffer<GpuParticleState>` (`BindComputeStorageBuffer` slot `0`, `ERHIBufferType::Storage`) |
 | `t0, space2` | `gbufferGpuParticleVS` | 같은 칸 버퍼를 `BindInstanceBuffer(buffer, 0)`로 읽는다 |
 | `b0, space2` | `gbufferGpuParticleVS` | 672바이트 `GpuParticleConstants`: 월드 행렬(월드 시뮬레이션이면 단위), 시계, 크기 배율·색 전환 초·플래그, 시작·끝 크기, 시작·끝 색, 하위 UV·피킹 번호, 수명 곡선 32칸 (RHI CBV slot `1`) |
-| `t0`, `s0, space1` | `gbufferSpritePS`, `gbufferSpriteLitPS` | 입자 텍스처. GPU 입자 VS 출력은 `gbufferSpriteVS`와 같아 스프라이트 PS를 그대로 쓴다. `gbufferSpriteLitPS`는 `DEFAULT_LIT`과 사각형 법선(뒷면이면 뒤집음)을 쓴다 |
+| `t0, space2` | `gbufferSpriteVS` | 112바이트 `SpriteInstanceData` 배열 (`WorldMatrix`, `Color`, `UVTransform`, `PickingData`: `x` 피킹 번호, `y` 비-sRGB 텍스처 선형 디코딩 플래그, `zw` `flipX`/`flipY` UV 부호) |
+| `t0`, `s0, space1` | `gbufferSpritePS`, `gbufferSpriteLitPS`, `forwardSpritePS` | 스프라이트·입자 알베도 텍스처(`gbufferSpriteLitPS`는 `t1, space1`에 탄젠트 노멀맵 선택 바인딩). `gbufferGpuParticleVS`와 `gbufferSpriteVS`는 동일한 정점 출력(`TEXCOORD1 ParticleData`, `TEXCOORD6 SpriteMeta`)을 공유한다 |
 
 - 같은 버퍼를 한 프레임에 여러 단계 적분하면(미리보기 스크럽) 제출 순서대로 실행하고 Dispatch 사이에 `ResourceBarrierUAV`를 둔다. `TransitionStorageBufferToShaderRead`는 버퍼마다 마지막 단계 뒤 한 번만 한다.
 - `t6`과 `t0`·`t1, space1`은 다른 패스의 슬롯을 Compute 안에서만 빌려 쓰고 끝나면 비운다. 끝나면 `InvalidatePipelineBinding`으로 다음 그래픽스 드로우가 파이프라인을 다시 묶게 한다.

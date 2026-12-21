@@ -230,3 +230,21 @@ flowchart TD
 5. **Phase 5 완료 기준**:
    - `SpriteInstanceData` 구조체(112B) 및 `gbufferSpriteVS.hlsl` 인스턴싱 셰이더, `Renderer::RenderSprite()`의 연속 동일 상태(material, mesh, texture) 최대 1024개 인스턴스 드로우콜 1회(`DrawIndexedInstanced`) 일괄 제출 파이프라인 구축 완료.
    - 2D 통합 테스트 씬(`Scenes/2DRegressionLabReady.bamscene.json`) 기반 패키징 에셋 익스포트 검증 통과 및 독립 실행 클라이언트(`Client.exe`) 정상 실행·클린 종료 검증 완료.
+
+---
+
+## 5. 2026-12-21 2D 파이프라인 정합성 보강 및 2D/픽셀 라이팅 기반 정리
+
+1. **동일 평면(`Z=0`) 교차 정렬 및 반투명 포워드 패스 연결**:
+   - `SpriteMaterial` 깊이 비교를 `LessOrEqual`로 교정하고, `Renderer::RenderSprite()` 진입부에서 `(sortingLayerID, orderInLayer)` 기준 `std::stable_sort`를 수행해 `TilemapRenderSystem`과 `SpriteRenderSystem` 간 레이어 교차를 보장한다.
+   - 단일 컬러 타깃용 `forwardSpritePS.hlsl`(`ForwardSpritePS`)과 `Renderer::CollectSpriteViewportCameras()`를 추가해 `SpriteMaterial_AlphaBlend`·`Additive` 스프라이트/타일맵이 `ForwardTransparentPass`로 분리 제출되도록 연결하고, `Sliced`·`Tiled`·`Filled` 모드의 CPU 피킹 폴백(`TryGetSpritePickingMesh`)을 확장했다.
+2. **선형 HDR 색 공간(sRGB→Linear), 투명 외곽 번짐 제거 및 2D 노멀맵 라이팅 대비**:
+   - `Texture::InitializeFromEncodedMemory`에 2패스 투명 픽셀 RGB 확장(`DilateTransparentPixelsRGBA8`)과 알파 가중 밉맵 생성(`DownsampleMipAlphaWeightedRGBA8`)을 적용해 양선형 필터링·밉맵에서 투명 검정(`0,0,0,0`) 테두리가 번지는 현상을 차단했다.
+   - 에디터 ImGui/UI의 LDR 표시 밝기를 유지하면서 씬 렌더 패스만 향후 2D Lighting·블룸과 동일한 Linear HDR 공간으로 통일하기 위해 `RHITextureTypes.h`의 `IsSRGBFormat`으로 비-sRGB 텍스처를 판별하고, `SpriteInstanceData.pickingData.yzw`(`needsSrgbDecode`, `flipSignX`, `flipSignY`)를 `gbufferSpriteVS` → `gbufferSpritePS` / `gbufferSpriteLitPS` / `forwardSpritePS`로 전달해 `DecodeSpriteSRGB` 디코딩을 수행한다.
+   - 불투명 G-Buffer 스프라이트(`gbufferSpritePS.hlsl`)의 알파 컷오프를 `0.5f`(Masked)로 통일하고, `gbufferSpriteLitPS.hlsl`에서 `flipX`/`flipY` UV 반전 부호를 탄젠트 노멀 `xy`에 반영해 좌우·상하 반전 캐릭터의 2D 노멀맵 조명 방향 정합성을 확보했다.
+   - 직교 카메라 디퍼드 조명(`lightingPS.hlsl`)에서 원근 방사형 시선 벡터 대신 카메라 전방 역방향 평행 시선 벡터를 사용하도록 분기했다.
+3. **2D 전용 카메라 및 Box2D 강체 충돌 이벤트 보강**:
+   - `CameraSystem::UpdateCamera()`의 실행 순서를 `크롭 반폭 확정 -> Camera2DRoomComponent 클램핑 -> PixelPerfectCameraComponent 서브픽셀 스냅` 순으로 재배치해 룸 경계 접촉 시에도 픽셀 격자 스냅이 유지되도록 교정했다(`PixelPerfectCameraCheck` Test 6 추가).
+   - `GameViewportPanel`의 자유 해상도 크롭 타깃 리사이즈, `BaseViewportPanel`의 비율 유지 축소 폴백, 에디터 직교 카메라 초기 `Z=-10`·기본 `OrthographicSize=10.0f`·2D 원점 리셋 무회전 보정을 반영했다.
+   - `Box2DPhysicsWorld::CollectActiveContacts()`와 `PhysicsSystem`의 2D 전용 `PhysicsCollisionState2D`(`GetCollisionEvents2D`, `ResetCollisionState2D`)를 추가해 3D 충돌 상태 오염 없이 Box2D 강체 `CollisionEvent`(`Enter`/`Stay`/`Exit`) 디스패치를 연결했다(`PhysicsBox2DCheck` Test 4 추가).
+   - 현재 코드 작성 및 정적 검토 완료 상태이며, 엔진·셰이더 빌드와 CTest·PIE 실행 검증은 사용자 실행 대기 상태다.

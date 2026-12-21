@@ -262,6 +262,13 @@
             "EntryPoint": "main"
         },
         {
+            "Key": "Resources/Shader/ForwardSpritePS",
+            "DxilPath": "Engine://Shader/bin/dxil/forwardSpritePS.cso",
+            "SpirvPath": "Engine://Shader/bin/spirv/forwardSpritePS.spv",
+            "Type": "Fragment",
+            "EntryPoint": "main"
+        },
+        {
             "Key": "Resources/Shader/TerrainVS",
             "DxilPath": "Engine://Shader/bin/dxil/terrainVS.cso",
             "SpirvPath": "Engine://Shader/bin/spirv/terrainVS.spv",

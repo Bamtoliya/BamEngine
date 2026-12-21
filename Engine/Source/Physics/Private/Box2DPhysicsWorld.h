@@ -78,8 +78,9 @@ namespace Engine
 		bool Raycast(vec2 origin, vec2 direction, f32 maxDistance, SceneRaycastHit& outHit, const RaycastQuery& query) const;
 		void OverlapAABB(vec2 minPt, vec2 maxPt, const OverlapQuery& query, std::vector<entt::entity>& outEntities) const;
 
-		// 스텝 이벤트 조회 (b2World_GetContactEvents / b2World_GetSensorEvents 기반)
+		// 스텝 이벤트 조회 (b2World_GetContactEvents / b2Body_GetContactData / b2World_GetSensorEvents 기반)
 		const std::vector<Box2DContactEvent>& GetFrameContactEvents() const;
+		void CollectActiveContacts(std::vector<CollisionEvent>& outContacts) const;
 		const std::vector<std::pair<entt::entity, entt::entity>>& GetSensorBeginEvents() const;
 		const std::vector<std::pair<entt::entity, entt::entity>>& GetSensorEndEvents() const;
 		void CollectActiveSensorPairs(std::vector<std::pair<entt::entity, entt::entity>>& outPairs) const;

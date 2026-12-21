@@ -269,4 +269,34 @@ constexpr uint32 GetUncompressedBytesPerPixel(ETextureFormat format) noexcept
 	}
 }
 
+constexpr bool IsSRGBFormat(ETextureFormat format) noexcept
+{
+	switch (format)
+	{
+	case ETextureFormat::R8G8B8A8_UNORM_SRGB:
+	case ETextureFormat::B8G8R8A8_UNORM_SRGB:
+	case ETextureFormat::BC1_RGBA_UNORM_SRGB:
+	case ETextureFormat::BC2_RGBA_UNORM_SRGB:
+	case ETextureFormat::BC3_RGBA_UNORM_SRGB:
+	case ETextureFormat::BC7_RGBA_UNORM_SRGB:
+	case ETextureFormat::ASTC_4x4_UNORM_SRGB:
+	case ETextureFormat::ASTC_5x4_UNORM_SRGB:
+	case ETextureFormat::ASTC_5x5_UNORM_SRGB:
+	case ETextureFormat::ASTC_6x5_UNORM_SRGB:
+	case ETextureFormat::ASTC_6x6_UNORM_SRGB:
+	case ETextureFormat::ASTC_8x5_UNORM_SRGB:
+	case ETextureFormat::ASTC_8x6_UNORM_SRGB:
+	case ETextureFormat::ASTC_8x8_UNORM_SRGB:
+	case ETextureFormat::ASTC_10x5_UNORM_SRGB:
+	case ETextureFormat::ASTC_10x6_UNORM_SRGB:
+	case ETextureFormat::ASTC_10x8_UNORM_SRGB:
+	case ETextureFormat::ASTC_10x10_UNORM_SRGB:
+	case ETextureFormat::ASTC_12x10_UNORM_SRGB:
+	case ETextureFormat::ASTC_12x12_UNORM_SRGB:
+		return true;
+	default:
+		return false;
+	}
+}
+
 END

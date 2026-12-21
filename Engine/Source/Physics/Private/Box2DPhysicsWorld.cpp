@@ -1278,6 +1278,88 @@ namespace Engine
 		return m_Impl->FrameContacts;
 	}
 
+	void Box2DPhysicsWorld::CollectActiveContacts(std::vector<CollisionEvent>& outContacts) const
+	{
+		outContacts.clear();
+		std::unordered_map<uint64, size_t> indexByPair;
+
+		auto upsertContact = [&](CollisionEvent ev, bool overwriteExisting)
+		{
+			if (ev.entityA == entt::null || ev.entityB == entt::null || ev.entityA == ev.entityB)
+				return;
+			if (ev.entityB < ev.entityA)
+			{
+				std::swap(ev.entityA, ev.entityB);
+				ev.contactNormal = -ev.contactNormal;
+				ev.relativeVelocity = -ev.relativeVelocity;
+			}
+			const uint64 key = MakeOrderedPairKey(static_cast<uint32>(ev.entityA), static_cast<uint32>(ev.entityB));
+			auto it = indexByPair.find(key);
+			if (it == indexByPair.end())
+			{
+				indexByPair.emplace(key, outContacts.size());
+				outContacts.push_back(ev);
+			}
+			else if (overwriteExisting)
+			{
+				outContacts[it->second] = ev;
+			}
+		};
+
+		for (const auto& [key, rec] : m_Impl->Bodies)
+		{
+			if (rec.IsSensor || rec.BodyType == ERigidBodyType::Static || !b2Body_IsValid(rec.BodyId))
+				continue;
+
+			const int cap = b2Body_GetContactCapacity(rec.BodyId);
+			if (cap <= 0)
+				continue;
+
+			std::vector<b2ContactData> contacts(static_cast<size_t>(cap));
+			const int count = b2Body_GetContactData(rec.BodyId, contacts.data(), cap);
+			for (int i = 0; i < count; ++i)
+			{
+				const b2ContactData& c = contacts[static_cast<size_t>(i)];
+				if (c.manifold.pointCount <= 0 || !b2Shape_IsValid(c.shapeIdA) || !b2Shape_IsValid(c.shapeIdB))
+					continue;
+				if (b2Shape_IsSensor(c.shapeIdA) || b2Shape_IsSensor(c.shapeIdB))
+					continue;
+
+				const entt::entity eA = DecodeEntityPtr(b2Shape_GetUserData(c.shapeIdA));
+				const entt::entity eB = DecodeEntityPtr(b2Shape_GetUserData(c.shapeIdB));
+				if (eA == entt::null || eB == entt::null || eA == eB)
+					continue;
+
+				const b2BodyId bodyA = b2Shape_GetBody(c.shapeIdA);
+				const b2BodyId bodyB = b2Shape_GetBody(c.shapeIdB);
+				const b2Vec2 velA = b2Body_IsValid(bodyA) ? b2Body_GetLinearVelocity(bodyA) : b2Vec2{ 0.0f, 0.0f };
+				const b2Vec2 velB = b2Body_IsValid(bodyB) ? b2Body_GetLinearVelocity(bodyB) : b2Vec2{ 0.0f, 0.0f };
+
+				CollisionEvent ev{};
+				ev.entityA = eA;
+				ev.entityB = eB;
+				ev.contactPoint = vec3(c.manifold.points[0].point.x, c.manifold.points[0].point.y, 0.0f);
+				ev.contactNormal = vec3(c.manifold.normal.x, c.manifold.normal.y, 0.0f);
+				ev.penetrationDepth = std::max(0.0f, -c.manifold.points[0].separation);
+				ev.relativeVelocity = vec3(velB.x - velA.x, velB.y - velA.y, 0.0f);
+				upsertContact(ev, true);
+			}
+		}
+
+		// 단일 서브스텝 내에서 접촉 후 즉시 튕겨 분리된 과도(Transient) 충돌도 누락하지 않는다.
+		for (const Box2DContactEvent& beginEv : m_Impl->FrameContacts)
+		{
+			if (!beginEv.IsBegin)
+				continue;
+			CollisionEvent ev{};
+			ev.entityA = beginEv.EntityA;
+			ev.entityB = beginEv.EntityB;
+			ev.contactPoint = vec3(beginEv.ContactPoint.x, beginEv.ContactPoint.y, 0.0f);
+			ev.contactNormal = vec3(beginEv.ContactNormal.x, beginEv.ContactNormal.y, 0.0f);
+			upsertContact(ev, false);
+		}
+	}
+
 	const std::vector<std::pair<entt::entity, entt::entity>>& Box2DPhysicsWorld::GetSensorBeginEvents() const
 	{
 		return m_Impl->FrameSensorBegins;
