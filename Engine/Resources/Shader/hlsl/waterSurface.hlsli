@@ -61,7 +61,8 @@ struct WaterSurfaceSample
 // FFT로 바꿀 때도 이 서명(변위 전 XZ, 시각, 화면 발자국은 내부 ddx/ddy)을 유지한다(계획 4절).
 // rippleStrength: 잔물결과 표현 밖 물결의 기울기 배율(머티리얼). 1이 스펙트럼 그대로다.
 // waveScale: 정점 대역 파도의 진폭 배율(R6c-3 수심 감쇠, VS와 같은 값). 잔물결은 줄이지 않는다.
-WaterSurfaceSample EvaluateWaterSurface(float3 vertexNormal, float2 restXZ, float time, bool useWaves, float rippleStrength, float waveScale)
+WaterSurfaceSample EvaluateWaterSurfaceGrad(float3 vertexNormal, float2 restXZ, float time, bool useWaves, float rippleStrength,
+    float waveScale, float2 footprintDx, float2 footprintDy)
 {
     WaterSurfaceSample result;
     result.Normal = normalize(vertexNormal);
@@ -69,8 +70,6 @@ WaterSurfaceSample EvaluateWaterSurface(float3 vertexNormal, float2 restXZ, floa
     result.SlopeVariance = waterLighting.OceanUnresolvedSlopeVariance * strength * strength;
     result.Jacobian = 1.0f;
     result.Elevation = 0.0f;
-    const float2 footprintDx = ddx(restXZ);
-    const float2 footprintDy = ddy(restXZ);
     [branch] if (useWaves)
     {
         const OceanSurface ocean = EvaluateOcean(restXZ, time, footprintDx, footprintDy, waveScale);
@@ -84,18 +83,13 @@ WaterSurfaceSample EvaluateWaterSurface(float3 vertexNormal, float2 restXZ, floa
 
     const float4 ripple = waterLighting.OceanRipple;
     const float2 wind = normalize(ripple.xy + float2(1.0e-5f, 0.0f));
-    // 바람 얼룩(WaterRippleGust)으로 잔물결 세기를 흔든다. 평균 배율은 약 1이라 기울기 분산 총량은 유지된다.
-    // 두 층이 잔물결 분산을 반씩 나눠 가진다. 맵은 평균 제곱 기울기 1로 정규화돼 있다.
     const float amplitude = strength * WaterRippleGust(restXZ, wind, time) * sqrt(max(ripple.z, 0.0f) * 0.5f);
 
-    // 같은 맵을 크기(1 : 1.618)와 방향(풍향 −20°, +26°)이 다른 두 층으로 겹쳐 타일 반복을 숨기고, 서로 다른 속도로 흘려
-    // 한 장이 통째로 미끄러지는 느낌을 없앤다. 속도는 층의 대표 파장(타일/32)의 심해 위상 속도다.
-    // 미분은 분기 밖에서 구한 발자국을 층 좌표로 돌려 넘긴다(SampleGrad).
     float2 slope = -result.Normal.xz / max(result.Normal.y, 0.05f);
     [unroll] for (uint i = 0; i < 2; ++i)
     {
         const float tile = max(ripple.w, 0.5f) * (i == 0 ? 1.0f : 1.618034f);
-        const float2x2 toLayer = WaterLayerRotation(wind, i); // 월드 XZ → 층
+        const float2x2 toLayer = WaterLayerRotation(wind, i);
         const float2 uv = WaterRippleLayerUV(toLayer, restXZ, tile, time);
         const float4 texel = g_WaterRippleSlope.SampleGrad(g_WaterRippleSampler, uv, mul(toLayer, footprintDx) / tile,
             mul(toLayer, footprintDy) / tile);
@@ -103,11 +97,15 @@ WaterSurfaceSample EvaluateWaterSurface(float3 vertexNormal, float2 restXZ, floa
             continue;
         const float2 layerSlope = (texel.rg * 2.0f - 1.0f) * 3.0f;
         slope += mul(transpose(toLayer), layerSlope) * amplitude;
-        // 밉으로 평균되며 사라진 픽셀 안 기울기 분산: E[s²] − |E[s]|².
         result.SlopeVariance += max(texel.b * 9.0f - dot(layerSlope, layerSlope), 0.0f) * amplitude * amplitude;
     }
     result.Normal = normalize(float3(-slope.x, 1.0f, -slope.y));
     return result;
+}
+
+WaterSurfaceSample EvaluateWaterSurface(float3 vertexNormal, float2 restXZ, float time, bool useWaves, float rippleStrength, float waveScale)
+{
+    return EvaluateWaterSurfaceGrad(vertexNormal, restXZ, time, useWaves, rippleStrength, waveScale, ddx(restXZ), ddy(restXZ));
 }
 
 // 머티리얼 러프니스에 표현하지 못한 기울기 분산을 더한다. GGX α ≈ Beckmann 기울기 RMS로 보고 α² = α_material² + 분산.
@@ -149,18 +147,68 @@ float3 WaterDownwelling(float3 legacyZenith)
     return incident;
 }
 
-// 거품 층의 밝기(R5c-2). 햇빛은 수면 법선에 감싼 램버트(wrap 0.3, 방울 속 다중 산란)라 해를 등진 마루 사면의 거품이 어둡다.
-// 하늘빛은 위 반구 그대로다. 얇은 막(thickness 0)은 막 아래 물빛이 비쳐 물을 0.2 m 지난 색(청록)으로 물든다.
-float3 WaterFoamRadiance(float3 normal, float thickness, float3 extinction, float3 legacyZenith)
+// 거품 층의 밝기(R5c-2 & U1-4). 햇빛은 수면 법선에 감싼 램버트(wrap 0.32)·직사광 차폐(sunShadow) + 3D 기포 쿠션 높이장(foamHeight) 틈새 AO를 반영한다.
+float3 WaterFoamRadianceShadowed(float3 normal, float thickness, float foamHeight, float3 extinction, float3 legacyZenith, float sunShadow)
 {
-    float3 incident = SampleWaterSurfaceSky(float3(0.0f, 1.0f, 0.0f), 1.0f, legacyZenith);
+    const float vis = saturate(sunShadow);
+    float3 incident = SampleWaterSurfaceSky(float3(0.0f, 1.0f, 0.0f), 1.0f, legacyZenith) * lerp(0.80f, 1.0f, vis);
     if (waterLighting.HasSceneLighting != 0u)
     {
-        const float wrap = 0.3f;
+        const float wrap = 0.32f;
         const float sun = saturate((dot(normal, waterLighting.SunDirection) + wrap) / (1.0f + wrap)) * saturate(waterLighting.SunDirection.y * 4.0f);
-        incident += waterLighting.SunColor * (waterLighting.SunIntensity * sun * (1.0f / 3.14159265f));
+        incident += waterLighting.SunColor * (waterLighting.SunIntensity * sun * vis * (1.0f / 3.14159265f));
     }
-    return WATER_FOAM_ALBEDO * incident * lerp(exp(-extinction * 0.2f), 1.0f, thickness);
+    const float creviceAO = lerp(1.0f, lerp(0.84f, 1.06f, saturate(foamHeight)), saturate(thickness * 1.15f));
+    return WATER_FOAM_ALBEDO * incident * lerp(exp(-extinction * 0.22f), 1.0f.xxx, saturate(thickness)) * creviceAO;
+}
+
+float3 WaterFoamRadiance(float3 normal, float thickness, float foamHeight, float3 extinction, float3 legacyZenith)
+{
+    return WaterFoamRadianceShadowed(normal, thickness, foamHeight, extinction, legacyZenith, 1.0f);
+}
+
+float3 WaterFoamRadiance(float3 normal, float thickness, float3 extinction, float3 legacyZenith)
+{
+    return WaterFoamRadianceShadowed(normal, thickness, lerp(0.55f, 0.92f, saturate(thickness)), extinction, legacyZenith, 1.0f);
+}
+
+// 호수·강(ResolveVolume)과 폭포·수막·물보라 패스가 100% 동일한 고도 감쇠 및 태양 전방 산란(Henyey-Greenstein g=0.62) 안개 색감을 공유하도록 하는 통합 헬퍼
+float3 ApplyUnifiedVolumetricFog(
+    float3 color,
+    float3 worldPos,
+    float3 cameraPos,
+    float4 fogSettings,
+    float3 fogBaseColor,
+    float3 toSun,
+    float3 sunColor,
+    float sunIntensity,
+    float sunScattering)
+{
+    if (fogSettings.x <= 0.0f)
+        return color;
+
+    const float3 rayVec = worldPos - cameraPos;
+    const float rawDist = length(rayVec);
+    if (rawDist <= 1.0e-4f)
+        return color;
+
+    const float3 rayDir = rayVec / rawDist;
+    const float fogDist = min(rawDist, max(fogSettings.w, 0.0f));
+    const float3 endPos = cameraPos + rayDir * fogDist;
+
+    // ResolveVolume(IntegrateFogRange)와 동일한 (FogHeight - sampleY) * HeightFalloff 고도 적분(2점 평균)
+    const float yNear = lerp(cameraPos.y, endPos.y, 0.25f);
+    const float yFar = lerp(cameraPos.y, endPos.y, 0.75f);
+    const float dNear = min(fogSettings.x * exp(clamp((fogSettings.y - yNear) * fogSettings.z, -16.0f, 8.0f)), 2.0f);
+    const float dFar = min(fogSettings.x * exp(clamp((fogSettings.y - yFar) * fogSettings.z, -16.0f, 8.0f)), 2.0f);
+    const float fogT = saturate(exp(-0.5f * (dNear + dFar) * fogDist));
+
+    const float g = 0.62f;
+    const float cosine = dot(rayDir, normalize(toSun + float3(0.0f, 1.0e-5f, 0.0f)));
+    const float phase = (1.0f - g * g) / pow(max(1.0f + g * g - 2.0f * g * cosine, 0.05f), 1.5f);
+    const float3 ambient = fogBaseColor * 0.58f;
+    const float3 sunInscatter = sunColor * (phase * max(sunIntensity, 0.0f) * max(sunScattering, 0.0f));
+    return color * fogT + (ambient + sunInscatter) * (1.0f - fogT);
 }
 
 float3 WaterInscatter(float3 absorption, float backscattering, float3 transmittance, float3 legacyZenith)
@@ -169,14 +217,6 @@ float3 WaterInscatter(float3 absorption, float backscattering, float3 transmitta
     return albedo * WaterDownwelling(legacyZenith) * (1.0f - WATER_F0) * (1.0f - transmittance);
 }
 
-// 거품 가림 정도(0~1). coverage는 덮임 비율(0~1)이다. 맵 R이 균등 분포라 두 층의 max가 1 − c를 넘는 면적이 정확히 c다
-// (max(r0, r1) > t의 확률 = 1 − t², t = √(1 − c)). 두 층은 잔물결과 같은 방향·크기 비로 서로 다르게 흘러 반복을 깬다.
-// 멀어져 밉이 무늬를 평균하면 경계를 넓혀 평균 밝기가 덮임 비율에 가깝게 남는다.
-// 덮임은 WATER_FOAM_MAX_COVERAGE에서 멈춘다. 짙은 거품 안에도 그만큼 물이 비치는 구멍(방울 사이)이 남는다.
-// 반드시 균일한 흐름에서 부른다(내부에서 ddx/ddy를 쓴다).
-// 마루 거품이 남아 옅어지는 지속성은 덮임 쪽에서 다룬다(waterSurfacePS의 거품 지속성 버퍼, R5c-1).
-// thickness(R5c-2): 밀도가 임계값을 넘은 정도(0 가장자리의 얇은 막 ~ 1 무늬 안쪽의 짙은 덩어리). 얇은 막은 반투명해 덮는 정도가 0.45까지 준다.
-// 멀어서 밉이 무늬를 평균하면 두께를 1로 둬 평균 밝기가 덮임 비율에 가깝게 남는다.
 float WaterOrganicHash21(float2 p)
 {
     p = frac(p * float2(127.1f, 311.7f));
@@ -221,64 +261,85 @@ float WaterFoamPatchiness(float2 xz, float time)
     return 2.0f * smoothstep(0.24f, 0.76f, n);
 }
 
-// 유기적 기포 클러스터 거품 마스크: C2 도메인 워프로 보로노이 그물망(Wireframe Net)과 격자 반복을 해체하고
-// 두 층의 교차 기포(sqrt(s0 * s1)) + 다중 옥타브 기포 FBM + 비조화 매크로 군집을 결합한다.
-// 반드시 균일한 흐름에서 부른다(내부에서 ddx/ddy를 쓴다).
-float WaterFoamMask(float2 restXZ, float time, float coverage, out float thickness)
+// U1-4 다채널 3단계 유기적 거품 마스크(Thick Cream -> Tearing Lace -> Dispersing Micro Flecks):
+// R(와류 워프된 매크로 기포 군집), G(외곽 미세 포말 알갱이), B(3D 거품 쿠션 높이장)를 결합한다.
+float WaterFoamMaskGrad(float2 restXZ, float time, float coverage, float2 footprintDx, float2 footprintDy,
+    out float thickness, out float foamHeight)
 {
     thickness = 0.0f;
+    foamHeight = 0.5f;
     static const float2x2 kWarpRot = float2x2(0.80f, -0.60f, 0.60f, 0.80f);
-    const float2 footprintDx = ddx(restXZ);
-    const float2 footprintDy = ddy(restXZ);
     const float2 wind = normalize(waterLighting.OceanRipple.xy + float2(1.0e-5f, 0.0f));
-    const float baseTile = max(waterLighting.OceanRipple.w, 0.5f) * 0.55f;
+    const float baseTile = max(waterLighting.OceanRipple.w, 0.5f) * 0.52f;
 
     const float2 warpMacro = float2(
-        WaterOrganicNoise2D(restXZ * 0.21f + float2(0.07f, -0.05f) * time),
-        WaterOrganicNoise2D(mul(kWarpRot, restXZ * 0.27f) + float2(-0.06f, 0.08f) * time + float2(4.1f, 8.3f))) - 0.5f;
+        WaterOrganicNoise2D(restXZ * 0.19f + float2(0.06f, -0.045f) * time),
+        WaterOrganicNoise2D(mul(kWarpRot, restXZ * 0.26f) + float2(-0.055f, 0.075f) * time + float2(4.1f, 8.3f))) - 0.5f;
     const float2 warpMicro = float2(
-        WaterOrganicNoise2D(restXZ * 0.79f - float2(0.13f, 0.10f) * time + float2(11.7f, 2.9f)),
-        WaterOrganicNoise2D(mul(kWarpRot, restXZ * 0.93f) + float2(0.11f, -0.14f) * time + float2(6.4f, 15.2f))) - 0.5f;
-    const float2 warpedXZ = restXZ + warpMacro * (baseTile * 1.15f) + warpMicro * (baseTile * 0.38f);
+        WaterOrganicNoise2D(restXZ * 0.74f - float2(0.11f, 0.09f) * time + float2(11.7f, 2.9f)),
+        WaterOrganicNoise2D(mul(kWarpRot, restXZ * 0.89f) + float2(0.10f, -0.12f) * time + float2(6.4f, 15.2f))) - 0.5f;
+    const float2 warpedXZ = restXZ + warpMacro * (baseTile * 1.20f) + warpMicro * (baseTile * 0.36f);
 
-    float s0 = 0.0f;
-    float s1 = 0.0f;
+    float3 ch0 = 0.0f.xxx;
+    float3 ch1 = 0.0f.xxx;
     float texels = 0.0f;
     [unroll] for (uint i = 0; i < 2; ++i)
     {
         const float tile = baseTile * (i == 0 ? 1.0f : 1.7320508f);
         const float2x2 toLayer = WaterLayerRotation(wind, i);
-        const float2 drift = (i == 0) ? float2(0.23f * time, -0.07f * time) : float2(-0.19f * time, 0.31f * time);
+        const float2 drift = (i == 0) ? float2(0.21f * time, -0.06f * time) : float2(-0.17f * time, 0.27f * time);
         const float2 uv = (mul(toLayer, warpedXZ) - drift) / tile;
         const float2 dx = mul(toLayer, footprintDx) / tile;
         const float2 dy = mul(toLayer, footprintDy) / tile;
         const float4 texel = g_WaterFoamCaustics.SampleGrad(g_WaterFoamCausticsSampler, uv, dx, dy);
         if (texel.a < 0.5f)
             return 0.0f;
-        if (i == 0u) s0 = texel.r;
-        else         s1 = texel.r;
+        if (i == 0u) ch0 = texel.rgb;
+        else         ch1 = texel.rgb;
         texels = max(texels, max(length(dx), length(dy)) * 512.0f);
     }
     if (coverage <= 0.0f)
         return 0.0f;
 
-    // max(s0, s1) 대신 교차곱 sqrt(s0 * s1)으로 선형 그물망을 끊어 둥근 기포 알갱이만 남기고 C2 FBM과 혼합
-    const float brokenBubbles = sqrt(max(s0 * s1, 0.0f));
-    const float organicFbm = WaterOrganicBubbleFbm(warpedXZ / max(baseTile * 0.85f, 0.35f), time * 0.85f);
-    const float macroClump = smoothstep(0.16f, 0.84f,
-        WaterOrganicNoise2D(warpedXZ * 0.16f + float2(0.035f, -0.025f) * time) * 0.58f +
-        WaterOrganicNoise2D(mul(kWarpRot, warpedXZ * 0.49f) - float2(0.055f, 0.045f) * time + 9.2f) * 0.42f);
+    const float organicFbm = WaterOrganicBubbleFbm(warpedXZ / max(baseTile * 0.88f, 0.35f), time * 0.80f);
+    const float macroClump = smoothstep(0.14f, 0.86f,
+        WaterOrganicNoise2D(warpedXZ * 0.15f + float2(0.032f, -0.024f) * time) * 0.58f +
+        WaterOrganicNoise2D(mul(kWarpRot, warpedXZ * 0.47f) - float2(0.050f, 0.042f) * time + 9.2f) * 0.42f);
 
-    const float effCoverage = saturate(min(coverage, WATER_FOAM_MAX_COVERAGE) * lerp(0.42f, 1.38f, macroClump));
+    const float effCoverage = saturate(min(coverage, WATER_FOAM_MAX_COVERAGE) * lerp(0.45f, 1.35f, macroClump));
     if (effCoverage <= 1.0e-4f)
         return 0.0f;
 
-    const float density = saturate(brokenBubbles * 0.36f + organicFbm * 0.64f);
-    const float threshold = lerp(0.76f, 0.24f, sqrt(effCoverage));
-    const float far = saturate(log2(max(texels, 1.0f)) / 6.0f);
-    const float softness = 0.085f + 0.34f * far;
-    thickness = lerp(saturate((density - threshold) / max(1.0f - threshold, 0.08f)), 0.85f, far);
-    return smoothstep(threshold - softness, threshold + softness, density) * saturate(effCoverage * 16.0f) * lerp(0.38f, 0.96f, thickness);
+    const float macroLace = saturate(sqrt(max(ch0.r * ch1.r, 0.0f)) * 0.56f + (0.5f * (ch0.r + ch1.r)) * 0.44f);
+    const float hasMicro = step(0.01f, ch0.g + ch1.g);
+    const float microFroth = lerp(organicFbm, saturate(sqrt(max(ch0.g * ch1.g, 0.0f)) * 0.62f + max(ch0.g, ch1.g) * 0.38f), hasMicro);
+    const float pillowHeight = lerp(macroLace, 0.5f * (ch0.b + ch1.b), step(0.01f, ch0.b + ch1.b));
+
+    const float far = saturate(log2(max(texels, 1.0f)) / 5.5f);
+    const float creamBlend = smoothstep(0.36f, 0.76f, effCoverage);
+    const float laceBlend  = smoothstep(0.08f, 0.44f, effCoverage);
+
+    const float stageDensity = lerp(
+        microFroth * 0.58f + organicFbm * 0.42f,
+        lerp(macroLace * 0.52f + organicFbm * 0.48f, pillowHeight * 0.45f + macroLace * 0.35f + organicFbm * 0.20f, creamBlend),
+        laceBlend);
+
+    const float threshold = lerp(0.78f, 0.20f, sqrt(effCoverage));
+    const float softness = 0.095f + 0.32f * far;
+    thickness = lerp(saturate((stageDensity - threshold) / max(1.0f - threshold, 0.08f)), 0.85f, far);
+    foamHeight = lerp(saturate(pillowHeight * 0.68f + microFroth * 0.32f), 0.78f, far);
+    return smoothstep(threshold - softness, threshold + softness, stageDensity) * saturate(effCoverage * 14.0f) * lerp(0.36f, 0.96f, thickness);
+}
+
+float WaterFoamMask(float2 restXZ, float time, float coverage, out float thickness, out float foamHeight)
+{
+    return WaterFoamMaskGrad(restXZ, time, coverage, ddx(restXZ), ddy(restXZ), thickness, foamHeight);
+}
+
+float WaterFoamMask(float2 restXZ, float time, float coverage, out float thickness)
+{
+    float unusedHeight = 0.5f;
+    return WaterFoamMaskGrad(restXZ, time, coverage, ddx(restXZ), ddy(restXZ), thickness, unusedHeight);
 }
 
 // 잔물결 맵 밉 L에서 한 텍셀 차분으로 잰 곡률 RMS의 log2(층 UV 단위). generate_water_ripple_slope.py 맵에서 잰 값이다(계획 3.10절).
@@ -363,12 +424,12 @@ float WaterFresnel(float nDotV)
     return WATER_F0 + (1.0f - WATER_F0) * pow(1.0f - saturate(nDotV), 5.0f);
 }
 
-// 태양·달 정반사(GGX + Schlick, Kelemen 가시성 근사). 러프니스가 반짝임 크기를 정한다.
+// 태양·달 정반사(GGX + Schlick, Kelemen 가시성 근사). 태양 시직경(0.53°) 하한을 반영해 서브픽셀 TAA 반짝임 깜빡임을 막는다.
 float3 WaterSunSpecular(float3 normal, float3 viewDirection, float roughness)
 {
     if (waterLighting.HasSceneLighting == 0u)
         return 0.0f;
-    const float alpha = max(roughness * roughness, 0.0025f);
+    const float alpha = max(roughness * roughness, 0.0064f);
     const float alpha2 = alpha * alpha;
     float3 result = 0.0f;
     [unroll] for (int i = 0; i < 2; ++i)

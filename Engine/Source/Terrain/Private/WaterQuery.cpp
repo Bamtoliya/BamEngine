@@ -428,6 +428,103 @@ namespace Engine
 					}
 					return false;
 				};
+				hooks.CollectWaterContactWetness = [](
+					const entt::registry& registry,
+					const vec3& cameraPosition,
+					f32& outStandingWaterLevel,
+					f32& outStandingShoreWetSpan,
+					std::span<RainWetnessPatch> outPatches,
+					uint32& inoutPatchCount)
+				{
+					outStandingWaterLevel = 0.0f;
+					outStandingShoreWetSpan = 0.0f;
+					f32 bestStandingDistSq = std::numeric_limits<f32>::max();
+
+					struct CandidateWetSphere
+					{
+						RainWetnessPatch Patch{};
+						f32 CamDistSq = 0.0f;
+					};
+					std::vector<CandidateWetSphere> riverCandidates;
+
+					for (auto [entity, body, transform] : registry.view<const WaterBodyComponent, const WorldTransformComponent>().each())
+					{
+						if (!IsComponentEnabled(registry, entity, body) || !IsWaterEntityActive(registry, entity))
+							continue;
+
+						if (body.BodyType == EWaterBodyType::Lake || body.BodyType == EWaterBodyType::Ocean)
+						{
+							const vec3 center = vec3(transform.worldMatrix[3]);
+							const vec3 localCam = vec3(glm::inverse(transform.worldMatrix) * vec4(cameraPosition, 1.0f));
+							const f32 dx = (std::max)(0.0f, std::abs(localCam.x) - body.Extent.x * 0.5f);
+							const f32 dz = (std::max)(0.0f, std::abs(localCam.z) - body.Extent.y * 0.5f);
+							const f32 boxDistSq = dx * dx + dz * dz;
+							if (boxDistSq < bestStandingDistSq)
+							{
+								bestStandingDistSq = boxDistSq;
+								outStandingWaterLevel = center.y;
+								outStandingShoreWetSpan = (body.BodyType == EWaterBodyType::Ocean && body.UseOceanWaves) ? 1.15f : 0.85f;
+							}
+						}
+						else if (body.BodyType == EWaterBodyType::River)
+						{
+							const auto* spline = registry.try_get<SplineComponent>(entity);
+							if (!spline || !spline->IsValid())
+								continue;
+							std::vector<vec3> controlPts;
+							controlPts.reserve(spline->Points.size());
+							for (const auto& pt : spline->Points)
+								controlPts.push_back(pt.Position);
+
+							// 유로 길이에 비례해 강줄기 전체가 빈틈없이 젖도록 구형 습윤 볼륨을 겹쳐 배치
+							f32 approxLength = 0.0f;
+							for (std::size_t k = 1; k < controlPts.size(); ++k)
+							{
+								const vec3 a = vec3(transform.worldMatrix * vec4(controlPts[k - 1], 1.0f));
+								const vec3 b = vec3(transform.worldMatrix * vec4(controlPts[k], 1.0f));
+								approxLength += glm::length(b - a);
+							}
+							const f32 corridorRadius = (std::max)(body.RiverWidth * 0.5f + 1.85f, 2.2f);
+							const uint32 sampleCount = std::clamp(
+								static_cast<uint32>(std::ceil(approxLength / (std::max)(corridorRadius * 0.95f, 2.0f))) + 1u,
+								4u, 12u);
+
+							for (uint32 s = 0; s < sampleCount; ++s)
+							{
+								const f64 t = (sampleCount > 1u) ? (static_cast<f64>(s) / static_cast<f64>(sampleCount - 1u)) : 0.0;
+								SplineSample splSample{};
+								if (!SplineCurve::Evaluate(controlPts, spline->Closed, t, splSample))
+									continue;
+								vec3 worldPt = vec3(transform.worldMatrix * vec4(splSample.Position, 1.0f));
+								if (body.ConformToTerrain)
+								{
+									TerrainSurfaceSample surf{};
+									if (TerrainUtility::SampleSceneHeightWorld(registry, worldPt.x, worldPt.z, surf))
+										worldPt.y = (std::max)(surf.WorldY + 0.05f, surf.WorldY + body.TerrainSurfaceOffset * 0.5f);
+								}
+								RainWetnessPatch patch{};
+								patch.PositionAndStrength = vec4(worldPt, 0.95f);
+								patch.NormalAndHold = vec4(0.0f, 0.0f, 0.0f, corridorRadius);
+								const vec3 diff = worldPt - cameraPosition;
+								riverCandidates.push_back({ patch, glm::dot(diff, diff) });
+							}
+						}
+					}
+
+					if (!riverCandidates.empty() && !outPatches.empty())
+					{
+						std::sort(riverCandidates.begin(), riverCandidates.end(),
+							[](const CandidateWetSphere& a, const CandidateWetSphere& b) { return a.CamDistSq < b.CamDistSq; });
+						const uint32 maxTotal = static_cast<uint32>(outPatches.size());
+						const uint32 maxRiverSlots = (maxTotal > 8u) ? (maxTotal - 8u) : maxTotal;
+						for (const auto& cand : riverCandidates)
+						{
+							if (inoutPatchCount >= maxTotal || inoutPatchCount >= maxRiverSlots)
+								break;
+							outPatches[inoutPatchCount++] = cand.Patch;
+						}
+					}
+				};
 				RenderDomainHooks::SetTerrainWaterHooks(hooks);
 			}
 		};

@@ -938,9 +938,10 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			}
 			else if (useRaytracedReflection && !m_RaytracedReflectionFailureLogged)
 			{
-				// 첫 프레임 등 TLAS가 아직 빌드되지 않은 정상 준비 상태에서는 에러 로그를 남기지 않는다.
+				// 첫 프레임이나 빈 씬(0 instance)처럼 TLAS 또는 인스턴스 표가 아직 준비되지 않은 정상 상태에서는 에러 로그를 남기지 않는다.
 				const bool hasReadyTlas = targetScene && Engine::RaytracingSceneManager::IsCreated() &&
-					Engine::RaytracingSceneManager::Get().GetTopLevelAS(targetScene, viewID) != nullptr;
+					Engine::RaytracingSceneManager::Get().GetTopLevelAS(targetScene, viewID) != nullptr &&
+					Engine::RaytracingSceneManager::Get().GetInstanceTableIndex(targetScene, viewID) != Engine::RHI::INVALID_BINDLESS_INDEX;
 				if (hasReadyTlas)
 				{
 					ENGINE_LOG_ERROR("Raytraced reflections were not produced; environment reflections are used instead.");

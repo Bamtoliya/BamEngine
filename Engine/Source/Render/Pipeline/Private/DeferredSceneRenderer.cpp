@@ -25,11 +25,15 @@
 #include "Renderer.h"
 #include "ResourceManager.h"
 #include "Scene.h"
+#include "SceneDomainHooks.h"
 #include "SceneEnvironment.h"
 #include "SceneRainRenderer.h"
 #include "SceneManager.h"
 #include "SkyAtmosphereComponent.h"
 #include "TemporalAA.h"
+#include "ColliderComponent.h"
+#include "ParticleFluidVolumeComponent.h"
+#include "RenderDomainHooks.h"
 #include "TemporalUpscaling.h"
 #include "UpscalerFactory.h"
 #include "VolumetricCloudComponent.h"
@@ -37,7 +41,11 @@
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/constants.hpp>
+#include <mutex>
 #include <span>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 namespace
 {
@@ -106,6 +114,259 @@ namespace
 		const vec3 snappedCenter = right * snap(right, width, CloudSunCacheWidth) + up * snap(up, height, CloudSunCacheHeight) +
 			depth * snap(depth, length, CloudSunCacheSlices - 1u);
 		return { vec4(snappedCenter, 1.0f), vec4(right, width), vec4(up, height), vec4(depth, length) };
+	}
+
+	struct PbfWetnessCacheKey
+	{
+		const Engine::Scene* ScenePtr = nullptr;
+		uint32 EntityRaw = 0u;
+		bool operator==(const PbfWetnessCacheKey& o) const noexcept
+		{
+			return ScenePtr == o.ScenePtr && EntityRaw == o.EntityRaw;
+		}
+	};
+
+	struct PbfWetnessCacheKeyHash
+	{
+		std::size_t operator()(const PbfWetnessCacheKey& k) const noexcept
+		{
+			return std::hash<const void*>{}(k.ScenePtr) ^ (static_cast<std::size_t>(k.EntityRaw) * 2654435761ull);
+		}
+	};
+
+	struct PbfWetnessCacheEntry
+	{
+		f32 Strength = 0.0f;
+		double LastTime = 0.0;
+		vec3 EmitWorld{ 0.0f };
+		vec3 Vel0{ 0.0f, -2.0f, 0.0f };
+		vec3 Accel{ 0.0f, -9.81f, 0.0f };
+		f32 EmitterSpan = 1.5f;
+		f32 FallTime = 1.2f;
+		vec3 VolumeCenter{ 0.0f };
+		vec3 VolumeHalfExtents{ 8.0f };
+		bool EnableCollider = true;
+	};
+
+	std::mutex s_PbfWetnessCacheMutex;
+	std::unordered_map<PbfWetnessCacheKey, PbfWetnessCacheEntry, PbfWetnessCacheKeyHash> s_PbfWetnessCache;
+
+	void PopulateWaterAndFluidContactWetness(const Engine::Scene& scene, CameraBuffer& viewCamera)
+	{
+		using namespace Engine;
+		const auto& registry = scene.GetRegistry();
+		const auto& waterHooks = RenderDomainHooks::GetTerrainWaterHooks();
+
+		viewCamera.environmentPadding[0] = 0.0f;
+		viewCamera.environmentPadding[1] = 0.0f;
+		if (waterHooks.CollectWaterContactWetness)
+		{
+			waterHooks.CollectWaterContactWetness(
+				registry,
+				viewCamera.cameraPosition,
+				viewCamera.environmentPadding[0],
+				viewCamera.environmentPadding[1],
+				viewCamera.rainWetnessPatches,
+				viewCamera.rainWetnessCount);
+		}
+
+		const auto pushPriorityPatch = [&](const RainWetnessPatch& patch)
+		{
+			constexpr uint32 kMaxPatches = RainImpactWetness::Capacity;
+			if (viewCamera.rainWetnessCount < kMaxPatches)
+			{
+				viewCamera.rainWetnessPatches[viewCamera.rainWetnessCount++] = patch;
+				return;
+			}
+			// 슬롯이 가득 찼을 때는 카메라에서 가장 먼 패치를 교체해 근경 폭포·장애물 접촉 습윤을 보장한다.
+			uint32 farthestIdx = kMaxPatches - 1u;
+			f32 farthestDistSq = -1.0f;
+			for (uint32 i = 0; i < kMaxPatches; ++i)
+			{
+				const vec3 d = vec3(viewCamera.rainWetnessPatches[i].PositionAndStrength) - viewCamera.cameraPosition;
+				const f32 dSq = glm::dot(d, d);
+				if (dSq > farthestDistSq)
+				{
+					farthestDistSq = dSq;
+					farthestIdx = i;
+				}
+			}
+			viewCamera.rainWetnessPatches[farthestIdx] = patch;
+		};
+
+		const double now = static_cast<double>(viewCamera.time);
+		const vec2 windDir(viewCamera.foliageWind.directionSpeedStrength.x, viewCamera.foliageWind.directionSpeedStrength.y);
+		const f32 windAccelScale = viewCamera.foliageWind.directionSpeedStrength.z * viewCamera.foliageWind.directionSpeedStrength.w * 0.28f;
+
+		std::vector<PbfWetnessCacheEntry> activeFluidEntries;
+		{
+			std::lock_guard<std::mutex> lock(s_PbfWetnessCacheMutex);
+			std::unordered_set<PbfWetnessCacheKey, PbfWetnessCacheKeyHash> seenKeys;
+
+			for (auto [entity, fluid, transform] : registry.view<const ParticleFluidVolumeComponent, const WorldTransformComponent>().each())
+			{
+				const auto* flag = registry.try_get<FlagComponent>(entity);
+				const bool entityAlive = !flag || (flag->IsActiveInHierarchy() && flag->IsVisibleInHierarchy() && !HasFlag(flag->effectiveFlags, EEntityFlag::Dead));
+				const bool emitting = entityAlive && IsComponentEnabled(registry, entity, fluid) && fluid.EmissionRate > 1.0f;
+
+				const PbfWetnessCacheKey key{ &scene, static_cast<uint32>(entt::to_integral(entity)) };
+				seenKeys.insert(key);
+				auto& entry = s_PbfWetnessCache[key];
+				const f32 dt = (entry.LastTime > 0.0 && now >= entry.LastTime)
+					? static_cast<f32>((std::min)(now - entry.LastTime, 0.25))
+					: (1.0f / 60.0f);
+				entry.LastTime = now;
+
+				if (emitting)
+				{
+					entry.Strength = 1.0f;
+					entry.VolumeCenter = vec3(transform.worldMatrix[3]);
+					const vec3 scaleVec(
+						glm::length(vec3(transform.worldMatrix[0])),
+						glm::length(vec3(transform.worldMatrix[1])),
+						glm::length(vec3(transform.worldMatrix[2])));
+					entry.VolumeHalfExtents = glm::max(fluid.BoundsHalfExtents * glm::max(scaleVec, vec3(0.1f)), vec3(0.5f));
+					entry.EmitWorld = vec3(transform.worldMatrix * vec4(fluid.EmitterOffset, 1.0f));
+					entry.Vel0 = mat3(transform.worldMatrix) * fluid.InitialVelocity;
+					entry.Accel = vec3(
+						fluid.UseSceneWind ? windDir.x * windAccelScale : 0.0f,
+						-9.81f,
+						fluid.UseSceneWind ? windDir.y * windAccelScale : 0.0f);
+					entry.EmitterSpan = (std::max)({ fluid.EmitterHalfExtents.x, fluid.EmitterHalfExtents.z, 0.5f });
+					entry.EnableCollider = fluid.EnableColliderCollision;
+
+					f32 targetY = entry.VolumeCenter.y - entry.VolumeHalfExtents.y;
+					if (viewCamera.environmentPadding[1] > 0.001f)
+						targetY = (std::max)(targetY, viewCamera.environmentPadding[0]);
+					if (waterHooks.SampleTerrainHeightWorld)
+					{
+						f32 terrY = 0.0f;
+						const vec2 impactGuessXZ(entry.EmitWorld.x + entry.Vel0.x * 1.1f, entry.EmitWorld.z + entry.Vel0.z * 1.1f);
+						if (waterHooks.SampleTerrainHeightWorld(registry, impactGuessXZ.x, impactGuessXZ.y, terrY) && std::isfinite(terrY))
+							targetY = (std::max)(targetY, terrY);
+					}
+					const f32 dropH = (std::max)(entry.EmitWorld.y - targetY, 0.5f);
+					const f32 vy0 = entry.Vel0.y;
+					const f32 disc = vy0 * vy0 + 2.0f * 9.81f * dropH;
+					entry.FallTime = std::clamp((vy0 + std::sqrt((std::max)(disc, 0.0f))) / 9.81f, 0.35f, 3.2f);
+				}
+				else if (entry.Strength > 0.005f)
+				{
+					// U2-4.4: 방출 중지 후 잔류 습윤 지수 건조 감쇠(시정수 5.5초)
+					entry.Strength *= std::exp(-dt / 5.5f);
+					if (entry.Strength < 0.01f)
+						entry.Strength = 0.0f;
+				}
+
+				if (entry.Strength > 0.01f)
+					activeFluidEntries.push_back(entry);
+			}
+
+			for (auto it = s_PbfWetnessCache.begin(); it != s_PbfWetnessCache.end(); )
+			{
+				if (it->first.ScenePtr == &scene && seenKeys.find(it->first) == seenKeys.end())
+				{
+					it->second.Strength *= std::exp(-(1.0f / 60.0f) / 5.5f);
+					if (it->second.Strength < 0.01f)
+					{
+						it = s_PbfWetnessCache.erase(it);
+						continue;
+					}
+					activeFluidEntries.push_back(it->second);
+				}
+				++it;
+			}
+		}
+
+		for (const auto& entry : activeFluidEntries)
+		{
+			constexpr f32 kFracs[4] = { 0.08f, 0.40f, 0.72f, 1.00f };
+			for (int s = 0; s < 4; ++s)
+			{
+				const f32 t = entry.FallTime * kFracs[s];
+				const vec3 spinePt = entry.EmitWorld + entry.Vel0 * t + 0.5f * entry.Accel * (t * t);
+				const f32 sprayRadius = (s == 3)
+					? (entry.EmitterSpan * 1.75f + 4.2f)
+					: (entry.EmitterSpan * (1.05f + 0.35f * kFracs[s]) + 2.1f);
+				RainWetnessPatch sprayPatch{};
+				sprayPatch.PositionAndStrength = vec4(spinePt, (s == 3 ? 0.98f : 0.92f) * entry.Strength);
+				sprayPatch.NormalAndHold = vec4(0.0f, 0.0f, 0.0f, sprayRadius);
+				pushPriorityPatch(sprayPatch);
+			}
+
+			if (!entry.EnableCollider)
+				continue;
+
+			// U2-4.4: 폭포 유로 내 활성 고체 콜라이더(바위 등)에 대해 법선·평면 두께 인지 방향성 접촉 패치(w < 0) 생성
+			for (auto [colEnt, collider, colXf] : registry.view<const ColliderComponent, const WorldTransformComponent>().each())
+			{
+				if (!IsComponentEnabled(registry, colEnt, collider))
+					continue;
+				const auto* colFlag = registry.try_get<FlagComponent>(colEnt);
+				if (colFlag && (!colFlag->IsActiveInHierarchy() || HasFlag(colFlag->effectiveFlags, EEntityFlag::Dead)))
+					continue;
+
+				const vec3 scale(
+					glm::length(vec3(colXf.worldMatrix[0])),
+					glm::length(vec3(colXf.worldMatrix[1])),
+					glm::length(vec3(colXf.worldMatrix[2])));
+				const f32 maxScale = (std::max)({ scale.x, scale.y, scale.z, 0.1f });
+				const vec3 obsCenter = vec3(colXf.worldMatrix * vec4(collider.GetOffset(), 1.0f));
+				const vec3 relVol = glm::abs(obsCenter - entry.VolumeCenter);
+				if (relVol.x > entry.VolumeHalfExtents.x + 4.0f ||
+					relVol.y > entry.VolumeHalfExtents.y + 4.0f ||
+					relVol.z > entry.VolumeHalfExtents.z + 4.0f)
+					continue;
+
+				f32 obsRadius = 1.0f;
+				std::visit([&](const auto& shape)
+				{
+					using T = std::decay_t<decltype(shape)>;
+					if constexpr (std::is_same_v<T, BoxShape>)
+						obsRadius = 0.5f * glm::length(shape.Size * scale);
+					else if constexpr (std::is_same_v<T, SphereShape>)
+						obsRadius = shape.Radius * maxScale;
+					else if constexpr (std::is_same_v<T, CapsuleShape>)
+						obsRadius = 0.5f * shape.Height * maxScale;
+					else
+						obsRadius = 1.5f * maxScale;
+				}, collider.GetShape());
+				obsRadius = std::clamp(obsRadius, 0.35f, 8.0f);
+
+				f32 bestDistSq = std::numeric_limits<f32>::max();
+				vec3 bestSpinePt = entry.EmitWorld;
+				vec3 bestFlowDir(0.0f, -1.0f, 0.0f);
+				for (int step = 0; step <= 8; ++step)
+				{
+					const f32 t = entry.FallTime * (static_cast<f32>(step) / 8.0f);
+					const vec3 p = entry.EmitWorld + entry.Vel0 * t + 0.5f * entry.Accel * (t * t);
+					const f32 dSq = glm::dot(obsCenter - p, obsCenter - p);
+					if (dSq < bestDistSq)
+					{
+						bestDistSq = dSq;
+						bestSpinePt = p;
+						const vec3 v = entry.Vel0 + entry.Accel * t;
+						bestFlowDir = (glm::length(v) > 1e-4f) ? glm::normalize(v) : vec3(0.0f, -1.0f, 0.0f);
+					}
+				}
+
+				const f32 reach = obsRadius + entry.EmitterSpan + 2.2f;
+				if (bestDistSq > reach * reach)
+					continue;
+
+				const vec3 toStream = bestSpinePt - obsCenter;
+				const vec3 radialOut = (glm::length(toStream) > 1e-4f) ? glm::normalize(toStream) : -bestFlowDir;
+				vec3 impactNormal = radialOut * 0.55f + (-bestFlowDir) * 0.45f;
+				impactNormal = (glm::length(impactNormal) > 1e-4f) ? glm::normalize(impactNormal) : vec3(0.0f, 1.0f, 0.0f);
+
+				const vec3 contactPos = obsCenter + impactNormal * (obsRadius * 0.55f);
+				const f32 contactRadius = std::clamp(obsRadius * 1.25f + 0.85f, 1.1f, 6.5f);
+				RainWetnessPatch solidPatch{};
+				solidPatch.PositionAndStrength = vec4(contactPos, 0.98f * entry.Strength);
+				solidPatch.NormalAndHold = vec4(impactNormal, -contactRadius);
+				pushPriorityPatch(solidPatch);
+			}
+		}
 	}
 
 	struct CloudTraceParams
@@ -217,6 +478,14 @@ namespace
 				result[i * 7 + j] = static_cast<f32>(kernel[i][j] * scale);
 		return result;
 	}
+
+	std::mutex s_ActiveDeferredRenderersMutex;
+	std::unordered_set<Engine::DeferredSceneRenderer*> s_ActiveDeferredRenderers;
+
+	void OnSceneOpenedResetDeferredRenderers(Engine::Scene&)
+	{
+		Engine::DeferredSceneRenderer::ResetAllForSceneSwitch();
+	}
 }
 
 Engine::DeferredSceneRenderer::~DeferredSceneRenderer()
@@ -226,6 +495,12 @@ Engine::DeferredSceneRenderer::~DeferredSceneRenderer()
 
 void Engine::DeferredSceneRenderer::Free()
 {
+	{
+		std::lock_guard<std::mutex> lock(s_ActiveDeferredRenderersMutex);
+		s_ActiveDeferredRenderers.erase(this);
+		if (s_ActiveDeferredRenderers.empty())
+			Engine::SceneDomainHooks::UnregisterSceneOpenedHook(&s_ActiveDeferredRenderers);
+	}
 	if (m_ExternalUpscaler)
 	{
 		m_ExternalUpscaler->Shutdown();
@@ -332,6 +607,56 @@ void Engine::DeferredSceneRenderer::Free()
 	Safe_Release(m_GroundWetnessTexture);
 }
 
+void Engine::DeferredSceneRenderer::ResetSceneTemporalState()
+{
+	m_TemporalHistory.Reset();
+	m_MotionHistory.Reset();
+	m_PreviousMotionTime = 0.0f;
+	m_TemporalJitterNDC = vec2(0.0f);
+	m_ShadowHistory.Reset();
+	m_ShadowHistoryLights = {};
+	m_ReflectionHistory.Reset();
+	m_AmbientOcclusionHistory.Reset();
+	m_AmbientOcclusionHistoryPath = EAmbientOcclusionMode::Off;
+	m_AmbientOcclusionPrevJitterNDC = vec2(0.0f);
+	m_CloudTemporal.History.Reset();
+	m_ProbeGISchedule.Reset();
+	m_SsrPrevViewProj = mat4(1.0f);
+	m_SsrPrevViewProjValid = false;
+	m_WeatherOcclusionDepthValid = false;
+	m_WeatherOcclusionLastBounds = vec4(0.0f);
+	m_WeatherMapDrift = vec2(0.0f);
+	m_WeatherMapDriftLastTime = 0.0;
+	m_WeatherMapDriftInitialized = false;
+	{
+		std::lock_guard<std::mutex> lock(s_PbfWetnessCacheMutex);
+		s_PbfWetnessCache.clear();
+	}
+	m_WaterFoam.Valid = false;
+	m_WaterWake.Valid = false;
+	m_WaterWake.DraftCount = 0;
+	m_FoliageTrail.Valid = false;
+	m_WorldStamp.Valid = false;
+	m_LastGlobalParamScene = nullptr;
+}
+
+void Engine::DeferredSceneRenderer::ResetAllForSceneSwitch()
+{
+	std::vector<DeferredSceneRenderer*> snapshot;
+	{
+		std::lock_guard<std::mutex> lock(s_ActiveDeferredRenderersMutex);
+		snapshot.assign(s_ActiveDeferredRenderers.begin(), s_ActiveDeferredRenderers.end());
+	}
+	for (DeferredSceneRenderer* renderer : snapshot)
+	{
+		if (renderer)
+			renderer->ResetSceneTemporalState();
+	}
+	ReleaseSharedProbeGICache(nullptr);
+	if (Engine::Renderer::IsCreated())
+		Engine::Renderer::Get().ResetGlobalMaterialParams();
+}
+
 bool Engine::DeferredSceneRenderer::Initialize()
 {
 	m_LightingPipeline = nullptr;
@@ -343,7 +668,16 @@ bool Engine::DeferredSceneRenderer::Initialize()
 	m_TransmittanceLutUnavailable = false;
 	m_MultipleScatteringLutUnavailable = false;
 	m_SkyIblFilterShaderMissing = false;
-	return CreateLightingPipeline();
+	if (!CreateLightingPipeline())
+		return false;
+	{
+		std::lock_guard<std::mutex> lock(s_ActiveDeferredRenderersMutex);
+		const bool wasEmpty = s_ActiveDeferredRenderers.empty();
+		s_ActiveDeferredRenderers.insert(this);
+		if (wasEmpty)
+			Engine::SceneDomainHooks::RegisterSceneOpenedHook(&s_ActiveDeferredRenderers, &OnSceneOpenedResetDeferredRenderers);
+	}
+	return true;
 }
 
 void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Scene* targetScene,
@@ -462,6 +796,10 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 			viewCamera.rainWetnessCount = wetness->Count;
 			viewCamera.rainWetnessPatches = wetness->Patches;
 		}
+	}
+	if (passes.AcceptSceneMeshes && sceneToQuery)
+	{
+		PopulateWaterAndFluidContactWetness(*sceneToQuery, viewCamera);
 	}
 	Engine::SkyAtmosphereData skyData = BuildSkyAtmosphereData(environment, viewCamera.foliageWind);
 	RHITexture* transmittanceLut = nullptr;

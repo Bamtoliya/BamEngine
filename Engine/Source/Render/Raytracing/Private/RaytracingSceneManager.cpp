@@ -7,6 +7,7 @@
 #include "MaterialInstance.h"
 #include "Vertex.h"
 #include "Scene.h"
+#include "SceneDomainHooks.h"
 #include "ComponentEnable.h"
 #include "WorldComponents.h"
 #include "StaticMeshRendererComponent.h"
@@ -79,6 +80,12 @@ namespace
 	constexpr const wchar_t* SkinningShaderFile = L"raytracedSkinningRTCS.cso";
 	constexpr Engine::uint32 SkinnedPositionStride = sizeof(Engine::vec3);
 	constexpr Engine::uint32 SkinningGroupSize = 64;   // raytracedSkinningRTCS의 numthreads
+
+	void OnSceneOpenedResetRaytracing(Engine::Scene&)
+	{
+		if (Engine::RaytracingSceneManager::IsCreated())
+			Engine::RaytracingSceneManager::Get().ResetSceneState();
+	}
 }
 
 #pragma region Constructor&Destructor
@@ -89,11 +96,13 @@ EResult RaytracingSceneManager::Initialize(void* arg)
 	if (!desc->RHI) return EResult::InvalidArgument;
 	m_RHI = desc->RHI;
 	Safe_AddRef(m_RHI);
+	Engine::SceneDomainHooks::RegisterSceneOpenedHook(this, &OnSceneOpenedResetRaytracing);
 	return EResult::Success;
 }
 
 void RaytracingSceneManager::Free()
 {
+	Engine::SceneDomainHooks::UnregisterSceneOpenedHook(this);
 	for (auto& [scene, entry] : m_TopLevels)
 		ReleaseTopLevel(entry);
 	m_TopLevels.clear();
@@ -115,6 +124,26 @@ void RaytracingSceneManager::Free()
 #pragma endregion
 
 #pragma region Frame
+void RaytracingSceneManager::ResetSceneState()
+{
+	m_RequestedScenes.clear();
+	for (auto& [key, entry] : m_TopLevels)
+		ReleaseTopLevel(entry);
+	m_TopLevels.clear();
+	for (auto& [key, entry] : m_Skinned)
+		ReleaseSkinned(entry);
+	m_Skinned.clear();
+	m_LastStats.TopLevelCount = 0;
+	m_LastStats.InstanceCount = 0;
+	m_LastStats.UnsupportedCasterCount = 0;
+	m_LastStats.PendingCasterCount = 0;
+	m_LastStats.FailedCasterCount = 0;
+	m_LastStats.TopLevelBytes = 0;
+	m_LastStats.SkinnedCount = 0;
+	m_LastStats.SkinnedOverLimitCount = 0;
+	m_LastStats.SkinnedBufferBytes = 0;
+}
+
 bool RaytracingSceneManager::IsSupported() const
 {
 	return m_RHI && m_RHI->GetCapabilities().SupportsInlineRaytracing;
@@ -705,7 +734,7 @@ RaytracingSceneManager::EBottomLevelState RaytracingSceneManager::GetOrBuildBott
 
 	Safe_AddRef(key.PositionBuffer);
 	Safe_AddRef(key.IndexBuffer);
-	m_BottomLevels.emplace(key, BottomLevelEntry{ bottomLevel, m_FrameCounter });
+	m_BottomLevels.emplace(key, BottomLevelEntry{ bottomLevel, m_FrameCounter, m_FrameCounter });
 	return bottomLevel ? EBottomLevelState::Ready : EBottomLevelState::Failed;
 }
 
@@ -720,23 +749,31 @@ void RaytracingSceneManager::ReleaseBottomLevel(const BottomLevelKey& key, Botto
 
 void RaytracingSceneManager::PruneBottomLevels()
 {
-	InactiveLODCacheBudget budget;
-	for (auto it = m_BottomLevels.begin(); it != m_BottomLevels.end();)
+	using MapIterator = decltype(m_BottomLevels)::iterator;
+	std::vector<MapIterator> expired;
+	for (auto it = m_BottomLevels.begin(); it != m_BottomLevels.end(); ++it)
 	{
-		if (m_FrameCounter - it->second.LastUsedFrame <= BottomLevelRetentionFrames)
-		{
-			++it;
-			continue;
-		}
+		if (m_FrameCounter - it->second.LastUsedFrame > BottomLevelRetentionFrames)
+			expired.push_back(it);
+	}
+	if (expired.empty())
+		return;
+
+	// 최근에 사용한 상주 LOD BLAS가 해시 순회 순서 때문에 먼저 탈락하지 않도록 최신 사용 순(LRU)으로 예산을 배정한다.
+	std::sort(expired.begin(), expired.end(), [](const MapIterator& a, const MapIterator& b)
+	{
+		return a->second.LastUsedFrame > b->second.LastUsedFrame;
+	});
+
+	InactiveLODCacheBudget budget;
+	for (const MapIterator& it : expired)
+	{
 		const auto& entry = it->second;
 		if (entry.AccelerationStructure && budget.TryRetain(m_FrameCounter - entry.LastResidentLODFrame,
 			entry.AccelerationStructure->GetResultSizeInBytes()))
-		{
-			++it;
 			continue;
-		}
 		ReleaseBottomLevel(it->first, it->second);
-		it = m_BottomLevels.erase(it);
+		m_BottomLevels.erase(it);
 	}
 }
 #pragma endregion

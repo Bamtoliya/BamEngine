@@ -10,7 +10,7 @@ namespace Engine
 	{
 	public:
 		static constexpr std::uint64_t RefreshFrames = 120;
-		static constexpr std::uint64_t MaxBytes = 256ull * 1024 * 1024;
+		static constexpr std::uint64_t MaxBytes = 512ull * 1024 * 1024;
 
 		bool TryRetain(std::uint64_t framesSinceResident, std::uint64_t bytes)
 		{

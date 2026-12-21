@@ -544,6 +544,11 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 							params.SsfrEnabled = 0u;
 						}
 					}
+					if (hasParticleFluid && params.SsfrEnabled == 0u)
+					{
+						rhi->BindTexture(pos->GetTexture(), slot + 12u);
+						rhi->BindTexture(src->GetTexture(), slot + 17u);
+					}
 				}
 			}
 			// 방안 B: 커스텀 PostProcess 셰이더 그래프 머티리얼이 지정되면 기본 SSFR 합성을 끄고 뒤이어 커스텀 머티리얼로 덧그린다.
@@ -597,7 +602,12 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 						cs.FogColorAndWaterFlag = vec4(vec3(params.FogColorAndScattering), waterLightingBound ? 1.0f : 0.0f);
 						cs.SunDirAndIntensity = params.LightDirectionAndIntensity;
 						cs.SunColorAndTranslucent = params.LightColor;
-						cs.ScrollAndWaterY = vec4(view.CoreSheetScrollSpeed, view.CoreWaterY, 0.0f, 0.0f);
+						const f32 coreSunScatter = std::clamp(params.FogColorAndScattering.w, 0.0f, 4.0f);
+						cs.ScrollAndWaterY = vec4(
+							view.CoreSheetScrollSpeed,
+							view.CoreWaterY,
+							params.SsfrEnabled != 0u ? 1.0f : -1.0f,
+							1.0f + coreSunScatter);
 
 						if (IsSuccess(rhi->BindPipeline(corePipe)) &&
 							IsSuccess(rhi->BindConstantBuffer(&camera, sizeof(camera), 0)) &&
@@ -624,10 +634,13 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 					};
 					static_assert(sizeof(WhitewaterDrawParams) == 80);
 
+					const f32 sunScattering = std::clamp(params.FogColorAndScattering.w, 0.0f, 4.0f);
 					WhitewaterDrawParams wwDraw{};
 					wwDraw.AbsorptionAndBackscatter = params.LiquidAbsorption;
 					wwDraw.FogSettings = params.FogSettings;
-					wwDraw.FogColorAndWaterFlag = vec4(vec3(params.FogColorAndScattering), waterLightingBound ? 1.0f : 0.0f);
+					wwDraw.FogColorAndWaterFlag = vec4(
+						vec3(params.FogColorAndScattering),
+						waterLightingBound ? (2.0f + sunScattering) : (-2.0f - sunScattering));
 					wwDraw.SunDirAndIntensity = params.LightDirectionAndIntensity;
 					wwDraw.SunColorAndTranslucent = params.LightColor;
 

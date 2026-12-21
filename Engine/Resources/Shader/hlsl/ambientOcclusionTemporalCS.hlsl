@@ -27,9 +27,11 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		return;
 	}
 
+	const bool isFoliage = IsFoliageAmbientOcclusionPixel(pixel);
 	const float cameraDistance = distance(position, gAOParams.CameraPosition);
-	// 같은 면으로 볼 평면 거리. 멀수록 위치 정밀도가 낮아 넓힌다.
-	const float planeTolerance = 0.02f + 0.01f * cameraDistance;
+	// 같은 면으로 볼 평면 거리. 식생은 잎 군집 단위 공간 스무딩을 위해 허용 범위를 넓힌다.
+	const float planeTolerance = isFoliage ? (0.25f + 0.04f * cameraDistance) : (0.02f + 0.01f * cameraDistance);
+	const float normalPower = isFoliage ? 2.0f : 8.0f;
 
 	// 1. 공간 필터와 이웃 통계
 	float weightSum = 0.0f;
@@ -50,7 +52,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 
 			const float planeDistance = abs(dot(normal, neighborPosition - position));
 			float weight = saturate(1.0f - planeDistance / planeTolerance);
-			weight *= pow(saturate(dot(normal, neighborNormal)), 8.0f);
+			weight *= pow(saturate(dot(normal, neighborNormal)), normalPower);
 			if (weight <= 0.0f)
 				continue;
 			const float value = gRawOcclusion.Load(int3(neighbor, 0));
@@ -78,7 +80,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 				const int2 baseCoord = int2(floor(texelPos));
 				const float2 f = frac(texelPos);
 				const float expectedDistance = distance(position, gAOParams.PrevCameraPosition);
-				const float depthTol = 0.05f + 0.03f * expectedDistance;
+				const float depthTol = isFoliage ? (0.25f + 0.08f * expectedDistance) : (0.08f + 0.05f * expectedDistance);
+				const float normalDotMin = isFoliage ? 0.35f : 0.75f;
 
 				float histSum = 0.0f;
 				float countSum = 0.0f;
@@ -93,7 +96,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 						const float4 prev = gHistory.Load(int3(c, 0));
 						if (prev.b <= 0.0f || abs(prev.g - expectedDistance) >= depthTol)
 							continue;
-						if (dot(normal, UnpackOctNormal10(prev.a)) <= 0.85f)
+						if (dot(normal, UnpackOctNormal10(prev.a)) <= normalDotMin)
 							continue;
 						const float bw = (dx == 0 ? (1.0f - f.x) : f.x) * (dy == 0 ? (1.0f - f.y) : f.y);
 						histSum += prev.r * bw;
@@ -110,9 +113,9 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		}
 	}
 
-	// 3. 이력을 이웃 범위로 잘라 움직인 물체의 잔상을 줄이고 섞는다.
-	const float margin = 2.0f * deviation + 0.05f;
-	history = clamp(history, mean - margin, mean + margin);
+	// 3. 이력을 이웃 범위로 부드럽게 제한해 카메라 이동 시 저샘플 AO 노이즈가 들끓는 현상을 줄인다.
+	const float margin = 2.25f * deviation + 0.06f;
+	history = lerp(history, clamp(history, mean - margin, mean + margin), 0.35f);
 	count = min(count + 1.0f, max(gAOParams.MaxHistory, 1.0f));
 	const float result = saturate(lerp(history, mean, 1.0f / count));
 	gOutput[dispatchId.xy] = float4(result, cameraDistance, count, PackOctNormal10(normal));

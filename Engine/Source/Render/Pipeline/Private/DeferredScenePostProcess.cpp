@@ -575,6 +575,8 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 		return disable();
 
 	const auto frame = m_TemporalHistory.Begin(camera, scene, dispW, dispH);
+	if (!frame.Valid)
+		m_MotionHistory.Reset();
 	const uint32 jitterPhases = ComputeTemporalJitterPhaseCount(width, dispW);
 	const vec2 jitter = TemporalJitterPixels(frame.FrameIndex, jitterPhases);
 	const CameraBuffer jittered = MakeJitteredCamera(camera, jitter, width, height);
@@ -623,11 +625,10 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 	RHIPipeline* reactiveMaskPipeline = GetRaytracingPipeline(
 		L"Resources/Shader/generateReactiveMaskCS", L"generateReactiveMaskCS.cso", m_GenerateReactiveMaskShaderMissing);
 	motionInfo.translucentPhase = true;
-	renderer.SubmitCustomCommand([this, motionInfo, positionName = passes.LightingInputs[4],
+	motionInfo.position = nullptr;
+	renderer.SubmitCustomCommand([this, motionInfo,
 		reactiveMaskPipeline, copyName, colorName, reactiveName = m_TemporalTargetNames[TemporalReactive], width, height](f32, RenderPass* pass) mutable -> EResult
 		{
-			const auto* position = RenderTargetManager::Get().GetRenderTarget(positionName);
-			motionInfo.position = position ? position->GetTexture() : nullptr;
 			if (IsFailure(Renderer::Get().RenderMotionVectors(motionInfo, m_MotionHistory, pass)) && !m_TemporalFailureLogged)
 			{
 				ENGINE_LOG_ERROR("Translucent motion vectors were not drawn; moving translucent objects are treated as static by temporal anti-aliasing.");

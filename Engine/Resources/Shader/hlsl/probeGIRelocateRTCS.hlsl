@@ -7,8 +7,8 @@
 #include "raytracing.hlsli"
 #include "probeGI.hlsli"
 
-static const float BACKFACE_RATIO_THRESHOLD = 0.25f;
-static const float BACKFACE_REACTIVATE_THRESHOLD = 0.15f;
+static const float BACKFACE_RATIO_THRESHOLD = 0.35f;
+static const float BACKFACE_REACTIVATE_THRESHOLD = 0.12f;
 static const float MIN_FRONTFACE_DISTANCE_RATIO = 0.2f;
 static const float FRONTFACE_PUSH_DAMPING = 0.5f;
 static const float MAX_PROBE_OFFSET_RATIO = 0.45f;
@@ -67,11 +67,12 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	const bool prevActive = currentState.a > 0.0f;
 	const float backfaceRatio = (float)backfaceCount / max((float)gParams.RaysPerProbe, 1.0f);
 	const bool inside = backfaceRatio > (prevActive ? BACKFACE_RATIO_THRESHOLD : BACKFACE_REACTIVATE_THRESHOLD);
-	float3 offset = currentState.xyz;
+	float3 targetOffset = currentState.xyz;
 	if (inside)
-		offset += backfaceDirection * (closestBackface + minFrontface * 0.5f);
+		targetOffset += backfaceDirection * (closestBackface + minFrontface * 0.5f);
 	else if (closestFrontface < minFrontface)
-		offset -= frontfaceDirection * ((minFrontface - closestFrontface) * FRONTFACE_PUSH_DAMPING);
+		targetOffset -= frontfaceDirection * ((minFrontface - closestFrontface) * FRONTFACE_PUSH_DAMPING);
 	const float3 limit = gParams.GridSpacing * MAX_PROBE_OFFSET_RATIO;
-	gProbeData[texel] = float4(clamp(offset, -limit, limit), inside ? 0.0f : 1.0f);
+	const float3 offset = lerp(currentState.xyz, clamp(targetOffset, -limit, limit), 0.25f);
+	gProbeData[texel] = float4(offset, inside ? 0.0f : 1.0f);
 }

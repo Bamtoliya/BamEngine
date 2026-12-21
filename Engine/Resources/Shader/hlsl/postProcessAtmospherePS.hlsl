@@ -2,6 +2,8 @@
 #include "worldPosition.hlsli"
 // 물 표면 아래 시선(R4b)은 물 패스와 같은 물 조명 값(b1)·하늘(t11·t14)·파도 식을 쓴다. 패스 샘플러는 g_PassSampler(s0, space3)다.
 #include "waterSurface.hlsli"
+#include "unifiedWater.hlsli"
+#include "unifiedWater.hlsli"
 
 static const uint MAX_LOCAL_FOG_VOLUMES = 8u;
 static const uint MAX_ACTIVE_FLUID_VOLUMES = 4u;
@@ -84,7 +86,8 @@ Texture2D<uint> gSsfrThickness : register(t13, space3);
 Texture2D<uint> gSsfrFoam : register(t15, space3);
 // Phase Q2: 2회 Bilateral Smooth된 (Thickness, Foam) R16G16F
 Texture2D<float2> gSsfrAttr : register(t17, space3);
-SamplerState gFluidLinearClamp : register(s1, space1);
+// waterSurface.hlsli의 g_WaterFoamCausticsSampler와 s1(space1) 슬롯을 공유한다(AtmosphereEffect가 슬롯 1에 LinearClamp 바인딩).
+#define gFluidLinearClamp g_WaterFoamCausticsSampler
 ConstantBuffer<AtmosphereParams> gAtmosphere : register(b0, space3);
 
 float SampleCascade(float3 worldPosition, uint cascade)
@@ -532,35 +535,40 @@ float3 ComputeLiquidSdfNormal(uint volumeIndex, float3 halfExtents, float3 local
     return normalize(float3(dx, dy, dz) + float3(0.0f, 1e-5f, 0.0f));
 }
 
-// 호수 waterSurface.hlsli의 WaterFoamMask와 동일한 타일 크기·2층 회전·임계값 공식 + 거리 기반 Mip LOD로
-// 텍스처 앨리어싱(흰 도트 노이즈)을 제거하고 호수 거품과 일관된 질감을 구현한다.
-float EvaluateUnifiedWaterFoamMask(float3 hitWorld, float time, float verticality, float coverage, float camDist, out float foamThickness)
+// 호수 waterSurface.hlsli의 U1-4 다채널 거품(R=매크로 레이스, G=미세 포말 알갱이, B=3D 쿠션 높이)과 거리 기반 Mip LOD를 공유해
+// 폭포 낙하 수막과 호수 착수부 거품이 이질감이나 보로노이 격자 없이 한 몸처럼 이어지게 한다.
+float EvaluateUnifiedWaterFoamMask(float3 hitWorld, float time, float verticality, float coverage, float camDist,
+    out float foamThickness, out float foamHeight)
 {
     foamThickness = 0.0f;
+    foamHeight = 0.6f;
     if (coverage <= 0.0f)
         return 0.0f;
 
     static const float2x2 kWarpRot = float2x2(0.80f, -0.60f, 0.60f, 0.80f);
     const float2 wind = normalize(waterLighting.OceanRipple.xy + float2(1.0e-5f, 0.0f));
-    const float baseTile = max(waterLighting.OceanRipple.w, 0.5f) * 0.55f;
+    const float baseTile = max(waterLighting.OceanRipple.w, 0.5f) * 0.52f;
 
-    float2 worldPos2D = hitWorld.xz + float2(hitWorld.y * 0.42f, -hitWorld.y * 0.25f) * verticality;
-    float fallFlow = time * (1.85f * verticality);
+    // 낙하 수직면에서는 중력 방향(Y)으로 비등방성 수포 실타래가 자연스럽게 늘어나도록 투영
+    const float2 worldPos2D = float2(
+        hitWorld.x + hitWorld.z * 0.37f,
+        hitWorld.y * lerp(1.0f, 0.58f, verticality) + (hitWorld.z - hitWorld.x) * 0.28f * (1.0f - verticality));
+    const float fallFlow = time * (2.15f * verticality);
     const float2 warp = float2(
-        WaterOrganicNoise2D(worldPos2D * 0.34f + float2(0.11f, -0.16f - 0.35f * verticality) * time),
-        WaterOrganicNoise2D(mul(kWarpRot, worldPos2D * 0.41f) - float2(0.13f, 0.19f) * time + float2(5.1f, 8.7f))) - 0.5f;
-    const float2 warpedPos = worldPos2D + warp * (baseTile * 0.95f);
-    const float mipLod = clamp(log2(max(camDist * 0.28f, 1.0f)), 0.0f, 5.0f);
+        WaterOrganicNoise2D(worldPos2D * 0.36f + float2(0.11f, -0.22f - 0.45f * verticality) * time),
+        WaterOrganicNoise2D(mul(kWarpRot, worldPos2D * 0.44f) - float2(0.13f, 0.25f) * time + float2(5.1f, 8.7f))) - 0.5f;
+    const float2 warpedPos = worldPos2D + warp * (baseTile * 0.92f);
+    const float mipLod = clamp(log2(max(camDist * 0.26f, 1.0f)), 0.0f, 5.0f);
 
-    float s0 = 0.0f;
-    float s1 = 0.0f;
+    float3 ch0 = 0.0f.xxx;
+    float3 ch1 = 0.0f.xxx;
     bool hasTexture = true;
     [unroll]
     for (uint i = 0u; i < 2u; ++i)
     {
         const float tile = baseTile * (i == 0u ? 1.0f : 1.7320508f);
         const float2x2 toLayer = WaterLayerRotation(wind, i);
-        const float2 drift = float2((i == 0u ? 0.24f : -0.19f) * time + fallFlow, (i == 0u ? -0.07f : 0.29f) * time);
+        const float2 drift = float2((i == 0u ? 0.22f : -0.17f) * time, (i == 0u ? -0.07f : 0.26f) * time - fallFlow);
         const float2 uv = (mul(toLayer, warpedPos) - drift) / tile;
         const float4 texel = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, uv, mipLod);
         if (texel.a < 0.5f)
@@ -568,20 +576,27 @@ float EvaluateUnifiedWaterFoamMask(float3 hitWorld, float time, float verticalit
             hasTexture = false;
             break;
         }
-        if (i == 0u) s0 = texel.r;
-        else         s1 = texel.r;
+        if (i == 0u) ch0 = texel.rgb;
+        else         ch1 = texel.rgb;
     }
 
-    const float organicFbm = WaterOrganicBubbleFbm(warpedPos / max(baseTile * 0.85f, 0.35f) + float2(fallFlow * 0.28f, 0.0f), time * 0.85f);
-    float density = hasTexture
-        ? saturate(sqrt(max(s0 * s1, 0.0f)) * 0.38f + organicFbm * 0.62f)
-        : organicFbm;
+    const float organicFbm = WaterOrganicBubbleFbm(warpedPos / max(baseTile * 0.85f, 0.35f) + float2(0.0f, -fallFlow * 0.32f), time * 0.85f);
+    float density = organicFbm;
+    if (hasTexture)
+    {
+        const float macroLace = saturate(sqrt(max(ch0.r * ch1.r, 0.0f)) * 0.55f + 0.5f * (ch0.r + ch1.r) * 0.45f);
+        const float microFroth = lerp(organicFbm, saturate(sqrt(max(ch0.g * ch1.g, 0.0f)) * 0.60f + max(ch0.g, ch1.g) * 0.40f), step(0.01f, ch0.g + ch1.g));
+        foamHeight = lerp(macroLace, 0.5f * (ch0.b + ch1.b), step(0.01f, ch0.b + ch1.b));
+        density = saturate(macroLace * 0.38f + microFroth * 0.26f + organicFbm * 0.36f);
+    }
 
-    const float threshold = lerp(0.74f, 0.22f, sqrt(saturate(min(coverage, WATER_FOAM_MAX_COVERAGE))));
+    const float effCov = saturate(min(coverage, 0.90f));
+    const float threshold = lerp(0.74f, 0.16f, sqrt(effCov));
     const float farFactor = saturate(mipLod / 4.0f);
-    const float softness = 0.09f + 0.24f * farFactor;
+    const float softness = 0.095f + 0.24f * farFactor;
     foamThickness = lerp(saturate((density - threshold) / max(1.0f - threshold, 0.08f)), 0.88f, farFactor * 0.65f);
-    return smoothstep(threshold - softness, threshold + softness, density) * saturate(coverage * 14.0f) * lerp(0.42f, 0.96f, foamThickness);
+    foamHeight = lerp(foamHeight, 0.80f, farFactor);
+    return smoothstep(threshold - softness, threshold + softness, density) * saturate(effCov * 14.0f) * lerp(0.45f, 0.98f, foamThickness);
 }
 
 float3 ShadeUnifiedWaterLiquid(
@@ -604,13 +619,24 @@ float3 ShadeUnifiedWaterLiquid(
     const float3 extinction = absorption + backscattering;
     const float3 scatterTint = gAtmosphere.LiquidScatterTintAndRoughness.rgb;
     const float roughness = clamp(gAtmosphere.LiquidScatterTintAndRoughness.w, 0.02f, 0.65f);
-    const float3 legacyZenith = float3(0.32f, 0.48f, 0.68f);
+    const float3 legacyZenith = float3(0.68f, 0.80f, 0.94f);
 
     float verticality = saturate(1.0f - abs(worldNormal.y));
 
-    // 1. 굴절 배경 + 호수(waterSurface.hlsli)와 동일한 Beer-Lambert 흡수 및 후방 산란
-    // 고립된 외곽 입자(isolatedFactor -> 1)는 유리 렌즈 굴절과 어두운 배경 감쇠를 크게 줄여 타원 젤리 실루엣 제거
-    float effectiveThickness = min(thickness * 0.44f, 1.95f);
+    float3 toSun = useWaterLighting && waterLighting.HasSceneLighting != 0u
+        ? normalize(waterLighting.SunDirection + float3(0.0f, 1e-5f, 0.0f))
+        : normalize(gAtmosphere.LightDirectionAndIntensity.xyz + float3(0.0f, 1e-5f, 0.0f));
+    float lightIntensity = useWaterLighting && waterLighting.HasSceneLighting != 0u
+        ? max(waterLighting.SunIntensity, 0.0f)
+        : max(gAtmosphere.LightDirectionAndIntensity.w, 0.0f);
+    float3 sunBaseColor = useWaterLighting && waterLighting.HasSceneLighting != 0u
+        ? waterLighting.SunColor
+        : ((lightIntensity > 0.0f) ? gAtmosphere.LightColor.rgb : float3(1.0f, 0.98f, 0.94f));
+    float3 sunColor = sunBaseColor * lightIntensity;
+    float shadowVis = (lightIntensity > 0.0f && gAtmosphere.ShadowSplitsAndBias.z > 0.0f) ? LightVisibility(hitWorld) : 1.0f;
+
+    float effectiveThickness = min(thickness * 0.48f, 2.05f);
+    float turbulentAir = saturate(foamEnergy * 0.80f + (1.0f - saturate(effectiveThickness * 0.95f)) * verticality * 0.24f);
     float refractStrength = lerp(1.0f, 0.12f, isolatedFactor);
     float2 refractUV = saturate(uv + viewNormal.xy * float2(0.009f, -0.009f) * saturate(effectiveThickness * 0.50f) * refractStrength);
     float3 rawBgAtUv = max(gScene.SampleLevel(gFluidLinearClamp, uv, 0.0f).rgb, float3(0.0f, 0.0f, 0.0f));
@@ -622,14 +648,16 @@ float3 ShadeUnifiedWaterLiquid(
     if (useWaterLighting)
     {
         trans = WaterTransmittance(extinction, effectiveThickness);
-        float3 inscatter = WaterInscatter(absorption, max(backscattering, 0.025f), trans, legacyZenith) * scatterTint;
-        // 현실 폭포 낙하 수막의 공기 혼입(Aeration): 투명 비닐이 아니라 청백색 내부 산란으로 호수·물보라와 자연스럽게 연결
-        float aerationWeight = lerp(0.18f, 0.46f, max(verticality, saturate(effectiveThickness * 0.45f))) * saturate(effectiveThickness * 0.85f);
-        aerationWeight = lerp(aerationWeight, 0.34f, isolatedFactor);
-        float3 aeration = WaterDownwelling(legacyZenith) * lerp(scatterTint, float3(0.92f, 0.97f, 1.0f), lerp(0.72f, 0.90f, isolatedFactor)) * aerationWeight;
-        // 고립 입자는 배경 투과 감쇠를 완화해 어두운 얼룩이 아니라 밝은 물보라 분무로 보이게 함
-        float3 aeratedTrans = lerp(trans * lerp(1.0f, 0.58f, saturate(aerationWeight * 1.6f)), float3(0.92f, 0.95f, 0.97f), isolatedFactor * 0.82f);
-        transmitted = refractedBg * aeratedTrans + inscatter * (1.0f - isolatedFactor * 0.72f) + aeration;
+        float3 inscatter = WaterInscatter(absorption, max(backscattering, 0.014f), trans, legacyZenith) * scatterTint * lerp(0.75f, 1.0f, shadowVis);
+        float aerationWeight = lerp(0.09f, 0.34f, turbulentAir) * saturate(effectiveThickness * 0.88f);
+        aerationWeight = lerp(aerationWeight, 0.30f, isolatedFactor);
+        float3 aeration = WaterDownwelling(legacyZenith) * lerp(scatterTint, float3(0.92f, 0.97f, 1.0f), lerp(0.58f, 0.88f, max(turbulentAir, isolatedFactor)))
+            * aerationWeight * lerp(0.68f, 1.0f, shadowVis);
+        float3 aeratedTrans = lerp(trans * lerp(1.0f, 0.64f, saturate(aerationWeight * 1.45f)), float3(0.90f, 0.95f, 0.97f), isolatedFactor * 0.80f);
+        float3 crestSss = (waterLighting.HasSceneLighting != 0u)
+            ? EvaluateUnifiedCrestSSS(saturate(1.1f - effectiveThickness) * 0.45f, worldNormal, viewDir, toSun, sunBaseColor, lightIntensity * lerp(0.35f, 1.0f, shadowVis), scatterTint, 0.32f)
+            : 0.0f.xxx;
+        transmitted = refractedBg * aeratedTrans + inscatter * (1.0f - isolatedFactor * 0.72f) + aeration + crestSss;
     }
     else
     {
@@ -638,76 +666,95 @@ float3 ShadeUnifiedWaterLiquid(
         transmitted = refractedBg * trans + lerp(fallbackTint, float3(0.88f, 0.93f, 0.96f), isolatedFactor) * (1.0f - exp(-effectiveThickness * 0.55f)) * 0.42f;
     }
 
-    // 2. Phase Q4/Q6: 낙하 폭포·고립 입자는 거울 같은 파란 하늘 반사를 억제하고 부드러운 백색/청백색 확산으로 전환
-    float aerationFactor = saturate(max(verticality * 0.78f + saturate(effectiveThickness * 0.45f) * 0.45f, isolatedFactor * 0.95f));
-    float effRoughness = lerp(roughness, 0.52f, aerationFactor);
+    float aerationFactor = saturate(max(turbulentAir * 0.82f + verticality * 0.18f, isolatedFactor * 0.95f));
+    float effRoughness = lerp(roughness, 0.46f, aerationFactor);
     float ndotv = saturate(dot(worldNormal, viewDir));
-    float fresnel = (WATER_F0 + (1.0f - WATER_F0) * pow(1.0f - ndotv, 5.0f)) * fresnelScale * lerp(1.0f, 0.28f, aerationFactor) * lerp(1.0f, 0.22f, isolatedFactor);
+    float fresnel = (WATER_F0 + (1.0f - WATER_F0) * pow(1.0f - ndotv, 5.0f)) * fresnelScale * lerp(0.88f, 0.30f, aerationFactor) * lerp(1.0f, 0.22f, isolatedFactor);
     float3 reflDir = reflect(-viewDir, worldNormal);
-    reflDir = normalize(float3(reflDir.x, max(reflDir.y, 0.24f), reflDir.z));
+    reflDir = normalize(float3(reflDir.x, max(reflDir.y, 0.20f), reflDir.z));
     float3 skyRefl = useWaterLighting
-        ? SampleWaterSurfaceSky(reflDir, max(effRoughness, 0.18f), legacyZenith)
+        ? SampleWaterSurfaceSky(reflDir, max(effRoughness, 0.14f), legacyZenith)
         : lerp(float3(0.48f, 0.56f, 0.64f), float3(0.76f, 0.84f, 0.92f), saturate(reflDir.y * 0.5f + 0.5f));
-    // 진한 파란 하늘 채도를 살짝 중화해 폭포 물줄기가 파란 유리 조각으로 보이지 않게 함
     float reflLuma = dot(skyRefl, float3(0.2126f, 0.7152f, 0.0722f));
-    skyRefl = lerp(skyRefl, float3(reflLuma, reflLuma, reflLuma) * float3(0.95f, 0.99f, 1.02f), aerationFactor * 0.62f);
-
-    // 3. 태양 방향광 GGX 스페큘러 + 캐스케이드 섀도 + Mie 역광 전방 산란(측면 역광 검은 후추 가루 방지)
-    float3 toSun = useWaterLighting && waterLighting.HasSceneLighting != 0u
-        ? normalize(waterLighting.SunDirection + float3(0.0f, 1e-5f, 0.0f))
-        : normalize(gAtmosphere.LightDirectionAndIntensity.xyz + float3(0.0f, 1e-5f, 0.0f));
-    float lightIntensity = useWaterLighting && waterLighting.HasSceneLighting != 0u
-        ? max(waterLighting.SunIntensity, 0.0f)
-        : max(gAtmosphere.LightDirectionAndIntensity.w, 0.0f);
-    float3 sunColor = useWaterLighting && waterLighting.HasSceneLighting != 0u
-        ? waterLighting.SunColor * lightIntensity
-        : ((lightIntensity > 0.0f) ? gAtmosphere.LightColor.rgb * lightIntensity : float3(1.0f, 0.98f, 0.94f));
+    skyRefl = lerp(skyRefl, float3(reflLuma, reflLuma, reflLuma) * float3(0.94f, 0.99f, 1.01f), aerationFactor * 0.48f);
 
     float3 halfVec = normalize(toSun + viewDir);
     float ndoth = saturate(dot(worldNormal, halfVec));
     float ndotl = saturate(dot(worldNormal, toSun));
-    float alpha = effRoughness * effRoughness;
+    float alpha = max(effRoughness * effRoughness, 0.0064f);
     float alpha2 = max(alpha * alpha, 1e-4f);
     float denom = ndoth * ndoth * (alpha2 - 1.0f) + 1.0f;
     float ggxD = alpha2 / (3.14159265f * denom * denom + 1e-5f);
-    float spec = min(ggxD * fresnel * ndotl * 0.35f, 5.0f);
-    float shadowVis = (lightIntensity > 0.0f && gAtmosphere.ShadowSplitsAndBias.z > 0.0f) ? LightVisibility(hitWorld) : 1.0f;
+    float spec = min(ggxD * fresnel * ndotl * 0.34f, 4.2f);
 
-    // Mie Forward Scattering: 태양을 마주 보는 역광(측면/하단)에서도 미세 물방울이 은빛·백색으로 빛나게 함
     float mieBacklit = pow(saturate(dot(-viewDir, toSun)), 3.2f) * saturate(toSun.y * 4.0f);
-    float3 forwardScatter = sunColor * (mieBacklit * lerp(0.10f, 0.24f, aerationFactor) * saturate(effectiveThickness * 1.15f) * lerp(0.45f, 1.0f, shadowVis));
+    float3 forwardScatter = sunColor * lerp(scatterTint, float3(0.96f, 0.99f, 1.0f), aerationFactor)
+        * (mieBacklit * lerp(0.08f, 0.20f, aerationFactor) * saturate(effectiveThickness * 1.10f) * lerp(0.40f, 1.0f, shadowVis));
 
     float3 liquidColor = lerp(transmitted, skyRefl, fresnel) + sunColor * (spec * shadowVis) + forwardScatter;
 
-    // 4. 호수 waterSurfacePS.hlsl과 100% 동일한 거품 공식 + 거리 기반 Mip LOD (도트 노이즈 제거)
     float camDist = length(hitWorld - commonData.CameraPos);
-    float streamAeration = saturate(effectiveThickness * 0.72f) * lerp(0.42f, 0.82f, verticality);
-    float contactFoam = (surfaceGap < 0.55f) ? (1.0f - smoothstep(0.05f, 0.55f, surfaceGap)) * 0.38f : 0.0f;
-    float foamCoverage = saturate((foamEnergy * 0.65f + streamAeration + contactFoam) * lerp(0.75f, 1.30f, saturate(WaterFoamPatchiness(hitWorld.xz, commonData.Time) * 0.5f)));
+    float streamAeration = saturate(effectiveThickness * 0.64f) * lerp(0.28f, 0.66f, verticality);
+    float contactFoam = (surfaceGap < 0.55f) ? (1.0f - smoothstep(0.05f, 0.55f, surfaceGap)) * 0.36f : 0.0f;
+    float foamCoverage = saturate((foamEnergy * 0.68f + streamAeration + contactFoam) * lerp(0.72f, 1.26f, saturate(WaterFoamPatchiness(hitWorld.xz, commonData.Time) * 0.5f)));
 
     float foamThickness = 0.0f;
-    float foamMask = EvaluateUnifiedWaterFoamMask(hitWorld, commonData.Time, verticality, foamCoverage, camDist, foamThickness);
+    float foamHeight = 0.65f;
+    float foamMask = EvaluateUnifiedWaterFoamMask(hitWorld, commonData.Time, verticality, foamCoverage, camDist, foamThickness, foamHeight);
 
-    // 호수 waterSurfacePS.hlsl:453과 완전히 동일한 WaterFoamRadiance 호출 (위쪽 완화 법선으로 입자 음영 방지)
-    float3 foamNormal = normalize(lerp(float3(0.0f, 1.0f, 0.0f), worldNormal, 0.12f));
+    float3 foamNormal = normalize(lerp(float3(0.0f, 1.0f, 0.0f), worldNormal, 0.16f));
     float3 foamRadiance = useWaterLighting
-        ? WaterFoamRadiance(foamNormal, max(foamThickness, 0.45f), extinction, legacyZenith) * 1.15f + forwardScatter * 0.5f
-        : float3(0.86f, 0.91f, 0.96f) * (0.55f + 0.45f * saturate(dot(foamNormal, toSun)) * shadowVis) + forwardScatter * 0.5f;
+        ? WaterFoamRadianceShadowed(foamNormal, max(foamThickness, 0.44f), foamHeight, extinction, legacyZenith, shadowVis) * 1.04f + forwardScatter * 0.45f
+        : float3(0.86f, 0.91f, 0.96f) * (0.55f + 0.45f * saturate(dot(foamNormal, toSun)) * shadowVis) + forwardScatter * 0.45f;
 
     float3 shaded = max(lerp(liquidColor, foamRadiance, foamMask), float3(0.0f, 0.0f, 0.0f));
 
-    // 폭포 표면 자체 거리(hitWorld)에 대한 글로벌 안개(FogSettings) 감쇠를 자연스럽게 반영
-    if (gAtmosphere.FogSettings.x > 0.0f)
+    shaded = ApplyUnifiedVolumetricFog(
+        shaded, hitWorld, commonData.CameraPos,
+        gAtmosphere.FogSettings, gAtmosphere.FogColorAndScattering.rgb,
+        toSun, sunBaseColor, lightIntensity, gAtmosphere.FogColorAndScattering.w);
+
+    if (gAtmosphere.LocalFogCount > 0u && camDist > 0.05f)
     {
-        float fogDist = min(camDist, gAtmosphere.FogSettings.w);
-        float heightTerm = exp(-max(hitWorld.y - gAtmosphere.FogSettings.y, 0.0f) * max(gAtmosphere.FogSettings.z, 0.0f));
-        float fogT = exp(-gAtmosphere.FogSettings.x * heightTerm * fogDist);
-        float3 fogColor = gAtmosphere.FogColorAndScattering.rgb * 0.72f;
-        shaded = lerp(fogColor, shaded, saturate(fogT));
+        const float3 rayDir = (hitWorld - commonData.CameraPos) / camDist;
+        const float2 windDir = commonData.FoliageWind.DirectionSpeedStrength.xy;
+        const float windSpeed = commonData.FoliageWind.DirectionSpeedStrength.z;
+        const float windStr = max(commonData.FoliageWind.DirectionSpeedStrength.w, 0.25f);
+        const float3 windAdvect = float3(windDir.x, 0.0f, windDir.y) * (commonData.Time * windSpeed * windStr * 0.35f);
+        const float3 windTiltVec = float3(windDir.x, 0.0f, windDir.y) * saturate(windSpeed * windStr * 0.08f) * 0.45f;
+        const float g = 0.62f;
+        const float phase = (1.0f - g * g) / pow(max(1.0f + g * g - 2.0f * g * dot(rayDir, toSun), 0.05f), 1.5f);
+        const float3 sunPhase = gAtmosphere.LightColor.rgb * (phase * gAtmosphere.LightDirectionAndIntensity.w * gAtmosphere.FogColorAndScattering.w);
+
+        float localT = 1.0f;
+        float3 localScatter = 0.0f.xxx;
+        [loop]
+        for (uint lf = 0u; lf < min(gAtmosphere.LocalFogCount, MAX_LOCAL_FOG_VOLUMES); ++lf)
+        {
+            float2 lfRange;
+            if (!ClipLocalFog(commonData.CameraPos, rayDir, camDist, gAtmosphere.LocalFogVolumes[lf].CenterAndRadius, lfRange))
+                continue;
+            const LocalFogData fogVol = gAtmosphere.LocalFogVolumes[lf];
+            const float segLen = (lfRange.y - lfRange.x) * 0.25f;
+            [unroll]
+            for (uint s = 0u; s < 4u; ++s)
+            {
+                const float3 sp = commonData.CameraPos + rayDir * (lfRange.x + (float(s) + 0.5f) * segLen);
+                float edgeW = 0.0f;
+                const float ld = SampleLocalFogDensity(fogVol, sp, windAdvect, windTiltVec, edgeW);
+                if (ld > 0.0005f)
+                {
+                    const float segT = exp(-ld * segLen);
+                    const float3 lfInscatter = fogVol.ColorAndDensity.rgb * 0.58f + sunPhase * fogVol.ColorAndDensity.rgb * lerp(0.55f, 1.05f, shadowVis);
+                    localScatter += localT * (1.0f - segT) * lfInscatter;
+                    localT *= segT;
+                }
+            }
+        }
+        shaded = shaded * localT + localScatter;
     }
 
-    // 수면 접합부(surfaceGap 0.02~0.35m)는 호수 자체 거품·파동 및 전용 Splash/Mist 빌보드로 매끄럽게 인계
-    float contactAlpha = smoothstep(0.02f, 0.35f, surfaceGap);
+    float contactAlpha = smoothstep(0.02f, 0.38f, surfaceGap);
     return lerp(sceneColor, shaded, contactAlpha);
 }
 

@@ -2210,10 +2210,9 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 
 			if (!body.CachedMesh) continue;
 
-			// 닫힌 볼륨 옆면(R6b): 새 물 경로이고 VolumeDepth > 0일 때만. 바닥 = min(수면 − VolumeDepth, 그 아래 지형 − 0.1 m).
-			// 수면 메시(서명)·깊이·변환·지형(높이 갱신 버전·스트리밍 상태)이 바뀌면 다시 만든다. 지형을 깎는 동안에는 매 프레임 다시 만든다.
-			// shortcut: 지형이 겹치면 처음 찾은 지형 높이를 쓴다(SampleSceneHeightWorld), 겹친 지형·동굴이 생기면 수면 아래 가장 높은 지형을 고른다.
-			const bool wantsSkirt = newWaterPath && body.BodyType != EWaterBodyType::ShallowWater && body.VolumeDepth > 0.0f;
+			// 닫힌 볼륨 옆면(R6b): 새 물 경로이고 VolumeDepth > 0일 때만. 지형 밀착 강(River + ConformToTerrain)은 열린 리본이므로 옆면 스커트를 생성하지 않는다.
+			const bool isConformingRiver = (body.BodyType == EWaterBodyType::River && body.ConformToTerrain);
+			const bool wantsSkirt = newWaterPath && body.BodyType != EWaterBodyType::ShallowWater && !isConformingRiver && body.VolumeDepth > 0.0f;
 			if (!wantsSkirt)
 			{
 				body.CachedSkirtMesh.reset();

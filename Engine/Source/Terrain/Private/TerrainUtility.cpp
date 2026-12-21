@@ -772,11 +772,11 @@ Mesh* TerrainUtility::CreateRiverSplineMesh(const SplineComponent& spline, const
 	vec3 maxBounds(-FLT_MAX);
 	f32 accumulatedArc = 0.0f;
 
+	// 급커브 내측 둑 정점 역전(자기 교차 삼각형 접힘)을 방지하기 위해 먼저 각 링의 접선을 부드럽게 정련하고
+	// 좌·우 둑 레일이 항상 유로 전방으로 단조 전진하도록 클램핑한다.
+	std::vector<vec3> smoothLocalTangents(ringCount, vec3(0.0f, 0.0f, 1.0f));
 	for (uint32 i = 0; i < ringCount; ++i)
 	{
-		if (i > 0u)
-			accumulatedArc += glm::length(vec3(splineWorldMatrix * vec4(ringCenters[i], 1.0f)) - vec3(splineWorldMatrix * vec4(ringCenters[i - 1u], 1.0f)));
-
 		vec3 localTangent = ringTangents[i];
 		if (ringCount >= 2u)
 		{
@@ -786,7 +786,69 @@ Mesh* TerrainUtility::CreateRiverSplineMesh(const SplineComponent& spline, const
 			if (glm::length(diff) > 1e-5f)
 				localTangent = glm::normalize(diff);
 		}
+		smoothLocalTangents[i] = localTangent;
+	}
+	if (!spline.Closed && ringCount >= 3u)
+	{
+		std::vector<vec3> filtered = smoothLocalTangents;
+		for (uint32 pass = 0; pass < 2u; ++pass)
+		{
+			for (uint32 i = 1u; i + 1u < ringCount; ++i)
+			{
+				const vec3 blended = 0.25f * smoothLocalTangents[i - 1u] + 0.5f * smoothLocalTangents[i] + 0.25f * smoothLocalTangents[i + 1u];
+				if (glm::length(blended) > 1e-5f)
+					filtered[i] = glm::normalize(blended);
+			}
+			smoothLocalTangents = filtered;
+		}
+	}
 
+	std::vector<vec3> leftRail(ringCount);
+	std::vector<vec3> rightRail(ringCount);
+	for (uint32 i = 0; i < ringCount; ++i)
+	{
+		const vec3& localTangent = smoothLocalTangents[i];
+		vec3 localRight(-localTangent.z, 0.0f, localTangent.x);
+		if (glm::length(localRight) < 1e-5f) localRight = vec3(1.0f, 0.0f, 0.0f);
+		else localRight = glm::normalize(localRight);
+
+		vec3 pLeft = ringCenters[i] - localRight * halfW;
+		vec3 pRight = ringCenters[i] + localRight * halfW;
+
+		if (!spline.Closed && i > 0u)
+		{
+			vec3 fwdXZ(ringCenters[i].x - ringCenters[i - 1u].x, 0.0f, ringCenters[i].z - ringCenters[i - 1u].z);
+			const f32 centerStepXZ = glm::length(fwdXZ);
+			if (centerStepXZ > 1e-4f)
+			{
+				fwdXZ /= centerStepXZ;
+				const f32 minAdvance = centerStepXZ * 0.18f;
+				const vec3 dL(pLeft.x - leftRail[i - 1u].x, 0.0f, pLeft.z - leftRail[i - 1u].z);
+				const f32 advL = glm::dot(dL, fwdXZ);
+				if (advL < minAdvance)
+				{
+					pLeft.x += fwdXZ.x * (minAdvance - advL);
+					pLeft.z += fwdXZ.z * (minAdvance - advL);
+				}
+				const vec3 dR(pRight.x - rightRail[i - 1u].x, 0.0f, pRight.z - rightRail[i - 1u].z);
+				const f32 advR = glm::dot(dR, fwdXZ);
+				if (advR < minAdvance)
+				{
+					pRight.x += fwdXZ.x * (minAdvance - advR);
+					pRight.z += fwdXZ.z * (minAdvance - advR);
+				}
+			}
+		}
+		leftRail[i] = pLeft;
+		rightRail[i] = pRight;
+	}
+
+	for (uint32 i = 0; i < ringCount; ++i)
+	{
+		if (i > 0u)
+			accumulatedArc += glm::length(vec3(splineWorldMatrix * vec4(ringCenters[i], 1.0f)) - vec3(splineWorldMatrix * vec4(ringCenters[i - 1u], 1.0f)));
+
+		const vec3& localTangent = smoothLocalTangents[i];
 		const vec3 worldTangent3D = glm::length(rotWorld * localTangent) > 1e-5f
 			? glm::normalize(rotWorld * localTangent)
 			: vec3(0.0f, 0.0f, 1.0f);
@@ -807,8 +869,8 @@ Mesh* TerrainUtility::CreateRiverSplineMesh(const SplineComponent& spline, const
 		const f32 boostedSpeed = flowSpeed * (1.0f + std::max(0.0f, slopeFlowBoost) * downhillSlope);
 		const f32 encodedSpeed = std::clamp(boostedSpeed / 4.0f, 0.0f, 1.0f);
 
-		const vec3 pLeft = ringCenters[i] - localRight * halfW;
-		const vec3 pRight = ringCenters[i] + localRight * halfW;
+		const vec3& pLeft = leftRail[i];
+		const vec3& pRight = rightRail[i];
 		const std::size_t base = static_cast<std::size_t>(i) * 2u;
 		positions[base].position = pLeft;
 		positions[base + 1u].position = pRight;

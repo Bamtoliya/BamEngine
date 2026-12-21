@@ -239,6 +239,7 @@ namespace
 		uint64 LastUsedTick = 0u;
 		f64 LastUpdatedTime = -1.0;
 		RenderPassID LastUpdatedViewID = INVALID_PASS_ID;
+		uint32 FastConvergeFrames = 0u;
 		std::array<std::wstring, 4> TargetNames{};
 		Engine::ProbeGrid::ProbeUpdateSchedule Schedule;
 	};
@@ -273,6 +274,7 @@ namespace
 			slot.LastUsedTick = 0u;
 			slot.LastUpdatedTime = -1.0;
 			slot.LastUpdatedViewID = INVALID_PASS_ID;
+			slot.FastConvergeFrames = 0u;
 		}
 
 		void ClearAll()
@@ -442,8 +444,18 @@ bool Engine::DeferredSceneRenderer::DispatchProbeGIUpdate(Engine::RHI& rhi, Engi
 			return false;
 		textures[index] = target->GetTexture();
 	}
-	// 위에서 일정을 초기화했을 수 있으므로 다시 받는다(같은 프레임에 두 번 불러도 Commit 전에는 같은 값이다).
+	// 위에서 타깃 크기 변화 등으로 일정을 초기화했을 수 있으므로 다시 받는다(Commit 전에는 같은 값이다).
 	const auto scheduled = slot.Schedule.Begin(volume.Grid, scene, volume.ProbesPerFrame);
+	const uint64 framesPerCycle = (counts.Total() + scheduled.UpdateCount - 1u) / std::max<uint32>(scheduled.UpdateCount, 1u);
+
+	// BLAS가 대량 빌드되거나 스트리밍 대기 중일 때 전체 아틀라스를 ClearAll로 비우면 에디트 모드 이동/LOD 전환마다
+	// 화면 전체가 검게 깜빡인다. 대신 기존 아틀라스를 유지한 채 일정 프레임 동안만 Hysteresis를 낮춰 부드럽게 재수렴시킨다.
+	const auto& rtStats = raytracing.GetLastStats();
+	if (rtStats.PendingCasterCount > 0u || rtStats.BottomLevelBuiltThisFrame >= 16u)
+	{
+		const uint32 targetFrames = static_cast<uint32>(std::min<uint64>(framesPerCycle * 2u, 256u));
+		slot.FastConvergeFrames = std::max(slot.FastConvergeFrames, targetFrames);
+	}
 
 	ProbeGIUpdateParams params{};
 	params.GridOrigin = volume.Grid.Origin;
@@ -462,7 +474,9 @@ bool Engine::DeferredSceneRenderer::DispatchProbeGIUpdate(Engine::RHI& rhi, Engi
 	params.SkyZenith = env.SkyZenith;
 	params.IBLIntensity = env.IBLIntensity;
 	params.HasIBLMaps = env.HasIBLMaps ? 1u : 0u;
-	params.Hysteresis = volume.Hysteresis;
+	// 씬 진입·초기화 직후 첫 3바퀴 또는 BLAS 스트리밍 직후에는 Hysteresis를 낮춰 깜빡임 없이 빠르게 수렴시킨다.
+	const bool inWarmup = scheduled.Index < framesPerCycle * 3u || slot.FastConvergeFrames > 0u;
+	params.Hysteresis = inWarmup ? glm::min(volume.Hysteresis, 0.5f) : volume.Hysteresis;
 	// DDGI처럼 대각선 간격의 1.5배까지만 거리를 기록한다. 그보다 먼 면은 가시성 검사에서 차이가 없다.
 	params.MaxProbeDistance = glm::length(volume.Grid.Spacing) * 1.5f;
 	params.BlendDistance = volume.BlendDistance;
@@ -514,6 +528,8 @@ bool Engine::DeferredSceneRenderer::DispatchProbeGIUpdate(Engine::RHI& rhi, Engi
 		return false;
 
 	slot.Schedule.Commit();
+	if (slot.FastConvergeFrames > 0u)
+		--slot.FastConvergeFrames;
 	slot.LastUpdatedTime = currentTime;
 	slot.LastUpdatedViewID = viewID;
 	atlases.Irradiance = textures[ProbeGIIrradiance];

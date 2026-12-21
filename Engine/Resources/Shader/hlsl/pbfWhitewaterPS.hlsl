@@ -1,24 +1,22 @@
-// GPU 입자 유체 착수부 Whitewater(Splash + Mist) 소프트 빌보드 픽셀 셰이더 (Phase Q3)
-// 호수 waterSurface.hlsli의 WaterFoamRadiance와 g_WaterFoamCaustics 텍스처를 공유해 호수 거품과 100% 일관된 색감·질감을 구현한다.
+// GPU 입자 유체 착수부 Whitewater(Splash + Mist) 소프트 빌보드 픽셀 셰이더 (Phase Q3 + Unified Water Harmony)
+// 호수·강·폭포와 동일한 다채널 기포 텍스처(g_WaterFoamCaustics R/G/B), 에메랄드 투과 조명, 통합 태양 산란 안개를 공유한다.
 #include "common.hlsli"
 #include "worldPosition.hlsli"
 #include "waterSurface.hlsli"
 
 cbuffer WhitewaterDrawParams : register(b0, space3)
 {
-    float4 AbsorptionAndBackscatter; // rgb: 호수 Absorption, w: Backscattering
+    float4 AbsorptionAndBackscatter; // rgb: 공유 물 Absorption, w: Backscattering
     float4 FogSettings;              // x: density, y: fogHeight, z: heightFalloff, w: maxDistance
-    float4 FogColorAndWaterFlag;     // rgb: fogColor, w: useWaterLighting (1/0)
+    float4 FogColorAndWaterFlag;     // rgb: fogColor, w: +/- (1 + sunScattering)
     float4 SunDirAndIntensity;       // xyz: toSun, w: intensity
     float4 SunColorAndTranslucent;   // rgb: sunColor, w: hasTranslucentDepth (1/0)
 };
 
 Texture2D<float> gDepth : register(t1, space3);
 Texture2D<float> gTranslucentDepth : register(t4, space3);
-// Phase Q5: 빌트인 4x4 Sub-UV 애니메이션 플립북 (미생성 시 자동 절차적 폴백)
 Texture2D<float4> g_WhitewaterSplashFlipbook : register(t2, space1);
 Texture2D<float4> g_WhitewaterMistFlipbook   : register(t3, space1);
-SamplerState g_WhitewaterFlipbookSampler     : register(s1, space1);
 
 float4 SampleFlipbook4x4Blended(Texture2D<float4> atlas, float2 quadUV, float life, float seed, out bool valid)
 {
@@ -49,8 +47,8 @@ float4 SampleFlipbook4x4Blended(Texture2D<float4> atlas, float2 quadUV, float li
 
     float2 uv0 = (float2(float(f0 % 4u), float(f0 / 4u)) + cellUV) * 0.25f;
     float2 uv1 = (float2(float(f1 % 4u), float(f1 / 4u)) + cellUV) * 0.25f;
-    float4 s0 = atlas.SampleLevel(g_WhitewaterFlipbookSampler, uv0, 0.5f);
-    float4 s1 = atlas.SampleLevel(g_WhitewaterFlipbookSampler, uv1, 0.5f);
+    float4 s0 = atlas.SampleLevel(g_WaterFoamCausticsSampler, uv0, 0.5f);
+    float4 s1 = atlas.SampleLevel(g_WaterFoamCausticsSampler, uv1, 0.5f);
     return lerp(s0, s1, blend);
 }
 
@@ -105,7 +103,7 @@ float4 main(PSInput input) : SV_TARGET
     float lifeFadeOut = 1.0f - smoothstep(isMist ? 0.35f : 0.45f, 1.0f, input.Life);
     float lifeAlpha = lifeFadeIn * lifeFadeOut;
 
-    // 3. Phase Q5 Sub-UV 4x4 애니메이션 플립북 우선 샘플링 (미생성 시 Phase Q4 도메인 왜곡 절차적 폴백)
+    // 3. Sub-UV 4x4 애니메이션 플립북 + 다채널 기포 텍스처(g_WaterFoamCaustics R/G/B) 결합
     bool hasFlipbook = false;
     float4 fbSample = isMist
         ? SampleFlipbook4x4Blended(g_WhitewaterMistFlipbook, input.QuadUV, input.Life, input.Seed, hasFlipbook)
@@ -113,52 +111,61 @@ float4 main(PSInput input) : SV_TARGET
 
     float shapeAlpha = 0.0f;
     float detailHighlight = 0.0f;
+    float foamThickness = isMist ? 0.68f : 0.82f;
+    float foamPillow = 0.76f;
     float hemiTop = saturate(input.QuadUV.y * 0.5f + 0.5f);
+
+    float2 sharedFoamUV = (input.QuadUV * 0.5f + 0.5f) * (isMist ? 0.52f : 0.92f)
+        + float2(input.Seed * 3.7f, input.Seed * 5.3f + commonData.Time * (isMist ? 0.07f : 0.14f));
+    float4 sharedTex0 = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, sharedFoamUV, isMist ? 1.5f : 0.8f);
+    float4 sharedTex1 = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, sharedFoamUV * 1.63f + float2(0.31f, -0.47f), isMist ? 1.8f : 1.0f);
+    const bool hasSharedFoam = (sharedTex0.a >= 0.5f && sharedTex1.a >= 0.5f);
+    const float sharedMacro = hasSharedFoam ? sqrt(max(sharedTex0.r * sharedTex1.r, 0.0f)) : 0.65f;
+    const float sharedMicro = hasSharedFoam ? (0.55f * max(sharedTex0.g, sharedTex1.g) + 0.45f * sqrt(max(sharedTex0.g * sharedTex1.g, 0.0f))) : 0.65f;
+    foamPillow = hasSharedFoam ? (0.5f * (sharedTex0.b + sharedTex1.b)) : 0.76f;
 
     if (hasFlipbook)
     {
-        // 부드러운 방사형 감쇠를 곱해 도장 사각 윤곽과 과도한 고대비 알갱이 방지
         float softRadial = smoothstep(1.0f, 0.12f, r2);
         if (!isMist)
         {
-            shapeAlpha = pow(saturate(fbSample.a), 0.85f) * softRadial * 0.42f;
-            detailHighlight = fbSample.g * 0.45f;
+            const float laceMod = lerp(0.68f, 1.24f, saturate(sharedMicro * 0.58f + sharedMacro * 0.42f));
+            shapeAlpha = pow(saturate(fbSample.a), 0.88f) * softRadial * laceMod * 0.40f;
+            detailHighlight = saturate(fbSample.g * 0.65f + sharedMicro * 0.35f) * 0.42f;
+            foamThickness = clamp(fbSample.a * 0.62f + sharedMacro * 0.38f, 0.36f, 0.95f);
         }
         else
         {
-            shapeAlpha = fbSample.a * softRadial * 0.045f;
-            detailHighlight = fbSample.g * 0.35f;
+            const float wispMod = lerp(0.76f, 1.18f, sharedMacro);
+            shapeAlpha = fbSample.a * softRadial * wispMod * 0.042f;
+            detailHighlight = fbSample.g * 0.30f;
+            foamThickness = clamp(0.50f + fbSample.a * 0.36f, 0.46f, 0.88f);
         }
-        // hemiTop 하한을 0.62로 보장해 플립북 내부의 어두운 검은 반점(구멍 음영)을 원천 차단
-        hemiTop = lerp(0.62f, 1.0f, saturate(lerp(hemiTop, fbSample.b, 0.40f)));
+        hemiTop = lerp(0.62f, 1.0f, saturate(lerp(hemiTop, fbSample.b, 0.38f)));
     }
     else
     {
-        float2 baseUV = (input.QuadUV * 0.5f + 0.5f) * (isMist ? 0.55f : 0.95f) + float2(input.Seed * 3.7f, input.Seed * 5.3f + commonData.Time * 0.10f);
-        float warpX = WaterValueNoise2D(baseUV * 3.2f + float2(1.7f, -2.3f)) - 0.5f;
-        float warpY = WaterValueNoise2D(baseUV * 3.2f + float2(-4.1f, 3.9f)) - 0.5f;
+        float warpX = WaterValueNoise2D(sharedFoamUV * 3.2f + float2(1.7f, -2.3f)) - 0.5f;
+        float warpY = WaterValueNoise2D(sharedFoamUV * 3.2f + float2(-4.1f, 3.9f)) - 0.5f;
         float2 warpedQuad = input.QuadUV + float2(warpX, warpY) * (isMist ? 0.42f : 0.58f);
         float wr2 = dot(warpedQuad, warpedQuad);
         if (wr2 >= 1.0f)
             discard;
 
-        float2 texUV = baseUV + float2(warpX, warpY) * 0.22f;
-        float4 foamTex = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, texUV, 1.0f);
-        float4 foamTex2 = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, texUV * 1.65f + float2(0.31f, -0.47f), 1.0f);
-        float pattern = (foamTex.a >= 0.5f) ? max(foamTex.r, foamTex2.r * 0.85f) : WaterValueNoise2D(texUV * 4.5f);
-
         if (!isMist)
         {
-            float radial = pow(saturate(1.0f - wr2), 1.75f);
-            float dropletBreakup = smoothstep(0.38f, 0.82f, pattern * 0.85f + radial * 0.35f);
+            float radial = pow(saturate(1.0f - wr2), 1.85f);
+            float dropletBreakup = smoothstep(0.28f, 0.78f, sharedMicro * 0.55f + sharedMacro * 0.35f + radial * 0.32f);
             shapeAlpha = radial * dropletBreakup * 0.48f;
-            detailHighlight = dropletBreakup * 0.35f;
+            detailHighlight = dropletBreakup * 0.36f;
+            foamThickness = lerp(0.38f, 0.94f, dropletBreakup);
         }
         else
         {
-            float softCloud = exp(-wr2 * 3.2f) * (1.0f - smoothstep(0.48f, 1.0f, wr2));
-            float wisp = lerp(0.55f, 1.25f, pattern);
-            shapeAlpha = softCloud * wisp * 0.036f;
+            float softCloud = exp(-wr2 * 3.3f) * (1.0f - smoothstep(0.45f, 1.0f, wr2));
+            float wisp = lerp(0.58f, 1.22f, sharedMacro * 0.65f + sharedMicro * 0.35f);
+            shapeAlpha = softCloud * wisp * 0.040f;
+            foamThickness = 0.66f;
         }
     }
 
@@ -166,40 +173,46 @@ float4 main(PSInput input) : SV_TARGET
     if (finalAlpha <= 0.003f)
         discard;
 
-    // 4. Phase Q4/Q5: 입체 반구 조명 (상단·태양면 밝은 하이라이트 + 하단 호수 청록 바운스 + Mie 전방 산란)
+    // 4. 호수 착수부 거품 및 폭포 수포와 동일한 에메랄드 투과·반구 조명 + Mie 전방 산란
     const bool useWaterLighting = (FogColorAndWaterFlag.w > 0.5f);
+    const float sunScattering = (abs(FogColorAndWaterFlag.w) >= 1.5f)
+        ? max(abs(FogColorAndWaterFlag.w) - 2.0f, 0.0f)
+        : 0.35f;
     const float3 extinction = AbsorptionAndBackscatter.rgb + AbsorptionAndBackscatter.w;
-    const float3 legacyZenith = float3(0.32f, 0.48f, 0.68f);
-    const float3 toSun = normalize(SunDirAndIntensity.xyz + float3(0.0f, 1e-5f, 0.0f));
+    const float3 legacyZenith = float3(0.68f, 0.80f, 0.94f);
+    const float3 toSun = useWaterLighting && waterLighting.HasSceneLighting != 0u
+        ? normalize(waterLighting.SunDirection + float3(0.0f, 1e-5f, 0.0f))
+        : normalize(SunDirAndIntensity.xyz + float3(0.0f, 1e-5f, 0.0f));
+    const float lightIntensity = useWaterLighting && waterLighting.HasSceneLighting != 0u
+        ? max(waterLighting.SunIntensity, 0.0f)
+        : max(SunDirAndIntensity.w, 0.0f);
+    const float3 sunBaseColor = useWaterLighting && waterLighting.HasSceneLighting != 0u
+        ? waterLighting.SunColor
+        : SunColorAndTranslucent.rgb;
     const float3 viewDir = normalize(commonData.CameraPos - input.WorldPos);
 
-    const float3 hemiNormal = normalize(float3(input.QuadUV.x * 0.35f, lerp(0.25f, 1.0f, hemiTop), 0.35f));
+    const float3 hemiNormal = normalize(float3(input.QuadUV.x * 0.32f, lerp(0.28f, 1.0f, hemiTop), 0.32f));
 
     float3 color;
     if (useWaterLighting)
     {
-        float brightnessBoost = (isMist ? 1.04f : 1.18f) + detailHighlight * 0.18f;
-        float3 litTop = WaterFoamRadiance(hemiNormal, isMist ? 0.92f : 0.96f, extinction, legacyZenith) * brightnessBoost;
-        // 하단 바운스가 너무 어두워져 검은 반점으로 보이지 않도록 연한 청백색 하한 유지
-        float3 softBounceTint = lerp(float3(0.84f, 0.94f, 0.97f), float3(1.0f, 1.0f, 1.0f), hemiTop);
-        color = litTop * softBounceTint;
+        float brightnessBoost = (isMist ? 0.98f : 1.08f) + detailHighlight * 0.14f;
+        float3 litTop = WaterFoamRadiance(hemiNormal, foamThickness, foamPillow, extinction, legacyZenith) * brightnessBoost;
+        float3 lakeBounceTint = lerp(exp(-extinction * 0.30f) * float3(0.86f, 0.98f, 0.97f), float3(1.0f, 1.0f, 1.0f), hemiTop);
+        color = litTop * lakeBounceTint;
         float forwardScatter = pow(saturate(dot(-viewDir, toSun)), 3.5f) * saturate(toSun.y * 4.0f);
-        color += SunColorAndTranslucent.rgb * (SunDirAndIntensity.w * forwardScatter * (isMist ? 0.10f : 0.09f));
+        color += sunBaseColor * (lightIntensity * forwardScatter * (isMist ? 0.09f : 0.08f));
     }
     else
     {
         color = float3(0.88f, 0.92f, 0.96f) * lerp(0.68f, 1.0f, hemiTop) * (0.65f + 0.35f * saturate(toSun.y));
     }
 
-    // 5. 배경·호수와 동일한 글로벌 안개 감쇠
-    if (FogSettings.x > 0.0f)
-    {
-        float camDist = min(length(input.WorldPos - commonData.CameraPos), FogSettings.w);
-        float heightTerm = exp(-max(input.WorldPos.y - FogSettings.y, 0.0f) * max(FogSettings.z, 0.0f));
-        float fogT = exp(-FogSettings.x * heightTerm * camDist);
-        float3 fogColor = FogColorAndWaterFlag.rgb * 0.72f;
-        color = lerp(fogColor, color, saturate(fogT));
-    }
+    // 5. 호수·강·폭포와 100% 동일한 통합 고도·태양 산란 안개
+    color = ApplyUnifiedVolumetricFog(
+        color, input.WorldPos, commonData.CameraPos,
+        FogSettings, FogColorAndWaterFlag.rgb,
+        toSun, sunBaseColor, lightIntensity, sunScattering);
 
     return float4(max(color, float3(0.0f, 0.0f, 0.0f)), finalAlpha);
 }

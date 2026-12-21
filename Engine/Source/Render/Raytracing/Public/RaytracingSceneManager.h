@@ -60,6 +60,8 @@ public:
 	bool IsSceneRequested(const Scene* scene, uint32 viewID) const;
 	// 빌드 전에 프레임이 중단되면 해제된 씬 포인터가 다음 프레임에 남지 않도록 프레임 큐와 함께 비운다.
 	void ClearRequests() { m_RequestedScenes.clear(); }
+	// 씬 전환 시 이전 씬 TLAS·스킨드 캐시와 StableLOD 이력을 즉시 비워 포인터 재사용(ABA) 및 VRAM 잔류를 방지한다.
+	void ResetSceneState();
 	bool HasRequests() const { return !m_RequestedScenes.empty(); }
 	// 요청된 씬의 BLAS를 준비하고 TLAS를 다시 빌드한다. 요청되지 않은 씬의 TLAS는 해제하고 요청 목록을 비운다.
 	EResult BuildRequestedScenes();

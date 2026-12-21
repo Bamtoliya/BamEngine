@@ -44,8 +44,10 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		return;
 	}
 
+	const bool isFoliage = IsFoliageAmbientOcclusionPixel(int3(dispatchId.xy, 0));
 	const float cameraDistance = distance(position, gAOParams.CameraPosition);
 	const float3 origin = position + normal * (gAOParams.NormalBias + cameraDistance * gAOParams.DistanceBiasScale);
+	const float rayTMin = isFoliage ? min(0.30f, gAOParams.Radius * 0.5f) : 0.0f;
 	const uint rayCount = max(gAOParams.RayCount, 1u);
 
 	float visible = 0.0f;
@@ -56,7 +58,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		ray.Origin = origin;
 		ray.Direction = CosineSampleHemisphere(normal,
 			RandomAO(dispatchId.xy, gAOParams.FrameIndex, rayIndex * 2u), RandomAO(dispatchId.xy, gAOParams.FrameIndex, rayIndex * 2u + 1u));
-		ray.TMin = 0.0f;
+		ray.TMin = rayTMin;
 		ray.TMax = gAOParams.Radius;
 
 		// Bindless 인스턴스 표가 유효하면 Masked 재질 알파 구멍을 통과시킨다.
@@ -84,5 +86,6 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		}
 	}
 
-	gRawOcclusion[dispatchId.xy] = visible / rayCount;
+	const float ao = visible / rayCount;
+	gRawOcclusion[dispatchId.xy] = isFoliage ? lerp(1.0f, ao, 0.65f) : ao;
 }

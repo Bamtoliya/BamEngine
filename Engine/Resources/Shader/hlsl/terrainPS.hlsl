@@ -77,17 +77,18 @@ PS_OUTPUT main(PS_INPUT input)
 	const float waterAttr = SampleTerrainWaterAttribute(input.TexCoord);
 	// 수중 바닥 자갈·강돌 자동 노출 및 수변 모세관 젖음: 자갈 레이어(3: wet_mud_pebbles, 4: cliff_talus_scree)가 바인딩된 자연 지형에서
 	// 물 아래에 초록 잔디(Layer 0)가 그대로 비치지 않도록 2K 강자갈·파쇄석 높이 블렌딩으로 전환하고 물가 습윤 광택을 부여한다.
-	float autoShoreWet = 0.0f;
+	// 수중 바닥 자갈·강돌 자동 노출 및 호수·강줄기·폭포 수변 모세관 젖음(U2-4.4/U2-4.5):
+	// 호수 수면 아래뿐만 아니라 강 스플라인 유로·폭포 착수 구역에서도 강자갈 바닥 노출, 지면 습윤 암화·수막 광택, 적설 융해를 일관되게 적용한다.
+	const float dynamicWaterWet = EvaluateWaterContactWetness(pixel.WorldPos, worldNormal);
+	float autoShoreWet = max(waterAttr, dynamicWaterWet) * (1.0f - cliffWeight * 0.55f);
 	if (TerrainLayerHasNormal(3u) && TerrainLayerHasOrmh(3u))
 	{
-		const float lakeLevel = (commonData.EnvironmentPadding.y > 0.001f) ? commonData.EnvironmentPadding.x : 2.80f;
-		const float shoreJitter = (frac(sin(dot(floor(pixel.WorldPos.xz * 3.1f), float2(12.9898f, 78.233f))) * 43758.5453f) - 0.5f) * 0.14f;
-		const float belowLake = 1.0f - smoothstep(lakeLevel - 0.12f + shoreJitter, lakeLevel + 0.24f + shoreJitter, pixel.WorldPos.y);
-		const float contactWet = max(waterAttr, max(EvaluateWaterContactWetness(pixel.WorldPos),
-			1.0f - smoothstep(lakeLevel + 0.04f + shoreJitter, lakeLevel + 0.58f + shoreJitter, pixel.WorldPos.y)));
-		autoShoreWet = contactWet * (1.0f - cliffWeight * 0.65f);
-
-		const float pebbleBedMask = saturate(max(belowLake, waterAttr * 0.95f) * (1.0f - cliffWeight * 0.85f));
+		const float hasLakeLevel = (commonData.EnvironmentPadding.y > 0.001f) ? 1.0f : 0.0f;
+		const float lakeLevel = commonData.EnvironmentPadding.x;
+		const float shoreJitter = (SurfaceWetnessNoise2D(pixel.WorldPos.xz * 1.15f) - 0.5f) * 0.18f;
+		const float belowLake = hasLakeLevel * (1.0f - smoothstep(lakeLevel - 0.12f + shoreJitter, lakeLevel + 0.24f + shoreJitter, pixel.WorldPos.y));
+		const float riverChannelBed = smoothstep(0.62f, 0.92f, dynamicWaterWet) * smoothstep(0.42f, 0.86f, pixel.Slope);
+		const float pebbleBedMask = saturate(max(belowLake, max(waterAttr * 0.95f, riverChannelBed * 0.88f)) * (1.0f - cliffWeight * 0.85f));
 		if (pebbleBedMask > 0.01f)
 		{
 			const float4 pebbleCol = TerrainSampleAlbedoAtScale(pixel, 3u, 1.45f) * terrainObject.LayerTint[3];
@@ -118,10 +119,11 @@ PS_OUTPUT main(PS_INPUT input)
 	ApplyWetTerrainSurface(pixel, input.TexCoord, finalMetallic, finalColor.rgb, finalRoughness, worldNormal);
 	if (autoShoreWet > 0.005f)
 	{
-		const float wetFactor = autoShoreWet * (1.0f - finalMetallic);
-		finalColor.rgb *= lerp(1.0f, 0.56f, wetFactor);
-		finalRoughness = lerp(finalRoughness, min(finalRoughness, 0.10f), wetFactor * 0.88f);
-		worldNormal = normalize(lerp(worldNormal, pixel.WorldNormal, wetFactor * 0.30f));
+		// ApplyWetTerrainSurface 내부의 ApplySurfaceWetness에 더해 지형 토양·모래의 수막 평탄화 및 추가 다공성 습윤 보강
+		const float wetFilm = smoothstep(0.20f, 0.80f, autoShoreWet) * (1.0f - finalMetallic);
+		finalColor.rgb *= lerp(1.0f, 0.76f, autoShoreWet * (1.0f - finalMetallic));
+		finalRoughness = lerp(finalRoughness, min(finalRoughness, 0.085f), wetFilm * 0.88f);
+		worldNormal = normalize(lerp(worldNormal, pixel.WorldNormal, wetFilm * 0.42f));
 	}
 	// 물막이 자갈 틈을 채우는 물가에서는 미세 Cavity 자기 그림자를 부드럽게 완화한다.
 	finalCavity = clamp(lerp(finalCavity, 0.5f, saturate(max(waterAttr, autoShoreWet) * 0.85f)), 0.08f, 0.5f);
@@ -129,9 +131,9 @@ PS_OUTPUT main(PS_INPUT input)
 	float3 terrainEmission = float3(0.0f, 0.0f, 0.0f);
 	uint terrainShadingModel = SHADING_MODEL_DEFAULT_LIT;
 	float3 terrainShadingParams = DEFAULT_SHADING_DATA.rgb;
-	float waterDryMask = 1.0f - waterAttr;
+	float waterDryMask = 1.0f - saturate(max(waterAttr, autoShoreWet * 1.12f));
 	[branch] if (commonData.WeatherParams.x > 0.001f && round(commonData.WeatherParams.y) == 1.0f)
-		waterDryMask = TerrainSnowDryMask(terrainHoleMask, input.TexCoord);
+		waterDryMask = min(waterDryMask, TerrainSnowDryMask(terrainHoleMask, input.TexCoord));
 	ApplySurfaceAccumulation(input.WorldPos, worldNormal, finalColor.rgb, finalRoughness, finalMetallic,
 		terrainEmission, terrainShadingModel, terrainShadingParams, waterDryMask);
 

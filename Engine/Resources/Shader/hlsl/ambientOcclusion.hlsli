@@ -61,6 +61,14 @@ bool ReceivesAmbientOcclusion(int3 pixel, out float3 normal, out float3 position
 	return true;
 }
 
+// 바람에 흔들리는 얇은 식생(잎·잔디) 픽셀 여부. 정적 TLAS BLAS와의 자기 교차 및 템포럴 탈락 방지에 쓴다.
+bool IsFoliageAmbientOcclusionPixel(int3 pixel)
+{
+	const uint packedData = UnpackShadingData(gNormal.Load(pixel).a);
+	return (packedData & SHADING_MODEL_MASK) == SHADING_MODEL_SUBSURFACE ||
+		(packedData & FLAG_FOLIAGE_TRANSMISSION) != 0u;
+}
+
 // G-Buffer에 표면이 있는 픽셀(차폐하는 쪽은 플래그와 무관하다)
 bool HasSurface(int3 pixel)
 {

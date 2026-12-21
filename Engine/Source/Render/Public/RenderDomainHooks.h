@@ -4,6 +4,7 @@
 #include "Engine_API.h"
 #include "Light.h"
 #include "Macro.h"
+#include "RainImpactWetness.h"
 #include "RenderCommands.h"
 #include "Types.h"
 #include <entt/entity/registry.hpp>
@@ -71,6 +72,13 @@ struct RenderTerrainWaterHooks
 		const vec3& cameraPosition,
 		const WaterSurface::OceanSpectrum& spectrum,
 		const std::function<bool(const MaterialInterface*, const Mesh*, const mat4&, bool, f32, f32, f32)>& trySurface) = nullptr;
+	void (*CollectWaterContactWetness)(
+		const entt::registry& world,
+		const vec3& cameraPosition,
+		f32& outStandingWaterLevel,
+		f32& outStandingShoreWetSpan,
+		std::span<RainWetnessPatch> outPatches,
+		uint32& inoutPatchCount) = nullptr;
 };
 
 class ENGINE_API RenderDomainHooks final

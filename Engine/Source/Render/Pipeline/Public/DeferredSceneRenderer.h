@@ -86,6 +86,9 @@ public:
 
 	bool Initialize();
 	void Free();
+	// 씬 전환 시 포인터 재사용(ABA)과 무관하게 모든 시간 누적·모션·GI·환경 캐시를 강제 초기화한다.
+	void ResetSceneTemporalState();
+	static void ResetAllForSceneSwitch();
 	void Submit(const CameraBuffer& camera, Scene* scene, const DeferredScenePassBindings& passes);
 
 	void SetRaytracedShadowOverrides(const RaytracedShadowOverrides& overrides) { m_RaytracedShadowOverrides = overrides; }

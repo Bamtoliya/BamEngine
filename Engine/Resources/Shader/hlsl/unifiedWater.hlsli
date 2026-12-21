@@ -89,7 +89,7 @@ float4 EvaluateUnifiedFoamChannels(
     return float4(crestMask, shoreMask, wakeSplashMask, combined);
 }
 
-// 3-stage wet foam shading enhancement (U1): micro-normal edge AO + wet bubble specular glint.
+// 3-stage wet foam shading enhancement (U1-4): stabilized world-space micro-normal wet bubble specular glint.
 float3 EvaluateUnifiedWetFoamSpecular(
     float3 surfaceNormal,
     float2 foamGrad,
@@ -102,15 +102,21 @@ float3 EvaluateUnifiedWetFoamSpecular(
     if (sunIntensity <= 0.0f || sunDir.y <= 0.0f)
         return 0.0f.xxx;
 
-    const float3 foamNormal = normalize(surfaceNormal + float3(-foamGrad.x, 0.0f, -foamGrad.y) * (0.45f * saturate(foamThickness)));
+    const float2 clampedGrad = clamp(foamGrad, -1.25f.xx, 1.25f.xx);
+    const float3 foamNormal = normalize(surfaceNormal + float3(-clampedGrad.x, 0.0f, -clampedGrad.y) * (0.38f * saturate(foamThickness)));
     const float3 H = normalize(viewDir + sunDir);
     const float nDotH = saturate(dot(foamNormal, H));
     const float nDotL = saturate(dot(foamNormal, sunDir));
     // Wet bubble sheen peaks on thin-to-medium foam transitions and softens on thick cream.
-    const float wetness = lerp(0.55f, 0.18f, saturate(foamThickness));
-    const float specPower = lerp(96.0f, 28.0f, saturate(foamThickness));
+    const float wetness = lerp(0.46f, 0.16f, saturate(foamThickness));
+    const float specPower = lerp(64.0f, 22.0f, saturate(foamThickness));
     const float spec = pow(nDotH, specPower) * wetness * nDotL;
-    return sunColor * (sunIntensity * spec * 0.25f);
+    return sunColor * (sunIntensity * spec * 0.22f);
+}
+
+float EvaluateUnifiedFoamCreviceAO(float foamHeight, float foamThickness)
+{
+    return lerp(1.0f, lerp(0.84f, 1.06f, saturate(foamHeight)), saturate(foamThickness * 1.20f));
 }
 
 // Procedural hash/value noise local to unifiedWater.hlsli (standalone for compute & pixel shaders).

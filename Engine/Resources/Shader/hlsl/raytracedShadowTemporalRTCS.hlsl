@@ -47,8 +47,8 @@ bool SampleHistory(float2 uv, uint2 size, float expectedDistance, float distance
 			const float4 geometry = LoadBindless(gParams.GeometryTexture, tap);
 			// 추적하지 않은 픽셀은 누적 횟수가 0이다.
 			if (geometry.a < 0.5f ||
-				(distanceTolerance > 0.0f && abs(geometry.r - expectedDistance) > expectedDistance * distanceTolerance) ||
-				dot(DecodeNormal(geometry.gb), normal) < 0.9f)
+				(distanceTolerance > 0.0f && abs(geometry.r - expectedDistance) > max(expectedDistance * distanceTolerance, 0.04f)) ||
+				dot(DecodeNormal(geometry.gb), normal) < 0.8f)
 				continue;
 			const float weight = (x == 0 ? 1.0f - f.x : f.x) * (y == 0 ? 1.0f - f.y : f.y);
 			history += LoadBindless(gParams.HistoryTexture, tap) * weight;
@@ -142,7 +142,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		}
 		else if (ProjectPrevious(position, pixelUV, uv))
 		{
-			hasHistorySample = SampleHistory(uv, size, length(position - gParams.PrevCameraPosition), 0.02f, normal, history, historyPenumbra, historyLength);
+			hasHistorySample = SampleHistory(uv, size, length(position - gParams.PrevCameraPosition), 0.06f, normal, history, historyPenumbra, historyLength);
 		}
 	}
 	if (hasHistorySample)
@@ -167,11 +167,11 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		}
 		mean /= max(count, 1.0f);
 		const float4 deviation = sqrt(max(squared / max(count, 1.0f) - mean * mean, 0.0f));
-		const float4 range = deviation * 1.5f + 0.05f;
-		history = clamp(history, mean - range, mean + range);
-
 		const bool isStatic = (gParams.HistoryState == SHADOW_HISTORY_STATIC) && !surfaceMoved;
-		length1 = min(historyLength + 1.0f, isStatic ? gParams.MaxHistory : gParams.MaxHistory * 0.375f);
+		const float4 range = deviation * (isStatic ? 1.75f : 2.25f) + 0.06f;
+		history = lerp(history, clamp(history, mean - range, mean + range), isStatic ? 0.25f : 0.45f);
+
+		length1 = min(historyLength + 1.0f, isStatic ? gParams.MaxHistory : gParams.MaxHistory * 0.65f);
 		result = lerp(history, current, 1.0f / length1);
 
 		// 가려지지 않은 표본에는 차폐 거리 정보가 없다. 정지한 반그림자 안에서는 이전 폭을 유지한다.

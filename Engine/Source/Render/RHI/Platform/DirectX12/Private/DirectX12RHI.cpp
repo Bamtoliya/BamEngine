@@ -675,7 +675,8 @@ EResult DirectX12RHI::BeginFrame()
 	m_LastAppliedWasCompute = false;
 	m_BindlessGraphicsTablesBound = false;
 	m_BindlessComputeTablesBound = false;
-	m_BindlessConstantsDirty = true;
+	m_BindlessGraphicsConstantsDirty = true;
+	m_BindlessComputeConstantsDirty = true;
 	m_ExplicitBindlessConstants = false;
 	for (auto& c : m_BindlessRootConstants) c = INVALID_BINDLESS_INDEX;
 	m_CurrentPassOutputCount = 0;
@@ -1825,7 +1826,25 @@ EResult DirectX12RHI::BindDepthSlice(RHITexture* depthStencil, uint32 sliceIndex
 EResult DirectX12RHI::BindTexture(RHITexture* texture, uint32 slot)
 {
     if (slot < MAX_TEXTURE_SLOTS && m_CurrentTextures[slot] == texture)
+    {
+        // 같은 텍스처가 슬롯에 유지되어 있더라도 중간에 UAV/RT/Copy/다른 파이프라인 상태로 바뀌었으면
+        // ApplyShaderResources Fast Path가 배리어 전환을 건너뛰지 않도록 dirty로 표시한다.
+        if (texture)
+        {
+            const bool isCompute = m_CurrentPipeline && m_CurrentPipeline->GetPipelineType() == EPipelineType::Compute;
+            const D3D12_RESOURCE_STATES target = isCompute
+                ? D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+                : D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+            if ((static_cast<DirectX12Texture*>(texture)->GetCurrentState() & target) != target)
+            {
+                if (slot < MAX_MATERIAL_TEXTURE_SLOTS)
+                    m_MaterialSrvDirty = true;
+                else
+                    m_PassSrvDirty = true;
+            }
+        }
         return EResult::Success;
+    }
     const EResult result = RHI::BindTexture(texture, slot);
     if (IsSuccess(result))
     {
@@ -1841,7 +1860,8 @@ EResult DirectX12RHI::BindTexture(RHITexture* texture, uint32 slot)
             if (m_BindlessRootConstants[slot] != bindlessIdx)
             {
                 m_BindlessRootConstants[slot] = bindlessIdx;
-                m_BindlessConstantsDirty = true;
+                m_BindlessGraphicsConstantsDirty = true;
+                m_BindlessComputeConstantsDirty = true;
             }
         }
     }
@@ -1979,7 +1999,8 @@ EResult DirectX12RHI::BindPipeline(RHIPipeline* pipeline)
         m_MaterialSrvDirty = true;
         m_PassSrvDirty = true;
         m_ComputeUavDirty = true;
-        m_BindlessConstantsDirty = true;
+        m_BindlessGraphicsConstantsDirty = true;
+        m_BindlessComputeConstantsDirty = true;
     }
     return EResult::Success;
 }
@@ -2623,13 +2644,13 @@ void DirectX12RHI::EnsureBindlessRootTablesBound(bool isCompute)
             m_CommandList->SetComputeRootDescriptorTable(BINDLESS_TEXTURE_ROOT_INDEX, heapBase);
             m_CommandList->SetComputeRootDescriptorTable(BINDLESS_BUFFER_ROOT_INDEX, heapBase);
             m_BindlessComputeTablesBound = true;
-            m_BindlessConstantsDirty = true;
+            m_BindlessComputeConstantsDirty = true;
         }
-        if (m_BindlessConstantsDirty)
+        if (m_BindlessComputeConstantsDirty)
         {
             m_CommandList->SetComputeRoot32BitConstants(BINDLESS_CONSTANTS_ROOT_INDEX,
                 MAX_BINDLESS_ROOT_CONSTANTS, m_BindlessRootConstants, 0);
-            m_BindlessConstantsDirty = false;
+            m_BindlessComputeConstantsDirty = false;
         }
     }
     else
@@ -2640,13 +2661,13 @@ void DirectX12RHI::EnsureBindlessRootTablesBound(bool isCompute)
             m_CommandList->SetGraphicsRootDescriptorTable(BINDLESS_TEXTURE_ROOT_INDEX, heapBase);
             m_CommandList->SetGraphicsRootDescriptorTable(BINDLESS_BUFFER_ROOT_INDEX, heapBase);
             m_BindlessGraphicsTablesBound = true;
-            m_BindlessConstantsDirty = true;
+            m_BindlessGraphicsConstantsDirty = true;
         }
-        if (m_BindlessConstantsDirty)
+        if (m_BindlessGraphicsConstantsDirty)
         {
             m_CommandList->SetGraphicsRoot32BitConstants(BINDLESS_CONSTANTS_ROOT_INDEX,
                 MAX_BINDLESS_ROOT_CONSTANTS, m_BindlessRootConstants, 0);
-            m_BindlessConstantsDirty = false;
+            m_BindlessGraphicsConstantsDirty = false;
         }
     }
 }
@@ -2691,12 +2712,39 @@ EResult DirectX12RHI::ApplyShaderResources()
         m_CurrentRenderPass->GetPassType() == ERenderPassType::ForwardTransparent;
     const bool hasComputeTlas = isCompute && (m_ComputeAccelerationStructure != nullptr);
 
-    const bool needMaterialUpdate = m_MaterialSrvDirty || (m_LastAppliedMaterialTableIndex == UINT32_MAX);
-    const bool needPassUpdate = m_PassSrvDirty || (m_LastAppliedPassTableIndex == UINT32_MAX) ||
+    const D3D12_RESOURCE_STATES sampledTargetState = isCompute
+        ? D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+        : D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    const bool pipelineDomainChanged = (m_LastAppliedWasCompute != isCompute);
+    auto hasUntransitionedSlot = [&](uint32 beginSlot, uint32 endSlot, bool passTable) -> bool
+    {
+        for (uint32 slot = beginSlot; slot < endSlot; ++slot)
+        {
+            RHITexture* src = m_CurrentTextures[slot];
+            if (!src) continue;
+            D3D12_RESOURCE_STATES target = sampledTargetState;
+            if (passTable && !isCompute)
+            {
+                const uint32 passSlot = slot - MAX_MATERIAL_TEXTURE_SLOTS;
+                if (passSlot == 8u || passSlot == 11u)
+                    target |= D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+            }
+            if ((static_cast<DirectX12Texture*>(src)->GetCurrentState() & target) != target)
+                return true;
+        }
+        return false;
+    };
+
+    bool needMaterialUpdate = m_MaterialSrvDirty || pipelineDomainChanged || (m_LastAppliedMaterialTableIndex == UINT32_MAX);
+    if (!needMaterialUpdate && hasUntransitionedSlot(0u, MAX_MATERIAL_TEXTURE_SLOTS, false))
+        needMaterialUpdate = true;
+    bool needPassUpdate = m_PassSrvDirty || pipelineDomainChanged || (m_LastAppliedPassTableIndex == UINT32_MAX) ||
         (m_LastPassTableWasLighting != isLighting) || hasComputeTlas;
+    if (!needPassUpdate && hasUntransitionedSlot(MAX_MATERIAL_TEXTURE_SLOTS, SRV_TABLE_SIZE, true))
+        needPassUpdate = true;
     const bool needUavUpdate = isCompute && (m_ComputeUavDirty || (m_LastAppliedComputeUavTableIndex == UINT32_MAX));
 
-    // Fast path: 3개 영역(Material / Pass / ComputeUAV) 모두 clean이면 디스크립터 테이블 쓰기·복사 없이 즉시 반환.
+    // Fast path: 3개 영역(Material / Pass / ComputeUAV) 모두 clean이고 상태 전환도 완료된 경우에만 즉시 반환.
     if (!needMaterialUpdate && !needPassUpdate && !needUavUpdate)
     {
         if (isCompute)
@@ -2716,9 +2764,6 @@ EResult DirectX12RHI::ApplyShaderResources()
 
     const uint32 descriptorSize = m_Device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     const D3D12_CPU_DESCRIPTOR_HANDLE srvHeapStart = m_SrvAllocator->GetHeap()->GetCPUDescriptorHandleForHeapStart();
-    const D3D12_RESOURCE_STATES sampledTargetState = isCompute
-        ? D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
-        : D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 
     auto hashCombinePair = [](uint64& hA, uint64& hB, uint64 v)
     {
@@ -3548,7 +3593,8 @@ EResult DirectX12RHI::SetBindlessRootConstants(const uint32* constants, uint32 c
     if (IsFailure(res))
         return res;
     m_ExplicitBindlessConstants = true;
-    m_BindlessConstantsDirty = true;
+    m_BindlessGraphicsConstantsDirty = true;
+    m_BindlessComputeConstantsDirty = true;
     if (m_BindlessSupported && m_CommandList && m_FrameRecording)
     {
         const bool isCompute = m_CurrentPipeline && m_CurrentPipeline->GetPipelineType() == EPipelineType::Compute;
@@ -3769,7 +3815,8 @@ void DirectX12RHI::RestoreDescriptorHeaps()
     m_CurrentPipeline = nullptr;
     m_BindlessGraphicsTablesBound = false;
     m_BindlessComputeTablesBound = false;
-    m_BindlessConstantsDirty = true;
+    m_BindlessGraphicsConstantsDirty = true;
+    m_BindlessComputeConstantsDirty = true;
     m_MaterialSrvDirty = true;
     m_PassSrvDirty = true;
     m_ComputeUavDirty = true;

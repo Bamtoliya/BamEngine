@@ -388,7 +388,8 @@ private:
 	uint32 m_BindlessBufferCount = 0;
 	bool m_BindlessGraphicsTablesBound = false;
 	bool m_BindlessComputeTablesBound = false;
-	bool m_BindlessConstantsDirty = true;
+	bool m_BindlessGraphicsConstantsDirty = true;
+	bool m_BindlessComputeConstantsDirty = true;
 	bool m_ExplicitBindlessConstants = false;
 	// 빈 슬롯(Null SRV/UAV)을 매번 40~44회 CreateShaderResourceView/UAV로 만들지 않고
 	// Non-Shader-Visible CPU-only 템플릿 힙에서 CopyDescriptorsSimple 1회로 일괄 복사한다.

@@ -65,6 +65,8 @@ float3 SampleProbeIrradiance(ProbeGILightingData gi, float3 position, float3 nor
 
 	float3 sum = float3(0.0f, 0.0f, 0.0f);
 	float totalWeight = 0.0f;
+	float3 fallbackSum = float3(0.0f, 0.0f, 0.0f);
+	float fallbackWeight = 0.0f;
 	bool hasActiveProbe = false;
 	for (uint corner = 0u; corner < 8u; ++corner)
 	{
@@ -107,14 +109,19 @@ float3 SampleProbeIrradiance(ProbeGILightingData gi, float3 position, float3 nor
 		const float initialized = saturate(irradiance.a);
 		if (initialized > 0.0f)
 			hasActiveProbe = true;
-		weight *= trilinear.x * trilinear.y * trilinear.z * initialized;
+		const float trilinearWeight = trilinear.x * trilinear.y * trilinear.z * initialized;
+		const float baseWeight = (wrap * wrap) * trilinearWeight;
+		fallbackSum += irradiance.rgb * baseWeight;
+		fallbackWeight += baseWeight;
+		weight *= trilinearWeight;
 		sum += irradiance.rgb * weight;
 		totalWeight += weight;
 	}
-	// 활성·초기화된 프로브가 셀에 하나라도 있는데 모두 가려졌다면(어두운 코너) 외부 하늘 IBL로 되돌리지 않고 0을 반환한다.
-	// totalWeight가 극히 작을 때 가려진 뒤쪽 프로브만 남아 정규화로 100% 증폭되는 현상을 막기 위해 하한(1e-3f)을 둔다.
+	// totalWeight가 붕괴해 0을 반환하며 검은 띠가 생기는 현상을 막기 위해, 유효한 활성 프로브가 있으면 3선형+법선 가중치 평균으로 폴백한다.
 	valid = hasActiveProbe;
-	return totalWeight > 1e-6f ? sum / max(totalWeight, 1e-3f) : float3(0.0f, 0.0f, 0.0f);
+	if (totalWeight > 1e-6f)
+		return sum / max(totalWeight, 1e-3f);
+	return fallbackWeight > 1e-6f ? (fallbackSum / fallbackWeight) : float3(0.0f, 0.0f, 0.0f);
 }
 
 #endif

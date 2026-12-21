@@ -50,8 +50,8 @@ bool SampleHistory(float2 uv, uint2 size, float expectedDistance, float distance
 				continue;
 			const float4 geometry = LoadBindless(gParams.GeometryTexture, tap);
 			// 추적하지 않은 픽셀은 누적 횟수가 0이다.
-			const bool distanceMismatch = expectedDistance > 0.0f && abs(geometry.r - expectedDistance) > expectedDistance * distanceTolerance;
-			if (geometry.a < 0.5f || distanceMismatch || dot(DecodeNormal(geometry.gb), normal) < 0.9f)
+			const bool distanceMismatch = expectedDistance > 0.0f && abs(geometry.r - expectedDistance) > max(expectedDistance * distanceTolerance, 0.04f);
+			if (geometry.a < 0.5f || distanceMismatch || dot(DecodeNormal(geometry.gb), normal) < 0.8f)
 				continue;
 			const float weight = (x == 0 ? 1.0f - f.x : f.x) * (y == 0 ? 1.0f - f.y : f.y);
 			history += LoadBindless(gParams.HistoryTexture, tap) * weight;
@@ -145,7 +145,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		}
 		else if (!found && ProjectPrevious(position, pixelUV, uv))
 		{
-			found = SampleHistory(uv, size, length(position - gParams.PrevCameraPosition), 0.02f, normal, history, historyLength);
+			found = SampleHistory(uv, size, length(position - gParams.PrevCameraPosition), 0.06f, normal, history, historyLength);
 		}
 
 		if (found)

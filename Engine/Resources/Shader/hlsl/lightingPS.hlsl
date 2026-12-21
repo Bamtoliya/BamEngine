@@ -275,13 +275,15 @@ float ShadowPenumbraRadius(bool directional, float sourceSize, float blockerDist
 }
 
 // 단일 캐스케이드에 대한 PCSS + Vogel Disk 16-Tap 샘플링. sourceSize는 광원 겉보기 반각의 탄젠트다.
-float EvaluateCascadeShadow(uint cascadeIndex, float3 worldPos, float3 normal, float depthBias, float2 screenPos, float2x2 rot, uint2 shadowDims, float2 texelSize, float sourceSize)
+float EvaluateCascadeShadow(uint cascadeIndex, float3 worldPos, float3 normal, float depthBias, float2 screenPos, float2x2 rot, uint2 shadowDims, float2 texelSize, float sourceSize, bool isFoliage = false)
 {
 	const float4x4 lightViewProjection = gLightingData.Shadow.LightViewProjections[cascadeIndex];
-	// 캐스케이드별 월드 텍셀 크기에 비례한 NormalBias 적용 (원거리 캐스케이드 아크네 방지)
+	// 캐스케이드별 월드 텍셀 크기에 비례한 NormalBias 적용 (식생은 양면 얇은 잎 셀프 섀도잉 방지를 위해 여유를 둔다)
 	const float uvPerMeter = 0.25f * length(lightViewProjection[0].xyz);
 	const float worldTexel = 1.0f / max(uvPerMeter * float(shadowDims.x), 1e-4f);
-	const float cascadeNormalBias = max(gLightingData.Shadow.NormalBias, worldTexel * 0.75f);
+	const float cascadeNormalBias = isFoliage
+		? max(gLightingData.Shadow.NormalBias * 1.5f, worldTexel * 1.25f)
+		: max(gLightingData.Shadow.NormalBias, worldTexel * 0.75f);
 	const float3 biasedWorldPos = worldPos + normal * cascadeNormalBias;
 
 	float4 lightClip = mul(lightViewProjection, float4(biasedWorldPos, 1.0f));
@@ -301,10 +303,11 @@ float EvaluateCascadeShadow(uint cascadeIndex, float3 worldPos, float3 normal, f
 	float2 minUV = atlasOffset + texelSize * 1.5f;
 	float2 maxUV = atlasOffset + 0.5f - texelSize * 1.5f;
 
-	float filterRadiusScale = texelSize.x * SHADOW_MIN_FILTER_TEXELS;
+	// 얇은 식생 잎은 희소 9-tap PCSS 블로커 탐색이 바람에 요동치므로 고정 소프트 PCF 반경으로 안정화한다.
+	float filterRadiusScale = texelSize.x * (isFoliage ? 2.5f : SHADOW_MIN_FILTER_TEXELS);
 	// 반투명 캐스터는 불투명 섀도맵과 별개로 곱한다. 불투명 차폐가 없어도 적용해야 하므로 먼저 구한다.
 	const float translucent = SampleTranslucentTransmittance(atlasUV, projection.z, depthBias, minUV, maxUV, rot, texelSize, filterRadiusScale);
-	if (sourceSize > 0.0f)
+	if (sourceSize > 0.0f && !isFoliage)
 	{
 		float avgBlockerDepth = 0.0f;
 		if (!FindBlocker(atlasProj, depthBias, texelSize * SHADOW_MAX_FILTER_TEXELS, rot, minUV, maxUV, shadowDims, avgBlockerDepth))
@@ -373,7 +376,7 @@ float3 GetCascadeDebugColor(float3 worldPosition)
 	return color;
 }
 
-float CalcShadowFactor(Light light, float3 worldPosition, float3 normal, float2 screenPos)
+float CalcShadowFactor(Light light, float3 worldPosition, float3 normal, float2 screenPos, bool isFoliage = false)
 {
 	if (!HasLightFlag(light.PackedFlags, LIGHT_FLAG_CAST_SHADOWS) ||
 		GetLightType(light.PackedFlags) != LIGHT_TYPE_DIRECTIONAL)
@@ -422,13 +425,13 @@ float CalcShadowFactor(Light light, float3 worldPosition, float3 normal, float2 
 
 	float blendStart = splitDist * (1.0f - blendBandRatio);
 	const float sourceSize = max(light.SourceSize, 0.0f);
-	float shadow = EvaluateCascadeShadow(primaryCascade, worldPosition, normal, depthBias, screenPos, rot, shadowDims, texelSize, sourceSize);
+	float shadow = EvaluateCascadeShadow(primaryCascade, worldPosition, normal, depthBias, screenPos, rot, shadowDims, texelSize, sourceSize, isFoliage);
 
 	// 1) 다음 캐스케이드와의 경계선 블렌딩 (Cascade 0 -> 1, Cascade 1 -> 2)
 	if (primaryCascade < 2 && viewDepth > blendStart)
 	{
 		float blendFactor = saturate((viewDepth - blendStart) / (splitDist - blendStart));
-		float nextShadow = EvaluateCascadeShadow(primaryCascade + 1, worldPosition, normal, depthBias, screenPos, rot, shadowDims, texelSize, sourceSize);
+		float nextShadow = EvaluateCascadeShadow(primaryCascade + 1, worldPosition, normal, depthBias, screenPos, rot, shadowDims, texelSize, sourceSize, isFoliage);
 		shadow = lerp(shadow, nextShadow, blendFactor);
 	}
 	// 2) 마지막 캐스케이드(원거리)에서의 최대 거리 페이드아웃 (Fade-out to Light)
@@ -1212,11 +1215,12 @@ PS_OUTPUT main(PS_INPUT input)
             if (ownsShadowMap || any(raytracedChannel))
             {
                 float rawShadow = 1.0f;
-                const float3 shadowBiasNormal = (shadingModel == SHADING_MODEL_SUBSURFACE && lightType == LIGHT_TYPE_DIRECTIONAL)
+                const bool isFoliageShadow = (shadingModel == SHADING_MODEL_SUBSURFACE) || ((packedData & FLAG_FOLIAGE_TRANSMISSION) != 0u);
+                const float3 shadowBiasNormal = (isFoliageShadow && lightType == LIGHT_TYPE_DIRECTIONAL)
                     ? normalize(lerp(normal, normalize(-light.Direction), 0.55f))
                     : normal;
                 if (lightIndex == gLightingData.CascadeShadowLight)
-                    rawShadow = CalcShadowFactor(light, worldPosition, shadowBiasNormal, input.Position.xy);
+                    rawShadow = CalcShadowFactor(light, worldPosition, shadowBiasNormal, input.Position.xy, isFoliageShadow);
                 else if (lightIndex == gLightingData.SpotShadowLight)
                     rawShadow = CalcSpotShadowFactor(light, worldPosition, normal, input.Position.xy);
                 else if (lightIndex == gLightingData.PointShadowLight)
@@ -1227,8 +1231,8 @@ PS_OUTPUT main(PS_INPUT input)
                 if (raytracedChannel.z) rawShadow = min(rawShadow, raytracedShadow.z);
                 if (raytracedChannel.w) rawShadow = min(rawShadow, raytracedShadow.w);
 
-                // Subsurface는 Wrap 확산이 명암 경계 너머까지 밝아서, 스크린 공간 접촉 그림자(7.5mm 스텝, 1mm 판정)가 만드는 계단이 그대로 보인다.
-                if (lightType == LIGHT_TYPE_DIRECTIONAL && shadingModel != SHADING_MODEL_SUBSURFACE)
+                // Subsurface·식생은 Wrap 확산과 얇은 양면 잎 구조 때문에 스크린 공간 접촉 그림자(7.5mm 스텝)가 계단·점멸을 만든다.
+                if (lightType == LIGHT_TYPE_DIRECTIONAL && !isFoliageShadow)
                 {
                     // 접촉 그림자를 부드럽게 감쇠(최대 85% 차폐)하여 주 그림자와 자연스럽게 합성
                     float contactShadow = CalcContactShadow(worldPosition, normal, normalize(-light.Direction), input.Position.xy);

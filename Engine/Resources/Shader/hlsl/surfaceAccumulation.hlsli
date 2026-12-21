@@ -4,6 +4,7 @@
 #include "common.hlsli"
 #include "shading_flags.hlsli"
 #include "weatherOcclusion.hlsli"
+#include "surfaceWetness.hlsli"
 
 // Phase W2: WeatherMap 기반 눈(Snow)·화산재(Ash) 표면 퇴적 공용 셰이더.
 // 지형(terrainPS), 일반/스킨드 메시·식생(gbufferPS), 임포스터(impostorOctahedralPS)에서 공용으로 호출한다.
@@ -111,7 +112,9 @@ float ApplySurfaceAccumulation(
 	if (altMask <= 0.001f)
 		return 0.0f;
 
-	const float skyExposure = occlusionExposure * SampleWeatherOcclusion(worldPos, accumType == 1u && !isFoliage);
+	// U2-4.5: 호수·강 유로·폭포 물보라 접촉 습윤 구역에서는 적설·화산재가 자동으로 녹거나 씻겨 내려가도록 노출도를 감쇠한다.
+	const float waterMeltExposure = 1.0f - saturate(EvaluateWaterContactWetness(worldPos, worldNormal) * 1.15f);
+	const float skyExposure = occlusionExposure * waterMeltExposure * SampleWeatherOcclusion(worldPos, accumType == 1u && !isFoliage);
 	if (skyExposure <= 0.001f)
 		return 0.0f;
 
