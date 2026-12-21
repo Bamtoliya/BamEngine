@@ -2,6 +2,15 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-21] Track B (B1~B4) — Morph Target(Blendshape)·VMC(OSC/UDP)·MediaPipe 브리지·Spring Bone·Lip Sync·3D/2D 아바타 런타임 구현
+
+- **B1 (`AF-23` Morph Target / Blendshape)**: `Engine/Source/Render/Mesh/Public|Private/MorphTarget.h/.cpp`, `Mesh.h/.cpp`, `SkinnedMeshRendererComponent.h`, `MeshRenderSystem.cpp`에 희소 델타 기반 Pre-skinning 모프 평가(`EvaluateMorphTargets`)와 엔티티별 제자리 갱신 캐시(`MorphMeshRuntimeState` + `UpdateStreamBufferInPlace`)를 구현했다(셰이더 ABI 무변경, 공유 원본 `Mesh` 비변조, 구 `.bammesh` 호환). `Animation.h/.cpp`·`AnimationEvaluator.h/.cpp`·`AnimatorComponent.h`·`AnimationSystem.cpp`에 `MorphAnimationTrack` 평가를 추가했고, `Tools/Converters/ModelConverter`의 `mNumAnimMeshes > 0` 차단을 해제해 Assimp 희소 델타 및 `mMorphMeshChannels` 추출(Model DDC v7)과 `ModelImportTask`/`ModelImporter` 연결을 완료했다. 로캘 원본 `Engine.csv`에 `PROP_MORPH_WEIGHTS`를 추가하고 `GenerateLocalization`으로 JSON을 동기화했다.
+- **B2 (공통 추적 데이터 & OSC 1.0 / VMC UDP 수신기)**: `Engine/Source/Avatar/Public|Private/`에 `AvatarTrackingTypes.h/.cpp`(공통 `AvatarTrackingFrame`, 별칭 매핑·역순 timestamp 폐기·스무딩·타임아웃 중립 복귀), `OscPacket.h/.cpp`(OSC 1.0 단일 메시지 및 재귀 `#bundle`), `VmcTrackingReceiver.h/.cpp`(기존 UDP `SocketTransport` 재사용, 멀티플레이 세션 분리)를 신설하고 `SocketTransport::Bind(port=0)`에 `getsockname()` 실제 포트 조회를 보강했다.
+- **B3 (휴머노이드 본 매핑 · `AF-20` Spring Bone · `AF-59` Lip Sync · MediaPipe 브리지)**: `HumanoidBoneMap.h/.cpp`(VRM 1.0 23종 자동 매핑·별칭 생성), `SpringBone.h/.cpp`(고정 `1/120s` 서브스텝·구/캡슐 3회 교대 투영 충돌·`Reset()`), `LipSyncAnalyzer.h/.cpp`(PCM `jawOpen` + VRM 5모음 + `Max`/`Override`/`Additive` 합성), `Tools/Avatar/mediapipe_vmc_bridge.py`(웹캠 MediaPipe / `--synthetic` → VMC UDP 워커)를 추가했다.
+- **B4 (3D 통합 `AvatarRuntime` & 독자 2D 아바타 디포머)**: `AvatarRuntime.h/.cpp`(VMC·매핑·추적·SpringBone·립싱크·모프 단일 통합)와 `Avatar2DDeformer.h/.cpp`(`.bamavatar2d.json` Glaze DTO·파라미터 키 형태·계층 회전/2×2 워프 디포머·숨김 파츠 생략·순환 검증·공통 `AvatarTrackingFrame` 공유)를 구현하고 [Avatar API 계약](../APIReference/Avatar/Avatar.md)을 작성했다.
+- **사용자 빌드·CTest 검증 기록**: Release 빌드(`GenerateLocalization`, `Engine`, `Editor`, `ModelConverter`) 및 6종 CTest(`AvatarRuntime2DCheck`, `AvatarSystemsCheck`, `AvatarTrackingCheck`, `MorphTargetCheck`, `AnimationRetargetCheck`, `NetworkRpcCheck`) 100% 통과 확인.
+- **미검증·후속 항목**: 실제 웹캠 MediaPipe 촬영 및 VRM 1.0 실모델 에디터 뷰포트 렌더링, 에디터 전용 3D/2D 아바타 제작 UI 패널, Spout2/OBS 장시간 방송 출력.
+
 ### [2026-12-21] Track A (A1~A5) — 강화학습 기반 관절 모션 추종·C++ 추론·리깅 PD 파라미터 최적화 파이프라인 구현
 
 - **A1 (RL 실행 배관 정비)**: `Client/Source/ClientCliOptions.h`, `Client/Source/Main.cpp`에 `--rl-env`(`cartpole`/`scene_nav`/`articulated_track`/`articulated_balance`), `--rl-port`, `--rl-num-envs`를 추가해 `CartPoleEnvironment` 하드코딩을 제거했다. `Engine/Source/Simulation/Private/RLServer.cpp`의 `SerializeSpace`에 Box 공간 `low`/`high`(`±inf`는 JSON `null`)를 포함하고, `Tools/RL/bam_gym_env.py`에 범용 `BamRLEnv`(Discrete/Box)와 `BamVectorRLEnv`(`VEC_*`) 어댑터를 구현했다.

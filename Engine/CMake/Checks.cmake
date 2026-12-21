@@ -286,6 +286,10 @@ foreach(sprint_c_check IN ITEMS
     ArticulatedMotionRLCheck
     RLPolicyCheck
     RigParameterOptimizerCheck
+    MorphTargetCheck
+    AvatarTrackingCheck
+    AvatarSystemsCheck
+    AvatarRuntime2DCheck
     NetworkRpcCheck
     SceneStreamingCheck
     RLSimulationCheck

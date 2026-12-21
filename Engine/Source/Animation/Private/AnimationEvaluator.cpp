@@ -279,6 +279,74 @@ void AnimationEvaluator::BuildSkinningMatrices(const Skeleton& skeleton,
 		outBoneMatrices[i] *= bones[i].OffsetMatrix;
 }
 
+f32 AnimationEvaluator::InterpolateScalar(const std::vector<ScalarKeyframe>& keys, f64 animTime, f64 duration, bool isLooping)
+{
+	if (keys.empty()) return 0.0f;
+	if (keys.size() == 1) return keys.front().Value;
+
+	if (animTime >= keys.front().Time && animTime <= keys.back().Time)
+	{
+		for (size_t i = 0; i + 1 < keys.size(); ++i)
+		{
+			if (animTime >= keys[i].Time && animTime <= keys[i + 1].Time)
+			{
+				const f64 dt = keys[i + 1].Time - keys[i].Time;
+				const f32 factor = dt > 0.0 ? static_cast<f32>((animTime - keys[i].Time) / dt) : 0.0f;
+				return keys[i].Value + (keys[i + 1].Value - keys[i].Value) * factor;
+			}
+		}
+	}
+
+	if (isLooping && duration > 0.0)
+	{
+		const f64 wrapDt = (duration - keys.back().Time) + keys.front().Time;
+		if (wrapDt > 0.0001)
+		{
+			const f64 elapsed = (animTime >= keys.back().Time) ? (animTime - keys.back().Time) : ((duration - keys.back().Time) + animTime);
+			const f32 factor = std::clamp(static_cast<f32>(elapsed / wrapDt), 0.0f, 1.0f);
+			return keys.back().Value + (keys.front().Value - keys.back().Value) * factor;
+		}
+	}
+
+	return (animTime <= keys.front().Time) ? keys.front().Value : keys.back().Value;
+}
+
+void AnimationEvaluator::EvaluateMorphWeights(const Animation& animation, f32 timeInSeconds, std::unordered_map<std::string, f32>& outWeights, bool isLooping)
+{
+	outWeights.clear();
+	const auto& morphTracks = animation.GetMorphTracks();
+	if (morphTracks.empty()) return;
+
+	const f64 ticksPerSecond = animation.GetTicksPerSecond() > 0.0 ? animation.GetTicksPerSecond() : 25.0;
+	const f64 duration = animation.GetDuration();
+	f64 animTime = static_cast<f64>(timeInSeconds) * ticksPerSecond;
+	if (duration > 0.0)
+	{
+		if (isLooping)
+		{
+			animTime = std::fmod(animTime, duration);
+			if (animTime < 0.0) animTime += duration;
+		}
+		else
+		{
+			animTime = std::clamp(animTime, 0.0, duration);
+		}
+	}
+	else
+	{
+		animTime = 0.0;
+	}
+
+	for (const auto& track : morphTracks)
+	{
+		if (track.TargetMorphName.empty() || track.WeightKeyframes.empty())
+			continue;
+		const f32 w = InterpolateScalar(track.WeightKeyframes, animTime, duration, isLooping);
+		if (std::isfinite(w))
+			outWeights[track.TargetMorphName] = w;
+	}
+}
+
 void AnimationEvaluator::EvaluateBindPoseSkinningMatrices(const Skeleton& skeleton, std::vector<mat4>& outBoneMatrices)
 {
 	const auto& bones = skeleton.GetBones();

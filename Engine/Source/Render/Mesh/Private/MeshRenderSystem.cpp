@@ -384,6 +384,14 @@ void MeshRenderSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& 
             const std::vector<mat4>* boneMatrices = (animator && !animator->finalBoneMatrices.empty())
                 ? &animator->finalBoneMatrices : nullptr;
 
+            // Pre-skinning Morph Target(Blendshape) 적용 (공유 원본 Mesh 비변조)
+            if (mesh->HasMorphTargets())
+            {
+                const auto* animatedMorphs = (animator && !animator->evaluatedMorphWeights.empty())
+                    ? &animator->evaluatedMorphWeights : nullptr;
+                mesh = skinnedRenderer.morphRuntime.Resolve(mesh, skinnedRenderer.morphWeights, animatedMorphs);
+            }
+
             SkinnedDrawCommand command;
             command.mesh = mesh;
             command.material = material;

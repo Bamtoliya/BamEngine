@@ -47,6 +47,36 @@ struct QuaternionKeyframe : public Keyframe
 };
 
 STRUCT()
+struct ScalarKeyframe : public Keyframe
+{
+	REFLECT_BODY()
+
+	PROPERTY()
+	Engine::f32 Value = 0.0f;
+
+	bool operator==(const ScalarKeyframe& other) const {
+		return Time == other.Time && Value == other.Value;
+	}
+};
+
+STRUCT()
+struct MorphAnimationTrack
+{
+	REFLECT_BODY()
+
+	PROPERTY()
+	std::string TargetMorphName;
+
+	PROPERTY()
+	std::vector<ScalarKeyframe> WeightKeyframes;
+
+	bool operator==(const MorphAnimationTrack& other) const {
+		return TargetMorphName == other.TargetMorphName &&
+			WeightKeyframes == other.WeightKeyframes;
+	}
+};
+
+STRUCT()
 struct AnimationTrack
 {
 	REFLECT_BODY()
@@ -77,6 +107,7 @@ struct AnimationCreateDesc : public ResourceCreateDesc
 	Engine::f64 Duration = 0.0;
 	Engine::f64 TicksPerSecond = 0.0;
 	std::vector<AnimationTrack> Tracks;
+	std::vector<MorphAnimationTrack> MorphTracks;
 };
 
 BEGIN(Engine)
@@ -103,6 +134,8 @@ public:
 	f64 GetDuration() const { return m_Duration; }
 	f64 GetTicksPerSecond() const { return m_TicksPerSecond; }
 	const std::vector<AnimationTrack>& GetTracks() const { return m_Tracks; }
+	const std::vector<MorphAnimationTrack>& GetMorphTracks() const { return m_MorphTracks; }
+	bool HasMorphTracks() const { return !m_MorphTracks.empty(); }
 #pragma endregion
 
 
@@ -118,5 +151,8 @@ private:
 
 	PROPERTY()
 	std::vector<AnimationTrack> m_Tracks;
+
+	PROPERTY(ALLOW_MISSING)
+	std::vector<MorphAnimationTrack> m_MorphTracks;
 };
 END

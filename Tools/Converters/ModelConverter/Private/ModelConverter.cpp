@@ -40,7 +40,7 @@ namespace Tools::ModelConversion
     namespace
     {
         constexpr uint32_t MODEL_DDC_MAGIC = 0x43444D42; // "BMDC"
-        constexpr uint32_t MODEL_DDC_VERSION = 6; // 6: 머티리얼 AlphaMode / AlphaCutoff / DoubleSided 저장
+        constexpr uint32_t MODEL_DDC_VERSION = 7; // 7: MorphTargetData 및 MorphTrackData 저장
 
         struct RgbaImage
         {
@@ -273,6 +273,14 @@ namespace Tools::ModelConversion
             const uint32_t lodCount = static_cast<uint32_t>(mesh.LODs.size());
             os.write(reinterpret_cast<const char*>(&lodCount), sizeof(lodCount));
             for (const auto& lod : mesh.LODs) WriteMesh(os, lod);
+
+            const uint32_t morphCount = static_cast<uint32_t>(mesh.MorphTargets.size());
+            os.write(reinterpret_cast<const char*>(&morphCount), sizeof(morphCount));
+            for (const auto& morph : mesh.MorphTargets)
+            {
+                WriteString(os, morph.Name);
+                WritePodVector(os, morph.Deltas);
+            }
         }
 
         bool ReadMesh(std::istream& is, MeshData& mesh, uint32_t version, bool allowLODs = true)
@@ -313,6 +321,20 @@ namespace Tools::ModelConversion
             {
                 if (!ReadMesh(is, mesh.LODs[i], version, false)) return false;
             }
+
+            mesh.MorphTargets.clear();
+            if (version >= 7)
+            {
+                uint32_t morphCount = 0;
+                is.read(reinterpret_cast<char*>(&morphCount), sizeof(morphCount));
+                if (!is || morphCount > 1024u) return false;
+                mesh.MorphTargets.resize(morphCount);
+                for (uint32_t i = 0; i < morphCount; ++i)
+                {
+                    if (!ReadString(is, mesh.MorphTargets[i].Name)) return false;
+                    if (!ReadPodVector(is, mesh.MorphTargets[i].Deltas)) return false;
+                }
+            }
             return is.good();
         }
 
@@ -350,7 +372,7 @@ namespace Tools::ModelConversion
             uint32_t magic = 0, version = 0;
             file.read(reinterpret_cast<char*>(&magic), sizeof(magic));
             file.read(reinterpret_cast<char*>(&version), sizeof(version));
-            if (magic != MODEL_DDC_MAGIC || (version != 3 && version != 5 && version != MODEL_DDC_VERSION)) return false;
+            if (magic != MODEL_DDC_MAGIC || (version != 3 && version != 5 && version != 6 && version != MODEL_DDC_VERSION)) return false;
 
             std::string sourcePathStr;
             if (!ReadString(file, sourcePathStr)) return false;
@@ -439,6 +461,19 @@ namespace Tools::ModelConversion
                         !ReadPodVector(file, track.ScaleKeys))
                         return false;
                 }
+                anim.MorphTracks.clear();
+                if (version >= 7)
+                {
+                    uint32_t morphTrackCount = 0;
+                    file.read(reinterpret_cast<char*>(&morphTrackCount), sizeof(morphTrackCount));
+                    if (!file || morphTrackCount > 1024u) return false;
+                    anim.MorphTracks.resize(morphTrackCount);
+                    for (auto& mt : anim.MorphTracks)
+                    {
+                        if (!ReadString(file, mt.TargetMorphName)) return false;
+                        if (!ReadPodVector(file, mt.WeightKeys)) return false;
+                    }
+                }
             }
 
             return file.good();
@@ -523,6 +558,13 @@ namespace Tools::ModelConversion
                     WritePodVector(file, track.PositionKeys);
                     WritePodVector(file, track.RotationKeys);
                     WritePodVector(file, track.ScaleKeys);
+                }
+                const uint32_t morphTrackCount = static_cast<uint32_t>(anim.MorphTracks.size());
+                file.write(reinterpret_cast<const char*>(&morphTrackCount), sizeof(morphTrackCount));
+                for (const auto& mt : anim.MorphTracks)
+                {
+                    WriteString(file, mt.TargetMorphName);
+                    WritePodVector(file, mt.WeightKeys);
                 }
             }
 
@@ -923,9 +965,6 @@ namespace Tools::ModelConversion
             if (!source || !source->HasPositions() || !source->HasFaces() || !source->HasNormals())
                 return Fail(Error::InvalidData, "A mesh is missing positions, faces, or normals.");
 
-            if (source->mNumAnimMeshes > 0)
-                return Fail(Error::UnsupportedFeature, "Morph target conversion is not implemented.");
-
             if (source->mMaterialIndex >= scene->mNumMaterials)
                 return Fail(Error::InvalidData, "A mesh references an invalid material index.");
 
@@ -1048,6 +1087,61 @@ namespace Tools::ModelConversion
                         vertex.BoneIndices = { 0, 0, 0, 0 };
                         vertex.BoneWeights = { 1.f, 0.f, 0.f, 0.f };
                     }
+                }
+            }
+
+            if (source->mNumAnimMeshes > 0 && source->mAnimMeshes)
+            {
+                constexpr float kDeltaEpsSq = 1.0e-12f;
+                mesh.MorphTargets.reserve(source->mNumAnimMeshes);
+                for (unsigned int animIdx = 0; animIdx < source->mNumAnimMeshes; ++animIdx)
+                {
+                    const aiAnimMesh* animMesh = source->mAnimMeshes[animIdx];
+                    if (!animMesh || animMesh->mNumVertices != source->mNumVertices)
+                        return Fail(Error::InvalidData, "A morph target vertex count does not match its base mesh.");
+
+                    MorphTargetData target{};
+                    target.Name = animMesh->mName.C_Str();
+                    if (target.Name.empty())
+                        target.Name = "Morph_" + std::to_string(animIdx);
+
+                    for (unsigned int v = 0; v < source->mNumVertices; ++v)
+                    {
+                        const auto& baseVert = mesh.Vertices[v];
+                        std::array<float, 3> dPos{ 0.f, 0.f, 0.f };
+                        std::array<float, 3> dNorm{ 0.f, 0.f, 0.f };
+                        std::array<float, 3> dTan{ 0.f, 0.f, 0.f };
+
+                        if (animMesh->HasPositions())
+                        {
+                            const auto p = CopyVector(animMesh->mVertices[v], axisSign, options.UniformScale);
+                            if (!IsFinite(p))
+                                return Fail(Error::InvalidData, "A morph target position contains a non-finite value.");
+                            dPos = { p[0] - baseVert.Position[0], p[1] - baseVert.Position[1], p[2] - baseVert.Position[2] };
+                        }
+                        if (animMesh->HasNormals())
+                        {
+                            const auto n = CopyVector(animMesh->mNormals[v], axisSign);
+                            if (IsFinite(n))
+                                dNorm = { n[0] - baseVert.Normal[0], n[1] - baseVert.Normal[1], n[2] - baseVert.Normal[2] };
+                        }
+                        if (animMesh->HasTangentsAndBitangents())
+                        {
+                            const auto t = CopyVector(animMesh->mTangents[v], axisSign);
+                            if (IsFinite(t))
+                                dTan = { t[0] - baseVert.Tangent[0], t[1] - baseVert.Tangent[1], t[2] - baseVert.Tangent[2] };
+                        }
+
+                        const float posSq = dPos[0] * dPos[0] + dPos[1] * dPos[1] + dPos[2] * dPos[2];
+                        const float normSq = dNorm[0] * dNorm[0] + dNorm[1] * dNorm[1] + dNorm[2] * dNorm[2];
+                        const float tanSq = dTan[0] * dTan[0] + dTan[1] * dTan[1] + dTan[2] * dTan[2];
+                        if (posSq > kDeltaEpsSq || normSq > kDeltaEpsSq || tanSq > kDeltaEpsSq)
+                        {
+                            target.Deltas.push_back({ v, dPos, dNorm, dTan });
+                        }
+                    }
+
+                    mesh.MorphTargets.push_back(std::move(target));
                 }
             }
 
@@ -1259,6 +1353,67 @@ namespace Tools::ModelConversion
                 }
 
                 anim.Tracks.push_back(std::move(track));
+            }
+
+            if (srcAnim->mNumMorphMeshChannels > 0 && srcAnim->mMorphMeshChannels)
+            {
+                std::unordered_map<std::string, std::size_t> morphTrackByName;
+                for (unsigned int chIdx = 0; chIdx < srcAnim->mNumMorphMeshChannels; ++chIdx)
+                {
+                    const aiMeshMorphAnim* morphChan = srcAnim->mMorphMeshChannels[chIdx];
+                    if (!morphChan || !morphChan->mKeys || morphChan->mNumKeys == 0)
+                        continue;
+
+                    const std::string chanName = morphChan->mName.C_Str();
+                    const MeshData* targetMesh = nullptr;
+                    for (const auto& candidateMesh : model.Meshes)
+                    {
+                        if (!candidateMesh.MorphTargets.empty() && candidateMesh.Name == chanName)
+                        {
+                            targetMesh = &candidateMesh;
+                            break;
+                        }
+                    }
+                    if (!targetMesh)
+                    {
+                        for (const auto& candidateMesh : model.Meshes)
+                        {
+                            if (!candidateMesh.MorphTargets.empty())
+                            {
+                                targetMesh = &candidateMesh;
+                                break;
+                            }
+                        }
+                    }
+                    if (!targetMesh)
+                        continue;
+
+                    for (unsigned int k = 0; k < morphChan->mNumKeys; ++k)
+                    {
+                        const aiMeshMorphKey& key = morphChan->mKeys[k];
+                        const float keyTime = static_cast<float>(key.mTime);
+                        if (!std::isfinite(keyTime) || !key.mValues || !key.mWeights)
+                            continue;
+
+                        for (unsigned int e = 0; e < key.mNumValuesAndWeights; ++e)
+                        {
+                            const unsigned int morphIdx = key.mValues[e];
+                            const float weight = static_cast<float>(key.mWeights[e]);
+                            if (morphIdx >= targetMesh->MorphTargets.size() || !std::isfinite(weight))
+                                continue;
+
+                            const std::string& morphName = targetMesh->MorphTargets[morphIdx].Name;
+                            auto [it, inserted] = morphTrackByName.emplace(morphName, anim.MorphTracks.size());
+                            if (inserted)
+                            {
+                                MorphTrackData mt{};
+                                mt.TargetMorphName = morphName;
+                                anim.MorphTracks.push_back(std::move(mt));
+                            }
+                            anim.MorphTracks[it->second].WeightKeys.push_back({ keyTime, weight });
+                        }
+                    }
+                }
             }
 
             model.Animations.push_back(std::move(anim));

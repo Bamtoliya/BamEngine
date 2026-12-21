@@ -3,6 +3,7 @@
 #include "RHIBuffer.h"
 #include "Resource.h"
 #include "Vertex.h"
+#include "MorphTarget.h"
 #include "MeshletBuilder.h"
 #include <array>
 #include <vector>
@@ -55,6 +56,7 @@ struct MeshCreateDesc : public ResourceCreateDesc
 	EMeshFlag Flags = { EMeshFlag::KeepRawData };
 
 	uint64 SkinBindingSignature = 0;
+	std::vector<MorphTargetData> MorphTargets;
 };
 
 
@@ -146,6 +148,16 @@ public:
 public:
 	[[nodiscard]] bool IsSkinned() const { return GetStreamBuffer(EMeshStream::SkinData) != nullptr; }
 	[[nodiscard]] bool IsSkinCompatibleWith(const Skeleton& skeleton) const;
+	[[nodiscard]] bool HasMorphTargets() const { RequireResident(); return !m_MorphTargets.empty(); }
+	[[nodiscard]] uint32 GetMorphTargetCount() const { RequireResident(); return static_cast<uint32>(m_MorphTargets.size()); }
+	[[nodiscard]] const std::vector<MorphTargetData>& GetMorphTargets() const { RequireResident(); return m_MorphTargets; }
+	[[nodiscard]] int32 FindMorphTargetIndex(std::string_view name) const
+	{
+		RequireResident();
+		for (std::size_t i = 0; i < m_MorphTargets.size(); ++i)
+			if (m_MorphTargets[i].name == name) return static_cast<int32>(i);
+		return -1;
+	}
 #pragma endregion
 
 #pragma region Setter
@@ -228,6 +240,9 @@ protected:
 
 	PROPERTY(READONLY, ALLOW_MISSING)
 	uint64 m_SkinBindingSignature = 0;
+
+	PROPERTY(READONLY, ALLOW_MISSING)
+	std::vector<MorphTargetData> m_MorphTargets;
 
 	uint32 m_ActiveBufferCount = { 0 };
 	std::vector<InputLayoutDesc> m_CachedInputLayouts;

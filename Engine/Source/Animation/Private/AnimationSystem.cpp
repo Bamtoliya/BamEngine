@@ -238,6 +238,15 @@ void AnimationSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& a
 				}
 			}
 
+			if (const Animation* activeClip = animator.currentClip.Get(); activeClip && activeClip->HasMorphTracks())
+			{
+				Engine::AnimationEvaluator::EvaluateMorphWeights(*activeClip, animator.currentTime, animator.evaluatedMorphWeights, animator.isLooping);
+			}
+			else
+			{
+				animator.evaluatedMorphWeights.clear();
+			}
+
 			if (auto* ikComp = TryGetEnabledComponent<AnimationIKComponent>(world, entity))
 			{
 				if (ikComp->enabled)

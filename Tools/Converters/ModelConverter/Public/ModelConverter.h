@@ -53,6 +53,20 @@ namespace Tools::ModelConversion
         TextureBindingInfo EmissiveTexture;           // Slot 3 (Emissive)
     };
 
+    struct MorphVertexDeltaData
+    {
+        std::uint32_t VertexIndex = 0;
+        std::array<float, 3> PositionDelta{};
+        std::array<float, 3> NormalDelta{};
+        std::array<float, 3> TangentDelta{};
+    };
+
+    struct MorphTargetData
+    {
+        std::string Name;
+        std::vector<MorphVertexDeltaData> Deltas;
+    };
+
     struct MeshData
     {
         std::string Name;
@@ -62,6 +76,7 @@ namespace Tools::ModelConversion
         std::vector<std::uint32_t> Indices;
         std::array<float, 3> BoundsMin{};
         std::array<float, 3> BoundsMax{};
+        std::vector<MorphTargetData> MorphTargets;
         std::vector<MeshData> LODs;
     };
 
@@ -122,12 +137,25 @@ namespace Tools::ModelConversion
         std::vector<VectorKeyData> ScaleKeys;
     };
 
+    struct ScalarKeyData
+    {
+        float Time = 0.f;
+        float Value = 0.f;
+    };
+
+    struct MorphTrackData
+    {
+        std::string TargetMorphName;
+        std::vector<ScalarKeyData> WeightKeys;
+    };
+
     struct AnimationData
     {
         std::string Name;
         float Duration = 0.f;
         float TicksPerSecond = 25.f;
         std::vector<TrackData> Tracks;
+        std::vector<MorphTrackData> MorphTracks;
     };
 
     struct ModelData

@@ -88,6 +88,9 @@ namespace Engine
 		PROPERTY(READONLY, NOSERIALIZE, VISIBLE(false))
 		std::vector<mat4> finalBoneMatrices;
 
+		// 현재 클립의 MorphAnimationTrack에서 평가된 표정/블렌드쉐이프 가중치 (런타임 전용)
+		std::unordered_map<std::string, f32> evaluatedMorphWeights;
+
 		std::vector<BoneLocalPose> localBonePose;
 
 		// 외부 구동(액션 타임라인)이 끝난 뒤, 그 마지막 포즈에서 현재 애니메이션으로 섞어 넘어간다 (런타임 전용).

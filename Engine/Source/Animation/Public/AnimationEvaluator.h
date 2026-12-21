@@ -32,7 +32,9 @@ public:
 	static void ApplyMaskedLocalPose(const Animation& layerClip, f32 layerTime, const std::vector<float>& boneMaskWeights, f32 layerAlpha, const Skeleton& skeleton, std::vector<BoneLocalPose>& inOutPose, bool isLoopingLayer = true);
 
 	static void BuildSkinningMatrices(const Skeleton& skeleton, const std::vector<BoneLocalPose>& localPose, std::vector<mat4>& outBoneMatrices);
+	static void EvaluateMorphWeights(const Animation& animation, f32 timeInSeconds, std::unordered_map<std::string, f32>& outWeights, bool isLooping = true);
 private:
+	static f32 InterpolateScalar(const std::vector<ScalarKeyframe>& keys, f64 animTime, f64 duration = 0.0, bool isLooping = false);
 	static vec3 InterpolatePosition(const std::vector<VectorKeyframe>& keys, f64 animTime, f64 duration = 0.0, bool isLooping = false);
 	static quat InterpolateRotation(const std::vector<QuaternionKeyframe>& keys, f64 animTime, f64 duration = 0.0, bool isLooping = false);
 	static vec3 InterpolateScale(const std::vector<VectorKeyframe>& keys, f64 animTime, f64 duration = 0.0, bool isLooping = false);

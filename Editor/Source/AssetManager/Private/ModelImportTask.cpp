@@ -125,6 +125,7 @@ namespace Editor
                 }
 
                 outMesh.Indices = std::move(srcMesh.Indices);
+                outMesh.MorphTargets = std::move(srcMesh.MorphTargets);
                 std::vector<Tools::ModelConversion::VertexData>{}.swap(srcMesh.Vertices);
 
                 return outMesh;

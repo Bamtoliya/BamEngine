@@ -135,7 +135,28 @@ EResult Mesh::Initialize(void* arg)
 		memcpy(m_IndexRaw.data(), desc->IndexData, bytes);
 	}
 
-	// 5. Bind용 캐싱 배열 구축
+	// 5. Bind용 캐싱 배열 구축 및 Morph Target 검증/저장
+	const uint32 posCount = m_StreamCounts[static_cast<uint32>(EMeshStream::Position)];
+	m_MorphTargets.clear();
+	if (!desc->MorphTargets.empty())
+	{
+		m_MorphTargets.reserve(desc->MorphTargets.size());
+		for (const auto& target : desc->MorphTargets)
+		{
+			for (const auto& delta : target.deltas)
+			{
+				if (delta.vertexIndex >= posCount ||
+					!std::isfinite(delta.positionDelta.x) || !std::isfinite(delta.positionDelta.y) || !std::isfinite(delta.positionDelta.z) ||
+					!std::isfinite(delta.normalDelta.x) || !std::isfinite(delta.normalDelta.y) || !std::isfinite(delta.normalDelta.z) ||
+					!std::isfinite(delta.tangentDelta.x) || !std::isfinite(delta.tangentDelta.y) || !std::isfinite(delta.tangentDelta.z))
+				{
+					return EResult::InvalidArgument;
+				}
+			}
+			m_MorphTargets.push_back(target);
+		}
+	}
+
 	RebuildCachedBuffers();
 	m_SkinBindingSignature = desc->SkinBindingSignature;
 	return EResult::Success;
@@ -171,6 +192,7 @@ void Mesh::Free()
 		raw.clear();
 	}
 	m_IndexRaw.clear();
+	m_MorphTargets.clear();
 	m_CachedInputLayouts.clear();
 }
 #pragma endregion
@@ -584,6 +606,7 @@ void Mesh::ReleaseContents()
 	// vector::clear는 메모리를 돌려주지 않는다.
 	for (auto& raw : m_RawData) raw.shrink_to_fit();
 	m_IndexRaw.shrink_to_fit();
+	m_MorphTargets.shrink_to_fit();
 	MarkPending();
 }
 
@@ -606,6 +629,7 @@ void Mesh::SwapContents(Mesh& candidate)
 	swap(m_ActiveBufferCount, candidate.m_ActiveBufferCount);
 	swap(m_CachedInputLayouts, candidate.m_CachedInputLayouts);
 	swap(m_SkinBindingSignature, candidate.m_SkinBindingSignature);
+	swap(m_MorphTargets, candidate.m_MorphTargets);
 	++m_GeometryVersion;
 }
 
@@ -667,6 +691,21 @@ EResult Mesh::OnPostLoad()
 	const uint64 expectedIndexBytes = static_cast<uint64>(m_IndexCount) * m_IndexStride;
 	if (expectedIndexBytes > std::numeric_limits<uint32>::max() || m_IndexRaw.size() != expectedIndexBytes)
 		return EResult::Fail;
+
+	const uint32 posCount = m_StreamCounts[static_cast<uint32>(EMeshStream::Position)];
+	for (const auto& target : m_MorphTargets)
+	{
+		for (const auto& delta : target.deltas)
+		{
+			if (delta.vertexIndex >= posCount ||
+				!std::isfinite(delta.positionDelta.x) || !std::isfinite(delta.positionDelta.y) || !std::isfinite(delta.positionDelta.z) ||
+				!std::isfinite(delta.normalDelta.x) || !std::isfinite(delta.normalDelta.y) || !std::isfinite(delta.normalDelta.z) ||
+				!std::isfinite(delta.tangentDelta.x) || !std::isfinite(delta.tangentDelta.y) || !std::isfinite(delta.tangentDelta.z))
+			{
+				return EResult::Fail;
+			}
+		}
+	}
 
 	for (auto& buffer : m_VertexBuffers)
 		Safe_Release(buffer);

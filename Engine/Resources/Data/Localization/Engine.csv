@@ -1602,6 +1602,7 @@
 ,PROP_MOON_ORBIT_TILT,Moon Orbit Tilt (degrees),달 궤도 기울기 (도)
 ,PROP_MOON_PHASE,Moon Phase (0 New / 0.5 Full),달 위상 (0 삭 / 0.5 보름)
 ,PROP_MORPH_SPEED,Morph Speed,대류 피어오름 속도
+,PROP_MORPH_WEIGHTS,Morph Weights,모프 가중치
 ,PROP_MOUSE_SENSITIVITY,Mouse Sensitivity,마우스 감도
 ,PROP_MOVE_SPEED,Move Speed,이동 속도
 ,PROP_NAME,Name,이름

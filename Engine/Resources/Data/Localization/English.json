@@ -1603,6 +1603,7 @@
         "PROP_MOON_ORBIT_TILT": "Moon Orbit Tilt (degrees)",
         "PROP_MOON_PHASE": "Moon Phase (0 New / 0.5 Full)",
         "PROP_MORPH_SPEED": "Morph Speed",
+        "PROP_MORPH_WEIGHTS": "Morph Weights",
         "PROP_MOUSE_SENSITIVITY": "Mouse Sensitivity",
         "PROP_MOVE_SPEED": "Move Speed",
         "PROP_NAME": "Name",

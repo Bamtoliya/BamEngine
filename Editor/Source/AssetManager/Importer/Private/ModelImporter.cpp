@@ -1263,6 +1263,25 @@ namespace
 					animDesc.Tracks.push_back(std::move(track));
 				}
 
+				if (!srcAnim.MorphTracks.empty())
+				{
+					animDesc.MorphTracks.reserve(srcAnim.MorphTracks.size());
+					for (const auto& srcMorphTrack : srcAnim.MorphTracks)
+					{
+						MorphAnimationTrack morphTrack;
+						morphTrack.TargetMorphName = srcMorphTrack.TargetMorphName;
+						morphTrack.WeightKeyframes.reserve(srcMorphTrack.WeightKeys.size());
+						for (const auto& wk : srcMorphTrack.WeightKeys)
+						{
+							ScalarKeyframe kf;
+							kf.Time = static_cast<f64>(wk.Time);
+							kf.Value = wk.Value;
+							morphTrack.WeightKeyframes.push_back(kf);
+						}
+						animDesc.MorphTracks.push_back(std::move(morphTrack));
+					}
+				}
+
 				AnimationOwner animation(Animation::Create(&animDesc));
 				if (!animation)
 				{
@@ -2143,6 +2162,26 @@ std::optional<EResult> ModelImporter::FinalizeOneStep(ModelImportTask& task)
 			desc.IndexStride = sizeof(uint32);
 			desc.BoundingBoxMin = source.BoundsMin;
 			desc.BoundingBoxMax = source.BoundsMax;
+			if (!source.MorphTargets.empty())
+			{
+				desc.MorphTargets.reserve(source.MorphTargets.size());
+				for (const auto& srcMorph : source.MorphTargets)
+				{
+					Engine::MorphTargetData dstMorph{};
+					dstMorph.name = srcMorph.Name;
+					dstMorph.deltas.reserve(srcMorph.Deltas.size());
+					for (const auto& srcDelta : srcMorph.Deltas)
+					{
+						Engine::MorphVertexDelta dstDelta{};
+						dstDelta.vertexIndex = srcDelta.VertexIndex;
+						dstDelta.positionDelta = { srcDelta.PositionDelta[0], srcDelta.PositionDelta[1], srcDelta.PositionDelta[2] };
+						dstDelta.normalDelta = { srcDelta.NormalDelta[0], srcDelta.NormalDelta[1], srcDelta.NormalDelta[2] };
+						dstDelta.tangentDelta = { srcDelta.TangentDelta[0], srcDelta.TangentDelta[1], srcDelta.TangentDelta[2] };
+						dstMorph.deltas.push_back(dstDelta);
+					}
+					desc.MorphTargets.push_back(std::move(dstMorph));
+				}
+			}
 
 			const auto createStart = Clock::now();
 			ModelFinalizeState::MeshOwner mesh(Mesh::Create(&desc));

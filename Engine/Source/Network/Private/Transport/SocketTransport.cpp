@@ -77,7 +77,12 @@ namespace Engine::Network
             return TranslateSocketError(::WSAGetLastError());
         }
 
-        m_LocalAddress = address;
+        sockaddr_storage boundStorage{};
+        int boundLen = sizeof(boundStorage);
+        if (::getsockname(sock, reinterpret_cast<sockaddr*>(&boundStorage), &boundLen) == 0)
+            m_LocalAddress.SetFromNative(&boundStorage, boundLen);
+        else
+            m_LocalAddress = address;
         return ENetworkResult::Success;
     }
 

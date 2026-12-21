@@ -5,7 +5,11 @@
 #include "MaterialInterface.h"
 #include "Mesh.h"
 #include "Skeleton.h"
+#include <cmath>
 #include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
 
 namespace Engine
 {
@@ -69,11 +73,37 @@ namespace Engine
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_RECEIVE_DECALS"), CATEGORY("CATEGORY_RENDER"))
 		bool receiveDecals = true;
 
+		// 표정·체형 Morph Target(Blendshape) 가중치 오버라이드 (이름 -> 가중치, 기본 0.0~1.0)
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_MORPH_WEIGHTS"), CATEGORY("CATEGORY_ANIMATION"))
+		std::unordered_map<std::string, f32> morphWeights;
+
 		// 런타임 외형 교체 (플레이 중 장착한 외형: 씬 저장 X)
 		SkinnedRuntimeEquipment runtimeEquipment;
 
 		// 일시 효과 (피격/상태이상 등: 씬 저장 X)
 		SkinnedTemporaryEffect temporaryEffect;
+
+		// 엔티티별 동적 모프 메시 캐시 (공유 Mesh 원본 비변조, 씬 저장 X)
+		MorphMeshRuntimeState morphRuntime;
+
+		void SetMorphWeight(std::string_view name, f32 weight)
+		{
+			if (name.empty() || !std::isfinite(weight)) return;
+			morphWeights[std::string(name)] = weight;
+		}
+
+		[[nodiscard]] f32 GetMorphWeight(std::string_view name) const
+		{
+			if (const auto it = morphWeights.find(std::string(name)); it != morphWeights.end())
+				return it->second;
+			return 0.0f;
+		}
+
+		void ClearMorphWeights()
+		{
+			morphWeights.clear();
+			morphRuntime.Reset();
+		}
 
 		// 런타임 장비 장착 (스켈레톤 호환성 검증 후 장착)
 		EResult EquipRuntimeMesh(const ResourceHandle<Mesh>& newMesh,

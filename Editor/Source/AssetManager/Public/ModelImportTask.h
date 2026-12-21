@@ -28,6 +28,7 @@ namespace Editor
         glm::vec3 BoundsMin{};
         glm::vec3 BoundsMax{};
 
+        std::vector<Tools::ModelConversion::MorphTargetData> MorphTargets;
         std::vector<PreparedModelMesh> LODs;
     };
 

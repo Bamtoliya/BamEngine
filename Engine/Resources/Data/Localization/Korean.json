@@ -1603,6 +1603,7 @@
         "PROP_MOON_ORBIT_TILT": "달 궤도 기울기 (도)",
         "PROP_MOON_PHASE": "달 위상 (0 삭 / 0.5 보름)",
         "PROP_MORPH_SPEED": "대류 피어오름 속도",
+        "PROP_MORPH_WEIGHTS": "모프 가중치",
         "PROP_MOUSE_SENSITIVITY": "마우스 감도",
         "PROP_MOVE_SPEED": "이동 속도",
         "PROP_NAME": "이름",
