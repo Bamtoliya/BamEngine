@@ -16,6 +16,7 @@
 #include "FlagComponent.h"
 #include "Mesh.h"
 #include "InputManager.h"
+#include "RenderTargetManager.h"
 #include "LocalizationManager.h"
 #include "Unicode.h"
 #include "IconsFontAwesome7.h"
@@ -326,6 +327,7 @@ void SceneViewportPanel::CycleLayoutMode()
 
 void SceneViewportPanel::SetVisualizationMode(EViewportVisualizationMode mode)
 {
+	m_RTGridMode = ERenderTargetGridMode::Off;
 	m_VisualizationMode = mode;
 	switch (mode)
 	{
@@ -803,5 +805,213 @@ void SceneViewportPanel::DrawSplitSecondaryPanes(const ImVec2& origin, const ImV
 		break;
 	default:
 		break;
+	}
+}
+
+void SceneViewportPanel::InitializeDefaultRTGridSlots()
+{
+	m_RTGridSlots[0].clear(); // Final Output
+	m_RTGridSlots[1] = m_Pipeline.GetDiffuseRTName();
+	m_RTGridSlots[2] = m_Pipeline.GetNormalRTName();
+	m_RTGridSlots[3] = m_Pipeline.GetPBRRTName();
+	m_RTGridSlots[4] = m_Pipeline.GetEmissionRTName();
+	m_RTGridSlots[5] = m_Pipeline.GetPositionRTName();
+	m_RTGridSlots[6] = m_Pipeline.GetLightingColorRTName();
+	m_RTGridSlots[7] = m_Pipeline.GetDepthRTName();
+	m_RTGridSlots[8] = m_Pipeline.GetShadowDepthRTName();
+	m_RTGridInitialized = true;
+}
+
+void SceneViewportPanel::SetRenderTargetGridMode(ERenderTargetGridMode mode)
+{
+	m_RTGridMode = mode;
+	if (mode != ERenderTargetGridMode::Off)
+	{
+		if (!m_RTGridInitialized)
+			InitializeDefaultRTGridSlots();
+		m_ShowFinalComposed = true;
+	}
+}
+
+void SceneViewportPanel::DrawRenderTargetGrid(const ImVec2& origin, const ImVec2& totalSize)
+{
+	if (!m_RTGridInitialized)
+		InitializeDefaultRTGridSlots();
+
+	const ImVec2 clampedSize(std::max(totalSize.x, 1.0f), std::max(totalSize.y, 1.0f));
+	m_PanelWidth = static_cast<uint32>(clampedSize.x);
+	m_PanelHeight = static_cast<uint32>(clampedSize.y);
+	m_ImageScreenPos = origin;
+	m_ImageSize = clampedSize;
+
+	if (!m_RenderTargetsValid)
+	{
+		ImGui::TextWrapped("%s", LOCAL_CSTR("Viewport.RenderTargetsUnavailable"));
+		return;
+	}
+
+	const int cols = (m_RTGridMode == ERenderTargetGridMode::Grid3x3) ? 3 : 2;
+	const int rows = cols;
+	const float cellW = clampedSize.x / static_cast<float>(cols);
+	const float cellH = clampedSize.y / static_cast<float>(rows);
+	const float headerH = ImGui::GetFrameHeight() + 4.0f;
+	const std::wstring prefix = m_Name + L"_";
+
+	auto formatShortLabel = [&](const std::wstring& rtName) -> std::string
+	{
+		if (rtName.empty())
+			return LOCAL("Viewport.FinalOutput");
+		std::wstring shortW = rtName;
+		if (shortW.rfind(prefix, 0) == 0)
+			shortW = shortW.substr(prefix.size());
+		return Engine::Unicode::WideToUtf8(shortW);
+	};
+
+	auto expandSlotToSingleView = [&](const std::wstring& slotRT)
+	{
+		m_RTGridMode = ERenderTargetGridMode::Off;
+		if (slotRT.empty())
+		{
+			SetVisualizationMode(EViewportVisualizationMode::Lit);
+		}
+		else
+		{
+			m_ShowFinalComposed = false;
+			m_SelectedRTName = slotRT;
+			m_Grid.Hide();
+		}
+	};
+
+	for (int row = 0; row < rows; ++row)
+	{
+		for (int col = 0; col < cols; ++col)
+		{
+			const int slotIdx = row * cols + col;
+			const ImVec2 cellMin(origin.x + static_cast<float>(col) * cellW, origin.y + static_cast<float>(row) * cellH);
+			const ImVec2 cellSize(cellW, cellH);
+
+			ImGui::SetCursorScreenPos(cellMin);
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+			char childId[32];
+			std::snprintf(childId, sizeof(childId), "##RTGridCell_%d", slotIdx);
+
+			if (ImGui::BeginChild(childId, cellSize, false,
+				ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+			{
+				const ImVec2 wMin = ImGui::GetWindowPos();
+				const ImVec2 wMax(wMin.x + cellSize.x, wMin.y + cellSize.y);
+				ImDrawList* dl = ImGui::GetWindowDrawList();
+
+				// 헤더 바
+				dl->AddRectFilled(wMin, ImVec2(wMax.x, wMin.y + headerH),
+					ImGui::ColorConvertFloat4ToU32(EditorDesignTokens::Colors::TitleBgActive));
+
+				const float expandBtnW = ImGui::GetFrameHeight();
+				const float comboW = std::max(60.0f, cellSize.x - expandBtnW - 12.0f);
+				const std::string slotLabel = formatShortLabel(m_RTGridSlots[slotIdx]);
+
+				ImGui::SetCursorPos(ImVec2(4.0f, 2.0f));
+				char popupId[32];
+				std::snprintf(popupId, sizeof(popupId), "##RTGridPopup_%d", slotIdx);
+				char btnLabel[160];
+				std::snprintf(btnLabel, sizeof(btnLabel), "%s##RTGridBtn_%d", slotLabel.c_str(), slotIdx);
+				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.0f, 1.0f, 1.0f, 0.12f));
+				ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(1.0f, 1.0f, 1.0f, 0.2f));
+				ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
+				if (ImGui::Button(btnLabel, ImVec2(comboW, ImGui::GetFrameHeight())))
+					ImGui::OpenPopup(popupId);
+				ImGui::PopStyleVar();
+
+				ImGui::SameLine(0.0f, 2.0f);
+				char expandId[32];
+				std::snprintf(expandId, sizeof(expandId), ICON_FA_EXPAND "##RTGridExp_%d", slotIdx);
+				if (ImGui::Button(expandId, ImVec2(expandBtnW, ImGui::GetFrameHeight())))
+					expandSlotToSingleView(m_RTGridSlots[slotIdx]);
+				if (ImGui::IsItemHovered())
+					ImGui::SetTooltip("%s", LOCAL_CSTR("Viewport.RTGridExpandTooltip"));
+				ImGui::PopStyleColor(3);
+
+				if (ImGui::BeginPopup(popupId))
+				{
+					if (ImGui::MenuItem(LOCAL_LABEL("Viewport.FinalOutput").c_str(), nullptr, m_RTGridSlots[slotIdx].empty()))
+						m_RTGridSlots[slotIdx].clear();
+
+					ImGui::Separator();
+					for (const auto& ownedRT : m_OwnedRTNames)
+					{
+						const std::string itemLabel = formatShortLabel(ownedRT);
+						if (ImGui::MenuItem(itemLabel.c_str(), nullptr, m_RTGridSlots[slotIdx] == ownedRT))
+							m_RTGridSlots[slotIdx] = ownedRT;
+					}
+
+					ImGui::Separator();
+					const float minMenuWidth = ImGui::GetFontSize() * 18.0f;
+					ImGui::SetNextWindowSizeConstraints(ImVec2(minMenuWidth, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
+					if (ImGui::BeginMenu(LOCAL_LABEL("Viewport.AllRenderTargets").c_str()))
+					{
+						EditorUI::DrawSearchBar("RTGridSearch", m_RTGridSearch, sizeof(m_RTGridSearch));
+						ImGui::Separator();
+						const std::string filter = Engine::ToLowerStr(m_RTGridSearch);
+						const auto allNames = Engine::RenderTargetManager::Get().GetAllRenderTargetNames();
+						for (const auto& name : allNames)
+						{
+							const std::string fullLabel = Engine::Unicode::WideToUtf8(name);
+							if (!filter.empty() && Engine::ToLowerStr(fullLabel).find(filter) == std::string::npos)
+								continue;
+							if (ImGui::MenuItem(fullLabel.c_str(), nullptr, m_RTGridSlots[slotIdx] == name))
+								m_RTGridSlots[slotIdx] = name;
+						}
+						ImGui::EndMenu();
+					}
+					ImGui::EndPopup();
+				}
+
+				// 렌더타겟 이미지 영역
+				const ImVec2 viewAvail(cellSize.x, std::max(1.0f, cellSize.y - headerH));
+				const std::wstring targetRT = m_RTGridSlots[slotIdx].empty()
+					? (m_FinalComposedRTName.empty() ? m_DisplayRTName : m_FinalComposedRTName)
+					: m_RTGridSlots[slotIdx];
+				const auto image = ResolveViewportImage(targetRT);
+
+				dl->AddRectFilled(ImVec2(wMin.x, wMin.y + headerH), wMax, IM_COL32(24, 24, 28, 255));
+
+				if (image.Status == EViewportImageStatus::Ready)
+				{
+					const float panelRatio = viewAvail.x / viewAvail.y;
+					const float imageRatio = image.SourceSize.x / std::max(1.0f, image.SourceSize.y);
+					ImVec2 finalSize = viewAvail;
+					if (panelRatio > imageRatio)
+						finalSize.x = finalSize.y * imageRatio;
+					else
+						finalSize.y = finalSize.x / imageRatio;
+
+					const float x = (viewAvail.x - finalSize.x) * 0.5f;
+					const float y = headerH + (viewAvail.y - finalSize.y) * 0.5f;
+					ImGui::SetCursorPos(ImVec2(std::floor(x), std::floor(y)));
+					DrawViewportImage(image, finalSize, IM_COL32(36, 36, 40, 255));
+					if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+						expandSlotToSingleView(m_RTGridSlots[slotIdx]);
+				}
+				else
+				{
+					const char* msg = (image.Status == EViewportImageStatus::Unsupported)
+						? LOCAL_CSTR("Viewport.RenderTargetPreviewUnsupported")
+						: LOCAL_CSTR("Viewport.RTGridUnavailable");
+					const ImVec2 textSize = ImGui::CalcTextSize(msg);
+					ImGui::SetCursorPos(ImVec2(
+						std::max(6.0f, (viewAvail.x - textSize.x) * 0.5f),
+						headerH + std::max(6.0f, (viewAvail.y - textSize.y) * 0.5f)));
+					ImGui::TextDisabled("%s", msg);
+				}
+
+				const bool cellHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
+				const ImU32 borderCol = ImGui::ColorConvertFloat4ToU32(
+					cellHovered ? EditorDesignTokens::Colors::Accent : EditorDesignTokens::Colors::Border);
+				dl->AddRect(wMin, wMax, borderCol, 0.0f, 0, cellHovered ? 1.5f : 1.0f);
+			}
+			ImGui::EndChild();
+			ImGui::PopStyleVar();
+		}
 	}
 }

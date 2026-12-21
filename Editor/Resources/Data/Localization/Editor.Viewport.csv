@@ -186,3 +186,10 @@ Viewport,PaneLeft,Left,좌측면
 Viewport,PaneBottom,Bottom,하단
 Viewport,PaneSceneCamera,Scene Camera,씬 카메라
 Viewport,ViewModeMenu,View Mode,뷰 모드
+Viewport,RTGridMenu,Multi-RT Grid,멀티 RT 그리드
+Viewport,RTGridOff,Off (Single View),끄기 (단일 뷰)
+Viewport,RTGrid2x2,2 x 2 Grid,2 x 2 그리드
+Viewport,RTGrid3x3,3 x 3 Grid,3 x 3 그리드
+Viewport,RTGridReset,Reset Default Slots,기본 슬롯으로 초기화
+Viewport,RTGridExpandTooltip,Expand to single view (double-click image),단일 뷰로 확대 (이미지 더블클릭)
+Viewport,RTGridUnavailable,Unavailable,사용 불가

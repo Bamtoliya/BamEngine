@@ -3867,6 +3867,13 @@
         "Viewport.PaneLeft": "좌측면",
         "Viewport.PaneBottom": "하단",
         "Viewport.PaneSceneCamera": "씬 카메라",
-        "Viewport.ViewModeMenu": "뷰 모드"
+        "Viewport.ViewModeMenu": "뷰 모드",
+        "Viewport.RTGridMenu": "멀티 RT 그리드",
+        "Viewport.RTGridOff": "끄기 (단일 뷰)",
+        "Viewport.RTGrid2x2": "2 x 2 그리드",
+        "Viewport.RTGrid3x3": "3 x 3 그리드",
+        "Viewport.RTGridReset": "기본 슬롯으로 초기화",
+        "Viewport.RTGridExpandTooltip": "단일 뷰로 확대 (이미지 더블클릭)",
+        "Viewport.RTGridUnavailable": "사용 불가"
     }
 }

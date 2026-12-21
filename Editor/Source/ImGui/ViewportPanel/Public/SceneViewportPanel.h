@@ -61,6 +61,13 @@ enum class EViewportVisualizationMode : uint8
 	LightingOnly,
 };
 
+enum class ERenderTargetGridMode : uint8
+{
+	Off = 0,
+	Grid2x2,
+	Grid3x3,
+};
+
 struct SceneViewportPanelDesc : public CameraViewportPanelDesc
 {
 
@@ -92,6 +99,8 @@ public:
 	void CycleLayoutMode();
 	EViewportVisualizationMode GetVisualizationMode() const { return m_VisualizationMode; }
 	void SetVisualizationMode(EViewportVisualizationMode mode);
+	ERenderTargetGridMode GetRenderTargetGridMode() const { return m_RTGridMode; }
+	void SetRenderTargetGridMode(ERenderTargetGridMode mode);
 	bool IsCameraPiPEnabled() const { return m_CameraPiPEnabled; }
 	void SetCameraPiPEnabled(bool enabled) { m_CameraPiPEnabled = enabled; }
 	void ToggleCameraPiP() { m_CameraPiPEnabled = !m_CameraPiPEnabled; }
@@ -190,6 +199,8 @@ protected:
 	void DrawCameraPiPOverlay();
 	void DrawSplitSecondaryPanes(const ImVec2& origin, const ImVec2& totalSize);
 	void DrawSplitPane(int paneIndex, const ImVec2& paneMin, const ImVec2& paneMax);
+	void InitializeDefaultRTGridSlots();
+	void DrawRenderTargetGrid(const ImVec2& origin, const ImVec2& totalSize);
 	void SubmitSecondaryViewports(Engine::Scene* activeScene, const CameraBuffer& primaryCamera);
 	bool DrawNavMeshLandingGizmo(Engine::Scene& scene, entt::entity entity, const mat4& ownerWorld,
 		const CameraBuffer& camera, bool imageHovered, const float* snap);
@@ -307,8 +318,13 @@ private:
 	wstring m_ShadowDepthName;
 	wstring m_PointShadowDepthName;
 	wstring m_LightingColorName;
+	wstring m_FinalComposedRTName;
 	vector<wstring> m_OwnedRTNames;
 	bool m_ShowFinalComposed = true;
+	ERenderTargetGridMode m_RTGridMode = ERenderTargetGridMode::Off;
+	std::array<wstring, 9> m_RTGridSlots;
+	bool m_RTGridInitialized = false;
+	char m_RTGridSearch[256] = {};
 private:
 	PostProcessChain m_PostProcessChain;
 	string m_DefaultPostProcessSettings;

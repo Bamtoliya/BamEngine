@@ -372,6 +372,7 @@ void SceneViewportPanel::SubmitFrame(f32 dt)
 	SubmitPostProcessPass(dt, ppSlot, currentRT);
 	if (isPassEnabled(m_UIOverlayPassID))
 		SubmitUIOverlayPass(currentRT);
+	m_FinalComposedRTName = currentRT;
 	if (m_ShowFinalComposed)
 		m_DisplayRTName = currentRT;
 	else
@@ -642,6 +643,11 @@ void SceneViewportPanel::DrawCustomViewport()
 	Application::Get().GetEditHistory().AllowShortcuts(m_Focused);
 	const ImVec2 fullOrigin = ImGui::GetCursorScreenPos();
 	const ImVec2 fullAvail = ImGui::GetContentRegionAvail();
+	if (m_RTGridMode != ERenderTargetGridMode::Off)
+	{
+		DrawRenderTargetGrid(fullOrigin, fullAvail);
+		return;
+	}
 	bool imageHovered = false;
 	if (m_LayoutMode != EViewportLayoutMode::Single)
 	{
@@ -874,6 +880,7 @@ bool SceneViewportPanel::SetPreviewRenderTarget(const std::wstring& rtName)
 {
 	if (rtName.empty())
 	{
+		m_RTGridMode = ERenderTargetGridMode::Off;
 		m_ShowFinalComposed = true;
 		m_Grid.Show();
 		return true;
@@ -883,6 +890,7 @@ bool SceneViewportPanel::SetPreviewRenderTarget(const std::wstring& rtName)
 	if (std::find(available.begin(), available.end(), rtName) == available.end())
 		return false;
 
+	m_RTGridMode = ERenderTargetGridMode::Off;
 	m_SelectedRTName = rtName;
 	m_ShowFinalComposed = false;
 	m_Grid.Hide();
@@ -894,9 +902,23 @@ void SceneViewportPanel::DrawSceneRenderTargetMenu()
 	if (ImGui::BeginMenu(LOCAL_CSTR("Viewport.RenderTargetsMenu")))
 	{
 		if (ImGui::MenuItem(LOCAL_LABEL("Viewport.FinalOutput").c_str(), nullptr,
-			m_ShowFinalComposed && m_VisualizationMode == EViewportVisualizationMode::Lit))
+			m_RTGridMode == ERenderTargetGridMode::Off && m_ShowFinalComposed && m_VisualizationMode == EViewportVisualizationMode::Lit))
 		{
 			SetVisualizationMode(EViewportVisualizationMode::Lit);
+		}
+
+		if (ImGui::BeginMenu(LOCAL_CSTR("Viewport.RTGridMenu")))
+		{
+			if (ImGui::MenuItem(LOCAL_CSTR("Viewport.RTGridOff"), nullptr, m_RTGridMode == ERenderTargetGridMode::Off))
+				SetRenderTargetGridMode(ERenderTargetGridMode::Off);
+			if (ImGui::MenuItem(LOCAL_CSTR("Viewport.RTGrid2x2"), nullptr, m_RTGridMode == ERenderTargetGridMode::Grid2x2))
+				SetRenderTargetGridMode(ERenderTargetGridMode::Grid2x2);
+			if (ImGui::MenuItem(LOCAL_CSTR("Viewport.RTGrid3x3"), nullptr, m_RTGridMode == ERenderTargetGridMode::Grid3x3))
+				SetRenderTargetGridMode(ERenderTargetGridMode::Grid3x3);
+			ImGui::Separator();
+			if (ImGui::MenuItem(LOCAL_CSTR("Viewport.RTGridReset")))
+				InitializeDefaultRTGridSlots();
+			ImGui::EndMenu();
 		}
 
 		if (ImGui::BeginMenu(LOCAL_CSTR("Viewport.ViewModeMenu")))
@@ -944,9 +966,10 @@ void SceneViewportPanel::DrawSceneRenderTargetMenu()
 		{
 			for (int i = 0; i < shortLabels.size(); ++i)
 			{
-				bool selected = !m_ShowFinalComposed && (m_OwnedRTNames[i] == m_SelectedRTName);
+				bool selected = m_RTGridMode == ERenderTargetGridMode::Off && !m_ShowFinalComposed && (m_OwnedRTNames[i] == m_SelectedRTName);
 				if (ImGui::Selectable(shortLabels[i].c_str(), selected))
 				{
+					m_RTGridMode = ERenderTargetGridMode::Off;
 					m_ShowFinalComposed = false;
 					m_SelectedRTName = m_OwnedRTNames[i];
 					m_Grid.Hide();
@@ -964,9 +987,10 @@ void SceneViewportPanel::DrawSceneRenderTargetMenu()
 			for (const auto& name : allNames)
 			{
 				string label = Engine::Unicode::WideToUtf8(name);
-				bool selected = !m_ShowFinalComposed && (name == m_SelectedRTName);
+				bool selected = m_RTGridMode == ERenderTargetGridMode::Off && !m_ShowFinalComposed && (name == m_SelectedRTName);
 				if (ImGui::MenuItem(label.c_str(), nullptr, selected))
 				{
+					m_RTGridMode = ERenderTargetGridMode::Off;
 					m_ShowFinalComposed = false;
 					m_SelectedRTName = name;
 					m_Grid.Hide();

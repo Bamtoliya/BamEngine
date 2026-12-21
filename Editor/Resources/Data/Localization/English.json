@@ -3867,6 +3867,13 @@
         "Viewport.PaneLeft": "Left",
         "Viewport.PaneBottom": "Bottom",
         "Viewport.PaneSceneCamera": "Scene Camera",
-        "Viewport.ViewModeMenu": "View Mode"
+        "Viewport.ViewModeMenu": "View Mode",
+        "Viewport.RTGridMenu": "Multi-RT Grid",
+        "Viewport.RTGridOff": "Off (Single View)",
+        "Viewport.RTGrid2x2": "2 x 2 Grid",
+        "Viewport.RTGrid3x3": "3 x 3 Grid",
+        "Viewport.RTGridReset": "Reset Default Slots",
+        "Viewport.RTGridExpandTooltip": "Expand to single view (double-click image)",
+        "Viewport.RTGridUnavailable": "Unavailable"
     }
 }
