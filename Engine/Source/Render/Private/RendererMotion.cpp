@@ -76,7 +76,7 @@ EResult Renderer::RenderMotionVectors(const MotionVectorInfo& info, MotionHistor
 
 	const auto isReady = [](const Shader* shader) { return shader && shader->GetRHIShader(); };
 	RHISampler* sampler = SamplerManager::Get().GetDefaultSampler();
-	if (!info.draw || !info.position || !sampler || !isReady(info.pixelShader))
+	if (!info.draw || (!info.translucentPhase && !info.position) || !sampler || !isReady(info.pixelShader))
 		return EResult::Success;
 
 	RHIPipelineDesc desc;
@@ -110,8 +110,13 @@ EResult Renderer::RenderMotionVectors(const MotionVectorInfo& info, MotionHistor
 			RHIPipeline* pipeline = PipelineManager::Get().GetOrCreatePipeline(desc);
 			if (!pipeline) return false;
 			if (pipeline == lastPipeline) return true;
+			// 반투명 모션 패스는 Depth를 DSV로 사용하며 G-Buffer 깊이 비교를 건너뛰므로(options.x == 1) Depth SRV를 바인딩하지 않는다.
+			RHITexture* positionTexture = info.translucentPhase ? nullptr : info.position;
+			const EResult texBindResult = positionTexture
+				? m_RHI->BindTextureSampler(positionTexture, sampler, MAX_MATERIAL_TEXTURE_SLOTS + 4)
+				: m_RHI->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 4);
 			if (IsFailure(m_RHI->BindPipeline(pipeline)) || IsFailure(m_RHI->BindConstantBuffer(&constants, sizeof(constants), 3)) ||
-				IsFailure(m_RHI->BindTextureSampler(info.position, sampler, MAX_MATERIAL_TEXTURE_SLOTS + 4)))
+				IsFailure(texBindResult))
 				return false;
 			lastPipeline = pipeline;
 			return true;

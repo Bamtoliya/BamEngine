@@ -1,6 +1,9 @@
 #include "InspectorPanelInternal.h"
 #include "ArticulatedPolicyPlayerComponent.h"
+#include "Avatar2DComponent.h"
+#include "Avatar2DDeformer.h"
 #include "AvatarControllerComponent.h"
+#include "BlendshapePresetMap.h"
 #include <cstdio>
 
 static bool DrawMorphTargetSlidersForTargets(
@@ -1092,10 +1095,33 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 				else
 					ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.AvatarTrackingIdle"));
 
-				const std::string statsStr = fmt::format("{}  |  {}",
+				const std::string statsStr = fmt::format("{}  |  {}  |  {}",
 					fmt::format(fmt::runtime(LOCAL("Inspector.AvatarMappedBones")), avatar.runtimeMappedHumanoidBones),
+					fmt::format(fmt::runtime(LOCAL("Inspector.AvatarMappedBlendshapes")), avatar.runtimeMappedBlendshapes),
 					fmt::format(fmt::runtime(LOCAL("Inspector.AvatarPacketsReceived")), avatar.runtimePacketsReceived));
 				ImGui::TextDisabled("%s", statsStr.c_str());
+
+				if (ImGui::SmallButton(LOCAL_CSTR("Inspector.AvatarAutoMapBlendshapes")))
+				{
+					auto& mutableAvatar = world.get<Engine::AvatarControllerComponent>(handle);
+					std::vector<std::string> morphNames;
+					auto collectMorphs = [&](auto& self, entt::entity cur) -> void
+					{
+						if (!world.valid(cur)) return;
+						if (const auto* sr = world.try_get<Engine::SkinnedMeshRendererComponent>(cur))
+						{
+							if (const auto* mesh = sr->meshHandle.Get(); mesh && mesh->HasMorphTargets())
+								for (const auto& t : mesh->GetMorphTargets()) morphNames.push_back(t.name);
+						}
+						if (const auto* hier = world.try_get<Engine::HierarchyComponent>(cur))
+							for (entt::entity child : hier->children) self(self, child);
+					};
+					collectMorphs(collectMorphs, handle);
+					const auto autoMap = Engine::Avatar::BlendshapePresetMap::BuildAutoAliases(morphNames);
+					for (const auto& [k, v] : autoMap)
+						mutableAvatar.blendshapeAliases[k] = v;
+					changed = true;
+				}
 
 				if (DrawSubtreeMorphTargetsUI(world, handle))
 					changed = true;
@@ -1122,6 +1148,88 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 				else
 				{
 					ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.RLPolicyUnloaded"));
+				}
+			}
+		}
+		else if (object.Is<Engine::Avatar2DComponent>())
+		{
+			auto& av2d = world.get<Engine::Avatar2DComponent>(handle);
+			auto settings = componentSettings;
+			if (av2d.runtimeLoaded)
+				settings.HiddenProperties.insert("parameterOverrides");
+
+			bool isOpen = false;
+			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &settings, &headerActions, &isOpen);
+			if (isOpen)
+			{
+				ImGui::Spacing();
+				ImGui::Separator();
+				if (av2d.runtimeLoaded)
+				{
+					const std::string loadStr = fmt::format(fmt::runtime(LOCAL("Inspector.Avatar2DLoaded")), av2d.runtimeVisibleParts);
+					ImGui::TextColored(ImVec4(0.35f, 0.90f, 0.45f, 1.0f), "%s", loadStr.c_str());
+				}
+				else
+				{
+					ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.Avatar2DUnloaded"));
+				}
+				if (av2d.runtimeVmcListening)
+				{
+					ImGui::SameLine();
+					ImGui::TextDisabled("|");
+					ImGui::SameLine();
+					const std::string listenStr = fmt::format(fmt::runtime(LOCAL("Inspector.AvatarStatusListening")), av2d.runtimeBoundPort);
+					ImGui::TextColored(ImVec4(0.40f, 0.80f, 1.0f, 1.0f), "%s", listenStr.c_str());
+				}
+
+				// 캐시된 .bamavatar2d.json 파라미터 메타데이터 기반 실시간 슬라이더 UI
+				static std::string s_Cached2DPath;
+				static std::vector<Engine::Avatar::Avatar2DParameterDesc> s_Cached2DParams;
+				if (s_Cached2DPath != av2d.assetPath)
+				{
+					s_Cached2DPath = av2d.assetPath;
+					s_Cached2DParams.clear();
+					if (!av2d.assetPath.empty())
+					{
+						Engine::Avatar::Avatar2DModelAsset parsed{};
+						std::string err;
+						if (parsed.LoadFromFile(av2d.assetPath, err))
+							s_Cached2DParams = std::move(parsed.parameters);
+					}
+				}
+
+				if (!s_Cached2DParams.empty())
+				{
+					ImGui::Spacing();
+					const std::string paramHeader = fmt::format(fmt::runtime(LOCAL("Inspector.Avatar2DParametersHeader")), s_Cached2DParams.size());
+					if (ImGui::TreeNodeEx(paramHeader.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+					{
+						if (ImGui::SmallButton(LOCAL_CSTR("Inspector.Avatar2DResetParams")))
+						{
+							av2d.parameterOverrides.clear();
+							changed = true;
+						}
+						if (EditorUI::BeginPropertyTable("Avatar2DParamSliders", EditorUI::InspectorPropertyTableStyle()))
+						{
+							for (std::size_t i = 0; i < s_Cached2DParams.size(); ++i)
+							{
+								const auto& p = s_Cached2DParams[i];
+								float val = av2d.parameterOverrides.contains(p.id) ? av2d.parameterOverrides[p.id] : p.defaultVal;
+								ImGui::PushID(static_cast<int>(i));
+								EditorUI::PropertyLabel(p.id.c_str());
+								EditorUI::PropertyValue();
+								ImGui::SetNextItemWidth(-FLT_MIN);
+								if (ImGui::SliderFloat("##ParamVal", &val, p.minVal, p.maxVal, "%.3f"))
+								{
+									av2d.parameterOverrides[p.id] = val;
+									changed = true;
+								}
+								ImGui::PopID();
+							}
+							EditorUI::EndPropertyTable();
+						}
+						ImGui::TreePop();
+					}
 				}
 			}
 		}

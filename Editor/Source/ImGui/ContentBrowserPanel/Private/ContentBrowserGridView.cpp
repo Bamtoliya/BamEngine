@@ -780,7 +780,7 @@ void ContentBrowserPanel::OnExteranalDropped(const vector<string>& droppedFiles)
 			for (char& character : extension)
 				character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
 
-			const bool isModel = extension == ".fbx" || extension == ".obj" || extension == ".gltf" || extension == ".glb";
+			const bool isModel = extension == ".fbx" || extension == ".obj" || extension == ".gltf" || extension == ".glb" || extension == ".vrm";
 			const bool isTexture = extension == ".png" || extension == ".jpg" || extension == ".jpeg" ||
 				extension == ".tga" || extension == ".bmp";
 			if (isModel)

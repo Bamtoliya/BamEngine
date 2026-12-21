@@ -554,7 +554,7 @@ namespace Editor
         }
 
         const std::string targetExtLower = Engine::ToLowerAscii(Engine::Unicode::WideToUtf8(targetPath.extension().wstring()));
-        if (m_AssetImport && (targetExtLower == ".gltf" || targetExtLower == ".glb" || targetExtLower == ".fbx" || targetExtLower == ".obj"))
+        if (m_AssetImport && (targetExtLower == ".gltf" || targetExtLower == ".glb" || targetExtLower == ".vrm" || targetExtLower == ".fbx" || targetExtLower == ".obj"))
             return m_AssetImport->HandleReimportModel(targetPath);
 
         std::string kind;

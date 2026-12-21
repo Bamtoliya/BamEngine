@@ -1238,6 +1238,7 @@
         "PROP_AVATAR_2D_PARAMS": "2D 아바타 파라미터 오버라이드",
         "PROP_AVATAR_2D_SCALE": "2D 아바타 스케일",
         "PROP_AVATAR_2D_TINT": "2D 아바타 색상 틴트",
+        "PROP_AVATAR_AUTO_MAP_BLENDSHAPES": "VRM/ARKit 표정 자동 매핑",
         "PROP_AVATAR_AUTO_MAP_HUMANOID": "휴머노이드 본 자동 매핑",
         "PROP_AVATAR_BLENDSHAPE_ALIASES": "블렌드쉐이프 별칭",
         "PROP_AVATAR_BONE_ALIASES": "본 별칭",

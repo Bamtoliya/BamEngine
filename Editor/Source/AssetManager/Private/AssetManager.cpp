@@ -78,6 +78,9 @@ EResult AssetManager::Initialize(void* arg)
 	m_Importers[".glb"] = m_Importers[".fbx"];
 	Safe_AddRef(m_Importers[".glb"]);
 
+	m_Importers[".vrm"] = m_Importers[".fbx"];
+	Safe_AddRef(m_Importers[".vrm"]);
+
 	m_Importers[".anim"] = AnimationImporter::Create();
 	m_Importers[".spv"] = ShaderImporter::Create();
 	m_Importers[".hlsl"] = m_Importers[".spv"];
@@ -430,7 +433,7 @@ void AssetManager::ImportAsync(const filesystem::path& sourcePath, const filesys
 
 	try
 	{
-		const bool isModel = extension == ".fbx" || extension == ".obj" || extension == ".gltf" || extension == ".glb";
+		const bool isModel = extension == ".fbx" || extension == ".obj" || extension == ".gltf" || extension == ".glb" || extension == ".vrm";
 		const bool isTexture = extension == ".png" || extension == ".jpg" || extension == ".jpeg" ||
 			extension == ".tga" || extension == ".bmp";
 		if (isModel)

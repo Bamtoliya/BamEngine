@@ -83,7 +83,7 @@ inline bool PassesFilter(const filesystem::directory_entry& entry, uint32 filter
 		ext == ".bamspriteanim" || ext == ".spriteanim" ||
 		filename.ends_with(".bamtex.json") || filename.ends_with(".bamsprite.json") ||
 		filename.ends_with(".bamspriteanim.json") || filename.ends_with(".spriteanim.json"));
-	const bool isModel = (ext == ".fbx" || ext == ".obj" || ext == ".gltf" || ext == ".glb" ||
+	const bool isModel = (ext == ".fbx" || ext == ".obj" || ext == ".gltf" || ext == ".glb" || ext == ".vrm" ||
 		ext == ".blend" || ext == ".bammodel" || ext == ".bammesh" || ext == ".bamanim" || ext == ".anim" ||
 		ext == ".bamskel" || ext == ".bamanimator" || ext == ".animator" ||
 		filename.ends_with(".bammodel.json") || filename.ends_with(".bammesh.json") ||

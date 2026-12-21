@@ -21,7 +21,7 @@ namespace Editor
 
         bool IsModelExtension(std::string_view extLower)
         {
-            return extLower == ".gltf" || extLower == ".glb" || extLower == ".fbx" || extLower == ".obj";
+            return extLower == ".gltf" || extLower == ".glb" || extLower == ".vrm" || extLower == ".fbx" || extLower == ".obj";
         }
 
         bool IsTextureExtension(std::string_view extLower)

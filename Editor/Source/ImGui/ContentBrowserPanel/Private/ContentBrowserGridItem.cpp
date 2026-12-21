@@ -190,7 +190,7 @@ ContentBrowserGridItem::AssetVisualDesc ContentBrowserGridItem::DescribeAssetVis
 			desc.BgColor = ImVec4(0.20f, 0.80f, 0.35f, 0.38f);
 			desc.AccentColor = ImVec4(0.35f, 0.92f, 0.50f, 1.0f);
 		}
-		else if (ext == ".fbx" || ext == ".obj" || ext == ".gltf" || ext == ".glb" || ext == ".blend")
+		else if (ext == ".fbx" || ext == ".obj" || ext == ".gltf" || ext == ".glb" || ext == ".vrm" || ext == ".blend")
 		{
 			desc.Icon = ICON_FA_CUBE;
 			desc.BgColor = ImVec4(0.20f, 0.40f, 0.90f, 0.38f);

@@ -268,7 +268,7 @@ void ToolBar::ImportAsset()
 	for (wchar_t& character : extension)
 		character = static_cast<wchar_t>(std::towlower(character));
 
-	const bool isModel = extension == L".fbx" || extension == L".obj" || extension == L".gltf" || extension == L".glb";
+	const bool isModel = extension == L".fbx" || extension == L".obj" || extension == L".gltf" || extension == L".glb" || extension == L".vrm";
 	const bool isTexture = extension == L".png" || extension == L".jpg" || extension == L".jpeg" ||
 		extension == L".tga" || extension == L".bmp";
 	// 읽기 전용 위치의 모델·텍스처는 프로젝트 애셋 아래 같은 하위 경로로 출력을 돌린다.

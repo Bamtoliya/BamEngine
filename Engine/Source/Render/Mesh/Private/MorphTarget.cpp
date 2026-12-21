@@ -112,7 +112,12 @@ namespace Engine
 
 	void MorphMeshRuntimeState::Reset()
 	{
-		morphedMesh.reset();
+		if (morphedMesh)
+		{
+			retiredMeshes.push_back(std::move(morphedMesh));
+			while (retiredMeshes.size() > 4u)
+				retiredMeshes.pop_front();
+		}
 		sourceMesh = nullptr;
 		sourceGeometryVersion = 0u;
 		appliedWeights.clear();
@@ -156,10 +161,11 @@ namespace Engine
 			}
 		}
 
-		// 모든 가중치가 0이면 공유 원본 메시를 그대로 사용해 추가 메모리·업로드 비용을 0으로 유지한다.
+		// 모든 가중치가 0이면 원본 공유 메시를 반환하되, 직전 프레임 RenderThread/GPU가
+		// 참조 중일 수 있는 morphedMesh는 즉시 해제하지 않고 유지(재사용)해 UAF 크래시를 방지한다.
 		if (!anyNonZero)
 		{
-			if (morphedMesh) Reset();
+			appliedWeights.clear();
 			return baseMesh;
 		}
 
@@ -190,6 +196,12 @@ namespace Engine
 
 		if (sourceChanged)
 		{
+			if (morphedMesh)
+			{
+				retiredMeshes.push_back(std::move(morphedMesh));
+				while (retiredMeshes.size() > 4u)
+					retiredMeshes.pop_front();
+			}
 			MeshCreateDesc desc{};
 			desc.Streams[static_cast<uint32>(EMeshStream::Position)] = {
 				scratchPositions.data(), vertexCount, static_cast<uint32>(sizeof(VertexPosition))

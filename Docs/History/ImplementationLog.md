@@ -2,6 +2,19 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-21] 아바타 실전 고도화 — `.vrm` 직접 임포트·VRoid 표정 자동 매핑·공유 VMC 포트·모션/모프 크래시 수정·2D 아바타 인스펙터 UI
+
+- **`.vrm` 직접 임포트 & VRoid/VRM 표정 자동 매핑 (`ModelConverter.cpp`, `AssetManager.cpp`, `AssetCache.cpp`, `ContentBrowser*`, `ToolBar.cpp`, `EditorBridge*`, `BlendshapePresetMap.h/.cpp`)**:
+  - `ModelConverter`가 `.vrm` 파일을 `"glb"` 힌트 기반 메모리 로드로 직접 임포트하고 에디터 전 경로에서 `.vrm`을 모델 에셋으로 인식하도록 확장했다.
+  - `BlendshapePresetMap::BuildAutoAliases`로 ARKit 52·VMC·LipSync 5모음 키를 VRoid(`Fcl_*`)·VRM 1.0·공용 `Fcl_EYE_Close` 폴백에 자동 매핑하고, `AvatarControllerComponent::autoMapBlendshapes` 기본 활성화 및 인스펙터 원클릭 자동 채우기 버튼을 추가했다.
+- **실환경 크래시 및 동작 결함 3종 수정 (`RendererMotion.cpp`, `MorphTarget.h/.cpp`, `AvatarSystem.h/.cpp`)**:
+  - 반투명 모션 벡터 패스(`RendererMotion.cpp:114-118`)에서 `positionTexture == nullptr`일 때 `BindTextureSampler(nullptr, ...)`로 `InvalidArgument`가 나던 결함을 `BindTexture(nullptr, ...)`로 수정했다.
+  - `MorphMeshRuntimeState::Resolve`가 가중치 0 복귀 시 직전 프레임 RenderThread/DX12가 참조 중인 `morphedMesh`를 즉시 `delete`하던 UAF 크래시를 `morphedMesh` 유지 및 4프레임 `retiredMeshes` 지연 회수로 차단했다.
+  - 재생 중인 애니메이션 클립이 없을 때 VMC 머리 회전이 프레임마다 누적되지 않도록 바인드 포즈 기준 리셋을 적용하고, `AvatarSystem`이 동일 `(bindIp, port > 0)`에 단 1개의 공유 `VmcTrackingReceiver`만 열어 모든 3D·2D 아바타에 동시 분배하도록 개선했다.
+- **2D 아바타 인스펙터 UI & 샘플 생성기 (`InspectorPanelProperties.cpp`, `Tools/Avatar/generate_sample_avatar2d.py`)**:
+  - `Avatar2DComponent` 인스펙터에 상태 배지·파라미터 실시간 슬라이더·초기화 버튼을 추가하고, 표준 라이브러리만으로 `.bamavatar2d.json`과 파츠 `.png`를 생성하는 샘플 생성기를 추가했다.
+- **사용자 빌드·CTest·실환경 검증 기록**: Release 빌드 및 `BlendshapePresetCheck`, `AvatarSystemEcsCheck`, `Avatar2DRenderBroadcastCheck`, `MorphTargetCheck` 통과. 에디터에서 3D VRoid(`AvatarSample_A`)와 2D 샘플 아바타(`SampleAvatar2D`)가 동일 UDP 포트 `39539` VMC 스트림으로 동시에 실시간 변형되는 것을 확인했다.
+
 ### [2026-12-21] 1-A · 1-B · 1-C — 아바타·RL 실전 에디터 연결, 반투명 스킨드 수정, 2D 아바타 렌더/방송 경계 및 ONNX 내보내기
 
 - **1-A (에디터 아바타 실전 연결 & 반투명 스킨드 버그 수정)**:

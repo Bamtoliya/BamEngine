@@ -34,6 +34,9 @@ namespace Engine
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_AVATAR_AUTO_MAP_HUMANOID"), CATEGORY("CATEGORY_AVATAR_TRACKING"))
 		bool autoMapHumanoidBones = true;
 
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_AVATAR_AUTO_MAP_BLENDSHAPES"), CATEGORY("CATEGORY_AVATAR_MAPPING"))
+		bool autoMapBlendshapes = true;
+
 		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.01, 1.0), DISPLAY_NAME("PROP_AVATAR_SMOOTHING"), CATEGORY("CATEGORY_AVATAR_TRACKING"))
 		f32 smoothingAlpha = 0.5f;
 
@@ -60,5 +63,6 @@ namespace Engine
 		uint16 runtimeBoundPort = 0u;
 		uint64 runtimePacketsReceived = 0u;
 		uint32 runtimeMappedHumanoidBones = 0u;
+		uint32 runtimeMappedBlendshapes = 0u;
 	};
 }

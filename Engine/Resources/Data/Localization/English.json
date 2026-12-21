@@ -1238,6 +1238,7 @@
         "PROP_AVATAR_2D_PARAMS": "2D Avatar Parameter Overrides",
         "PROP_AVATAR_2D_SCALE": "2D Avatar Scale",
         "PROP_AVATAR_2D_TINT": "2D Avatar Tint",
+        "PROP_AVATAR_AUTO_MAP_BLENDSHAPES": "Auto Map VRM/ARKit Blendshapes",
         "PROP_AVATAR_AUTO_MAP_HUMANOID": "Auto Map Humanoid Bones",
         "PROP_AVATAR_BLENDSHAPE_ALIASES": "Blendshape Aliases",
         "PROP_AVATAR_BONE_ALIASES": "Bone Aliases",

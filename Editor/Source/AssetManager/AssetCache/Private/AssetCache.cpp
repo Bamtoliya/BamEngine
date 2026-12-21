@@ -46,7 +46,7 @@ namespace
         return filename.find(".bammodel") != std::string_view::npos || filename.find(".bammesh") != std::string_view::npos ||
             filename.find(".bammat") != std::string_view::npos || filename.find(".mat") != std::string_view::npos ||
             filename.find("prefab") != std::string_view::npos || filename.ends_with(".fbx") || filename.ends_with(".obj") ||
-            filename.ends_with(".gltf") || filename.ends_with(".glb");
+            filename.ends_with(".gltf") || filename.ends_with(".glb") || filename.ends_with(".vrm");
     }
 
     // 프리뷰 룩(조명·환경광) 설정을 캐시 키에 넣을 문자열로 만든다. 값이 바뀌면 썸네일이 다시 생성된다.
@@ -468,7 +468,7 @@ AssetCache::ThumbnailView AssetCache::GetThumbnailView(const std::string& cacheK
     const bool isImage = ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".tga" || ext == ".bmp" || ext == ".dds" || ext == ".hdr";
     const bool isMaterial = ext == ".bammat" || ext == ".bammatinst" || ext == ".mat" ||
         filename.ends_with(".bammat.json") || filename.ends_with(".bammatinst.json");
-    const bool isRawModel = ext == ".fbx" || ext == ".obj" || ext == ".gltf" || ext == ".glb";
+    const bool isRawModel = ext == ".fbx" || ext == ".obj" || ext == ".gltf" || ext == ".glb" || ext == ".vrm";
     const bool isModel = ext == ".bammodel" || filename.ends_with(".bammodel.json") || isRawModel;
     const bool isMesh = ext == ".bammesh" || filename.ends_with(".bammesh.json");
     const bool isPrefab = IsPrefabThumbnail(filename);
@@ -1405,7 +1405,7 @@ void AssetCache::ProcessPending3DThumbnail()
 
         const bool isMat = ext == ".bammat" || ext == ".bammatinst" || ext == ".mat" ||
             filename.ends_with(".bammat.json") || filename.ends_with(".bammatinst.json");
-        const bool isRawModel = ext == ".fbx" || ext == ".obj" || ext == ".gltf" || ext == ".glb";
+        const bool isRawModel = ext == ".fbx" || ext == ".obj" || ext == ".gltf" || ext == ".glb" || ext == ".vrm";
         const bool isModel = ext == ".bammodel" || filename.ends_with(".bammodel.json") || isRawModel;
         const bool isMesh = ext == ".bammesh" || filename.ends_with(".bammesh.json");
         const bool isPrefab = IsPrefabThumbnail(filename);

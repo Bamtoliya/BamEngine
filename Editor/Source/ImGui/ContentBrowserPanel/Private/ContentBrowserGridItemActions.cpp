@@ -167,7 +167,7 @@ void ContentBrowserGridItem::ContextMenu_Model(ContentBrowserPanel& browser, con
 			}
 		}
 	}
-	else if (ext == ".fbx" || ext == ".obj" || ext == ".gltf" || ext == ".glb")
+	else if (ext == ".fbx" || ext == ".obj" || ext == ".gltf" || ext == ".glb" || ext == ".vrm")
 	{
 		if (ImGui::MenuItem((ICON_FA_FILE_IMPORT " " + LOCAL_LABEL("ContentBrowser.Reimport")).c_str()))
 		{

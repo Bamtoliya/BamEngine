@@ -34,7 +34,7 @@ namespace Tools::ModelConversion
         std::string extension = path.extension().string();
         for (char& character : extension)
             character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
-        return extension == ".gltf" || extension == ".glb";
+        return extension == ".gltf" || extension == ".glb" || extension == ".vrm";
     }
 
     namespace
@@ -811,7 +811,31 @@ namespace Tools::ModelConversion
         Assimp::Importer importer;
         if (onProgress)
             importer.SetProgressHandler(new AssimpProgressBridge(onProgress, 0.60f, maxReported));
-        const aiScene* scene = importer.ReadFile(filename, flags);
+
+        std::string lowerExt = sourcePath.extension().string();
+        for (char& ch : lowerExt) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+
+        const aiScene* scene = nullptr;
+        if (lowerExt == ".vrm")
+        {
+            // .vrm 파일은 내부가 표준 glTF 2.0 바이너리(.glb)이므로 "glb" 힌트로 메모리에서 로드한다.
+            std::ifstream vrmFile(sourcePath, std::ios::binary | std::ios::ate);
+            if (!vrmFile.is_open())
+                return Fail(Error::ReadFailed, "Could not open VRM file.");
+            const auto fileSize = vrmFile.tellg();
+            if (fileSize <= 0)
+                return Fail(Error::InvalidData, "VRM file is empty.");
+            std::vector<char> vrmBytes(static_cast<std::size_t>(fileSize));
+            vrmFile.seekg(0, std::ios::beg);
+            vrmFile.read(vrmBytes.data(), fileSize);
+            if (!vrmFile.good())
+                return Fail(Error::ReadFailed, "Failed to read VRM file bytes.");
+            scene = importer.ReadFileFromMemory(vrmBytes.data(), vrmBytes.size(), flags, "glb");
+        }
+        else
+        {
+            scene = importer.ReadFile(filename, flags);
+        }
         importer.SetProgressHandler(nullptr);
 
         if (!scene)

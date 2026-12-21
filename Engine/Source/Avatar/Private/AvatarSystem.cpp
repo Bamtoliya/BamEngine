@@ -1,5 +1,6 @@
 #include "AvatarSystem.h"
 #include "Avatar2DRenderBridge.h"
+#include "BlendshapePresetMap.h"
 
 #include "AnimationEvaluator.h"
 #include "AnimatorComponent.h"
@@ -92,6 +93,11 @@ namespace Engine
 			if (entry.runner) entry.runner->Shutdown();
 		}
 		m_PolicyRunners.clear();
+		for (auto& [key, entry] : m_SharedVmcPorts)
+		{
+			if (entry.receiver) entry.receiver->Stop();
+		}
+		m_SharedVmcPorts.clear();
 		m_ClockSeconds = 0.0;
 		m_UpdateTick = 0u;
 	}
@@ -129,6 +135,67 @@ namespace Engine
 		const f32 safeDt = (std::isfinite(dt) && dt > 0.0f) ? std::min(dt, 0.1f) : (1.0f / 60.0f);
 		m_ClockSeconds += static_cast<f64>(safeDt);
 		++m_UpdateTick;
+
+		// ── Pass 0: 동일 (bindIp, port > 0)을 쓰는 모든 3D/2D 아바타를 위한 단일 공유 UDP VMC 수신기 폴링 ──
+		auto touchSharedVmcPort = [&](const std::string& bindIp, uint16 port) -> SharedVmcPortEntry&
+		{
+			const SharedVmcPortKey pKey{ bindIp, port };
+			auto& pEntry = m_SharedVmcPorts[pKey];
+			pEntry.seenTick = m_UpdateTick;
+			if (!pEntry.receiver)
+			{
+				pEntry.receiver = std::make_unique<Avatar::VmcTrackingReceiver>();
+				Avatar::VmcReceiverConfig vCfg{};
+				vCfg.bindIp = bindIp;
+				vCfg.port = port;
+				(void)pEntry.receiver->Start(vCfg);
+			}
+			return pEntry;
+		};
+
+		for (Scene* scene : activeScenes)
+		{
+			if (!scene || !scene->IsActive()) continue;
+			auto& world = scene->GetRegistry();
+			for (auto [entity, controller] : world.view<AvatarControllerComponent>().each())
+			{
+				const bool activeFlag = !world.all_of<FlagComponent>(entity) ||
+					(world.get<FlagComponent>(entity).IsActiveInHierarchy() &&
+					!HasFlag(world.get<FlagComponent>(entity).effectiveFlags, EEntityFlag::Dead));
+				const int32 clampedPort = std::clamp(controller.vmcPort, 0, 65535);
+				if (IsComponentEnabled<AvatarControllerComponent>(world, entity) && activeFlag &&
+					controller.enableVmcReceiver && clampedPort > 0)
+				{
+					(void)touchSharedVmcPort(controller.vmcBindIp, static_cast<uint16>(clampedPort));
+				}
+			}
+			for (auto [entity, av2d] : world.view<Avatar2DComponent>().each())
+			{
+				const bool activeFlag = !world.all_of<FlagComponent>(entity) ||
+					(world.get<FlagComponent>(entity).IsActiveInHierarchy() &&
+					!HasFlag(world.get<FlagComponent>(entity).effectiveFlags, EEntityFlag::Dead));
+				const int32 clampedPort = std::clamp(av2d.vmcPort, 0, 65535);
+				if (IsComponentEnabled<Avatar2DComponent>(world, entity) && activeFlag &&
+					!av2d.assetPath.empty() && av2d.enableVmcReceiver && clampedPort > 0)
+				{
+					(void)touchSharedVmcPort(av2d.vmcBindIp, static_cast<uint16>(clampedPort));
+				}
+			}
+		}
+
+		for (auto& [pKey, pEntry] : m_SharedVmcPorts)
+		{
+			pEntry.hasFreshFrame = false;
+			if (pEntry.seenTick == m_UpdateTick && pEntry.receiver && pEntry.receiver->IsRunning())
+			{
+				AvatarTrackingFrame frame{};
+				if (pEntry.receiver->Poll(m_ClockSeconds, frame))
+				{
+					pEntry.latestTickFrame = std::move(frame);
+					pEntry.hasFreshFrame = true;
+				}
+			}
+		}
 
 		for (Scene* scene : activeScenes)
 		{
@@ -176,11 +243,14 @@ namespace Engine
 				entry.seenTick = m_UpdateTick;
 
 				const int32 clampedPort = std::clamp(controller.vmcPort, 0, 65535);
+				const bool usePrivateEphemeralVmc = controller.enableVmcReceiver && (clampedPort == 0);
 				const bool needsReinit = !entry.runtime ||
-					entry.enableVmc != controller.enableVmcReceiver ||
+					entry.enableVmc != usePrivateEphemeralVmc ||
 					entry.bindIp != controller.vmcBindIp ||
 					entry.port != clampedPort ||
 					entry.autoMap != controller.autoMapHumanoidBones ||
+					entry.autoMapBlends != controller.autoMapBlendshapes ||
+					entry.userAliasCount != controller.blendshapeAliases.size() ||
 					entry.skeletonPtr != skeleton;
 
 				if (needsReinit)
@@ -189,9 +259,9 @@ namespace Engine
 						entry.runtime = std::make_unique<Avatar::AvatarRuntime>();
 
 					Avatar::AvatarRuntimeConfig rCfg{};
-					rCfg.enableVmcReceiver = controller.enableVmcReceiver;
+					rCfg.enableVmcReceiver = usePrivateEphemeralVmc;
 					rCfg.vmcConfig.bindIp = controller.vmcBindIp;
-					rCfg.vmcConfig.port = static_cast<uint16>(clampedPort);
+					rCfg.vmcConfig.port = 0u;
 					rCfg.autoMapHumanoidBones = controller.autoMapHumanoidBones;
 					rCfg.trackingMapping.smoothingAlpha = controller.smoothingAlpha;
 					rCfg.trackingMapping.timeoutSeconds = controller.timeoutSeconds;
@@ -200,12 +270,45 @@ namespace Engine
 					rCfg.trackingMapping.blendshapeAliases = controller.blendshapeAliases;
 					rCfg.trackingMapping.boneAliases = controller.boneAliases;
 
+					if (controller.autoMapBlendshapes)
+					{
+						std::vector<std::string> allMorphNames;
+						for (auto* sr : skinnedMeshes)
+						{
+							const Mesh* m = sr ? sr->meshHandle.Get() : nullptr;
+							if (!m || !m->HasMorphTargets()) continue;
+							for (const auto& t : m->GetMorphTargets())
+								allMorphNames.push_back(t.name);
+						}
+						const auto autoAliases = Avatar::BlendshapePresetMap::BuildAutoAliases(allMorphNames);
+						for (const auto& [extKey, meshMorph] : autoAliases)
+						{
+							if (!rCfg.trackingMapping.blendshapeAliases.contains(extKey))
+								rCfg.trackingMapping.blendshapeAliases[extKey] = meshMorph;
+						}
+					}
+
 					(void)entry.runtime->Initialize(*skeleton, rCfg);
-					entry.enableVmc = controller.enableVmcReceiver;
+					entry.enableVmc = usePrivateEphemeralVmc;
 					entry.bindIp = controller.vmcBindIp;
 					entry.port = clampedPort;
 					entry.autoMap = controller.autoMapHumanoidBones;
+					entry.autoMapBlends = controller.autoMapBlendshapes;
+					entry.userAliasCount = controller.blendshapeAliases.size();
+					entry.mappedBlendshapes = static_cast<uint32>(rCfg.trackingMapping.blendshapeAliases.size());
 					entry.skeletonPtr = skeleton;
+				}
+
+				const SharedVmcPortEntry* sharedPort = nullptr;
+				if (controller.enableVmcReceiver && clampedPort > 0)
+				{
+					const SharedVmcPortKey pKey{ controller.vmcBindIp, static_cast<uint16>(clampedPort) };
+					if (const auto itPort = m_SharedVmcPorts.find(pKey); itPort != m_SharedVmcPorts.end())
+					{
+						sharedPort = &itPort->second;
+						if (sharedPort->hasFreshFrame)
+							(void)entry.runtime->IngestTrackingFrame(sharedPort->latestTickFrame, m_ClockSeconds);
+					}
 				}
 
 				const mat4 worldMat = world.all_of<WorldTransformComponent>(entity)
@@ -216,7 +319,9 @@ namespace Engine
 				std::vector<BoneLocalPose>* targetPose = &fallbackPose;
 				if (animator)
 				{
-					if (animator->localBonePose.size() != skeleton->GetBones().size())
+					const bool hasPlayingClip = animator->isPlaying &&
+						(animator->currentClip.IsValid() || animator->runtimeState.HasStateMachine());
+					if (animator->localBonePose.size() != skeleton->GetBones().size() || !hasPlayingClip)
 					{
 						const auto& bones = skeleton->GetBones();
 						animator->localBonePose.resize(bones.size());
@@ -259,11 +364,21 @@ namespace Engine
 				}
 
 				// 에디터 인스펙터 텔레메트리 동기화
-				controller.runtimeVmcListening = entry.runtime->GetVmcReceiver().IsRunning();
-				controller.runtimeBoundPort = entry.runtime->GetVmcReceiver().GetBoundPort();
-				controller.runtimePacketsReceived = entry.runtime->GetVmcReceiver().GetPacketsReceived();
+				if (sharedPort && sharedPort->receiver)
+				{
+					controller.runtimeVmcListening = sharedPort->receiver->IsRunning();
+					controller.runtimeBoundPort = sharedPort->receiver->GetBoundPort();
+					controller.runtimePacketsReceived = sharedPort->receiver->GetPacketsReceived();
+				}
+				else
+				{
+					controller.runtimeVmcListening = entry.runtime->GetVmcReceiver().IsRunning();
+					controller.runtimeBoundPort = entry.runtime->GetVmcReceiver().GetBoundPort();
+					controller.runtimePacketsReceived = entry.runtime->GetVmcReceiver().GetPacketsReceived();
+				}
 				controller.runtimeTrackingActive = entry.runtime->GetTrackingApplier().IsTrackingActive();
 				controller.runtimeMappedHumanoidBones = entry.runtime->GetHumanoidBoneMap().GetMappedCount();
+				controller.runtimeMappedBlendshapes = entry.mappedBlendshapes;
 			}
 
 			// 2D 아바타(Avatar2DComponent) 갱신 및 평가
@@ -298,28 +413,45 @@ namespace Engine
 				}
 
 				const int32 clampedPort = std::clamp(av2d.vmcPort, 0, 65535);
-				const bool vmcChanged = entry.enableVmc != av2d.enableVmcReceiver ||
+				const bool usePrivateEphemeralVmc = av2d.enableVmcReceiver && (clampedPort == 0);
+				const bool vmcChanged = entry.enableVmc != usePrivateEphemeralVmc ||
 					entry.bindIp != av2d.vmcBindIp || entry.port != clampedPort;
 				if (vmcChanged)
 				{
 					if (entry.vmcReceiver) entry.vmcReceiver->Stop();
-					if (av2d.enableVmcReceiver)
+					if (usePrivateEphemeralVmc)
 					{
 						if (!entry.vmcReceiver)
 							entry.vmcReceiver = std::make_unique<Avatar::VmcTrackingReceiver>();
 						Avatar::VmcReceiverConfig vCfg{};
 						vCfg.bindIp = av2d.vmcBindIp;
-						vCfg.port = static_cast<uint16>(clampedPort);
+						vCfg.port = 0u;
 						(void)entry.vmcReceiver->Start(vCfg);
 					}
-					entry.enableVmc = av2d.enableVmcReceiver;
+					entry.enableVmc = usePrivateEphemeralVmc;
 					entry.bindIp = av2d.vmcBindIp;
 					entry.port = clampedPort;
 				}
 
+				const SharedVmcPortEntry* sharedPort = nullptr;
+				if (av2d.enableVmcReceiver && clampedPort > 0)
+				{
+					const SharedVmcPortKey pKey{ av2d.vmcBindIp, static_cast<uint16>(clampedPort) };
+					if (const auto itPort = m_SharedVmcPorts.find(pKey); itPort != m_SharedVmcPorts.end())
+						sharedPort = &itPort->second;
+				}
+
 				av2d.runtimeLoaded = entry.runtime.IsLoaded();
-				av2d.runtimeVmcListening = entry.vmcReceiver && entry.vmcReceiver->IsRunning();
-				av2d.runtimeBoundPort = av2d.runtimeVmcListening ? entry.vmcReceiver->GetBoundPort() : 0u;
+				if (sharedPort && sharedPort->receiver)
+				{
+					av2d.runtimeVmcListening = sharedPort->receiver->IsRunning();
+					av2d.runtimeBoundPort = sharedPort->receiver->GetBoundPort();
+				}
+				else
+				{
+					av2d.runtimeVmcListening = entry.vmcReceiver && entry.vmcReceiver->IsRunning();
+					av2d.runtimeBoundPort = av2d.runtimeVmcListening ? entry.vmcReceiver->GetBoundPort() : 0u;
+				}
 
 				if (!entry.runtime.IsLoaded())
 				{
@@ -328,12 +460,24 @@ namespace Engine
 					continue;
 				}
 
-				if (entry.vmcReceiver && entry.vmcReceiver->IsRunning())
+				bool receivedVmc = false;
+				if (sharedPort && sharedPort->hasFreshFrame)
+				{
+					entry.runtime.ApplyTrackingFrame(sharedPort->latestTickFrame);
+					receivedVmc = true;
+				}
+				else if (entry.vmcReceiver && entry.vmcReceiver->IsRunning())
 				{
 					AvatarTrackingFrame vmcFrame{};
 					if (entry.vmcReceiver->Poll(m_ClockSeconds, vmcFrame))
+					{
 						entry.runtime.ApplyTrackingFrame(vmcFrame);
+						receivedVmc = true;
+					}
 				}
+
+				if (!receivedVmc && !av2d.runtimeVmcListening)
+					entry.runtime.ResetParametersToDefault();
 
 				for (const auto& [paramId, val] : av2d.parameterOverrides)
 					(void)entry.runtime.SetParameter(paramId, val);
@@ -438,6 +582,18 @@ namespace Engine
 			{
 				if (it->second.runner) it->second.runner->Shutdown();
 				it = m_PolicyRunners.erase(it);
+			}
+			else
+			{
+				++it;
+			}
+		}
+		for (auto it = m_SharedVmcPorts.begin(); it != m_SharedVmcPorts.end(); )
+		{
+			if (it->second.seenTick != m_UpdateTick)
+			{
+				if (it->second.receiver) it->second.receiver->Stop();
+				it = m_SharedVmcPorts.erase(it);
 			}
 			else
 			{

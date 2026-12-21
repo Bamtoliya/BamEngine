@@ -2,9 +2,9 @@
 
 [API 목차](../README.md) · [API 감사](../APIAudit.md)
 
-- 기준일: 2026-12-21 (Track B: B1~B4 + 1-A/1-B 실전 에디터·렌더러·방송 경계 반영)
+- 기준일: 2026-12-21 (Track B + 1-A/1-B + VRM 직접 임포트·표정 자동 매핑·공유 VMC 포트·2D 인스펙터 UI 반영)
 - API 안정성: **Experimental**
-- 검증: Release 빌드(`GenerateLocalization`, `Engine`, `Editor`, `Client`, `ModelConverter`) 및 `AvatarSystemEcsCheck`, `Avatar2DRenderBroadcastCheck`, `AvatarRuntime2DCheck`, `AvatarSystemsCheck`, `AvatarTrackingCheck`, `MorphTargetCheck`, `RuntimeSystemManifestCheck`, `ClientStartupCheck`, `AnimationRetargetCheck`, `NetworkRpcCheck` 전체 통과. 에디터 실환경에서 VRoid(`.glb`) 다중 서브메시(`Face-0..6`) 반투명 재질 렌더링 및 Morph Target 실시간 표정 변형 확인. *(실제 웹캠 MediaPipe 촬영, Spout2 SDK 실링크, 에디터 전용 2D 디포머 GUI 편집기는 후속 검증 대상)*
+- 검증: Release 빌드(`GenerateLocalization`, `Engine`, `Editor`, `ModelConverter`) 및 `BlendshapePresetCheck`, `AvatarSystemEcsCheck`, `Avatar2DRenderBroadcastCheck`, `AvatarRuntime2DCheck`, `AvatarSystemsCheck`, `AvatarTrackingCheck`, `MorphTargetCheck` 전체 통과. 에디터 실환경에서 VRoid(`.vrm`/`.glb`) 아바타(`AvatarSample_A`, 15개 서브메시)와 샘플 2D 아바타(`SampleAvatar2D.bamavatar2d.json`)가 동일 UDP 포트 `39539` VMC 스트림으로 동시에 실시간 변형되는 것을 확인. *(실제 웹캠 MediaPipe 장시간 구동, Spout2 SDK 실링크는 후속 검증 대상)*
 
 ## 1. `AF-23` Morph Target / Blendshape (Pre-Skinning)
 - `Engine/Source/Render/Mesh/Public/MorphTarget.h`:
@@ -46,3 +46,4 @@
 - `Engine/examples/AvatarRuntime2DCheck.cpp`
 - `Engine/examples/AvatarSystemEcsCheck.cpp`
 - `Engine/examples/Avatar2DRenderBroadcastCheck.cpp`
+- `Engine/examples/BlendshapePresetCheck.cpp`

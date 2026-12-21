@@ -67,6 +67,9 @@ namespace Engine
 			std::string bindIp;
 			int32 port = 0;
 			bool autoMap = true;
+			bool autoMapBlends = true;
+			std::size_t userAliasCount = 0u;
+			uint32 mappedBlendshapes = 0u;
 			const Skeleton* skeletonPtr = nullptr;
 			uint64 seenTick = 0u;
 		};
@@ -94,9 +97,33 @@ namespace Engine
 			uint64 seenTick = 0u;
 		};
 
+		struct SharedVmcPortKey
+		{
+			std::string bindIp;
+			uint16 port = 0u;
+			bool operator==(const SharedVmcPortKey& other) const = default;
+		};
+
+		struct SharedVmcPortKeyHash
+		{
+			std::size_t operator()(const SharedVmcPortKey& k) const noexcept
+			{
+				return std::hash<std::string>{}(k.bindIp) ^ (static_cast<std::size_t>(k.port) << 1);
+			}
+		};
+
+		struct SharedVmcPortEntry
+		{
+			std::unique_ptr<Avatar::VmcTrackingReceiver> receiver;
+			AvatarTrackingFrame latestTickFrame{};
+			bool hasFreshFrame = false;
+			uint64 seenTick = 0u;
+		};
+
 		std::unordered_map<RuntimeKey, RuntimeEntry, RuntimeKeyHash> m_Runtimes;
 		std::unordered_map<RuntimeKey, RuntimeEntry2D, RuntimeKeyHash> m_Runtimes2D;
 		std::unordered_map<RuntimeKey, PolicyRunnerEntry, RuntimeKeyHash> m_PolicyRunners;
+		std::unordered_map<SharedVmcPortKey, SharedVmcPortEntry, SharedVmcPortKeyHash> m_SharedVmcPorts;
 		f64 m_ClockSeconds = 0.0;
 		uint64 m_UpdateTick = 0u;
 	};

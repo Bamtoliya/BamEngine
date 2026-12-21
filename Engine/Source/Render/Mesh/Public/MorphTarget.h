@@ -6,6 +6,7 @@
 #include "Vertex.h"
 
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <span>
 #include <string>
@@ -67,6 +68,7 @@ namespace Engine
 	struct ENGINE_API MorphMeshRuntimeState
 	{
 		std::shared_ptr<Mesh> morphedMesh;
+		std::deque<std::shared_ptr<Mesh>> retiredMeshes;
 		const Mesh* sourceMesh = nullptr;
 		uint64 sourceGeometryVersion = 0u;
 		std::vector<f32> appliedWeights;
