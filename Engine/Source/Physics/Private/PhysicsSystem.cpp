@@ -1,5 +1,7 @@
 ﻿#include "PhysicsSystem.h"
 #include "ComponentEnable.h"
+#include "Config.h"
+#include "TimeManager.h"
 #include "Logger.h"
 #include "PhysicsComponent.h"
 #include "Scene.h"
@@ -124,6 +126,8 @@ namespace
 #endif
 
 	PhysicsSettings s_PhysicsSettings;
+	std::optional<PhysicsSettings> s_PreviousPhysics;
+	f32 s_PreviousStep = 0.f;
 	std::vector<PhysicsSystem::GlobalTriggerCallback> s_GlobalTriggerCallbacks;
 	PhysicsSystem::ExternalTriggerDispatchCallback s_ExternalTriggerDispatcher = nullptr;
 	std::vector<PhysicsSystem::GlobalCollisionCallback> s_GlobalCollisionCallbacks;
@@ -500,6 +504,53 @@ const Engine::PhysicsSettings& Engine::PhysicsSystem::GetSettings()
 void Engine::PhysicsSystem::SetSettings(const Engine::PhysicsSettings& settings)
 {
 	s_PhysicsSettings = settings;
+}
+
+bool PhysicsSystem::BeginProjectPhysics(const ProjectSettings& project)
+{
+	if (s_PreviousPhysics)
+		return false;
+	if (project.PhysicsFixedHz == 0)
+		return true;
+	if (project.PhysicsFixedHz < 10 || project.PhysicsFixedHz > 1000 ||
+		project.PhysicsMaxSubSteps < 1 || project.PhysicsMaxSubSteps > 64 ||
+		project.JoltCollisionSteps < 1 || project.JoltCollisionSteps > 4 ||
+		project.JoltVelocityIterations < 1 || project.JoltVelocityIterations > 32 ||
+		project.JoltPositionIterations < 1 || project.JoltPositionIterations > 32)
+		return false;
+
+	auto& time = TimeManager::Get();
+	s_PreviousStep = time.GetFixedStep();
+	s_PreviousPhysics = s_PhysicsSettings;
+	if (!time.SetFixedStep(1.f / static_cast<f32>(project.PhysicsFixedHz)))
+	{
+		s_PreviousPhysics.reset();
+		return false;
+	}
+	s_PhysicsSettings.FixedTimeStep = time.GetFixedStep();
+	s_PhysicsSettings.PhysicsMaxSubSteps = project.PhysicsMaxSubSteps;
+	s_PhysicsSettings.JoltCollisionSteps = project.JoltCollisionSteps;
+	s_PhysicsSettings.JoltVelocityIterations = project.JoltVelocityIterations;
+	s_PhysicsSettings.JoltPositionIterations = project.JoltPositionIterations;
+	time.ResetFrameClock();
+	BAM_LOG(Info, "Physics", "Profile", "Fixed dt={}, max steps={}, collision={}, velocity={}, position={}",
+		time.GetFixedStep(), project.PhysicsMaxSubSteps, project.JoltCollisionSteps,
+		project.JoltVelocityIterations, project.JoltPositionIterations);
+	return true;
+}
+
+void PhysicsSystem::EndProjectPhysics()
+{
+	if (!s_PreviousPhysics)
+		return;
+	if (TimeManager::IsCreated())
+	{
+		auto& time = TimeManager::Get();
+		time.SetFixedStep(s_PreviousStep);
+		time.ResetFrameClock();
+	}
+	s_PhysicsSettings = *s_PreviousPhysics;
+	s_PreviousPhysics.reset();
 }
 
 EResult PhysicsSystem::Initialize(void* arg)

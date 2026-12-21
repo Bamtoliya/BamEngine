@@ -1,5 +1,7 @@
 ﻿#include "Engine_Includes.h"
 #include "ConfigManager.h"
+#include "Config.h"
+#include "PhysicsSystem.h"
 #include "LocalizationManager.h"
 #include "ReflectionRegistry.h"
 #include "RuntimeSettings.h"
@@ -472,6 +474,54 @@ int main()
     mgr.RemoveChangeListener(listenerHandle);
     mgr.UnbindRuntime();
 
+    {
+        auto& time = TimeManager::Get();
+        const auto previousStep = time.GetFixedStep();
+        const auto previousSettings = PhysicsSystem::GetSettings();
+        ProjectSettings profile{};
+        if (!PhysicsSystem::BeginProjectPhysics(profile) || time.GetFixedStep() != previousStep)
+            return 37;
+        PhysicsSystem::EndProjectPhysics();
+        profile.PhysicsFixedHz = 60;
+        if (!PhysicsSystem::BeginProjectPhysics(profile) || time.GetFixedStep() != 1.f / 60.f)
+            return 38;
+        PhysicsSystem::EndProjectPhysics();
+        profile.PhysicsFixedHz = 120;
+        profile.PhysicsMaxSubSteps = 2;
+        profile.JoltVelocityIterations = 12;
+        profile.JoltPositionIterations = 4;
+        profile.JoltCollisionSteps = 0;
+        if (PhysicsSystem::BeginProjectPhysics(profile) || time.GetFixedStep() != previousStep)
+            return 32;
+        profile.JoltCollisionSteps = 1;
+        if (!PhysicsSystem::BeginProjectPhysics(profile))
+            return 33;
+        const auto& physics = PhysicsSystem::GetSettings();
+        const f64 step = time.GetFixedStep();
+        if (step != 1.f / 120.f || physics.FixedTimeStep != step || physics.PhysicsMaxSubSteps != 2 ||
+            physics.JoltVelocityIterations != 12 || physics.JoltPositionIterations != 4 || physics.JoltCollisionSteps != 1)
+            return 34;
+
+        time.SetTargetFPS(0);
+        const f64 before = time.GetTotalTime();
+        std::this_thread::sleep_for(std::chrono::milliseconds(35));
+        time.Update();
+        const f64 expected = 2.0 * step + std::fmod(static_cast<f64>(time.GetDeltaTime()), step);
+        int steps = 0;
+        while (time.TryConsumeFixedStep(steps, physics.PhysicsMaxSubSteps))
+            ++steps;
+        const auto gameDt = time.DiscardWholeFixedSteps();
+        if (steps != 2 || std::abs(gameDt - expected) > 1e-7 ||
+            std::abs(time.GetTotalTime() - before - expected) > 1e-9 ||
+            std::abs(time.GetFixedAccumulator() - (expected - 2.0 * step)) > 1e-7)
+            return 35;
+        PhysicsSystem::EndProjectPhysics();
+        if (time.GetFixedStep() != previousStep || time.GetFixedAccumulator() != 0.f ||
+            physics.FixedTimeStep != previousSettings.FixedTimeStep ||
+            physics.PhysicsMaxSubSteps != previousSettings.PhysicsMaxSubSteps)
+            return 36;
+    }
+
     // TimeManager: 물리가 버린 시간은 총 시간(파도 시계)에서도 빠지고, 일시정지 중에는 멈추며, 한 단계 진행은 한 단계만큼 간다.
     {
         auto& time = TimeManager::Get();
@@ -482,8 +532,13 @@ int main()
         f64 before = time.GetTotalTime();
         time.Update();
         int steps = 0;
-        while (steps < 2 && time.IsFixedUpdateReady())
+        while (time.TryConsumeFixedStep(steps, 2))
             ++steps;
+        if (time.GetFixedAccumulator() < step)
+        {
+            std::cerr << "[RuntimeSettingsCheck] Expected at least one pending step at the frame limit.\n";
+            return 29;
+        }
         time.DiscardFixedBacklog();
         if (steps != 2 || std::abs(time.GetTotalTime() - before - 2.0 * step) > 1e-9 || time.GetFixedAccumulator() != 0.0f)
         {

@@ -36,6 +36,8 @@ public:
 	// 고정 단계를 따라잡지 못해 버리는 시간을 총 시간에서도 빼, 총 시간으로 움직이는 파도가 물리보다 앞서지 않게 한다.
 	// steppedTime: 누적과 별개로 이번 프레임에 호출자가 진행하는 시뮬레이션 시간(일시정지 중 한 단계 진행).
 	void DiscardFixedBacklog(f64 steppedTime = 0.0) noexcept;
+	// After at least one fixed step, discard only whole overdue ticks and return the adjusted frame dt.
+	f32 DiscardWholeFixedSteps() noexcept;
 #pragma endregion
 
 #pragma region Getter
@@ -58,6 +60,11 @@ public:
 
 #pragma region Helper
 	bool	IsFixedUpdateReady();
+	bool	TryConsumeFixedStep(int stepsRan, int maxSteps)
+	{
+		// IsFixedUpdateReady()는 성공 시 한 틱을 차감하므로 실행 한도를 먼저 확인한다.
+		return stepsRan < maxSteps && IsFixedUpdateReady();
+	}
 #pragma endregion
 
 

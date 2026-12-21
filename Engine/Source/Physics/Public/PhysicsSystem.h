@@ -18,6 +18,7 @@ class Entity;
 class Scene;
 struct ColliderComponent;
 struct RigidBodyComponent;
+struct ProjectSettings;
 
 struct ENGINE_API SceneRaycastHit
 {
@@ -155,6 +156,8 @@ public:
 public:
 	static const PhysicsSettings& GetSettings();
 	static void SetSettings(const PhysicsSettings& settings);
+	static bool BeginProjectPhysics(const ProjectSettings& project);
+	static void EndProjectPhysics();
 public:
 	// 콜라이더(Box·Sphere·Capsule)와 엔티티 스케일로 엔티티 원점 기준 로컬 역관성 텐서를 구한다(오프셋은 평행축 정리).
 	// 콜라이더가 없거나 Mesh·트리거·비활성이면 예전과 같이 관성 = 질량(1/Mass 단위 행렬)이다.

@@ -22,6 +22,12 @@ namespace Engine
         PROPERTY(EDITABLE, RANGE(0.001, 0.1), DISPLAY_NAME("PROP_FIXED_TIMESTEP"))
         f32 FixedTimeStep = 0.02f;
 
+        // Runtime overrides from ProjectSettings. Zero keeps legacy behavior.
+        int32 PhysicsMaxSubSteps = 0;
+        int32 JoltCollisionSteps = 0;
+        int32 JoltVelocityIterations = 0;
+        int32 JoltPositionIterations = 0;
+
         PROPERTY(EDITABLE, RANGE(1, 32), DISPLAY_NAME("PROP_POSITION_ITERATIONS"))
         int32 PositionIterations = 8;
 

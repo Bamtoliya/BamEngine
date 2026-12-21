@@ -58,6 +58,22 @@ This document tracks implementation details, architectural decisions, and techni
   - A5: Release 빌드 및 Track A 전체 CTest 7종(`RigParameterOptimizerCheck`, `RLPolicyCheck`, `ArticulatedMotionRLCheck`, `ArticulatedRigCheck`, `RLSimulationCheck`, `RagdollCheck`, `ClientStartupCheck`) 100% 통과 확인. `Client.exe --rl-optimize-rig Saved/RL/articulated_track_rig.bamrigopt.json`(24 iters, seed 9000) 동일 조건 비교 확인 — `[Baseline]` `reward=70.419, poseErr=0.3024 rad, torqueCost=0.2057, score=2.562` → `[Optimized]` `reward=78.136, poseErr=0.2142 rad (-29.2%), torqueCost=0.0725 (-64.8%), score=3.246 (improved=true)`.
 - **미검증 항목**: `-DBAMENGINE_ENABLE_ONNX=ON` 실 ONNX Runtime 링크/추론, 에디터 뷰포트 내 `ArticulatedRig` 스키닝 시각 렌더링, 24+ DOF 휴머노이드 전신 모델 적용, Track B(Morph Target/VMC/MediaPipe).
 
+### [2026-12-21] ProjectSlime P0-03 · 게임 물리 프로필
+
+- 외부 ProjectSlime의 SlimeTypes, SlimeMovementSystem, 조준점 셰이더와 첫 코스·Playground·Stage01 플레이어 값을 변경했다. 기본 질량 50 kg, 지름 1 m, 지상 8 m/s, 도약 10~22 m/s, 상승·하강 중력 12/20 m/s²를 적용했다.
+- 외부 프로젝트 Docs/Movement.md에 DEV-001~003 대조 범위와 T01·T02·T08 확인 기준을 기록했다. 씬 JSON과 입력·전환 경로는 정적으로 확인했다. 모듈·셰이더 빌드 및 실행 검증은 남아 있다.
+
+### [2026-12-21] ProjectSlime P0-02 · 프로젝트 물리 주기와 Jolt 설정
+
+- [물리 프로파일](../APIReference/Core/RuntimeTime.md)을 PIE와 Client에서 적용·복원한다. 활성 프로젝트는 같은 틱 상한을 적용하고 정수 초과 틱만 폐기한다. Jolt 충돌 단계와 속도·위치 반복 수를 분리했다.
+- 외부 ProjectSlime 설정은 120 Hz, 최대 8틱, 충돌 1, 속도 10, 위치 2로 비교를 시작한다. 확정 성능 수치는 아니다.
+- RuntimeSettingsCheck에 기본 설정, 60/120 Hz, 잘못된 설정 거부, 잔여 시간 및 종료 복원 검사를 추가했다. 정적 대조만 진행했다. 빌드·CTest·패키지·실행 성능과 입력/충돌 검증은 남아 있다.
+
+### [2026-12-21] ProjectSlime P0-01 · PIE 고정 틱 초과 소비 수정
+
+- PIE와 RuntimeSettingsCheck에서 [TimeManager의 제한 검사](../APIReference/Core/RuntimeTime.md)를 공유한다. 실행 한도에 도달하면 다음 틱을 소비하지 않아 DiscardFixedBacklog가 초과 시간을 총 시간에서도 차감할 수 있다.
+- 기존 지연 프레임 검사에 폐기 전 잔여 틱 확인을 추가했다. 정적 검토만 수행했다. 빌드, CTest, PIE 실행은 미검증이다. 소수 틱 폐기 정책과 Client 루프는 유지했다.
+
 ### [2026-12-21] `Tools/MCP` Google Account OAuth 허용목록·DCR 영속화 및 원클릭 런처 추가
 
 - 기존 소유자 비밀번호 승인 모드에 더해 실제 Google 계정 OAuth 2.0 로그인 후 허용된 검증 이메일(`email_verified === true`)만 MCP 인가 코드를 발급하는 Google OAuth 허용목록 모드를 `Tools/MCP/src/oauth.ts`에 추가했다. `GET /oauth/authorize`는 `200 OK` 동의 화면("Continue with Google")을 렌더링하고 `/oauth/google/start` → Google 로그인 → `/oauth/google/callback` → `/oauth/token` 흐름을 거친다.

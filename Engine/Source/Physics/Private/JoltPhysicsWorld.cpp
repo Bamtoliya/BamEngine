@@ -1113,8 +1113,9 @@ namespace Engine
 		// 1. 물리 설정 동기화
 		m_Impl->System.SetGravity(ToJoltVec3(settings.Gravity3D));
 		JPH::PhysicsSettings joltSettings = m_Impl->System.GetPhysicsSettings();
-		joltSettings.mNumVelocitySteps = std::max<JPH::uint>(10u, static_cast<JPH::uint>(std::max(1, settings.VelocityIterations)));
-		joltSettings.mNumPositionSteps = 2u;
+		joltSettings.mNumVelocitySteps = settings.JoltVelocityIterations > 0
+			? settings.JoltVelocityIterations : std::max(10, settings.VelocityIterations);
+		joltSettings.mNumPositionSteps = settings.JoltPositionIterations > 0 ? settings.JoltPositionIterations : 2;
 		m_Impl->System.SetPhysicsSettings(joltSettings);
 
 		// 2. ColliderComponent를 가진 엔티티 동기화
@@ -1411,7 +1412,8 @@ namespace Engine
 
 		m_Impl->ContactListener.BeginStep();
 		auto& runtime = EnsureJoltRuntime();
-		const int collisionSteps = std::clamp(static_cast<int>(std::ceil(dt * 60.0f)), 1, 4);
+		const int collisionSteps = settings.JoltCollisionSteps > 0 ? settings.JoltCollisionSteps
+			: std::clamp(static_cast<int>(std::ceil(dt * 60.0f)), 1, 4);
 		m_Impl->System.Update(dt, collisionSteps, &m_Impl->TempAllocator, runtime.JobSystem.get());
 
 		// Jolt 시뮬레이션 결과를 ECS Transform/RigidBody로 역동기화

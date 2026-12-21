@@ -37,6 +37,7 @@
 #include "RuntimeSystemManifest.h"
 #include "NavigationSystem.h"
 #include "TimeManager.h"
+#include "PhysicsSystem.h"
 
 Client::ClientGameRuntime::~ClientGameRuntime()
 {
@@ -203,6 +204,11 @@ Engine::EResult Client::ClientGameRuntime::Initialize(const Engine::RendererDesc
         return Engine::EResult::Fail;
     }
 
+    if (!Engine::PhysicsSystem::BeginProjectPhysics(m_ProjectSettings))
+    {
+        BAM_LOG(Error, "Client", "Startup", "Could not apply project physics settings.");
+        return Engine::EResult::Fail;
+    }
     BAM_LOG(Info, "Client", "Application", "Client initialization finished successfully");
     return Engine::EResult::Success;
 }
@@ -229,6 +235,8 @@ Engine::EResult Client::ClientGameRuntime::RunFrame(Engine::uint32 width, Engine
     input.Update(dt);
     if (width == 0 || height == 0)
     {
+        if (Engine::PhysicsSystem::GetSettings().PhysicsMaxSubSteps > 0)
+            timeManager.DiscardFixedBacklog();
         m_GameplayCameraScene = nullptr;
         m_RuntimeUIInput.Clear();
         input.EvaluateActionMap("Gameplay", false);
@@ -295,22 +303,28 @@ Engine::EResult Client::ClientGameRuntime::RunFrame(Engine::uint32 width, Engine
         }
     }
 
-    while (timeManager.IsFixedUpdateReady())
+    const int limit = Engine::PhysicsSystem::GetSettings().PhysicsMaxSubSteps;
+    int steps = 0;
+    while (limit > 0 ? timeManager.TryConsumeFixedStep(steps, limit) : timeManager.IsFixedUpdateReady())
+    {
         m_Runtime->FixedUpdate(timeManager.GetFixedStep());
-
-    m_Runtime->Update(dt, false);
-    m_Runtime->LateUpdate(dt);
+        ++steps;
+    }
+    const auto gameDt = limit > 0 && steps == limit ? timeManager.DiscardWholeFixedSteps() : dt;
+    m_Runtime->Update(gameDt, false);
+    m_Runtime->LateUpdate(gameDt);
     if (Engine::SceneTransitionManager::IsCreated())
-        Engine::SceneTransitionManager::Get().Update(dt);
-    SubmitRenderPipeline(dt, width, height);
+        Engine::SceneTransitionManager::Get().Update(gameDt);
+    SubmitRenderPipeline(gameDt, width, height);
 
-    return m_Runtime->Render(dt);
+    return m_Runtime->Render(gameDt);
 }
 
 void Client::ClientGameRuntime::Free()
 {
     if (m_Runtime)
     {
+        Engine::PhysicsSystem::EndProjectPhysics();
         if (Engine::AsyncResourceLoader::IsCreated())
             Engine::AsyncResourceLoader::Destroy();
         m_GameplayCameraScene = nullptr;

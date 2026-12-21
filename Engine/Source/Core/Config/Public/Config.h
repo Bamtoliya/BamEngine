@@ -65,6 +65,18 @@ namespace Engine
         PROPERTY(META("Optional", true))
         std::int32_t ProbeGIMode = 0;
 
+        // PhysicsFixedHz == 0 preserves the legacy host loop and solver settings.
+        PROPERTY(META("Optional", true))
+        std::int32_t PhysicsFixedHz = 0;
+        PROPERTY(META("Optional", true))
+        std::int32_t PhysicsMaxSubSteps = 8;
+        PROPERTY(META("Optional", true))
+        std::int32_t JoltCollisionSteps = 1;
+        PROPERTY(META("Optional", true))
+        std::int32_t JoltVelocityIterations = 10;
+        PROPERTY(META("Optional", true))
+        std::int32_t JoltPositionIterations = 2;
+
         // 스트리밍하는 메시와 텍스처의 GPU 메모리 한도(MB)
         PROPERTY(META("Optional", true))
         std::int32_t ResourceStreamingBudgetMB = 512;

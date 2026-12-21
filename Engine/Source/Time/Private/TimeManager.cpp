@@ -63,6 +63,15 @@ void TimeManager::DiscardFixedBacklog(f64 steppedTime) noexcept
     m_AccTime -= dropped;
 }
 
+f32 TimeManager::DiscardWholeFixedSteps() noexcept
+{
+    const f64 remainder = std::fmod(m_AccTime, static_cast<f64>(m_FixedStep));
+    const f64 dropped = m_AccTime - remainder;
+    m_AccTime = remainder;
+    m_TotalTime -= dropped;
+    return static_cast<f32>((std::max)(0.0, static_cast<f64>(m_DeltaTime) - dropped));
+}
+
 void TimeManager::Update()
 {
     auto currentTime = std::chrono::steady_clock::now();

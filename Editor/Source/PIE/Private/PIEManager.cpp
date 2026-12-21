@@ -10,6 +10,7 @@
 #include "InputActionSettings.h"
 #include "InputManager.h"
 #include "NavigationSystem.h"
+#include "PhysicsSystem.h"
 #include "GraphGameplayApi.h"
 #include "Renderer.h"
 #include <chrono>
@@ -21,6 +22,8 @@ PIEManager::~PIEManager() = default;
 
 void PIEManager::Free()
 {
+    if (m_State != EPlayState::Edit)
+        Engine::PhysicsSystem::EndProjectPhysics();
     m_Snapshot.Reset();
 }
 
@@ -49,6 +52,13 @@ void PIEManager::StartPlay()
     if (snapResult != EResult::Success)
     {
         EDITOR_LOG_ERROR("[PIE] Start failed: Could not snapshot scene.");
+        return;
+    }
+
+    if (!Engine::PhysicsSystem::BeginProjectPhysics(EditorSettingsService::Get().GetProjectSettings()))
+    {
+        m_Snapshot.Reset();
+        EDITOR_LOG_ERROR("[PIE] Could not apply project physics settings.");
         return;
     }
 
@@ -138,6 +148,7 @@ void PIEManager::ForceStopForShutdown()
 
 void PIEManager::FinishPlaySession()
 {
+    Engine::PhysicsSystem::EndProjectPhysics();
     Engine::SceneTransitionManager::Destroy();
     Engine::GraphGameplayLibrary::ResetSessionState();
     if (Engine::Renderer::IsCreated())

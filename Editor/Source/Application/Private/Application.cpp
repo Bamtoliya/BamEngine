@@ -33,6 +33,7 @@
 #include "BamEditorSettings.gen.h"
 #include <SDL3/SDL_filesystem.h>
 #include "TimeManager.h"
+#include "PhysicsSystem.h"
 #include "Logger.h"
 
 
@@ -1059,16 +1060,24 @@ void Application::Run(int argc, char* argv[])
         int firstPIESubSteps = 0;
         if (PIEManager::Get().IsPlaying())
         {
-            constexpr int maxSubSteps = 2;
+            const int projectLimit = Engine::PhysicsSystem::GetSettings().PhysicsMaxSubSteps;
+            const int maxSubSteps = projectLimit > 0 ? projectLimit : 2;
+            f32 gameDt = dt;
             int subStepsRan = 0;
-            while (timeManager.IsFixedUpdateReady() && subStepsRan < maxSubSteps)
+            while (timeManager.TryConsumeFixedStep(subStepsRan, maxSubSteps))
             {
                 m_Runtime->FixedUpdate(timeManager.GetFixedStep());
                 subStepsRan++;
             }
             if (subStepsRan >= maxSubSteps)
             {
-                timeManager.DiscardFixedBacklog();
+                if (projectLimit > 0)
+                    gameDt = timeManager.DiscardWholeFixedSteps();
+                else
+                {
+                    timeManager.DiscardFixedBacklog();
+                    gameDt = (std::min)(dt, static_cast<f32>(maxSubSteps) * timeManager.GetFixedStep());
+                }
             }
 
             if (measurePIE)
@@ -1076,8 +1085,6 @@ void Application::Run(int argc, char* argv[])
                 fixedEnd = Clock::now();
                 SystemManager::Get().RequestUpdateTiming();
             }
-            // 프레임 단위 시스템도 물리가 따라잡은 만큼(최대 maxSubSteps 단계)만 진행해 총 시간과 맞춘다.
-            const f32 gameDt = (std::min)(dt, static_cast<f32>(maxSubSteps) * timeManager.GetFixedStep());
             m_Runtime->Update(gameDt, false);
             if (measurePIE) updateEnd = Clock::now();
             m_Runtime->LateUpdate(gameDt);
