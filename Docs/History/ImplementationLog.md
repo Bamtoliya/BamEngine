@@ -2,6 +2,11 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-21] `Tools/MCP` 선택적 Streamable HTTP 전송 모드 및 단위 테스트 추가
+
+- `Tools/MCP/src/config.ts`·`httpServer.ts`·`index.ts`에서 기존 기본 `stdio` 모드를 유지하면서 `--transport http`(`BAM_MCP_TRANSPORT=http`) 지정 시 Stateful `StreamableHTTPServerTransport` 서버를 기동하도록 확장했다. 단일 `BamToolRouter`를 공유하되 세션(`Mcp-Session-Id`)마다 `createBamMcpServer(router)`로 독립 `McpServer`를 생성하며, 기본 `127.0.0.1` 바인딩·비루프백 무인증 바인딩 거부·SHA-256 `timingSafeEqual` Bearer 인증·유휴 세션 TTL 정리·최대 세션 상한(`503`)을 적용했다. [통합 계획](../Plans/Core/AIAgentIntegrationPlan.md) 및 `Tools/MCP/README.md`에 계약과 실행 옵션을 반영했다.
+- `Tools/MCP`에서 `npm test`(`tsc` 빌드 및 `router.test.ts`·`httpServer.test.ts` 총 10개 테스트) 통과와 CLI 서브프로세스 기동·보안 차단 스모크 동작을 확인했다. 외부 HTTPS 터널을 거친 원격 클라이언트 연결은 미검증이다.
+
 ### [2026-12-21] 2D 스프라이트 선형 색 공간·투명 외곽 번짐 제거·2D 라이팅 대비 보정 및 DemoProjectModule 2D 캐릭터 조작 연결
 
 - **스프라이트 선형 색 공간(sRGB→Linear) 정합 및 투명 PNG 검은 외곽선(Color Bleed) 제거 (`RHITextureTypes.h`, `Texture.h/.cpp`, `RendererDraws.cpp`, `gbufferSpriteVS.hlsl`, `gbufferGpuParticleVS.hlsl`, `gbufferSpritePS.hlsl`, `gbufferSpriteLitPS.hlsl`, `forwardSpritePS.hlsl`)**:

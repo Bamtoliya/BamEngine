@@ -1,9 +1,13 @@
 #!/usr/bin/env node
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { EditorBridgeClient } from "./bridgeClient.js";
 import { loadConfig } from "./config.js";
+import { startStreamableHttpServer } from "./httpServer.js";
 import { OfflineCliClient } from "./offlineClient.js";
 import { BamToolRouter, ToolResponsePayload } from "./router.js";
 
@@ -32,18 +36,7 @@ function toMcpToolResult(payload: ToolResponsePayload) {
   };
 }
 
-async function main() {
-  const config = loadConfig();
-  const bridge = new EditorBridgeClient(config.projectRoot, config.bridgeTimeoutMs);
-  const offline = new OfflineCliClient({
-    projectRoot: config.projectRoot,
-    engineRoot: config.engineRoot,
-    bamToolPath: config.bamToolPath,
-    clientPath: config.clientPath,
-    cliTimeoutMs: config.cliTimeoutMs,
-  });
-  const router = new BamToolRouter({ config, bridge, offline });
-
+export function createBamMcpServer(router: BamToolRouter): McpServer {
   const server = new McpServer({
     name: "bamengine-mcp",
     version: "0.1.0",
@@ -614,14 +607,58 @@ async function main() {
     async (args) => toMcpToolResult(await router.execConsole(args))
   );
 
+  return server;
+}
+
+function isExecutedDirectly(metaUrl: string): boolean {
+  const entryArg = process.argv[1];
+  if (!entryArg) return false;
+  try {
+    return fs.realpathSync(entryArg) === fs.realpathSync(fileURLToPath(metaUrl));
+  } catch {
+    return path.resolve(entryArg) === path.resolve(fileURLToPath(metaUrl));
+  }
+}
+
+async function main() {
+  const config = loadConfig();
+  const bridge = new EditorBridgeClient(config.projectRoot, config.bridgeTimeoutMs);
+  const offline = new OfflineCliClient({
+    projectRoot: config.projectRoot,
+    engineRoot: config.engineRoot,
+    bamToolPath: config.bamToolPath,
+    clientPath: config.clientPath,
+    cliTimeoutMs: config.cliTimeoutMs,
+  });
+  const router = new BamToolRouter({ config, bridge, offline });
+
+  if (config.transport === "http") {
+    const handle = await startStreamableHttpServer(config, () => createBamMcpServer(router));
+    const authLabel = config.httpAuthToken ? "bearer-auth" : "no-auth(loopback)";
+    console.error(
+      `[bamengine-mcp] HTTP listening on http://${handle.host}:${handle.port}${handle.path} ` +
+        `(auth=${authLabel}, project=${config.projectRoot})`
+    );
+    const shutdown = () => {
+      void handle.close().finally(() => process.exit(0));
+    };
+    process.once("SIGINT", shutdown);
+    process.once("SIGTERM", shutdown);
+    return;
+  }
+
+  const server = createBamMcpServer(router);
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error(
-    `[bamengine-mcp] started (project=${config.projectRoot}, bamTool=${config.bamToolPath ?? "none"}, client=${config.clientPath ?? "none"})`
+    `[bamengine-mcp] started (transport=stdio, project=${config.projectRoot}, ` +
+      `bamTool=${config.bamToolPath ?? "none"}, client=${config.clientPath ?? "none"})`
   );
 }
 
-main().catch((err) => {
-  console.error("[bamengine-mcp] fatal:", err);
-  process.exit(1);
-});
+if (isExecutedDirectly(import.meta.url)) {
+  main().catch((err) => {
+    console.error("[bamengine-mcp] fatal:", err);
+    process.exit(1);
+  });
+}

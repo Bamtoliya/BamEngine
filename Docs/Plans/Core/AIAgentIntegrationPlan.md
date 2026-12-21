@@ -320,6 +320,7 @@ BamClient --project <dir> --scene <Project://...bamscene.json> --frames <N> --sc
 | Phase 5 | `Tools/MCP/` (Node/TypeScript MCP 서버, 16종 도구, `bridgeClient`, `offlineClient`, `router`, `router.test.ts`, `README.md`) | `npm run build` + `node --test` 2/2 통과, stdio `initialize`/`tools/list` 16종 도구 노출 및 `BamTool.exe`/`Client.exe` 자동 탐색 확인 | 외부 MCP 클라이언트(Claude/Codex/Antigravity) 연결 E2E (미검증) | **구현·자동검증 완료 (2026-12-15)** |
 | Phase 6 (MCP 확장 A~E) | `AssetHotReloadManager::ReloadAsset`, `EditorBridgeService` 신규 RPC 14종, `Tools/MCP/` 확장 (총 34종 도구: 에셋 I/O·검증·핫리로드·재임포트·셰이더 진단, `remove_component`/`batch_scene_ops`, 프리팹·복제·선택·Undo/Redo, 지형 조회·샘플링·스컬프팅·레이어 페인팅) | 사용자 `Editor` C++ 빌드 및 `Tools/MCP` `npm run build`/`npm test` 완료 보고 | 실행 중 에디터 신규 RPC 실환경 E2E (미검증) | **구현·빌드·단위테스트 완료 (2026-12-16)** |
 | Phase 7 (디버깅 확장 F~H) | `SceneViewportPanel` 디버그/RT/채널 접근자, `Engine::TimeManager` 전역 `TimeScale`, `EditorBridgeService` 신규 RPC 8종(`viewport.get_camera`, `viewport.get_debug_options`/`set_debug_options`, `editor.get_stats`, `scene.raycast`/`get_bounds`, `pie.inject_input`/`set_time_scale`) + `viewport.set_camera` 확장, `Tools/MCP/` 총 42종 도구 | 사용자 `Engine`/`Editor` C++ 빌드 및 `Tools/MCP` `npm run build`/`npm test` 통과 보고 | 실행 중 에디터 디버깅 RPC 실환경 E2E (미검증) | **구현·빌드·단위테스트 완료 (2026-12-16)** |
+| Phase 8 (Streamable HTTP 전송 확장) | `Tools/MCP/src/httpServer.ts` 신설, `config.ts`(`--transport stdio\|http`, `--host`, `--port`, `--http-path`, `--auth-token`, 비루프백 무인증 바인딩 차단), `index.ts`(`createBamMcpServer` 팩토리 분리 및 직접 실행 가드), `test/httpServer.test.ts` | `npm test`(`tsc` 빌드 + `router.test.ts`·`httpServer.test.ts` 10/10 통과) 및 CLI 서브프로세스 스모크 검증 통과 | 외부 HTTPS 터널 연동 원격 클라이언트 실환경 호출 (미검증) | **구현·자동검증 완료 (2026-12-21)** |
 
 ---
 
@@ -335,3 +336,4 @@ BamClient --project <dir> --scene <Project://...bamscene.json> --frames <N> --sc
 | `AI-INT-04` | 오프라인 CLI 타깃 형태 | 독립 콘솔 타깃 `Tools/BamTool` (오프라인 검증·조회·패치) + `Client` CLI 플래그(렌더 캡처) 분리 | **확정 (2026-12-15)** |
 | `AI-INT-05` | Editor 브리지 기본 활성 정책 | 기본 OFF, 에디터 설정(일반 → AI Agent Bridge 활성화) 토글 + `--enable-bridge` CLI 오버라이드 | **확정 (2026-12-15)** |
 | `AI-INT-06` | MCP 서버 구현 언어 | Node/TypeScript (`@modelcontextprotocol/sdk`, `zod`, ESM) | **확정 (2026-12-15)** |
+| `AI-INT-07` | MCP 전송 계층 확장 | 기본 `stdio` 유지 + 선택적 Stateful Streamable HTTP(`127.0.0.1` 기본 바인딩, SHA-256 `timingSafeEqual` Bearer 인증, 유휴 세션 TTL·최대 세션 상한) | **확정 (2026-12-21)** |

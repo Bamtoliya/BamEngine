@@ -21,7 +21,11 @@ npm run build
 npm test
 ```
 
-## MCP 클라이언트 등록 예시
+## MCP 클라이언트 등록 및 전송 모드
+
+기본 전송 모드는 로컬 표준 입출력(`stdio`)이며, 원격 클라이언트나 로컬 역프록시 터널 연동을 위해 `--transport http`(`BAM_MCP_TRANSPORT=http`)로 **Streamable HTTP** 서버 모드를 선택 실행할 수 있습니다.
+
+### 1. 로컬 `stdio` 등록 예시 (기본값)
 
 환경 변수 또는 CLI 인자(`--project`, `--engine-root`, `--bamtool`, `--client`)로 대상 프로젝트와 바이너리 경로를 지정할 수 있습니다. (`--bamtool` / `--client`를 생략하면 엔진 빌드 디렉터리에서 자동 탐색합니다.)
 
@@ -42,6 +46,28 @@ npm test
   }
 }
 ```
+
+### 2. Streamable HTTP 모드 실행 및 원격 클라이언트 등록
+
+`--transport http` 지정 시 단일 `BamToolRouter`를 공유하면서 `Mcp-Session-Id` 세션별로 독립된 `McpServer` + `StreamableHTTPServerTransport`를 운용합니다.
+
+| CLI 인자 | 환경 변수 | 기본값 | 설명 |
+| --- | --- | --- | --- |
+| `--transport` | `BAM_MCP_TRANSPORT` | `stdio` | 전송 모드 선택 (`stdio` 또는 `http`) |
+| `--host` | `BAM_MCP_HOST` | `127.0.0.1` | HTTP 바인딩 호스트 (비루프백 바인딩 시 인증 토큰 필수) |
+| `--port` | `BAM_MCP_PORT` | `3333` | HTTP 바인딩 포트 (`0` 지정 시 OS 임시 포트 할당) |
+| `--http-path` | `BAM_MCP_PATH` | `/mcp` | Streamable HTTP 엔드포인트 경로 |
+| `--auth-token` | `BAM_MCP_AUTH_TOKEN` | 없음 | `Authorization: Bearer <token>` 인증 토큰 (SHA-256 타이밍 안전 비교) |
+| `--allow-unauthenticated-remote` | `BAM_MCP_ALLOW_UNAUTHENTICATED_REMOTE` | `false` | 비루프백 호스트 무인증 바인딩 강제 허용 (비권장) |
+| — | `BAM_MCP_SESSION_TTL_MS` | `1800000` (30분) | 유휴 HTTP 세션 자동 만료 시간(ms) |
+| — | `BAM_MCP_MAX_SESSIONS` | `32` | 동시 활성 HTTP 세션 최대 수 (초과 시 `503` 반환) |
+
+```powershell
+# 로컬 루프백(127.0.0.1:3333)에서 Bearer 토큰을 걸고 Streamable HTTP 서버 기동
+node Tools/MCP/dist/src/index.js --transport http --host 127.0.0.1 --port 3333 --auth-token "<비밀-토큰>"
+```
+
+원격 접속이 필요한 경우 서버는 `127.0.0.1`에 바인딩한 뒤 로컬 HTTPS 터널(Cloudflare Tunnel 등)로 포워딩하고, 클라이언트 설정의 `serverUrl`(Antigravity `mcp_config.json`) 또는 `httpUrl`(Gemini CLI `settings.json`)에 엔드포인트 주소(`/mcp`)와 `Authorization: Bearer <비밀-토큰>` 헤더를 등록합니다.
 
 ## 제공 도구 (16종)
 
