@@ -101,13 +101,6 @@ void ImGuiManager::VulkanEnd()
 		ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cmd);
 		vkRHI->EndImGuiBackbufferPass();
 	}
-
-	ImGuiIO& io = ImGui::GetIO();
-	if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
-	{
-		ImGui::UpdatePlatformWindows();
-		ImGui::RenderPlatformWindowsDefault();
-	}
 }
 
 void ImGuiManager::ShutdownImGuiVulkan()

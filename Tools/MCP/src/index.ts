@@ -105,11 +105,80 @@ export function createBamMcpServer(router: BamToolRouter): McpServer {
 
   server.tool(
     "reimport_asset",
-    "Reimport an asset or .bamimport.json sidecar's companion source asset in the running BamEngine Editor (live Editor only).",
+    "Reimport an asset, model (.gltf/.glb/.fbx/.obj), or .bamimport.json sidecar's companion source asset in the running BamEngine Editor (live Editor only).",
     {
       path: z.string().describe("Asset or .bamimport.json sidecar path as Project:// URI or Assets-relative path (e.g. Project://Textures/Hero.png.bamimport.json)."),
     },
     async (args) => toMcpToolResult(await router.reimportAsset(args))
+  );
+
+  const modelImportOptionsSchema = z.object({
+    dccPreset: z.enum(["custom", "blender", "unreal", "unity"]).optional().describe("DCC coordinate/scale preset (default: custom)."),
+    uniformScale: z.number().positive().optional().describe("Uniform mesh scale multiplier (default: 1.0, unreal preset: 0.01)."),
+    rotationOffset: z.array(z.number()).length(3).optional().describe("Euler rotation offset [x, y, z] in degrees."),
+    flipPitch: z.boolean().optional(),
+    flipHeading: z.boolean().optional(),
+    overwrite: z.boolean().optional().describe("Overwrite existing imported outputs (default: true)."),
+    overwriteMaterials: z.boolean().optional().describe("Overwrite existing generated materials (default: false)."),
+    bakeTexturesToDds: z.boolean().optional().describe("Bake model textures to BC7/BC5/BC4 DDS/.bamtex (default: true)."),
+    generateLods: z.boolean().optional().describe("Generate automatic mesh LODs (default: true)."),
+    lodCount: z.number().int().min(1).max(4).optional().describe("Number of LOD levels (1..4, default: 3)."),
+    createModelSubfolder: z.boolean().optional().describe("Create per-model subfolder under destDir (default: true)."),
+    copySourceToSubfolder: z.boolean().optional().describe("Copy source model file into model subfolder (default: true)."),
+    useMeshSubfolder: z.boolean().optional(),
+    useMaterialSubfolder: z.boolean().optional(),
+    useTextureSubfolder: z.boolean().optional(),
+    useAnimationSubfolder: z.boolean().optional(),
+    importMeshes: z.boolean().optional(),
+    importSkeleton: z.boolean().optional(),
+    importAnimations: z.boolean().optional(),
+    importMaterials: z.boolean().optional(),
+  });
+
+  server.tool(
+    "import_assets",
+    "Import one or multiple external/project assets (3D models .gltf/.glb/.fbx/.obj, textures .png/.jpg/.tga/.bmp, animations, shaders, or direct-copy .hdr/.ogg/.wav/.ttf) into the running BamEngine Editor's Assets/ directory via AssetManager (live Editor only).",
+    {
+      sourcePath: z.string().optional().describe("Single source file path (absolute filesystem path or Project:// URI)."),
+      sourcePaths: z.array(z.string().min(1)).max(256).optional().describe("Multiple source file paths sharing destDir/modelOptions."),
+      items: z.array(z.object({
+        sourcePath: z.string().min(1).describe("Source file path (absolute path or Project:// URI)."),
+        destDir: z.string().optional().describe("Optional destination directory inside Assets/ (e.g. Project://Models/Nature)."),
+        overwrite: z.boolean().optional().describe("Overwrite existing outputs (default: true)."),
+        modelOptions: modelImportOptionsSchema.optional().describe("Per-item model import options override."),
+      })).max(256).optional().describe("Batch import items with per-item destination and options."),
+      destDir: z.string().optional().describe("Shared destination directory inside Assets/ (e.g. Project://Models/IntelSponza). Defaults by asset type if omitted."),
+      overwrite: z.boolean().optional().describe("Shared overwrite flag (default: true)."),
+      modelOptions: modelImportOptionsSchema.optional().describe("Shared model import options for 3D models."),
+      waitForCompletion: z.boolean().optional().describe("Wait for async import completion by polling status (default: true). Set false to return jobId immediately."),
+      waitTimeoutMs: z.number().int().min(1000).max(600000).optional().describe("Max time to wait in ms when waitForCompletion is true (default: 120000, max: 600000)."),
+    },
+    async (args) => toMcpToolResult(await router.importAssets(args))
+  );
+
+  server.tool(
+    "get_import_status",
+    "Check progress and created Project:// asset URIs for an async import_assets job (or list recent import jobs) in the running BamEngine Editor (live Editor only).",
+    {
+      jobId: z.string().optional().describe("Job ID returned by import_assets (omit to list all recent import jobs)."),
+    },
+    async (args) => toMcpToolResult(await router.getImportStatus(args))
+  );
+
+  server.tool(
+    "list_projects",
+    "List currently running BamEngine Editor instances (auto-discovered via global bridge registry and project search paths) and known BamEngine projects.",
+    {},
+    async () => toMcpToolResult(await router.listProjects())
+  );
+
+  server.tool(
+    "select_project",
+    "Switch the active BamEngine project targeted by this MCP server at runtime (pass a project directory path, or 'auto' to re-enable live Editor auto-discovery).",
+    {
+      projectRoot: z.string().min(1).describe("Absolute path to a BamEngine project directory (containing .bamproject or Assets/), or 'auto'."),
+    },
+    async (args) => toMcpToolResult(await router.selectProject(args))
   );
 
   server.tool(
@@ -119,6 +188,24 @@ export function createBamMcpServer(router: BamToolRouter): McpServer {
       path: z.string().describe("Shader path (.hlsl, .hlsli, or .bamshader.json) as Project:// URI or Assets-relative path (e.g. Project://Shaders/Custom.hlsl)."),
     },
     async (args) => toMcpToolResult(await router.checkShader(args))
+  );
+
+  server.tool(
+    "compile_shader_graph",
+    "Compile a .bamgraph.json ShaderGraph via Engine::ShaderGraphCompiler into VS/PS HLSL & .bamshader.json, optionally assigning per-node texture slots and syncing/saving a target .bammat.json material (live Editor only).",
+    {
+      graphPath: z.string().describe("ShaderGraph file path as Project:// URI or Assets-relative path (e.g. Project://Materials/Nature/NatureRockMossWet.bamgraph.json)."),
+      materialPath: z.string().optional().describe("Optional target .bammat.json material to link, sync texture slots/layout/shaders, save, and hot-reload."),
+      textureSlots: z.record(z.string()).optional().describe("Optional slot-to-texture URI map applied to the target material (e.g. { '0': 'Project://...diff.bamtex', '1': 'Project://...nor.bamtex', '2': 'Project://...PBR.bamtex' })."),
+      nodeSlots: z.array(z.object({
+        nodeId: z.number().int().positive(),
+        slot: z.number().int().min(0).max(7).optional(),
+        pin: z.string().optional(),
+        name: z.string().optional(),
+        defaultTexture: z.string().optional(),
+      })).optional().describe("Optional per-node texture slot / name / defaultTexture overrides written back to the .bamgraph.json before compilation."),
+    },
+    async (args) => toMcpToolResult(await router.compileShaderGraph(args))
   );
 
   server.tool(
@@ -255,6 +342,20 @@ export function createBamMcpServer(router: BamToolRouter): McpServer {
       dryRun: z.boolean().optional().describe("Offline mode only: validate patch without writing to disk."),
     },
     async (args) => toMcpToolResult(await router.instantiatePrefab(args))
+  );
+
+  server.tool(
+    "instantiate_model",
+    "Instantiate an imported .bammodel asset into the live Editor scene (spawns full mesh/material/skeleton hierarchy with Undo support).",
+    {
+      uri: z.string().describe("Model virtual URI (e.g. Project://Models/IntelSponza/NewSponza_Main_glTF_003/NewSponza_Main_glTF_003.bammodel)."),
+      name: z.string().optional().describe("Optional root entity name override."),
+      parentId: z.number().int().nonnegative().optional().describe("Optional parent entity ID."),
+      position: z.array(z.number()).length(3).optional().describe("Optional root world/local position [x, y, z]."),
+      eulerRotation: z.array(z.number()).length(3).optional().describe("Optional root Euler rotation [x, y, z] in degrees."),
+      scale: z.array(z.number()).length(3).optional().describe("Optional root scale [x, y, z]."),
+    },
+    async (args) => toMcpToolResult(await router.instantiateModel(args))
   );
 
   server.tool(
@@ -622,13 +723,22 @@ function isExecutedDirectly(metaUrl: string): boolean {
 
 async function main() {
   const config = loadConfig();
-  const bridge = new EditorBridgeClient(config.projectRoot, config.bridgeTimeoutMs);
   const offline = new OfflineCliClient({
     projectRoot: config.projectRoot,
     engineRoot: config.engineRoot,
     bamToolPath: config.bamToolPath,
     clientPath: config.clientPath,
     cliTimeoutMs: config.cliTimeoutMs,
+  });
+  const bridge = new EditorBridgeClient(config.projectRoot, config.bridgeTimeoutMs, {
+    autoDiscover: config.autoDiscover ?? true,
+    registryDir: config.registryDir,
+    projectSearchDirs: config.projectSearchDirs,
+    onProjectRootChanged: (newRoot, prevRoot) => {
+      config.projectRoot = newRoot;
+      offline.setProjectRoot(newRoot);
+      console.error(`[bamengine-mcp] switched active project: ${prevRoot} -> ${newRoot}`);
+    },
   });
   const router = new BamToolRouter({ config, bridge, offline });
 

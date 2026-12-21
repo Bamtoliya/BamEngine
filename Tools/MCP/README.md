@@ -2,11 +2,13 @@
 
 AI 에이전트(Claude Code, Codex, Antigravity 등)가 **BamEngine**을 제어할 수 있도록 노출하는 통합 MCP(Model Context Protocol) 서버입니다.
 
-## 동작 모드 자동 라우팅
+## 동작 모드 및 프로젝트 자동 인식
 
-도구 호출마다 `<projectRoot>/.bam/editor-bridge.json`을 읽고 `bridge.ping`으로 생존을 확인합니다.
+도구 호출마다 현재 대상 프로젝트의 `<projectRoot>/.bam/editor-bridge.json`을 읽고 `bridge.ping`으로 생존을 확인합니다.
 
-- **`editor-live`**: 에디터의 **설정 → 일반 → AI Agent Bridge 활성화**가 켜져 있으면 로컬 루프백 JSON-RPC(`127.0.0.1`)로 실행됩니다. 모든 씬 편집이 `SceneEditHistory` Undo/Redo에 기록되며, 뷰포트 캡처 및 PIE 제어를 실시간으로 수행합니다.
+- **실행 중 에디터 자동 인식**: 현재 `projectRoot`에 실행 중인 에디터가 없으면, 에디터가 게시한 사용자 전역 브릿지 레지스트리(`%LOCALAPPDATA%\BamEngine\bridges\bridge-*.json`)와 인접 프로젝트 디렉터리(`../BamEngineProjects/*`, `BAM_PROJECTS_DIR`)를 자동 스캔해 실행 중인 에디터의 프로젝트로 자동 전환합니다. (`--strict-project` 또는 `--no-auto-discover`로 비활성화 가능)
+- **런타임 프로젝트 전환**: `list_projects`로 실행 중인 에디터 및 로컬 프로젝트 목록을 조회하고, `select_project`로 MCP 서버 재시작 없이 대상 프로젝트를 전환할 수 있습니다(`projectRoot: "auto"`로 자동 인식 복귀).
+- **`editor-live`**: 에디터의 **설정 → 일반 → AI Agent Bridge 활성화**가 켜져 있으면 로컬 루프백 JSON-RPC(`127.0.0.1`)로 실행됩니다. 모든 씬 편집이 `SceneEditHistory` Undo/Redo에 기록되며, 애셋 일괄 임포트·뷰포트 캡처·PIE 제어를 실시간으로 수행합니다.
 - **`offline-cli`**: 에디터가 꺼져 있거나 브릿지가 응답하지 않으면(stale 파일은 삭제하지 않음) 자동으로 오프라인 모드로 폴백하여 `Config/engine-schema.json`, `BamTool`, `Client --screenshot`을 호출합니다.
 - 모든 응답에는 `mode: "editor-live" | "offline-cli"` 필드가 포함됩니다.
 
@@ -27,7 +29,7 @@ npm test
 
 ### 1. 로컬 `stdio` 등록 예시 (기본값)
 
-환경 변수 또는 CLI 인자(`--project`, `--engine-root`, `--bamtool`, `--client`)로 대상 프로젝트와 바이너리 경로를 지정할 수 있습니다. (`--bamtool` / `--client`를 생략하면 엔진 빌드 디렉터리에서 자동 탐색합니다.)
+환경 변수 또는 CLI 인자(`--project`, `--engine-root`, `--projects-dir`, `--bamtool`, `--client`)로 대상 프로젝트와 바이너리 경로를 지정할 수 있습니다. (`--bamtool` / `--client`를 생략하면 엔진 빌드 디렉터리에서 자동 탐색합니다.)
 
 ```json
 {
@@ -40,7 +42,8 @@ npm test
         "I:/BamtoliyaGithub/BamEngine"
       ],
       "env": {
-        "BAM_ENGINE_ROOT": "I:/BamtoliyaGithub/BamEngine"
+        "BAM_ENGINE_ROOT": "I:/BamtoliyaGithub/BamEngine",
+        "BAM_PROJECTS_DIR": "I:/BamtoliyaGithub/BamEngineProjects"
       }
     }
   }
@@ -94,6 +97,10 @@ OAuth 모드에서는 아래 표준 엔드포인트가 함께 노출되며, `401
 
 | 분류 | 도구명 | 설명 |
 | --- | --- | --- |
+| 프로젝트 | `list_projects` | 실행 중인 에디터 인스턴스 및 로컬 BamEngine 프로젝트 목록 조회 |
+| 프로젝트 | `select_project` | MCP 서버 재시작 없이 대상 프로젝트 전환(`"auto"`로 자동 인식 복귀) |
+| 임포트 | `import_assets` | 단일·다중 모델(`.gltf`/`.glb`/`.fbx`/`.obj`), 텍스처, 원본 애셋(`.hdr`/`.ogg` 등) 일괄 임포트 (온라인 전용) |
+| 임포트 | `get_import_status` | 비동기 `import_assets` 작업 진행률 및 생성된 `Project://` URI 조회 (온라인 전용) |
 | 탐색 | `get_component_schema` | `engine-schema.json` 컴포넌트/타입/Enum 스키마 조회 |
 | 탐색 | `list_assets` | `Assets/` 하위를 `Project://` URI 목록으로 조회 |
 | 탐색 | `get_editor_state` | 에디터 연결 상태, 현재 씬, Dirty, PIE, Undo 가능 여부 조회 |
@@ -106,6 +113,7 @@ OAuth 모드에서는 아래 표준 엔드포인트가 함께 노출되며, `401
 | 편집 | `add_component` | 컴포넌트 부착 및 초기 프로퍼티 적용 |
 | 편집 | `patch_component` | 컴포넌트 부분 패치 (오타 키 Fail-Loud + `validProperties` 반환) |
 | 편집 | `instantiate_prefab` | `.bamprefab.json` 인스턴스화 |
+| 편집 | `instantiate_model` | 임포트된 `.bammodel`을 전체 메시·머티리얼·스켈레톤 계층으로 씬에 배치 (온라인 전용) |
 | 저장 | `save_scene` | 에디터 씬 문서 저장 |
 | 검증 | `validate_scene` | 씬 아카이브/누락 리소스 검증 |
 | 관찰 | `capture_viewport` | Scene/Game 뷰포트 PNG 캡처 + MCP 이미지 블록 반환 |

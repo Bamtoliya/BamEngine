@@ -40,7 +40,7 @@ namespace Tools::ModelConversion
     namespace
     {
         constexpr uint32_t MODEL_DDC_MAGIC = 0x43444D42; // "BMDC"
-        constexpr uint32_t MODEL_DDC_VERSION = 5; // 5: 미사용 끝쪽 머티리얼 제거
+        constexpr uint32_t MODEL_DDC_VERSION = 6; // 6: 머티리얼 AlphaMode / AlphaCutoff / DoubleSided 저장
 
         struct RgbaImage
         {
@@ -74,7 +74,24 @@ namespace Tools::ModelConversion
                     }
                     decodedPath.push_back(texture.Path[index]);
                 }
-                const auto texturePath = sourcePath.parent_path() / std::filesystem::u8path(decodedPath);
+                std::filesystem::path texturePath = sourcePath.parent_path() / std::filesystem::u8path(decodedPath);
+                std::error_code existsEc;
+                if (!std::filesystem::is_regular_file(texturePath, existsEc) || existsEc)
+                {
+                    // Poly Haven 등 일부 glTF는 .jpg URI를 기록하지만 실제 텍스처가 .png 등으로 제공되는 경우가 있다.
+                    static constexpr std::array<const char*, 5> kFallbackExts = { ".png", ".jpg", ".jpeg", ".tga", ".bmp" };
+                    for (const char* ext : kFallbackExts)
+                    {
+                        std::filesystem::path alt = texturePath;
+                        alt.replace_extension(ext);
+                        existsEc.clear();
+                        if (std::filesystem::is_regular_file(alt, existsEc) && !existsEc)
+                        {
+                            texturePath = std::move(alt);
+                            break;
+                        }
+                    }
+                }
                 std::ifstream file(texturePath, std::ios::binary | std::ios::ate);
                 const auto size = file.tellg();
                 if (size <= 0 || size > std::numeric_limits<int>::max())
@@ -318,7 +335,7 @@ namespace Tools::ModelConversion
             hasher.CombinePod(options.LODCount);
             hasher.CombinePod(options.TargetError);
             for (float rate : options.LODReductionRates) hasher.CombinePod(rate);
-            hasher.CombineString("model_ddc_v4");
+            hasher.CombineString("model_ddc_v6");
             if (IsGltfSource(sourcePath))
                 hasher.CombineString("packed_gltf_pbr_v2");
 
@@ -333,7 +350,7 @@ namespace Tools::ModelConversion
             uint32_t magic = 0, version = 0;
             file.read(reinterpret_cast<char*>(&magic), sizeof(magic));
             file.read(reinterpret_cast<char*>(&version), sizeof(version));
-            if (magic != MODEL_DDC_MAGIC || (version != 3 && version != MODEL_DDC_VERSION)) return false;
+            if (magic != MODEL_DDC_MAGIC || (version != 3 && version != 5 && version != MODEL_DDC_VERSION)) return false;
 
             std::string sourcePathStr;
             if (!ReadString(file, sourcePathStr)) return false;
@@ -350,6 +367,15 @@ namespace Tools::ModelConversion
                 file.read(reinterpret_cast<char*>(mat.BaseColorFactor.data()), sizeof(float) * 4);
                 file.read(reinterpret_cast<char*>(&mat.MetallicFactor), sizeof(float));
                 file.read(reinterpret_cast<char*>(&mat.RoughnessFactor), sizeof(float));
+                if (version >= 6)
+                {
+                    uint8_t alphaModeRaw = 0;
+                    file.read(reinterpret_cast<char*>(&alphaModeRaw), sizeof(uint8_t));
+                    mat.AlphaMode = alphaModeRaw <= static_cast<uint8_t>(MaterialAlphaMode::Blend)
+                        ? static_cast<MaterialAlphaMode>(alphaModeRaw) : MaterialAlphaMode::Opaque;
+                    file.read(reinterpret_cast<char*>(&mat.AlphaCutoff), sizeof(float));
+                    file.read(reinterpret_cast<char*>(&mat.DoubleSided), sizeof(bool));
+                }
                 auto readTexInfo = [&file](TextureBindingInfo& info) -> bool
                     {
                         if (!ReadString(file, info.Path)) return false;
@@ -438,6 +464,10 @@ namespace Tools::ModelConversion
                 file.write(reinterpret_cast<const char*>(mat.BaseColorFactor.data()), sizeof(float) * 4);
                 file.write(reinterpret_cast<const char*>(&mat.MetallicFactor), sizeof(float));
                 file.write(reinterpret_cast<const char*>(&mat.RoughnessFactor), sizeof(float));
+                const uint8_t alphaModeRaw = static_cast<uint8_t>(mat.AlphaMode);
+                file.write(reinterpret_cast<const char*>(&alphaModeRaw), sizeof(uint8_t));
+                file.write(reinterpret_cast<const char*>(&mat.AlphaCutoff), sizeof(float));
+                file.write(reinterpret_cast<const char*>(&mat.DoubleSided), sizeof(bool));
                 auto writeTexInfo = [&file](const TextureBindingInfo& info)
                     {
                         WriteString(file, info.Path);
@@ -1075,6 +1105,37 @@ namespace Tools::ModelConversion
             float roughness = 0.5f;
             if (srcMat->Get(AI_MATKEY_ROUGHNESS_FACTOR, roughness) == AI_SUCCESS)
                 mat.RoughnessFactor = roughness;
+            int twoSided = 0;
+            if (srcMat->Get(AI_MATKEY_TWOSIDED, twoSided) == AI_SUCCESS && twoSided != 0)
+                mat.DoubleSided = true;
+            aiString alphaModeStr;
+            if (srcMat->Get(AI_MATKEY_GLTF_ALPHAMODE, alphaModeStr) == AI_SUCCESS)
+            {
+                std::string mode = alphaModeStr.C_Str();
+                for (char& ch : mode)
+                    ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                if (mode == "MASK")
+                    mat.AlphaMode = MaterialAlphaMode::Mask;
+                else if (mode == "BLEND")
+                    mat.AlphaMode = MaterialAlphaMode::Blend;
+            }
+            else
+            {
+                float opacity = 1.f;
+                if (srcMat->Get(AI_MATKEY_OPACITY, opacity) == AI_SUCCESS && std::isfinite(opacity) && opacity < 0.999f)
+                {
+                    mat.AlphaMode = MaterialAlphaMode::Blend;
+                    if (mat.BaseColorFactor[3] >= 0.999f)
+                        mat.BaseColorFactor[3] = std::clamp(opacity, 0.f, 1.f);
+                }
+                else if (mat.BaseColorFactor[3] < 0.999f)
+                {
+                    mat.AlphaMode = MaterialAlphaMode::Blend;
+                }
+            }
+            float alphaCutoff = 0.5f;
+            if (srcMat->Get(AI_MATKEY_GLTF_ALPHACUTOFF, alphaCutoff) == AI_SUCCESS && std::isfinite(alphaCutoff))
+                mat.AlphaCutoff = std::clamp(alphaCutoff, 0.f, 1.f);
             auto extractTexture = [&](aiTextureType type, TextureBindingInfo& outInfo)
                 {
                     if (srcMat->GetTextureCount(type) == 0) return;

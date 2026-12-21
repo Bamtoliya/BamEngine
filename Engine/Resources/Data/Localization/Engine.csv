@@ -1933,6 +1933,7 @@
 ,PROP_TERRAIN_FOLIAGE_MIN_SLOPE,Min Slope (deg),최소 경사 (도)
 ,PROP_TERRAIN_FOLIAGE_MIN_WEIGHT,Min Layer Weight,최소 레이어 가중치
 ,PROP_TERRAIN_FOLIAGE_MODEL,Foliage Model,식생 모델
+,PROP_TERRAIN_FOLIAGE_NORMAL_ALIGN_STRENGTH,Normal Alignment Strength,지형 법선 정렬 강도
 ,PROP_TERRAIN_FOLIAGE_SEED,Seed,시드
 ,PROP_TERRAIN_FOLIAGE_SHADOW_DISTANCE,Shadow Distance (m),그림자 거리 (m)
 ,PROP_TERRAIN_FOLIAGE_START_DISTANCE,Start Distance (m),시작 거리 (m)
@@ -1952,7 +1953,7 @@
 ,PROP_TERRAIN_LAYER_NORMAL,Normal Texture,노멀 텍스처
 ,PROP_TERRAIN_LAYER_ORMH,ORMH Texture (AO/Rough/Metal/Height),ORMH 텍스처 (AO/거칠기/금속/높이)
 ,PROP_TERRAIN_LAYER_ROUGHNESS,Roughness,거칠기
-,PROP_TERRAIN_LAYER_STOCHASTIC_TILING,Reduce Planar Tiling,평면 타일 반복 완화
+,PROP_TERRAIN_LAYER_STOCHASTIC_TILING,Reduce Tiling,타일 반복 완화
 ,PROP_TERRAIN_LAYER_SURFACE,Surface Type,표면 종류
 ,PROP_TERRAIN_LAYER_TILING,Tiling (m),반복 길이 (m)
 ,PROP_TERRAIN_LAYER_TRIPLANAR,Use Triplanar Mapping,Triplanar 매핑 사용
@@ -2086,15 +2087,18 @@
 ,PROP_WARMUP_TIME,Warmup Time,예열 시간
 ,PROP_WATER_ANGULAR_DRAG,Water Angular Drag,물 각속도 항력
 ,PROP_WATER_BODY_TYPE,Body Type,수체 유형
+,PROP_WATER_CONFORM_TO_TERRAIN,Conform to Terrain,지형 표면 밀착
 ,PROP_WATER_EXTENT,Extent,영역 크기
 ,PROP_WATER_FLOW_SPEED,Flow Speed,유속
 ,PROP_WATER_LEVEL,Water Level,수면 높이
 ,PROP_WATER_LINEAR_DRAG,Water Linear Drag,물 선속도 항력
 ,PROP_WATER_MATERIAL,Water Material,수면 머티리얼
 ,PROP_WATER_RIVER_WIDTH,River Width,강 폭
+,PROP_WATER_SLOPE_FLOW_BOOST,Slope Flow Boost,급경사 유속 가속
 ,PROP_WATER_SOURCE_OFFSET,Water Source Offset,물 유입 오프셋
 ,PROP_WATER_SOURCE_RATE,Water Source Rate,물 유입량
 ,PROP_WATER_SUBDIVISIONS,Subdivisions,분할 수
+,PROP_WATER_TERRAIN_SURFACE_OFFSET,Terrain Surface Offset,지형 수면 오프셋
 ,PROP_WATER_VOLUME_DEPTH,Volume Depth,볼륨 깊이
 ,PROP_WEATHER_ACCUMULATION_AMOUNT,Accumulation Amount,초기/고정 퇴적량
 ,PROP_WEATHER_ACCUMULATION_RATE,Accumulation Rate,퇴적 속도 (초당)
@@ -2288,6 +2292,7 @@
 ,TOOLTIP_TERRAIN_FOLIAGE_CLUMP_DRYNESS,"Grass only. About a third of the clumps shift up to this amount toward the baked ground colour, like dry grass. 0 disables.",잔디 전용. 덤불의 약 3분의 1을 이 정도까지 구운 지면색 쪽으로 바꿔 마른 풀처럼 보이게 합니다. 0이면 끕니다.
 ,TOOLTIP_TERRAIN_FOLIAGE_DENSITY_FALLOFF_DISTANCE,"Grass cards beyond this distance are thinned to distance-proportional density (at least 10%), and the rest grow to keep coverage. 0 disables.","이 거리 밖의 잔디 카드는 거리에 반비례해 솎고(최소 10%), 남은 카드를 키워 덮는 면적을 유지합니다. 0이면 끕니다."
 ,TOOLTIP_TERRAIN_FOLIAGE_GRASS_SHADING,"Shades this model like grass: ground-coloured roots, root occlusion, backlit transmission and grass wind. Ignored when Tree Wind or Spherical Canopy Normals is on.","이 모델을 잔디처럼 셰이딩합니다: 지면색 뿌리, 뿌리 가림, 역광 투과, 잔디 바람. 나무 바람이나 구형 수관 법선을 켜면 무시합니다."
+,TOOLTIP_TERRAIN_FOLIAGE_NORMAL_ALIGN_STRENGTH,Blends between world up (0) and the terrain surface normal (1) when Align to Terrain Normal is enabled.,지형 법선에 정렬을 켰을 때 월드 수직(0)과 지형 표면 법선(1) 사이를 보간합니다.
 ,TOOLTIP_TERRAIN_FOLIAGE_SHADOW_DISTANCE,Shadows stop at this distance from the camera. 0 keeps the default range. It never extends past the default range.,카메라에서 이 거리까지만 그림자를 그립니다. 0이면 기본 범위를 유지하며 기본 범위보다 멀어지지 않습니다.
 ,TOOLTIP_TERRAIN_FOLIAGE_START_DISTANCE,"Grass cards fade in from this camera distance over the fade distance, replacing nearby model grass. 0 shows them from the camera.",풀 카드가 카메라에서 이 거리부터 페이드 거리 폭으로 나타나 가까운 모델 풀을 대신합니다. 0이면 카메라 앞부터 보입니다.
 ,TOOLTIP_TERRAIN_FOLIAGE_TYPE,Uses the shared appearance and keeps local placement rules. No instances appear if the type is missing.,외형은 에셋에서 가져오고 배치 규칙은 유지합니다. 타입이 누락되면 배치하지 않습니다.

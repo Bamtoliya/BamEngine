@@ -10,6 +10,7 @@
 namespace Editor
 {
     class EditorBridgeTelemetry;
+    class EditorBridgeAssetImport;
 
     // 에디터 메인 스레드에서 로컬 JSON-RPC 요청을 디스패치하는 브릿지 서비스.
     class EditorBridgeService final
@@ -45,6 +46,7 @@ namespace Editor
         BridgeRpcResponse HandleAssetsReimport(const BridgeJsonObject& params);
         BridgeRpcResponse HandleAssetsValidate(const BridgeJsonObject& params);
         BridgeRpcResponse HandleShaderCheck(const BridgeJsonObject& params);
+        BridgeRpcResponse HandleShaderCompileGraph(const BridgeJsonObject& params);
 
         BridgeRpcResponse HandleSceneGetHierarchy(const BridgeJsonObject& params);
         BridgeRpcResponse HandleSceneInspectEntity(const BridgeJsonObject& params);
@@ -81,6 +83,7 @@ namespace Editor
         EditorBridgeServer m_Server;
         EditorBridgeViewModel m_ViewModel;
         std::unique_ptr<EditorBridgeTelemetry> m_Telemetry;
+        std::unique_ptr<EditorBridgeAssetImport> m_AssetImport;
         std::filesystem::path m_ActiveProjectRoot;
         bool m_StartFailedForCurrentConfig = false;
     };

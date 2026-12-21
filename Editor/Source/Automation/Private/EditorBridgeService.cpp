@@ -4,6 +4,7 @@ namespace Editor
 {
     EditorBridgeService::EditorBridgeService()
         : m_Telemetry(std::make_unique<EditorBridgeTelemetry>())
+        , m_AssetImport(std::make_unique<EditorBridgeAssetImport>())
     {
     }
 
@@ -27,8 +28,10 @@ namespace Editor
                 BAM_LOG(Info, "Editor", "AIBridge", "Stopped AI Agent Bridge on 127.0.0.1:{}", port);
             }
             if (m_Telemetry)
-            m_Telemetry->Reset();
-        m_ActiveProjectRoot.clear();
+                m_Telemetry->Reset();
+            if (m_AssetImport)
+                m_AssetImport->Reset();
+            m_ActiveProjectRoot.clear();
             m_StartFailedForCurrentConfig = false;
             return;
         }
@@ -99,6 +102,8 @@ namespace Editor
         }
         if (m_Telemetry)
             m_Telemetry->Reset();
+        if (m_AssetImport)
+            m_AssetImport->Reset();
         m_ActiveProjectRoot.clear();
         m_StartFailedForCurrentConfig = false;
     }
@@ -114,7 +119,13 @@ namespace Editor
         if (method == "assets.reload") return HandleAssetsReload(params);
         if (method == "assets.reimport") return HandleAssetsReimport(params);
         if (method == "assets.validate") return HandleAssetsValidate(params);
+        if (m_AssetImport)
+        {
+            if (method == "assets.import") return m_AssetImport->HandleAssetsImport(params);
+            if (method == "assets.import_status") return m_AssetImport->HandleAssetsImportStatus(params);
+        }
         if (method == "shader.check") return HandleShaderCheck(params);
+        if (method == "shader.compile_graph") return HandleShaderCompileGraph(params);
 
         if (method == "scene.get_hierarchy") return HandleSceneGetHierarchy(params);
         if (method == "scene.inspect_entity") return HandleSceneInspectEntity(params);
@@ -126,6 +137,7 @@ namespace Editor
         if (method == "scene.patch_component") return HandleSceneMutationSingle("patch_component", params);
         if (method == "scene.remove_component") return HandleSceneMutationSingle("remove_component", params);
         if (method == "scene.instantiate_prefab") return HandleSceneMutationSingle("instantiate_prefab", params);
+        if (method == "scene.instantiate_model") return HandleSceneMutationSingle("instantiate_model", params);
         if (method == "scene.batch") return HandleSceneBatch(params);
         if (method == "scene.save") return HandleSceneSave(params);
         if (method == "scene.open") return HandleSceneOpen(params);
@@ -541,6 +553,10 @@ namespace Editor
                 return BridgeRpcResponse::Fail("SOURCE_NOT_FOUND", "Companion source asset does not exist: " + Engine::Unicode::WideToUtf8(targetPath.wstring()));
         }
 
+        const std::string targetExtLower = Engine::ToLowerAscii(Engine::Unicode::WideToUtf8(targetPath.extension().wstring()));
+        if (m_AssetImport && (targetExtLower == ".gltf" || targetExtLower == ".glb" || targetExtLower == ".fbx" || targetExtLower == ".obj"))
+            return m_AssetImport->HandleReimportModel(targetPath);
+
         std::string kind;
         std::string errorCode;
         std::string errorMessage;
@@ -693,5 +709,299 @@ namespace Editor
         }
 
         return BridgeRpcResponse::Fail("UNSUPPORTED_ASSET_TYPE", "shader.check only supports .hlsl, .hlsli, and .bamshader.json files.");
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleShaderCompileGraph(const BridgeJsonObject& params)
+    {
+        const auto requestedGraph = BridgeJson::GetString(params, "graphPath");
+        if (!requestedGraph || requestedGraph->empty())
+            return BridgeRpcResponse::Fail("MISSING_FIELD", "shader.compile_graph requires string field 'graphPath'.");
+
+        std::filesystem::path graphPath;
+        if (!ResolveAssetPathInsideAssets(*requestedGraph, graphPath))
+            return BridgeRpcResponse::Fail("PATH_OUTSIDE_PROJECT", "Graph path must stay inside the project Assets directory.");
+
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(graphPath, ec) || ec)
+            return BridgeRpcResponse::Fail("ASSET_NOT_FOUND", "Shader graph file does not exist: " + Engine::Unicode::WideToUtf8(graphPath.wstring()));
+
+        if (!Engine::ReflectionRegistry::IsCreated())
+            return BridgeRpcResponse::Fail("INVALID_STATE", "ReflectionRegistry is not initialized.");
+
+        Engine::GraphRegistry graphRegistry;
+        (void)graphRegistry.RegisterBuiltins();
+        Engine::Graph graph(Engine::EGraphDomain::Shader);
+        auto& refl = Engine::ReflectionRegistry::Get();
+        const auto loadRes = Engine::LoadGraphJson(graphPath, graph, graphRegistry, refl.GetRegistry(), refl.GetPropertyCodecs());
+        if (!loadRes.Succeeded())
+        {
+            const std::string err = !loadRes.GraphError.Message.empty()
+                ? loadRes.GraphError.Message
+                : (loadRes.SystemError ? loadRes.SystemError.message() : "Failed to load shader graph JSON.");
+            return BridgeRpcResponse::Fail("GRAPH_LOAD_FAILED", err);
+        }
+        graph.RegisterDocumentNodes(graphRegistry);
+
+        // Optional: update node texture slots (slot, name, defaultTexture) directly on Shader.TextureSample / slot-pin nodes.
+        bool graphModified = false;
+        if (const auto* nodeSlotsVal = BridgeJson::Find(params, "nodeSlots"); nodeSlotsVal && nodeSlotsVal->get_if<BridgeJsonArray>())
+        {
+            for (const auto& entryVal : nodeSlotsVal->get_array())
+            {
+                if (!entryVal.is_object()) continue;
+                const auto& entry = entryVal.get_object();
+                const auto nodeIdNum = BridgeJson::GetUint64(entry, "nodeId");
+                if (!nodeIdNum || *nodeIdNum == 0) continue;
+                const auto nodeId = static_cast<Engine::GraphNodeId>(*nodeIdNum);
+                const auto* node = graph.FindNode(nodeId);
+                if (!node) continue;
+
+                if (const auto slotVal = BridgeJson::GetUint64(entry, "slot"))
+                {
+                    if (*slotVal > 7)
+                        return BridgeRpcResponse::Fail("INVALID_ARGUMENT", "Texture slot must be in range [0, 7].");
+                    const std::string slotPin = BridgeJson::GetString(entry, "pin").value_or("slot");
+                    if (const auto diag = graph.SetInputValue(graphRegistry, { nodeId, slotPin }, static_cast<std::int64_t>(*slotVal)); !diag.Succeeded())
+                        return BridgeRpcResponse::Fail("GRAPH_EDIT_FAILED", diag.Message);
+                    graphModified = true;
+                }
+                if (const auto nameVal = BridgeJson::GetString(entry, "name"))
+                {
+                    if (const auto diag = graph.SetInputValue(graphRegistry, { nodeId, "name" }, *nameVal); !diag.Succeeded())
+                        return BridgeRpcResponse::Fail("GRAPH_EDIT_FAILED", diag.Message);
+                    graphModified = true;
+                }
+                if (const auto texVal = BridgeJson::GetString(entry, "defaultTexture"))
+                {
+                    if (const auto diag = graph.SetInputValue(graphRegistry, { nodeId, "defaultTexture" }, *texVal); !diag.Succeeded())
+                        return BridgeRpcResponse::Fail("GRAPH_EDIT_FAILED", diag.Message);
+                    graphModified = true;
+                }
+            }
+        }
+        if (graphModified)
+        {
+            const auto saveGraphRes = Engine::SaveGraphJson(graphPath, graph, graphRegistry, refl.GetRegistry(), refl.GetPropertyCodecs());
+            if (!saveGraphRes.Succeeded())
+                return BridgeRpcResponse::Fail("GRAPH_SAVE_FAILED", "Failed to save updated shader graph JSON.");
+        }
+
+        // Optional material target determines pass/domain; defaults to GBuffer Surface.
+        std::filesystem::path materialPath;
+        Engine::MaterialInterface* targetMat = nullptr;
+        Engine::ResourceHandle<Engine::MaterialInterface> targetMatHandle;
+        auto& rm = Engine::ResourceManager::Get();
+        if (const auto reqMat = BridgeJson::GetString(params, "materialPath"); reqMat && !reqMat->empty())
+        {
+            if (!ResolveAssetPathInsideAssets(*reqMat, materialPath))
+                return BridgeRpcResponse::Fail("PATH_OUTSIDE_PROJECT", "Material path must stay inside the project Assets directory.");
+            if (!std::filesystem::is_regular_file(materialPath, ec) || ec)
+                return BridgeRpcResponse::Fail("ASSET_NOT_FOUND", "Material file does not exist: " + Engine::Unicode::WideToUtf8(materialPath.wstring()));
+
+            const std::wstring matUri = Engine::PlatformPath::ToVirtualUri(materialPath);
+            targetMatHandle = rm.GetResourceHandle<Engine::MaterialInterface>(matUri.empty() ? materialPath.wstring() : matUri);
+            if (!targetMatHandle.Get())
+                targetMatHandle = Engine::ResourceHandle<Engine::MaterialInterface>(rm.LoadFile(materialPath.wstring()));
+            targetMat = targetMatHandle.Get();
+            if (!targetMat)
+                return BridgeRpcResponse::Fail("MATERIAL_LOAD_FAILED", "Failed to load material: " + *reqMat);
+        }
+
+        const Engine::ERenderPassType primaryPass = targetMat ? targetMat->GetPrimaryPassType() : Engine::ERenderPassType::Geometry;
+        const Engine::EMaterialDomain domain = targetMat ? targetMat->GetDomain() : Engine::EMaterialDomain::Surface;
+        const bool isForwardTransparent = primaryPass == Engine::ERenderPassType::ForwardTransparent;
+        const bool isTerrain = domain == Engine::EMaterialDomain::Terrain;
+        const bool isDecal = domain == Engine::EMaterialDomain::Decal;
+        const bool isPostProcess = domain == Engine::EMaterialDomain::PostProcess;
+        const bool isParticle = domain == Engine::EMaterialDomain::Particle;
+        const bool usesEngineVs = isTerrain || isDecal || isPostProcess;
+
+        std::string vsHlsl;
+        if (!usesEngineVs)
+        {
+            const auto diagVs = isParticle
+                ? Engine::ShaderGraphCompiler::GenerateParticleMaterialVS(graph, graphRegistry, vsHlsl)
+                : Engine::ShaderGraphCompiler::GenerateGBufferMaterialVS(graph, graphRegistry, vsHlsl,
+                    isForwardTransparent ? Engine::EShaderOutputTarget::ForwardTransparent : Engine::EShaderOutputTarget::GBuffer);
+            if (!diagVs.Succeeded())
+                return BridgeRpcResponse::Fail("GRAPH_COMPILE_FAILED", "VS generation failed: " + diagVs.Message);
+        }
+
+        std::string psHlsl;
+        Engine::GraphDiagnostic diagPs;
+        if (isPostProcess) diagPs = Engine::ShaderGraphCompiler::GeneratePostProcessMaterialHlsl(graph, graphRegistry, psHlsl);
+        else if (isDecal) diagPs = Engine::ShaderGraphCompiler::GenerateDecalMaterialHlsl(graph, graphRegistry, psHlsl);
+        else if (isTerrain) diagPs = Engine::ShaderGraphCompiler::GenerateTerrainMaterialHlsl(graph, graphRegistry, psHlsl);
+        else if (isParticle) diagPs = Engine::ShaderGraphCompiler::GenerateParticleMaterialHlsl(graph, graphRegistry, psHlsl);
+        else if (isForwardTransparent) diagPs = Engine::ShaderGraphCompiler::GenerateForwardTransparentMaterialHlsl(graph, graphRegistry, psHlsl);
+        else diagPs = Engine::ShaderGraphCompiler::GenerateGBufferMaterialHlsl(graph, graphRegistry, psHlsl);
+
+        if (!diagPs.Succeeded())
+            return BridgeRpcResponse::Fail("GRAPH_COMPILE_FAILED", "PS generation failed: " + diagPs.Message);
+
+        // Derive clean shader stem from graph filename (strip .bamgraph.json / .bamgraph).
+        std::string stem = Engine::Unicode::WideToUtf8(graphPath.filename().wstring());
+        for (const char* suffix : { ".bamgraph.json", ".bamgraph", ".json" })
+        {
+            const std::size_t len = std::strlen(suffix);
+            if (stem.size() > len && Engine::ToLowerAscii(stem.substr(stem.size() - len)) == suffix)
+            {
+                stem.resize(stem.size() - len);
+                break;
+            }
+        }
+        if (stem.empty()) stem = "GeneratedGraph";
+
+        const std::filesystem::path projectAssets = Engine::PlatformPath::ResolveUri(L"Project://");
+        const std::filesystem::path shaderDir = projectAssets / "Shader";
+        const std::filesystem::path hlslDir = shaderDir / "hlsl";
+        std::filesystem::create_directories(hlslDir, ec);
+
+        const std::filesystem::path vsHlslPath = hlslDir / (stem + "VS.hlsl");
+        const std::filesystem::path psHlslPath = hlslDir / (stem + "PS.hlsl");
+        if (!usesEngineVs)
+        {
+            std::ofstream out(vsHlslPath, std::ios::binary | std::ios::trunc);
+            out.write(vsHlsl.data(), static_cast<std::streamsize>(vsHlsl.size()));
+        }
+        {
+            std::ofstream out(psHlslPath, std::ios::binary | std::ios::trunc);
+            out.write(psHlsl.data(), static_cast<std::streamsize>(psHlsl.size()));
+        }
+
+        const Engine::ERHIType activeRhi = Engine::Renderer::IsCreated() ? Engine::Renderer::Get().GetRHIType() : Engine::ERHIType::DirectX12;
+        const Engine::ERHIType companionRhi = (activeRhi == Engine::ERHIType::DirectX12) ? Engine::ERHIType::Vulkan : Engine::ERHIType::DirectX12;
+
+        Engine::ShaderCompileResult vsCompile;
+        Engine::ShaderCompileResult vsCompanion;
+        if (!usesEngineVs)
+        {
+            vsCompile = Engine::ShaderCompiler::Compile(vsHlslPath, EShaderType::Vertex, activeRhi, "main", true);
+            if (!vsCompile.Success || vsCompile.Bytecode.empty())
+                return BridgeRpcResponse::Fail("SHADER_COMPILE_FAILED", "VS compile error: " + vsCompile.ErrorMessage);
+            if (activeRhi == Engine::ERHIType::DirectX12 || activeRhi == Engine::ERHIType::Vulkan)
+                vsCompanion = Engine::ShaderCompiler::Compile(vsHlslPath, EShaderType::Vertex, companionRhi, "main", true);
+        }
+
+        const Engine::ShaderCompileResult psCompile = Engine::ShaderCompiler::Compile(psHlslPath, EShaderType::Fragment, activeRhi, "main", true);
+        if (!psCompile.Success || psCompile.Bytecode.empty())
+            return BridgeRpcResponse::Fail("SHADER_COMPILE_FAILED", "PS compile error: " + psCompile.ErrorMessage);
+        Engine::ShaderCompileResult psCompanion;
+        if (activeRhi == Engine::ERHIType::DirectX12 || activeRhi == Engine::ERHIType::Vulkan)
+            psCompanion = Engine::ShaderCompiler::Compile(psHlslPath, EShaderType::Fragment, companionRhi, "main", true);
+
+        const auto texDescriptors = Engine::ShaderGraphCompiler::CollectTextureDescriptors(graph);
+        const auto samplerDescriptors = Engine::ShaderGraphCompiler::CollectSamplerDescriptors(graph);
+        auto bufferLayout = Engine::ShaderGraphCompiler::BuildMaterialBufferLayout(graph);
+
+        const auto writeAndLoadShaderAsset = [&](const std::string& assetName, EShaderType stage,
+            const Engine::ShaderCompileResult& mainRes, const Engine::ShaderCompileResult& compRes)
+            -> Engine::ResourceHandle<Engine::Shader>
+        {
+            const std::filesystem::path assetPath = shaderDir / (assetName + ".bamshader.json");
+            const std::wstring assetUri = Engine::PlatformPath::ToVirtualUri(assetPath);
+            const std::wstring dxilUri = Engine::PlatformPath::ToVirtualUri(
+                activeRhi == Engine::ERHIType::DirectX12 ? mainRes.OutputPath : compRes.OutputPath);
+            const std::wstring spirvUri = Engine::PlatformPath::ToVirtualUri(
+                activeRhi == Engine::ERHIType::Vulkan ? mainRes.OutputPath : compRes.OutputPath);
+
+            ShaderDesc desc{};
+            desc.Key = assetUri.empty() ? assetPath.wstring() : assetUri;
+            desc.Path = desc.Key;
+            desc.shaderType = stage;
+            desc.entryPoint = "main";
+            desc.dxilPath = dxilUri;
+            desc.spirvPath = spirvUri;
+            desc.numSamplers = static_cast<Engine::uint32>((std::max<std::size_t>)(1u, texDescriptors.size()));
+            desc.numUniformBuffers = 2u;
+
+            if (auto existing = rm.GetResourceHandle<Engine::Shader>(desc.Key); existing.Get())
+            {
+                if (IsSuccess(existing.Get()->UpdateBytecode(mainRes.Bytecode)))
+                {
+                    (void)rm.SaveToJsonFile(existing.Get(), assetPath.wstring());
+                    return existing;
+                }
+                (void)rm.DestroyResource(existing.GetRawHandle());
+            }
+
+            Engine::Shader* shader = Engine::Shader::Create(&desc);
+            if (!shader) return {};
+            auto handle = rm.AddResource<Engine::Shader>(desc.Key, shader);
+            (void)rm.SaveToJsonFile(shader, assetPath.wstring());
+            return handle;
+        };
+
+        Engine::ResourceHandle<Engine::Shader> vsHandle;
+        if (!usesEngineVs)
+            vsHandle = writeAndLoadShaderAsset(stem + "VS", EShaderType::Vertex, vsCompile, vsCompanion);
+        Engine::ResourceHandle<Engine::Shader> psHandle = writeAndLoadShaderAsset(stem + "PS", EShaderType::Fragment, psCompile, psCompanion);
+        if (!psHandle.Get() || (!usesEngineVs && !vsHandle.Get()))
+            return BridgeRpcResponse::Fail("SHADER_ASSET_FAILED", "Failed to create or save compiled .bamshader.json assets.");
+
+        const std::string graphUriUtf8 = Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(graphPath));
+        bool materialUpdated = false;
+        if (targetMat)
+        {
+            targetMat->SetShaderGraphPath(graphUriUtf8);
+            targetMat->SetBufferLayout(std::move(bufferLayout));
+            targetMat->SetTextureDescriptors(texDescriptors);
+            targetMat->SyncTextureBindings(texDescriptors);
+            targetMat->SetSamplerDescriptors(samplerDescriptors);
+            if (vsHandle.Get())
+                targetMat->SetVertexShaderHandle(vsHandle);
+            targetMat->SetPixelShaderHandle(psHandle);
+            if (vsHandle.Get())
+                targetMat->SetPassShader(primaryPass, vsHandle, psHandle);
+
+            if (const auto* texSlotsVal = BridgeJson::Find(params, "textureSlots"); texSlotsVal && texSlotsVal->is_object())
+            {
+                for (const auto& [slotKey, uriVal] : texSlotsVal->get_object())
+                {
+                    const auto* uriStr = uriVal.get_if<std::string>();
+                    if (!uriStr || uriStr->empty()) continue;
+                    int slotNum = -1;
+                    try { slotNum = std::stoi(slotKey); } catch (...) { continue; }
+                    if (slotNum < 0 || slotNum > 7) continue;
+
+                    std::filesystem::path resolvedTex;
+                    if (!ResolveAssetPathInsideAssets(*uriStr, resolvedTex)) continue;
+                    const std::wstring texUri = Engine::PlatformPath::ToVirtualUri(resolvedTex);
+                    auto texHandle = rm.GetResourceHandle<Engine::Texture>(texUri.empty() ? resolvedTex.wstring() : texUri);
+                    if (!texHandle.Get())
+                        texHandle = Engine::ResourceHandle<Engine::Texture>(rm.LoadFile(resolvedTex.wstring()));
+                    if (texHandle.Get())
+                        targetMat->SetTextureBySlot(static_cast<Engine::uint32>(slotNum), texHandle);
+                }
+            }
+
+            targetMat->IncreaseVersion();
+            (void)rm.SaveToJsonFile(targetMat, materialPath.wstring());
+            materialUpdated = true;
+        }
+
+        BridgeJsonArray slotsOut;
+        for (const auto& td : texDescriptors)
+        {
+            BridgeJsonObject slotObj;
+            slotObj["slot"] = BridgeJson::Uint(td.Slot);
+            slotObj["name"] = BridgeJson::String(td.Name);
+            slotObj["defaultTexture"] = BridgeJson::String(td.DefaultTextureUri);
+            slotsOut.push_back(BridgeJson::Object(std::move(slotObj)));
+        }
+
+        BridgeJsonObject result;
+        result["ok"] = BridgeJson::Bool(true);
+        result["graphPath"] = BridgeJson::String(graphUriUtf8);
+        result["psHlsl"] = BridgeJson::String(Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(psHlslPath)));
+        result["psShaderAsset"] = BridgeJson::String(Engine::Unicode::WideToUtf8(psHandle.Get()->GetKey()));
+        if (vsHandle.Get())
+        {
+            result["vsHlsl"] = BridgeJson::String(Engine::Unicode::WideToUtf8(Engine::PlatformPath::ToVirtualUri(vsHlslPath)));
+            result["vsShaderAsset"] = BridgeJson::String(Engine::Unicode::WideToUtf8(vsHandle.Get()->GetKey()));
+        }
+        result["materialUpdated"] = BridgeJson::Bool(materialUpdated);
+        result["textureSlots"] = BridgeJson::Array(std::move(slotsOut));
+        return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
     }
 }

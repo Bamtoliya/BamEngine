@@ -58,6 +58,7 @@ public:
 public:
 	void Begin();
 	void End();
+	void RenderPlatformWindows();
 	void ProcessEvent(const SDL_Event* event);
 	void Draw();
 #pragma endregion
@@ -246,6 +247,7 @@ private:
 	ImGuiContext* m_ImGuiContext = nullptr;
 	bool m_PlatformBackendInitialized = false;
 	bool m_RendererBackendInitialized = false;
+	bool m_PlatformWindowsPending = false;
 	std::unique_ptr<EditorDocumentController> m_DocumentController;
 	std::unique_ptr<EditorSceneLoader> m_SceneLoader;
 	std::unordered_set<Engine::RHITexture*> m_FrameTextures;

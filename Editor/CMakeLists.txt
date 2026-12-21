@@ -84,6 +84,7 @@ set_source_files_properties(
     "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeViewportCommands.cpp"
     "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeRuntimeCommands.cpp"
     "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeTelemetry.cpp"
+    "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeAssetImport.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/ContentBrowserPanel/Private/ContentBrowserPanel.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/ContentBrowserPanel/Private/ContentBrowserFileOperations.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/ContentBrowserPanel/Private/ContentBrowserDeleteAndClipboard.cpp"

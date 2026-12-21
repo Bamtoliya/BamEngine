@@ -35,6 +35,18 @@ enum class EViewportLayoutMode : uint8
 	Split4Quad,
 };
 
+enum class ESplitPaneViewType : uint8
+{
+	Top = 0,
+	Front,
+	Side,
+	Back,
+	Left,
+	Bottom,
+	Perspective,
+	SceneCamera,
+};
+
 enum class EViewportVisualizationMode : uint8
 {
 	Lit = 0,
@@ -177,7 +189,8 @@ protected:
 	void DrawVisualizationOverlay();
 	void DrawCameraPiPOverlay();
 	void DrawSplitSecondaryPanes(const ImVec2& origin, const ImVec2& totalSize);
-	void DrawOrthoWireframePane(int paneIndex, const ImVec2& paneMin, const ImVec2& paneMax);
+	void DrawSplitPane(int paneIndex, const ImVec2& paneMin, const ImVec2& paneMax);
+	void SubmitSecondaryViewports(Engine::Scene* activeScene, const CameraBuffer& primaryCamera);
 	bool DrawNavMeshLandingGizmo(Engine::Scene& scene, entt::entity entity, const mat4& ownerWorld,
 		const CameraBuffer& camera, bool imageHovered, const float* snap);
 	void DrawImViewGuizmo();
@@ -340,6 +353,24 @@ protected:
 	bool m_VertexSnapToggle = false;
 	bool m_SurfaceSnapEnabled = false;
 	float m_SplitOrthoSize = 20.0f;
+
+	struct SplitPaneState
+	{
+		ESplitPaneViewType ViewType = ESplitPaneViewType::Top;
+		entt::entity CameraEntity = entt::null;
+		float OrthoSize = 20.0f;
+		std::unique_ptr<ViewportDeferredPipeline> Pipeline;
+		uint32 Width = 0;
+		uint32 Height = 0;
+	};
+	std::array<SplitPaneState, 3> m_SplitPanes = {
+		SplitPaneState{ ESplitPaneViewType::Top },
+		SplitPaneState{ ESplitPaneViewType::Front },
+		SplitPaneState{ ESplitPaneViewType::Side }
+	};
+	std::unique_ptr<ViewportDeferredPipeline> m_CameraPiPPipeline;
+	uint32 m_CameraPiPWidth = 0;
+	uint32 m_CameraPiPHeight = 0;
 private:
 	// 스트로크가 처음 건드린 타일의 지형 값(R2-3). 스트로크가 끝나면 이 값으로 Undo의 before를 만든다.
 	std::vector<std::pair<entt::entity, Engine::TerrainComponent>> m_SculptTileBefore;

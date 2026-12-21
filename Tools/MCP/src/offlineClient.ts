@@ -29,6 +29,8 @@ export interface OfflineCaptureParams {
 }
 
 export interface IOfflineClient {
+  getProjectRoot?(): string;
+  setProjectRoot?(projectRoot: string): void;
   getComponentSchema(params: SchemaQueryParams): Promise<Record<string, unknown>>;
   listAssets(params: ListAssetsParams): Promise<Record<string, unknown>>;
   readAsset(assetPath: string): Promise<Record<string, unknown>>;
@@ -158,11 +160,19 @@ function parseJsonFromStdout(stdout: string, stderr: string, toolName: string): 
 }
 
 export class OfflineCliClient implements IOfflineClient {
-  private readonly projectRoot: string;
+  private projectRoot: string;
   private readonly engineRoot: string;
   private readonly bamToolPath: string | null;
   private readonly clientPath: string | null;
   private readonly cliTimeoutMs: number;
+
+  getProjectRoot(): string {
+    return this.projectRoot;
+  }
+
+  setProjectRoot(projectRoot: string): void {
+    this.projectRoot = path.resolve(projectRoot);
+  }
 
   constructor(options: {
     projectRoot: string;

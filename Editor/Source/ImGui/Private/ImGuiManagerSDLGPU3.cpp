@@ -60,13 +60,6 @@ void ImGuiManager::SDLGPU3End()
 
 	ImGui_ImplSDLGPU3_RenderDrawData(drawData, commandBuffer, pass, nullptr);
 	SDL_EndGPURenderPass(pass);
-
-	ImGuiIO& io = ImGui::GetIO();
-	if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
-	{
-		ImGui::UpdatePlatformWindows();
-		ImGui::RenderPlatformWindowsDefault();
-	}
 }
 void ImGuiManager::ShutdownImGuiSDLGPU3()
 {

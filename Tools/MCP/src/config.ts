@@ -11,6 +11,9 @@ export interface McpRuntimeConfig {
   clientPath: string | null;
   bridgeTimeoutMs: number;
   cliTimeoutMs: number;
+  autoDiscover?: boolean;
+  projectSearchDirs?: string[];
+  registryDir?: string;
   transport?: McpTransportMode;
   httpHost?: string;
   httpPort?: number;
@@ -117,6 +120,26 @@ export function loadConfig(argv: string[] = process.argv.slice(2), env: NodeJS.P
   const bamToolPath = findBinary("BamTool", argMap.get("bamtool") ?? env.BAM_TOOL_PATH, engineRoot, projectRoot);
   const clientPath = findBinary("Client", argMap.get("client") ?? env.BAM_CLIENT_PATH, engineRoot, projectRoot);
 
+  const disableAutoDiscover =
+    flagSet.has("no-auto-discover") ||
+    flagSet.has("strict-project") ||
+    env.BAM_NO_AUTO_DISCOVER === "1" ||
+    env.BAM_NO_AUTO_DISCOVER === "true";
+
+  const projectSearchDirs: string[] = [];
+  const envDirs = env.BAM_PROJECTS_DIR ? env.BAM_PROJECTS_DIR.split(path.delimiter).filter(Boolean) : [];
+  for (const dir of envDirs) {
+    projectSearchDirs.push(path.resolve(dir));
+  }
+  const argProjectsDir = argMap.get("projects-dir");
+  if (argProjectsDir) {
+    projectSearchDirs.push(path.resolve(argProjectsDir));
+  }
+  const siblingProjectsDir = path.resolve(engineRoot, "..", "BamEngineProjects");
+  if (fs.existsSync(siblingProjectsDir)) {
+    projectSearchDirs.push(siblingProjectsDir);
+  }
+
   const rawTransport = (argMap.get("transport") ?? env.BAM_MCP_TRANSPORT ?? "stdio").trim().toLowerCase();
   if (rawTransport !== "stdio" && rawTransport !== "http") {
     throw new Error(`Unsupported MCP transport "${rawTransport}". Expected "stdio" or "http".`);
@@ -169,7 +192,6 @@ export function loadConfig(argv: string[] = process.argv.slice(2), env: NodeJS.P
   const rawClientSecret = argMap.get("oauth-client-secret") ?? env.BAM_MCP_OAUTH_CLIENT_SECRET;
   const httpOAuthClientSecret =
     rawClientSecret && rawClientSecret.length > 0 ? rawClientSecret : undefined;
-
   const defaultClientsFile = path.resolve(
     path.dirname(fileURLToPath(import.meta.url)),
     "../../.bam-oauth-clients.json"
@@ -206,6 +228,9 @@ export function loadConfig(argv: string[] = process.argv.slice(2), env: NodeJS.P
     clientPath,
     bridgeTimeoutMs: Number(env.BAM_BRIDGE_TIMEOUT_MS ?? 20000),
     cliTimeoutMs: Number(env.BAM_CLI_TIMEOUT_MS ?? 60000),
+    autoDiscover: !disableAutoDiscover,
+    projectSearchDirs: Array.from(new Set(projectSearchDirs)),
+    registryDir: argMap.get("bridge-registry-dir") ?? env.BAM_BRIDGE_REGISTRY_DIR,
     transport: rawTransport,
     httpHost,
     httpPort,

@@ -59,7 +59,7 @@ public:
 
 	// ── 뷰포트 화면 영역 조회 ──
 	[[nodiscard]] ImVec2 GetViewportScreenPos() const { return m_ViewportScreenPos; }
-	[[nodiscard]] ImVec2 GetViewportSize() const { return ImVec2(static_cast<float>(m_Width), static_cast<float>(m_Height)); }
+	[[nodiscard]] ImVec2 GetViewportSize() const { return m_DrawnSize; }
 
 	// ── 텍스처 조회 ──
 	[[nodiscard]] const std::wstring& GetDisplayRTName() const { return m_DisplayRTName; }
@@ -130,9 +130,12 @@ private:
 	std::wstring m_Id;
 	uint32 m_Width = 512;
 	uint32 m_Height = 512;
+	uint32 m_PendingWidth = 0;
+	uint32 m_PendingHeight = 0;
 	bool m_BakeOverrideActive = false;
 	Engine::f32 m_SavedBakeFov = 60.0f;
 	ImVec2 m_ViewportScreenPos{ 0.0f, 0.0f };
+	ImVec2 m_DrawnSize{ 512.0f, 512.0f };
 
 	// 렌더링 파이프라인 & 후처리
 	ViewportDeferredPipeline m_Pipeline;

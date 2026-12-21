@@ -79,6 +79,76 @@ namespace Editor
 #endif
         }
 
+        std::filesystem::path ResolveGlobalBridgeDiscoveryPath(std::uint32_t pid)
+        {
+#if defined(_WIN32)
+            const auto readEnvDir = [](const wchar_t* name) -> std::filesystem::path
+            {
+                const DWORD needed = GetEnvironmentVariableW(name, nullptr, 0);
+                if (needed <= 1) return {};
+                std::wstring value(static_cast<std::size_t>(needed - 1), L'\0');
+                const DWORD written = GetEnvironmentVariableW(name, value.data(), needed);
+                if (written == 0 || written >= needed) return {};
+                return std::filesystem::path(std::move(value));
+            };
+
+            std::filesystem::path baseDir = readEnvDir(L"LOCALAPPDATA");
+            if (!baseDir.empty())
+            {
+                baseDir /= L"BamEngine";
+            }
+            else
+            {
+                baseDir = readEnvDir(L"USERPROFILE");
+                if (baseDir.empty()) return {};
+                baseDir /= L".bam";
+            }
+
+            return (baseDir / L"bridges" / (L"bridge-" + std::to_wstring(pid) + L".json")).lexically_normal();
+#else
+            (void)pid;
+            return {};
+#endif
+        }
+
+        bool WriteTextFileAtomically(const std::filesystem::path& targetPath, std::string_view content, std::string* outError = nullptr)
+        {
+            std::error_code ec;
+            std::filesystem::create_directories(targetPath.parent_path(), ec);
+            if (ec)
+            {
+                if (outError) *outError = "Failed to create directory: " + ec.message();
+                return false;
+            }
+
+            const std::filesystem::path tmpPath = targetPath.wstring() + L".tmp";
+            {
+                std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
+                if (!out || !(out << content))
+                {
+                    if (outError) *outError = "Failed to write temporary file.";
+                    return false;
+                }
+            }
+
+            std::filesystem::rename(tmpPath, targetPath, ec);
+            if (ec)
+            {
+                ec.clear();
+                std::filesystem::remove(targetPath, ec);
+                ec.clear();
+                std::filesystem::rename(tmpPath, targetPath, ec);
+                if (ec)
+                {
+                    std::error_code cleanupEc;
+                    std::filesystem::remove(tmpPath, cleanupEc);
+                    if (outError) *outError = "Failed to publish file: " + ec.message();
+                    return false;
+                }
+            }
+            return true;
+        }
+
         std::size_t ParseContentLength(std::string_view headers)
         {
             std::size_t pos = 0;
@@ -190,34 +260,24 @@ namespace Editor
         m_ProjectRoot = projectRoot.lexically_normal();
         m_DiscoveryPath = m_ProjectRoot / ".bam" / "editor-bridge.json";
 
-        std::error_code ec;
-        std::filesystem::create_directories(m_DiscoveryPath.parent_path(), ec);
+        const std::uint32_t pid = CurrentProcessId();
         const std::string discoveryJson = BuildBridgeDiscoveryJson(
-            CurrentProcessId(), m_Port, m_Token, Engine::PathToUtf8(m_ProjectRoot), FormatUtcIso8601Now());
+            pid, m_Port, m_Token, Engine::PathToUtf8(m_ProjectRoot), FormatUtcIso8601Now());
 
-        const std::filesystem::path tmpPath = m_DiscoveryPath.wstring() + L".tmp";
+        std::string writeError;
+        if (!WriteTextFileAtomically(m_DiscoveryPath, discoveryJson, &writeError))
         {
-            std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
-            if (!out || !(out << discoveryJson))
-            {
-                if (outError) *outError = "Failed to write .bam/editor-bridge.json.";
-                Stop();
-                return false;
-            }
+            if (outError) *outError = "Failed to publish .bam/editor-bridge.json: " + writeError;
+            Stop();
+            return false;
         }
-        std::filesystem::rename(tmpPath, m_DiscoveryPath, ec);
-        if (ec)
+
+        // 프로젝트 전환·다중 프로젝트 환경에서도 MCP가 실행 중인 에디터를 자동 탐색할 수 있도록
+        // 사용자 로컬 레지스트리(%LOCALAPPDATA%\BamEngine\bridges\bridge-<pid>.json)에도 게시합니다.
+        m_GlobalDiscoveryPath = ResolveGlobalBridgeDiscoveryPath(pid);
+        if (!m_GlobalDiscoveryPath.empty() && !WriteTextFileAtomically(m_GlobalDiscoveryPath, discoveryJson))
         {
-            ec.clear();
-            std::filesystem::remove(m_DiscoveryPath, ec);
-            ec.clear();
-            std::filesystem::rename(tmpPath, m_DiscoveryPath, ec);
-            if (ec)
-            {
-                if (outError) *outError = "Failed to publish .bam/editor-bridge.json: " + ec.message();
-                Stop();
-                return false;
-            }
+            m_GlobalDiscoveryPath.clear();
         }
 
         m_Running.store(true, std::memory_order_release);
@@ -288,10 +348,18 @@ namespace Editor
 
     void EditorBridgeServer::RemoveDiscoveryFile()
     {
-        if (m_DiscoveryPath.empty()) return;
-        std::error_code ec;
-        std::filesystem::remove(m_DiscoveryPath, ec);
-        m_DiscoveryPath.clear();
+        if (!m_DiscoveryPath.empty())
+        {
+            std::error_code ec;
+            std::filesystem::remove(m_DiscoveryPath, ec);
+            m_DiscoveryPath.clear();
+        }
+        if (!m_GlobalDiscoveryPath.empty())
+        {
+            std::error_code ec;
+            std::filesystem::remove(m_GlobalDiscoveryPath, ec);
+            m_GlobalDiscoveryPath.clear();
+        }
     }
 
     std::size_t EditorBridgeServer::ProcessMainThreadQueue(const RpcHandler& handler, std::size_t maxPerFrame)

@@ -71,6 +71,7 @@ namespace Editor
         std::string m_Token;
         std::filesystem::path m_ProjectRoot;
         std::filesystem::path m_DiscoveryPath;
+        std::filesystem::path m_GlobalDiscoveryPath;
 
         std::thread m_ListenerThread;
         std::mutex m_ClientsMutex;

@@ -15,6 +15,7 @@
 
 #include <archive/BeveArchive.h>
 #include <archive/JsonArchive.h>
+#include <algorithm>
 #include <fstream>
 #include <unordered_set>
 
@@ -238,6 +239,8 @@ namespace Editor
 		filesystem::path MeshDirectory;
 		filesystem::path SourceCopyDestination;
 		ResourceHandle<Material> BaseMaterial;
+		ResourceHandle<Material> TransparentBaseMaterial;
+		bool UsesSkinnedBaseMaterial = false;
 		std::vector<PendingMesh> Meshes;
 		unordered_map<wstring, uint32> NameCounts;
 		size_t NextMesh = 0;
@@ -1518,7 +1521,9 @@ namespace
 				MaterialInstanceDesc matDesc;
 				matDesc.Key = matKey;
 				matDesc.Path = matKey;
-				matDesc.BaseMaterialHandle = baseMat;
+				const bool isBlendMaterial = (srcMat.AlphaMode == Tools::ModelConversion::MaterialAlphaMode::Blend);
+				matDesc.BaseMaterialHandle = (isBlendMaterial && !state.UsesSkinnedBaseMaterial && state.TransparentBaseMaterial.IsValid())
+					? state.TransparentBaseMaterial : baseMat;
 
 				using MaterialInstanceOwner = std::unique_ptr<MaterialInstance, ModelFinalizeState::ResourceDeleter>;
 				MaterialInstanceOwner matInst(MaterialInstance::Create(&matDesc));
@@ -1527,6 +1532,27 @@ namespace
 					BAM_LOG(Error, "Editor", "Asset", "MaterialInstance creation failed: {}", Engine::Unicode::WideToUtf8(matKey));
 					return EResult::Fail;
 				}
+
+				if (isBlendMaterial && state.UsesSkinnedBaseMaterial)
+				{
+					matInst->SetBlendMode(Engine::EBlendMode::AlphaBlend);
+					matInst->SetDepthMode(Engine::EDepthMode::ReadOnly);
+					matInst->SetPrimaryPassType(Engine::ERenderPassType::ForwardTransparent);
+					if (const auto* transMat = state.TransparentBaseMaterial.Get())
+					{
+						const auto psHandle = transMat->GetPixelShaderHandle();
+						if (psHandle.IsValid())
+							matInst->SetPixelShaderHandle(psHandle);
+					}
+				}
+				else if (srcMat.AlphaMode == Tools::ModelConversion::MaterialAlphaMode::Mask)
+				{
+					matInst->SetBlendMode(Engine::EBlendMode::Masked);
+					matInst->SetAlphaCutoff(srcMat.AlphaCutoff);
+				}
+
+				if (srcMat.DoubleSided)
+					matInst->SetCullMode(Engine::ECullMode::None);
 
 				// 슬롯별 텍스처 바인딩
 				if (const auto result = bindTexture(*matInst, 0, srcMat.BaseColorTexture, matStem, L"Albedo"); result != EResult::Success)
@@ -2001,6 +2027,21 @@ std::optional<EResult> ModelImporter::FinalizeOneStep(ModelImportTask& task)
 				}
 
 				state.BaseMaterial = ResourceHandle<Material>(handle);
+				state.UsesSkinnedBaseMaterial = importsSkeleton;
+
+				const bool hasBlendMaterial = std::any_of(data.Materials.begin(), data.Materials.end(),
+					[](const auto& mat) { return mat.AlphaMode == Tools::ModelConversion::MaterialAlphaMode::Blend; });
+				if (hasBlendMaterial)
+				{
+					const wstring transMatPath = L"Resources/Material/TransparentMaterial.bammat.json";
+					auto transHandle = manager.FindHandleByFilePath(transMatPath);
+					if (!manager.IsValid(transHandle))
+						transHandle = manager.LoadFile(transMatPath);
+					if (dynamic_cast<Material*>(manager.GetResource(transHandle)))
+						state.TransparentBaseMaterial = ResourceHandle<Material>(transHandle);
+					else
+						BAM_LOG(Warn, "Editor", "Asset", "Transparent base material unavailable; falling back to default material: {}", Engine::Unicode::WideToUtf8(transMatPath));
+				}
 			}
 
 			desc.Nodes.reserve(data.Nodes.size());
@@ -2446,22 +2487,33 @@ std::filesystem::path ModelImporter::ResolveExternalTexturePath(const std::files
 				return fs::is_regular_file(path, error);
 			};
 
+		const auto findWithExtensionFallback = [&](const fs::path& base) -> fs::path
+			{
+				if (isFile(base))
+					return base.lexically_normal();
+				static constexpr std::array<const char*, 5> kFallbackExts = { ".png", ".jpg", ".jpeg", ".tga", ".bmp" };
+				for (const char* ext : kFallbackExts)
+				{
+					fs::path alt = base;
+					alt.replace_extension(ext);
+					if (isFile(alt))
+						return alt.lexically_normal();
+				}
+				return {};
+			};
+
 		if (reference.is_absolute())
-			return isFile(reference) ? reference.lexically_normal() : fs::path{};
+			return findWithExtensionFallback(reference);
 
 		const auto sourceDirectory = Engine::PlatformPath::ResolveProjectRelative(sourcePath).parent_path();
-		fs::path candidate = (sourceDirectory / reference).lexically_normal();
-
-		if (isFile(candidate))
-			return candidate;
+		if (fs::path found = findWithExtensionFallback(sourceDirectory / reference); !found.empty())
+			return found;
 
 		if (!destinationDirectory.empty())
 		{
 			const auto outputDirectory = Engine::PlatformPath::ResolveProjectRelative(destinationDirectory);
-			candidate = (outputDirectory / reference).lexically_normal();
-
-			if (isFile(candidate))
-				return candidate;
+			if (fs::path found = findWithExtensionFallback(outputDirectory / reference); !found.empty())
+				return found;
 		}
 	}
 	catch (const fs::filesystem_error& exception)

@@ -1,5 +1,6 @@
 #include "SceneViewportPanel.h"
 #include "SceneViewportCoordinates.h"
+#include "ViewportImage.h"
 #include "EditorCameraController.h"
 #include "EditorDesignTokens.h"
 #include "EditorUI.h"
@@ -54,8 +55,44 @@ namespace
 		}
 	}
 
-	bool BuildCameraMatrixFromEntity(Engine::Scene& scene, entt::entity entity, float fallbackAspect,
-		glm::mat4& outViewProj, glm::vec3& outPos, std::string& outName, std::string& outDetails)
+	void CopyCameraEnvironment(CameraBuffer& dst, const CameraBuffer& src)
+	{
+		dst.foliageWind = src.foliageWind;
+		dst.surfaceWetness = src.surfaceWetness;
+		dst.rainWetnessCount = src.rainWetnessCount;
+		dst.rainWetnessPatches = src.rainWetnessPatches;
+		dst.groundWetnessCenterAndWidth = src.groundWetnessCenterAndWidth;
+		dst.groundWetnessTextureIndex = src.groundWetnessTextureIndex;
+		dst.weatherParams = src.weatherParams;
+		dst.weatherMapParams = src.weatherMapParams;
+		dst.weatherOcclusionBounds = src.weatherOcclusionBounds;
+		dst.weatherOcclusionTextureIndex = src.weatherOcclusionTextureIndex;
+		dst.globalMaterialParams = src.globalMaterialParams;
+		dst.worldStampBounds = src.worldStampBounds;
+		dst.worldStampTextureIndex = src.worldStampTextureIndex;
+	}
+
+	entt::entity ResolvePiPCameraEntity(Engine::Scene& scene)
+	{
+		auto& registry = scene.GetRegistry();
+		const auto selected = SelectionManager::Get().GetPrimarySelectedEntity();
+		if (selected && selected.GetScene() == &scene && registry.valid(selected.GetEntityHandle()) &&
+			registry.all_of<Engine::CameraComponent>(selected.GetEntityHandle()))
+		{
+			return selected.GetEntityHandle();
+		}
+		entt::entity fallback = entt::null;
+		auto view = registry.view<Engine::CameraComponent>();
+		for (auto entity : view)
+		{
+			if (view.get<Engine::CameraComponent>(entity).IsMainCamera) return entity;
+			if (fallback == entt::null) fallback = entity;
+		}
+		return fallback;
+	}
+
+	bool BuildCameraBufferFromEntity(Engine::Scene& scene, entt::entity entity, float fallbackAspect,
+		const CameraBuffer& envSource, CameraBuffer& outBuffer, std::string& outName, std::string& outDetails)
 	{
 		auto& registry = scene.GetRegistry();
 		if (!registry.valid(entity)) return false;
@@ -65,8 +102,8 @@ namespace
 
 		if (const auto cached = cam->GetCameraBuffer())
 		{
-			outViewProj = cached->viewProjMatrix;
-			outPos = cached->cameraPosition;
+			outBuffer = *cached;
+			outBuffer.time = envSource.time;
 		}
 		else
 		{
@@ -85,18 +122,18 @@ namespace
 				const float hw = hh * aspect;
 				proj = glm::orthoLH_ZO(-hw, hw, -hh, hh, nearP, farP);
 			}
-			outViewProj = proj * view;
-			outPos = glm::vec3(world->worldMatrix[3]);
+			outBuffer = CameraBuffer::FromMatrices(view, proj, glm::vec3(world->worldMatrix[3]), envSource.time);
 		}
+		CopyCameraEnvironment(outBuffer, envSource);
 
 		if (const auto* name = registry.try_get<Engine::NameComponent>(entity))
 			outName = Engine::Unicode::WideToUtf8(name->name);
 		else
 			outName = "Camera";
 
-		char buf[96];
+		char buf[64];
 		if (cam->CameraType == Engine::ECameraType::Perspective)
-			std::snprintf(buf, sizeof(buf), "Persp FOV %.0f", cam->FOV);
+			std::snprintf(buf, sizeof(buf), "FOV %.0f", cam->FOV);
 		else
 			std::snprintf(buf, sizeof(buf), "Ortho %.1f", cam->OrthographicSize);
 		outDetails = buf;
@@ -113,41 +150,85 @@ namespace
 		return IM_COL32(235, 65, 55, 165);
 	}
 
-	const char* ViewportPaneLabelKey(int paneIndex)
+	const char* SplitPaneViewLabelKey(Editor::ESplitPaneViewType viewType)
 	{
-		switch (paneIndex)
+		switch (viewType)
 		{
-		case 1: return "Viewport.PaneTop";
-		case 2: return "Viewport.PaneFront";
-		case 3: return "Viewport.PaneSide";
-		default: return "Viewport.PanePerspective";
+		case Editor::ESplitPaneViewType::Top: return "Viewport.PaneTop";
+		case Editor::ESplitPaneViewType::Front: return "Viewport.PaneFront";
+		case Editor::ESplitPaneViewType::Side: return "Viewport.PaneSide";
+		case Editor::ESplitPaneViewType::Back: return "Viewport.PaneBack";
+		case Editor::ESplitPaneViewType::Left: return "Viewport.PaneLeft";
+		case Editor::ESplitPaneViewType::Bottom: return "Viewport.PaneBottom";
+		case Editor::ESplitPaneViewType::Perspective: return "Viewport.PanePerspective";
+		case Editor::ESplitPaneViewType::SceneCamera: return "Viewport.PaneSceneCamera";
+		default: return "Viewport.PaneTop";
 		}
 	}
 
-	glm::mat4 BuildOrthoPaneViewProj(int paneIndex, const glm::vec3& pivot, float orthoSize, float aspect)
+	CameraBuffer BuildSplitPaneCameraBuffer(Editor::ESplitPaneViewType viewType, Engine::Scene* scene,
+		entt::entity cameraEntity, const glm::vec3& pivot, float orthoSize, float aspect,
+		const CameraBuffer& primaryCamera)
 	{
-		const float halfH = std::max(1.0f, orthoSize * 0.5f);
-		const float halfW = halfH * std::max(0.25f, aspect);
+		if (viewType == Editor::ESplitPaneViewType::SceneCamera && scene)
+		{
+			entt::entity target = cameraEntity;
+			if (target == entt::null || !scene->GetRegistry().valid(target) ||
+				!scene->GetRegistry().all_of<Engine::CameraComponent>(target))
+			{
+				target = ResolvePiPCameraEntity(*scene);
+			}
+			CameraBuffer camBuf{};
+			std::string unusedName, unusedDetails;
+			if (target != entt::null && BuildCameraBufferFromEntity(*scene, target, aspect, primaryCamera, camBuf, unusedName, unusedDetails))
+				return camBuf;
+		}
+
+		const float safeAspect = std::max(0.25f, aspect);
 		const float dist = std::max(25.0f, orthoSize * 2.5f);
+		if (viewType == Editor::ESplitPaneViewType::Perspective)
+		{
+			const glm::vec3 eye = pivot + glm::vec3(dist * 0.6f, dist * 0.45f, -dist * 0.7f);
+			const glm::mat4 view = glm::lookAtLH(eye, pivot, glm::vec3(0.0f, 1.0f, 0.0f));
+			const glm::mat4 proj = glm::perspectiveLH_ZO(glm::radians(55.0f), safeAspect, 0.1f, std::max(500.0f, dist * 10.0f));
+			CameraBuffer camBuf = CameraBuffer::FromMatrices(view, proj, eye, primaryCamera.time);
+			CopyCameraEnvironment(camBuf, primaryCamera);
+			return camBuf;
+		}
+
+		const float halfH = std::max(1.0f, orthoSize * 0.5f);
+		const float halfW = halfH * safeAspect;
 		glm::vec3 eye = pivot;
 		glm::vec3 up(0.0f, 1.0f, 0.0f);
-		switch (paneIndex)
+		switch (viewType)
 		{
-		case 1: // Top
+		case Editor::ESplitPaneViewType::Top:
 			eye = pivot + glm::vec3(0.0f, dist, 0.0f);
 			up = glm::vec3(0.0f, 0.0f, 1.0f);
 			break;
-		case 2: // Front
+		case Editor::ESplitPaneViewType::Bottom:
+			eye = pivot + glm::vec3(0.0f, -dist, 0.0f);
+			up = glm::vec3(0.0f, 0.0f, -1.0f);
+			break;
+		case Editor::ESplitPaneViewType::Front:
 			eye = pivot + glm::vec3(0.0f, 0.0f, -dist);
 			break;
-		case 3: // Side (Right)
+		case Editor::ESplitPaneViewType::Back:
+			eye = pivot + glm::vec3(0.0f, 0.0f, dist);
+			break;
+		case Editor::ESplitPaneViewType::Left:
+			eye = pivot + glm::vec3(-dist, 0.0f, 0.0f);
+			break;
+		case Editor::ESplitPaneViewType::Side:
 		default:
 			eye = pivot + glm::vec3(dist, 0.0f, 0.0f);
 			break;
 		}
 		const glm::mat4 view = glm::lookAtLH(eye, pivot, up);
 		const glm::mat4 proj = glm::orthoLH_ZO(-halfW, halfW, -halfH, halfH, 0.1f, dist * 4.0f);
-		return proj * view;
+		CameraBuffer camBuf = CameraBuffer::FromMatrices(view, proj, eye, primaryCamera.time);
+		CopyCameraEnvironment(camBuf, primaryCamera);
+		return camBuf;
 	}
 
 	void DrawSceneWireframeIntoPane(ImDrawList* drawList, Engine::Scene* scene, const glm::mat4& viewProj,
@@ -424,6 +505,72 @@ void SceneViewportPanel::DrawVisualizationOverlay()
 	drawList->PopClipRect();
 }
 
+void SceneViewportPanel::SubmitSecondaryViewports(Engine::Scene* activeScene, const CameraBuffer& primaryCamera)
+{
+	if (!activeScene) return;
+
+	// 1. 카메라 PiP 오버레이: 실제 Deferred 파이프라인 제출
+	if (m_CameraPiPEnabled)
+	{
+		const entt::entity targetCam = ResolvePiPCameraEntity(*activeScene);
+		if (targetCam != entt::null)
+		{
+			const uint32 pipW = std::clamp(m_CameraPiPWidth > 0 ? m_CameraPiPWidth : 480u, 256u, 640u);
+			const uint32 pipH = std::clamp(m_CameraPiPHeight > 0 ? m_CameraPiPHeight : 270u, 144u, 360u);
+			if (!m_CameraPiPPipeline)
+			{
+				m_CameraPiPPipeline = std::make_unique<ViewportDeferredPipeline>();
+				if (!m_CameraPiPPipeline->Initialize(m_Name + L"_PiP", pipW, pipH))
+					m_CameraPiPPipeline.reset();
+			}
+			else if (m_CameraPiPPipeline->GetWidth() != pipW || m_CameraPiPPipeline->GetHeight() != pipH)
+			{
+				m_CameraPiPPipeline->Resize(pipW, pipH);
+			}
+
+			if (m_CameraPiPPipeline)
+			{
+				CameraBuffer pipCam{};
+				std::string unusedName, unusedDetails;
+				const float aspect = static_cast<float>(pipW) / static_cast<float>(std::max(1u, pipH));
+				if (BuildCameraBufferFromEntity(*activeScene, targetCam, aspect, primaryCamera, pipCam, unusedName, unusedDetails))
+					m_CameraPiPPipeline->Submit(pipCam, activeScene);
+			}
+		}
+	}
+
+	// 2. 분할 레이아웃 보조 뷰포트: 활성화된 각 분할 창마다 실제 Deferred 파이프라인 제출
+	if (m_LayoutMode == EViewportLayoutMode::Single) return;
+	const int activeSecondaryCount = (m_LayoutMode == EViewportLayoutMode::Split4Quad) ? 3 : 1;
+	const glm::vec3 pivot = m_CameraController ? m_CameraController->GetPivotPoint() : glm::vec3(0.0f);
+
+	for (int i = 0; i < activeSecondaryCount; ++i)
+	{
+		auto& pane = m_SplitPanes[i];
+		const uint32 targetW = std::clamp(pane.Width > 0 ? pane.Width : 512u, 256u, 960u);
+		const uint32 targetH = std::clamp(pane.Height > 0 ? pane.Height : 384u, 192u, 720u);
+		if (!pane.Pipeline)
+		{
+			pane.Pipeline = std::make_unique<ViewportDeferredPipeline>();
+			const std::wstring prefix = m_Name + L"_Split" + std::to_wstring(i + 1);
+			if (!pane.Pipeline->Initialize(prefix, targetW, targetH))
+				pane.Pipeline.reset();
+		}
+		else if (pane.Pipeline->GetWidth() != targetW || pane.Pipeline->GetHeight() != targetH)
+		{
+			pane.Pipeline->Resize(targetW, targetH);
+		}
+
+		if (pane.Pipeline)
+		{
+			const float aspect = static_cast<float>(targetW) / static_cast<float>(std::max(1u, targetH));
+			const CameraBuffer paneCam = BuildSplitPaneCameraBuffer(
+				pane.ViewType, activeScene, pane.CameraEntity, pivot, pane.OrthoSize, aspect, primaryCamera);
+			pane.Pipeline->Submit(paneCam, activeScene);
+		}
+	}
+}
+
 void SceneViewportPanel::DrawCameraPiPOverlay()
 {
 	if (!m_CameraPiPEnabled) return;
@@ -431,93 +578,206 @@ void SceneViewportPanel::DrawCameraPiPOverlay()
 	ImDrawList* drawList = ImGui::GetWindowDrawList();
 	if (!scene || !drawList || m_ImageSize.x < 160.0f || m_ImageSize.y < 120.0f) return;
 
-	auto& registry = scene->GetRegistry();
-	entt::entity targetCam = entt::null;
-	const auto selected = SelectionManager::Get().GetPrimarySelectedEntity();
-	if (selected && selected.GetScene() == scene && registry.valid(selected.GetEntityHandle()) &&
-		registry.all_of<Engine::CameraComponent>(selected.GetEntityHandle()))
-	{
-		targetCam = selected.GetEntityHandle();
-	}
-	else
-	{
-		auto view = registry.view<Engine::CameraComponent>();
-		for (auto entity : view)
-		{
-			if (view.get<Engine::CameraComponent>(entity).IsMainCamera) { targetCam = entity; break; }
-			if (targetCam == entt::null) targetCam = entity;
-		}
-	}
+	const entt::entity targetCam = ResolvePiPCameraEntity(*scene);
 	if (targetCam == entt::null) return;
 
-	const float pipW = std::clamp(m_ImageSize.x * 0.24f, 180.0f, 320.0f);
-	const float pipH = pipW * (9.0f / 16.0f);
+	const auto primaryCamOpt = GetActiveCameraBuffer();
+	CameraBuffer dummyEnv{};
+	CameraBuffer pipCam{};
+	std::string camName;
+	std::string camDetails;
+	if (!BuildCameraBufferFromEntity(*scene, targetCam, 16.0f / 9.0f,
+		primaryCamOpt ? *primaryCamOpt : dummyEnv, pipCam, camName, camDetails))
+		return;
+
+	// 타이틀바의 카메라 이름과 렌즈 정보가 잘리지 않도록 폭을 넉넉히 확보한다.
+	const std::string titleLeft = std::string(ICON_FA_VIDEO " ") + camName;
+	const float titleNeededW = ImGui::CalcTextSize(titleLeft.c_str()).x +
+		ImGui::CalcTextSize(camDetails.c_str()).x + 28.0f;
+	const float maxAllowedW = std::max(220.0f, std::min(m_ImageSize.x * 0.38f, 440.0f));
+	const float pipW = std::clamp(std::max(m_ImageSize.x * 0.26f, titleNeededW), 220.0f, maxAllowedW);
+	const float headerH = std::max(24.0f, ImGui::GetTextLineHeight() + 8.0f);
+	const float viewH = pipW * (9.0f / 16.0f);
+	const float pipH = headerH + viewH + 3.0f;
 	const float pad = 12.0f;
 	const ImVec2 pipMin(m_ImageScreenPos.x + m_ImageSize.x - pipW - pad,
 		m_ImageScreenPos.y + m_ImageSize.y - pipH - pad);
 	const ImVec2 pipMax(pipMin.x + pipW, pipMin.y + pipH);
-	const float headerH = 22.0f;
 
-	glm::mat4 viewProj(1.0f);
-	glm::vec3 camPos(0.0f);
-	std::string camName;
-	std::string camDetails;
-	if (!BuildCameraMatrixFromEntity(*scene, targetCam, pipW / pipH, viewProj, camPos, camName, camDetails))
-		return;
+	m_CameraPiPWidth = static_cast<uint32>(std::max(256.0f, pipW));
+	m_CameraPiPHeight = static_cast<uint32>(std::max(144.0f, viewH));
 
-	drawList->AddRectFilled(pipMin, pipMax, IM_COL32(18, 22, 28, 232), EditorDesignTokens::Rounding::Frame);
+	drawList->AddRectFilled(pipMin, pipMax, IM_COL32(18, 22, 28, 240), EditorDesignTokens::Rounding::Frame);
 	drawList->AddRectFilled(pipMin, ImVec2(pipMax.x, pipMin.y + headerH),
-		ImGui::ColorConvertFloat4ToU32(EditorDesignTokens::Colors::TitleBgActive), EditorDesignTokens::Rounding::Frame);
-	drawList->AddRect(pipMin, pipMax,
-		ImGui::ColorConvertFloat4ToU32(EditorDesignTokens::Colors::Accent), EditorDesignTokens::Rounding::Frame, 0, 1.5f);
+		ImGui::ColorConvertFloat4ToU32(EditorDesignTokens::Colors::TitleBgActive), EditorDesignTokens::Rounding::Frame,
+		ImDrawFlags_RoundCornersTop);
 
-	const std::string title = std::string(ICON_FA_VIDEO " ") + camName + " (" + camDetails + ")";
-	drawList->PushClipRect(pipMin, ImVec2(pipMax.x, pipMin.y + headerH), true);
-	drawList->AddText(ImVec2(pipMin.x + 6.0f, pipMin.y + 3.0f), IM_COL32(235, 242, 250, 255), title.c_str());
+	const float textY = pipMin.y + (headerH - ImGui::GetTextLineHeight()) * 0.5f;
+	const float detailsW = ImGui::CalcTextSize(camDetails.c_str()).x;
+	const float detailsX = pipMax.x - detailsW - 8.0f;
+	drawList->PushClipRect(pipMin, ImVec2(std::max(pipMin.x + 8.0f, detailsX - 6.0f), pipMin.y + headerH), true);
+	drawList->AddText(ImVec2(pipMin.x + 8.0f, textY), IM_COL32(235, 242, 250, 255), titleLeft.c_str());
 	drawList->PopClipRect();
+	drawList->AddText(ImVec2(detailsX, textY), IM_COL32(170, 188, 210, 255), camDetails.c_str());
 
 	const ImVec2 viewOrigin(pipMin.x + 2.0f, pipMin.y + headerH + 1.0f);
-	const ImVec2 viewSize(pipW - 4.0f, pipH - headerH - 3.0f);
-	DrawSceneWireframeIntoPane(drawList, scene, viewProj, viewOrigin, viewSize, 1, camPos, 24.0f);
+	const ImVec2 viewSize(pipW - 4.0f, viewH);
+	const ImVec2 viewMax(viewOrigin.x + viewSize.x, viewOrigin.y + viewSize.y);
+
+	bool renderedDeferred = false;
+	if (m_CameraPiPPipeline)
+	{
+		const auto image = ResolveViewportImage(m_CameraPiPPipeline->GetFinalColorRTName());
+		if (image.Status == EViewportImageStatus::Ready)
+		{
+			drawList->AddImage(image.TextureID, viewOrigin, viewMax);
+			renderedDeferred = true;
+		}
+	}
+	if (!renderedDeferred)
+		DrawSceneWireframeIntoPane(drawList, scene, pipCam.viewProjMatrix, viewOrigin, viewSize, 1, pipCam.cameraPosition, 24.0f);
+
+	drawList->AddRect(pipMin, pipMax,
+		ImGui::ColorConvertFloat4ToU32(EditorDesignTokens::Colors::Accent), EditorDesignTokens::Rounding::Frame, 0, 1.5f);
 }
 
-void SceneViewportPanel::DrawOrthoWireframePane(int paneIndex, const ImVec2& paneMin, const ImVec2& paneMax)
+void SceneViewportPanel::DrawSplitPane(int paneIndex, const ImVec2& paneMin, const ImVec2& paneMax)
 {
-	ImDrawList* drawList = ImGui::GetWindowDrawList();
-	if (!drawList) return;
+	const int slot = paneIndex - 1;
+	if (slot < 0 || slot >= static_cast<int>(m_SplitPanes.size())) return;
 
 	const ImVec2 paneSize(paneMax.x - paneMin.x, paneMax.y - paneMin.y);
-	if (paneSize.x < 16.0f || paneSize.y < 16.0f) return;
+	if (paneSize.x < 32.0f || paneSize.y < 32.0f) return;
 
-	const bool isActive = (m_ActivePaneIndex == paneIndex);
-	drawList->AddRectFilled(paneMin, paneMax, ImGui::ColorConvertFloat4ToU32(EditorDesignTokens::Colors::WindowBg));
+	auto& pane = m_SplitPanes[slot];
+	Scene* scene = SceneManager::Get().GetCurrentScene();
+	const float headerH = ImGui::GetFrameHeight() + 4.0f;
+	const float viewH = std::max(16.0f, paneSize.y - headerH);
+	pane.Width = static_cast<uint32>(paneSize.x);
+	pane.Height = static_cast<uint32>(viewH);
 
-	const glm::vec3 pivot = m_CameraController ? m_CameraController->GetPivotPoint() : glm::vec3(0.0f);
-	const glm::mat4 viewProj = BuildOrthoPaneViewProj(paneIndex, pivot, m_SplitOrthoSize, paneSize.x / paneSize.y);
-	DrawSceneWireframeIntoPane(drawList, SceneManager::Get().GetCurrentScene(), viewProj, paneMin, paneSize,
-		paneIndex, pivot, m_SplitOrthoSize);
-
-	auto& input = Engine::InputManager::Get();
-	const Engine::vec2 mouse = input.GetScreenMousePosition();
-	const bool hovered = mouse.x >= paneMin.x && mouse.x <= paneMax.x && mouse.y >= paneMin.y && mouse.y <= paneMax.y;
-	if (hovered)
+	ImGui::SetCursorScreenPos(paneMin);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+	char childId[32];
+	std::snprintf(childId, sizeof(childId), "##SplitViewportPane_%d", paneIndex);
+	if (ImGui::BeginChild(childId, paneSize, false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
 	{
-		const float wheel = input.GetMouseScrollDeltaY();
-		if (std::abs(wheel) > 0.001f)
-			m_SplitOrthoSize = std::clamp(m_SplitOrthoSize * (wheel > 0.0f ? 0.88f : 1.12f), 2.0f, 500.0f);
-		if (input.IsMouseButtonDown(Engine::EMouseButton::Left))
-			m_ActivePaneIndex = paneIndex;
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		const ImVec2 wMin = ImGui::GetWindowPos();
+		const ImVec2 wMax(wMin.x + paneSize.x, wMin.y + paneSize.y);
+		drawList->AddRectFilled(wMin, wMax, ImGui::ColorConvertFloat4ToU32(EditorDesignTokens::Colors::WindowBg));
+		drawList->AddRectFilled(wMin, ImVec2(wMax.x, wMin.y + headerH),
+			ImGui::ColorConvertFloat4ToU32(EditorDesignTokens::Colors::TitleBgActive));
+
+		// 타이틀바: 현재 분할 뷰포트의 시점/카메라를 직접 선택할 수 있는 드롭다운
+		std::string currentLabel = LOCAL(SplitPaneViewLabelKey(pane.ViewType));
+		if (pane.ViewType == ESplitPaneViewType::SceneCamera && scene)
+		{
+			auto& reg = scene->GetRegistry();
+			entt::entity camEnt = pane.CameraEntity;
+			if (camEnt == entt::null || !reg.valid(camEnt) || !reg.all_of<Engine::CameraComponent>(camEnt))
+				camEnt = ResolvePiPCameraEntity(*scene);
+			if (camEnt != entt::null)
+			{
+				if (const auto* nc = reg.try_get<Engine::NameComponent>(camEnt))
+					currentLabel = std::string(ICON_FA_VIDEO " ") + Engine::Unicode::WideToUtf8(nc->name);
+				else
+					currentLabel = std::string(ICON_FA_VIDEO " Camera");
+			}
+		}
+
+		ImGui::SetCursorPos(ImVec2(4.0f, 2.0f));
+		ImGui::SetNextItemWidth(std::max(120.0f, std::min(paneSize.x - 12.0f, 240.0f)));
+		char comboId[32];
+		std::snprintf(comboId, sizeof(comboId), "##SplitViewSelect_%d", paneIndex);
+		if (ImGui::BeginCombo(comboId, currentLabel.c_str()))
+		{
+			static constexpr ESplitPaneViewType kPresets[] = {
+				ESplitPaneViewType::Top,
+				ESplitPaneViewType::Front,
+				ESplitPaneViewType::Side,
+				ESplitPaneViewType::Back,
+				ESplitPaneViewType::Left,
+				ESplitPaneViewType::Bottom,
+				ESplitPaneViewType::Perspective,
+			};
+			for (auto preset : kPresets)
+			{
+				const bool selected = (pane.ViewType == preset);
+				if (ImGui::Selectable(LOCAL_CSTR(SplitPaneViewLabelKey(preset)), selected))
+				{
+					pane.ViewType = preset;
+					pane.CameraEntity = entt::null;
+				}
+				if (selected) ImGui::SetItemDefaultFocus();
+			}
+			if (scene)
+			{
+				auto& reg = scene->GetRegistry();
+				auto camView = reg.view<Engine::CameraComponent>();
+				bool addedSep = false;
+				for (auto camEnt : camView)
+				{
+					if (!addedSep) { ImGui::Separator(); addedSep = true; }
+					std::string camLabel = ICON_FA_VIDEO " ";
+					if (const auto* nc = reg.try_get<Engine::NameComponent>(camEnt))
+						camLabel += Engine::Unicode::WideToUtf8(nc->name);
+					else
+						camLabel += "Camera";
+					ImGui::PushID(static_cast<int>(entt::to_integral(camEnt)));
+					const bool selected = (pane.ViewType == ESplitPaneViewType::SceneCamera && pane.CameraEntity == camEnt);
+					if (ImGui::Selectable(camLabel.c_str(), selected))
+					{
+						pane.ViewType = ESplitPaneViewType::SceneCamera;
+						pane.CameraEntity = camEnt;
+					}
+					if (selected) ImGui::SetItemDefaultFocus();
+					ImGui::PopID();
+				}
+			}
+			ImGui::EndCombo();
+		}
+
+		// 뷰포트 영역: 실제 Deferred 렌더링 결과 출력
+		const ImVec2 viewMin(wMin.x, wMin.y + headerH);
+		const ImVec2 viewMax(wMax.x, wMax.y);
+		bool renderedDeferred = false;
+		if (pane.Pipeline)
+		{
+			const auto image = ResolveViewportImage(pane.Pipeline->GetFinalColorRTName());
+			if (image.Status == EViewportImageStatus::Ready)
+			{
+				drawList->AddImage(image.TextureID, viewMin, viewMax);
+				renderedDeferred = true;
+			}
+		}
+		if (!renderedDeferred)
+		{
+			const glm::vec3 pivot = m_CameraController ? m_CameraController->GetPivotPoint() : glm::vec3(0.0f);
+			CameraBuffer dummyEnv{};
+			const CameraBuffer fallbackCam = BuildSplitPaneCameraBuffer(
+				pane.ViewType, scene, pane.CameraEntity, pivot, pane.OrthoSize,
+				paneSize.x / std::max(1.0f, viewH), dummyEnv);
+			DrawSceneWireframeIntoPane(drawList, scene, fallbackCam.viewProjMatrix, viewMin,
+				ImVec2(paneSize.x, viewH), paneIndex, pivot, pane.OrthoSize);
+		}
+
+		if (ImGui::IsWindowHovered() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId))
+		{
+			const float wheel = Engine::InputManager::Get().GetMouseScrollDeltaY();
+			if (std::abs(wheel) > 0.001f)
+				pane.OrthoSize = std::clamp(pane.OrthoSize * (wheel > 0.0f ? 0.88f : 1.12f), 2.0f, 500.0f);
+			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+				m_ActivePaneIndex = paneIndex;
+		}
+
+		const bool isActive = (m_ActivePaneIndex == paneIndex);
+		const ImU32 borderCol = ImGui::ColorConvertFloat4ToU32(
+			isActive ? EditorDesignTokens::Colors::Accent : EditorDesignTokens::Colors::Border);
+		drawList->AddRect(wMin, wMax, borderCol, 0.0f, 0, isActive ? 2.0f : 1.0f);
 	}
-
-	const ImU32 borderCol = ImGui::ColorConvertFloat4ToU32(
-		isActive ? EditorDesignTokens::Colors::Accent : EditorDesignTokens::Colors::Border);
-	drawList->AddRect(paneMin, paneMax, borderCol, 0.0f, 0, isActive ? 2.0f : 1.0f);
-
-	const char* label = LOCAL_CSTR(ViewportPaneLabelKey(paneIndex));
-	const ImVec2 badgeSize = ImGui::CalcTextSize(label);
-	drawList->AddRectFilled(ImVec2(paneMin.x + 6.0f, paneMin.y + 6.0f),
-		ImVec2(paneMin.x + 14.0f + badgeSize.x, paneMin.y + 10.0f + badgeSize.y), IM_COL32(0, 0, 0, 175), 3.0f);
-	drawList->AddText(ImVec2(paneMin.x + 10.0f, paneMin.y + 8.0f), IM_COL32(235, 240, 248, 255), label);
+	ImGui::EndChild();
+	ImGui::PopStyleVar();
 }
 
 void SceneViewportPanel::DrawSplitSecondaryPanes(const ImVec2& origin, const ImVec2& totalSize)
@@ -531,15 +791,15 @@ void SceneViewportPanel::DrawSplitSecondaryPanes(const ImVec2& origin, const ImV
 	switch (m_LayoutMode)
 	{
 	case EViewportLayoutMode::Split2Horizontal:
-		DrawOrthoWireframePane(1, ImVec2(origin.x, origin.y + halfH), end);
+		DrawSplitPane(1, ImVec2(origin.x, origin.y + halfH), end);
 		break;
 	case EViewportLayoutMode::Split2Vertical:
-		DrawOrthoWireframePane(1, ImVec2(origin.x + halfW, origin.y), end);
+		DrawSplitPane(1, ImVec2(origin.x + halfW, origin.y), end);
 		break;
 	case EViewportLayoutMode::Split4Quad:
-		DrawOrthoWireframePane(1, ImVec2(origin.x + halfW, origin.y), ImVec2(end.x, origin.y + halfH));
-		DrawOrthoWireframePane(2, ImVec2(origin.x, origin.y + halfH), ImVec2(origin.x + halfW, end.y));
-		DrawOrthoWireframePane(3, ImVec2(origin.x + halfW, origin.y + halfH), end);
+		DrawSplitPane(1, ImVec2(origin.x + halfW, origin.y), ImVec2(end.x, origin.y + halfH));
+		DrawSplitPane(2, ImVec2(origin.x, origin.y + halfH), ImVec2(origin.x + halfW, end.y));
+		DrawSplitPane(3, ImVec2(origin.x + halfW, origin.y + halfH), end);
 		break;
 	default:
 		break;

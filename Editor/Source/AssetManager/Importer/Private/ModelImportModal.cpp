@@ -338,6 +338,13 @@ namespace Editor
 		instance->SetFloat4("BaseColor", Engine::vec4(color[0], color[1], color[2], color[3]));
 		instance->SetFloat("Roughness", source.RoughnessFactor);
 		instance->SetFloat("Metallic", source.MetallicFactor);
+		if (source.AlphaMode == Tools::ModelConversion::MaterialAlphaMode::Mask)
+		{
+			instance->SetBlendMode(Engine::EBlendMode::Masked);
+			instance->SetAlphaCutoff(source.AlphaCutoff);
+		}
+		if (source.DoubleSided)
+			instance->SetCullMode(Engine::ECullMode::None);
 
 		const std::wstring keyPrefix = L"__ModelImportPreview_" + std::to_wstring(reinterpret_cast<std::uintptr_t>(this));
 		auto& manager = Engine::ResourceManager::Get();

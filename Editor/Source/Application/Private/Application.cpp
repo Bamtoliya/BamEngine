@@ -1122,6 +1122,7 @@ void Application::Run(int argc, char* argv[])
         const auto renderStart = measurePIE ? Clock::now() : Clock::time_point{};
         imgui.SubmitSceneAndGameViews(dt);
         m_Runtime->Render(dt);
+        imgui.RenderPlatformWindows();
         if (measurePIE)
         {
             const auto renderEnd = Clock::now();

@@ -871,6 +871,105 @@ namespace Editor::EditorBridgeDetail
                 return res;
             }
 
+            if (opName == "instantiate_model")
+            {
+                const auto uri = BridgeJson::GetString(opObj, "uri");
+                if (!uri || uri->empty())
+                {
+                    res.ErrorCode = "MISSING_FIELD";
+                    res.ErrorMessage = "instantiate_model requires string field 'uri'.";
+                    return res;
+                }
+
+                Engine::Entity parent{};
+                std::uint64_t parentId = 0;
+                if (BridgeJson::Find(opObj, "parentId") != nullptr || BridgeJson::Find(opObj, "parentRef") != nullptr)
+                {
+                    parent = ResolveTargetEntity(scene, opObj, "parentId", "parentRef", refMap, true,
+                        parentId, res.ErrorCode, res.ErrorMessage);
+                    if (!res.ErrorCode.empty()) return res;
+                }
+
+                const std::wstring wideUri = Engine::Unicode::Utf8ToWide(*uri);
+                Engine::ResourceHandle<Engine::Model> modelHandle(Engine::ResourceManager::Get().LoadFile(wideUri));
+                if (!modelHandle.IsValid())
+                {
+                    res.ErrorCode = "MODEL_LOAD_FAILED";
+                    res.ErrorMessage = "Failed to load .bammodel resource '" + *uri + "'.";
+                    return res;
+                }
+
+                Engine::Entity instantiatedRoot = EntityFactory::InstantiateModelEntity(&scene, modelHandle);
+                if (!instantiatedRoot)
+                {
+                    res.ErrorCode = "MODEL_INSTANTIATE_FAILED";
+                    res.ErrorMessage = "Failed to instantiate model '" + *uri + "'.";
+                    return res;
+                }
+
+                const entt::entity rootHandle = instantiatedRoot.GetEntityHandle();
+                if (parent && parent.GetEntityHandle() != entt::null)
+                {
+                    const auto reparent = scene.ReparentEntity(instantiatedRoot, parent);
+                    if (reparent != Engine::EntityReparentResult::Success && reparent != Engine::EntityReparentResult::Unchanged)
+                    {
+                        res.ErrorCode = ReparentResultToCode(reparent);
+                        res.ErrorMessage = "Failed to reparent instantiated model.";
+                        return res;
+                    }
+                }
+
+                if (const auto customName = BridgeJson::GetString(opObj, "name"); customName && !customName->empty())
+                {
+                    if (auto* nameComp = world.try_get<Engine::NameComponent>(rootHandle))
+                        nameComp->name = Engine::Unicode::Utf8ToWide(*customName);
+                }
+
+                if (auto* tf = world.try_get<Engine::TransformComponent>(rootHandle))
+                {
+                    bool invalidNum = false;
+                    if (const auto pos = GetVec3(opObj, "position", invalidNum))
+                        tf->position = *pos;
+                    else if (invalidNum)
+                    {
+                        res.ErrorCode = "INVALID_VALUE";
+                        res.ErrorMessage = "instantiate_model 'position' must be a 3-element number array.";
+                        return res;
+                    }
+
+                    invalidNum = false;
+                    if (const auto rot = GetVec3(opObj, "eulerRotation", invalidNum))
+                        tf->SetEulerRotation(*rot);
+                    else if (invalidNum)
+                    {
+                        res.ErrorCode = "INVALID_VALUE";
+                        res.ErrorMessage = "instantiate_model 'eulerRotation' must be a 3-element number array.";
+                        return res;
+                    }
+
+                    invalidNum = false;
+                    if (const auto scl = GetVec3(opObj, "scale", invalidNum))
+                        tf->scale = *scl;
+                    else if (invalidNum)
+                    {
+                        res.ErrorCode = "INVALID_VALUE";
+                        res.ErrorMessage = "instantiate_model 'scale' must be a 3-element number array.";
+                        return res;
+                    }
+                }
+
+                const std::uint64_t rootId = world.get<Engine::IDComponent>(rootHandle).id;
+                touchedEntities.push_back(rootHandle);
+                res.CreatedEntityId = rootId;
+                if (const auto ref = BridgeJson::GetString(opObj, "ref"); ref && !ref->empty())
+                {
+                    refMap[*ref] = rootId;
+                    createdRefs[*ref] = BridgeJson::Uint(rootId);
+                }
+                res.Succeeded = true;
+                return res;
+            }
+
             res.ErrorCode = "UNKNOWN_OP";
             res.ErrorMessage = "Unsupported scene operation '" + opName + "'.";
             return res;

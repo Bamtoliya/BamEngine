@@ -115,21 +115,35 @@ void ImGuiManager::DirectX12End()
 		backBuffer->SetCurrentState(D3D12_RESOURCE_STATE_RENDER_TARGET);
 	}
 
+	// ImGui가 이번 프레임에 샘플링할 모든 뷰포트/프리뷰/썸네일 텍스처를 PIXEL_SHADER_RESOURCE 상태로 보장한다.
+	std::vector<D3D12_RESOURCE_BARRIER> srvBarriers;
+	srvBarriers.reserve(m_FrameTextures.size());
+	for (Engine::RHITexture* tex : m_FrameTextures)
+	{
+		auto* dxTex = static_cast<Engine::DirectX12Texture*>(tex);
+		if (!dxTex || !dxTex->GetNativeHandle()) continue;
+		const D3D12_RESOURCE_STATES before = dxTex->GetCurrentState();
+		if ((before & D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) != 0) continue;
+		D3D12_RESOURCE_BARRIER barrier{};
+		barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+		barrier.Transition.pResource = static_cast<ID3D12Resource*>(dxTex->GetNativeHandle());
+		barrier.Transition.StateBefore = before;
+		barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+		barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+		srvBarriers.push_back(barrier);
+		dxTex->SetCurrentState(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+	}
+	if (!srvBarriers.empty())
+		commandList->ResourceBarrier(static_cast<UINT>(srvBarriers.size()), srvBarriers.data());
+
 	D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = backBuffer->GetRTVHandle();
 	commandList->OMSetRenderTargets(1, &rtvHandle, FALSE, nullptr);
 
 	// ImGui용 Descriptor Heap 바인딩
 	ID3D12DescriptorHeap* heaps[] = { m_ImGuiSrvDescHeap };
 	commandList->SetDescriptorHeaps(1, heaps);
-	// ImGui 그리기 명령을 커맨드 리스트에 기록
+	// ImGui 그리기 명령을 커맨드 리스트에 기록 (다중 뷰포트 OS 창 제출은 메인 커맨드 리스트 실행 뒤 RenderPlatformWindows에서 수행)
 	ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), commandList);
-	// 다중 뷰포트(도킹 창 분리) 처리를 위한 업데이트 
-	ImGuiIO& io = ImGui::GetIO();
-	if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
-	{
-		ImGui::UpdatePlatformWindows();
-		ImGui::RenderPlatformWindowsDefault(nullptr, (void*)commandList);
-	}
 }
 void ImGuiManager::ShutdownImGuiDirectX12()
 {

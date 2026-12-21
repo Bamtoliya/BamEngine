@@ -205,6 +205,19 @@ void SceneViewportPanel::Free()
 	m_Grid.Free();
 	m_DebugRenderer.Free();
 	m_PostProcessChain.Free();
+	if (m_CameraPiPPipeline)
+	{
+		m_CameraPiPPipeline->Free();
+		m_CameraPiPPipeline.reset();
+	}
+	for (auto& pane : m_SplitPanes)
+	{
+		if (pane.Pipeline)
+		{
+			pane.Pipeline->Free();
+			pane.Pipeline.reset();
+		}
+	}
 	m_Pipeline.Free();
 }
 #pragma endregion
@@ -323,7 +336,10 @@ void SceneViewportPanel::SubmitFrame(f32 dt)
 	Scene* activeScene = SceneManager::Get().GetCurrentScene();
 	m_Pipeline.SetTranslucentDepthEnabled(m_PostProcessChain.GetPipeline().UsesTranslucentDepth());
 	if (cameraBuffer.has_value())
+	{
 		m_Pipeline.Submit(*cameraBuffer, activeScene);
+		SubmitSecondaryViewports(activeScene, *cameraBuffer);
+	}
 	RenderPassManager& rpMgr = RenderPassManager::Get();
 	Renderer& renderer = Renderer::Get();
 	auto isPassEnabled = [this](RenderPassID passID) -> bool {
@@ -464,8 +480,7 @@ float SceneViewportPanel::GetCustomOptionsWidth() const
 		EditorUI::GetIconButtonSize(ICON_FA_MAP, true).x +
 		EditorUI::GetIconButtonSize(ICON_FA_HAMMER, true).x +
 		EditorUI::GetIconButtonSize(ICON_FA_VIDEO, true).x +
-		116.0f +
-		ImGui::GetStyle().ItemSpacing.x * 5.0f;
+		ImGui::GetStyle().ItemSpacing.x * 4.0f;
 }
 
 void SceneViewportPanel::DrawCustomOptions()
@@ -515,7 +530,6 @@ void SceneViewportPanel::DrawCustomOptions()
 	if (EditorUI::IconButton("CameraPiP", ICON_FA_VIDEO, "Viewport.CameraPiPTooltip", pipOpt))
 		ToggleCameraPiP();
 
-	DrawVisualizationCombo();
 	DrawLayoutMenu();
 
 	// 일반 씬 뷰포트 헤더바
@@ -631,16 +645,31 @@ void SceneViewportPanel::DrawCustomViewport()
 	bool imageHovered = false;
 	if (m_LayoutMode != EViewportLayoutMode::Single)
 	{
-		// In split modes render the primary live RT in the top-left pane and orthographic wireframe panes in the rest.
+		// 분할 모드: 좌상단 메인 뷰포트와 보조 분할 뷰포트 모두 타이틀바 + 실제 Deferred 렌더링 표시
 		const ImVec2 primarySize(
 			m_LayoutMode == EViewportLayoutMode::Split2Horizontal ? fullAvail.x : fullAvail.x * 0.5f,
 			m_LayoutMode == EViewportLayoutMode::Split2Vertical ? fullAvail.y : fullAvail.y * 0.5f);
+		const float headerH = ImGui::GetFrameHeight() + 4.0f;
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 		if (ImGui::BeginChild("##PrimaryViewportPane", primarySize, false,
 			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
 		{
+			const ImVec2 pMin = ImGui::GetWindowPos();
+			const ImVec2 pMax(pMin.x + primarySize.x, pMin.y + primarySize.y);
+			ImDrawList* dl = ImGui::GetWindowDrawList();
+			dl->AddRectFilled(pMin, ImVec2(pMax.x, pMin.y + headerH),
+				ImGui::ColorConvertFloat4ToU32(EditorDesignTokens::Colors::TitleBgActive));
+			const char* mainLabel = IsOrthographic() ? "2D View (Main)" : LOCAL_CSTR("Viewport.PanePerspective");
+			dl->AddText(ImVec2(pMin.x + 8.0f, pMin.y + (headerH - ImGui::GetTextLineHeight()) * 0.5f),
+				IM_COL32(235, 242, 250, 255), mainLabel);
+			ImGui::SetCursorPosY(headerH);
 			BaseViewportPanel::DrawCustomViewport();
 			imageHovered = ImGui::IsItemHovered();
+			if (imageHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+				m_ActivePaneIndex = 0;
+			const ImU32 borderCol = ImGui::ColorConvertFloat4ToU32(
+				m_ActivePaneIndex == 0 ? EditorDesignTokens::Colors::Accent : EditorDesignTokens::Colors::Border);
+			dl->AddRect(pMin, pMax, borderCol, 0.0f, 0, m_ActivePaneIndex == 0 ? 2.0f : 1.0f);
 		}
 		ImGui::EndChild();
 		ImGui::PopStyleVar();
@@ -864,12 +893,34 @@ void SceneViewportPanel::DrawSceneRenderTargetMenu()
 {
 	if (ImGui::BeginMenu(LOCAL_CSTR("Viewport.RenderTargetsMenu")))
 	{
-		if (ImGui::MenuItem(LOCAL_LABEL("Viewport.FinalOutput").c_str(), nullptr, m_ShowFinalComposed))
+		if (ImGui::MenuItem(LOCAL_LABEL("Viewport.FinalOutput").c_str(), nullptr,
+			m_ShowFinalComposed && m_VisualizationMode == EViewportVisualizationMode::Lit))
 		{
-			m_ShowFinalComposed = true;
-			m_Grid.Show();
+			SetVisualizationMode(EViewportVisualizationMode::Lit);
 		}
 
+		if (ImGui::BeginMenu(LOCAL_CSTR("Viewport.ViewModeMenu")))
+		{
+			static constexpr const char* kVisKeys[] = {
+				"Viewport.VisLit",
+				"Viewport.VisUnlit",
+				"Viewport.VisWireframe",
+				"Viewport.VisAlbedo",
+				"Viewport.VisNormal",
+				"Viewport.VisRoughness",
+				"Viewport.VisMetallic",
+				"Viewport.VisDepth",
+				"Viewport.VisOverdraw",
+				"Viewport.VisLightingOnly",
+			};
+			for (int i = 0; i < IM_ARRAYSIZE(kVisKeys); ++i)
+			{
+				const auto mode = static_cast<EViewportVisualizationMode>(i);
+				if (ImGui::MenuItem(LOCAL_CSTR(kVisKeys[i]), nullptr, m_VisualizationMode == mode))
+					SetVisualizationMode(mode);
+			}
+			ImGui::EndMenu();
+		}
 
 		ImGui::Separator();
 

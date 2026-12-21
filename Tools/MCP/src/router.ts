@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import path from "node:path";
 import { BridgeRpcError, IBridgeClient } from "./bridgeClient.js";
 import { McpRuntimeConfig } from "./config.js";
 import { IOfflineClient, resolveInsideAssets } from "./offlineClient.js";
@@ -83,8 +84,17 @@ export class BamToolRouter {
     this.offline = deps.offline;
   }
 
+  private syncProjectRoot(projectRoot: string): void {
+    const resolved = path.resolve(projectRoot);
+    this.config.projectRoot = resolved;
+    this.offline.setProjectRoot?.(resolved);
+  }
+
   private async isEditorLive(): Promise<boolean> {
     const info = await this.bridge.checkLive();
+    if (info?.projectRoot) {
+      this.syncProjectRoot(info.projectRoot);
+    }
     return info !== null;
   }
 
@@ -129,6 +139,7 @@ export class BamToolRouter {
 
   async readAsset(params: { path: string }): Promise<ToolResponsePayload> {
     try {
+      await this.isEditorLive();
       const result = await this.offline.readAsset(params.path);
       return makeOk("offline-cli", result);
     } catch (err) {
@@ -138,8 +149,8 @@ export class BamToolRouter {
 
   async writeAsset(params: { path: string; content: string; overwrite?: boolean }): Promise<ToolResponsePayload> {
     try {
-      const result = await this.offline.writeAsset(params.path, params.content, params.overwrite);
       const live = await this.isEditorLive();
+      const result = await this.offline.writeAsset(params.path, params.content, params.overwrite);
       return makeOk("offline-cli", {
         ...result,
         ...(live ? { note: "File written to disk. Call reload_asset to apply changes immediately in the live Editor." } : {}),
@@ -157,8 +168,220 @@ export class BamToolRouter {
     return this.callLiveOnly("assets.reimport", { path: params.path }, "reimport_asset");
   }
 
+  async importAssets(params: {
+    sourcePath?: string;
+    sourcePaths?: string[];
+    items?: Array<{
+      sourcePath: string;
+      destDir?: string;
+      overwrite?: boolean;
+      modelOptions?: Record<string, unknown>;
+    }>;
+    destDir?: string;
+    overwrite?: boolean;
+    modelOptions?: Record<string, unknown>;
+    waitForCompletion?: boolean;
+    waitTimeoutMs?: number;
+  }): Promise<ToolResponsePayload> {
+    if (!(await this.isEditorLive())) {
+      return makeError("offline-cli", "EDITOR_OFFLINE",
+        "import_assets requires a running BamEngine Editor with AI Agent Bridge enabled.");
+    }
+
+    const payload: Record<string, unknown> = {};
+    if (params.sourcePath !== undefined) payload.sourcePath = params.sourcePath;
+    if (params.sourcePaths !== undefined) payload.sourcePaths = params.sourcePaths;
+    if (params.items !== undefined) payload.items = params.items;
+    if (params.destDir !== undefined) payload.destDir = params.destDir;
+    if (params.overwrite !== undefined) payload.overwrite = params.overwrite;
+    if (params.modelOptions !== undefined) payload.modelOptions = params.modelOptions;
+
+    try {
+      let current = await this.bridge.callRpc<Record<string, unknown>>("assets.import", payload);
+      const shouldWait = params.waitForCompletion !== false;
+      const jobId = typeof current.jobId === "string" ? current.jobId : null;
+
+      if (shouldWait && jobId && current.status === "running") {
+        const timeoutMs = Math.min(Math.max(params.waitTimeoutMs ?? 120000, 1000), 600000);
+        const deadline = Date.now() + timeoutMs;
+        while (current.status === "running" && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          current = await this.bridge.callRpc<Record<string, unknown>>("assets.import_status", { jobId });
+        }
+        if (current.status === "running") {
+          return makeOk("editor-live", {
+            ...current,
+            timedOut: true,
+            note: "Import is still running in the Editor. Call get_import_status with jobId to check completion.",
+          });
+        }
+      }
+
+      return makeOk("editor-live", current);
+    } catch (err) {
+      return fromException("editor-live", err);
+    }
+  }
+
+  async getImportStatus(params: { jobId?: string }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = {};
+    if (params.jobId !== undefined) payload.jobId = params.jobId;
+    return this.callLiveOnly("assets.import_status", payload, "get_import_status");
+  }
+
+  async listProjects(): Promise<ToolResponsePayload> {
+    const liveBridges = (await this.bridge.discoverLiveBridges?.()) ?? [];
+    const activeInfo = await this.bridge.checkLive();
+    if (activeInfo?.projectRoot) {
+      this.syncProjectRoot(activeInfo.projectRoot);
+    }
+
+    const activeKey = process.platform === "win32"
+      ? path.resolve(this.config.projectRoot).toLowerCase()
+      : path.resolve(this.config.projectRoot);
+
+    const liveByRoot = new Map<string, typeof liveBridges[number]>();
+    for (const item of liveBridges) {
+      if (item.projectRoot) {
+        const key = process.platform === "win32" ? item.projectRoot.toLowerCase() : item.projectRoot;
+        liveByRoot.set(key, item);
+      }
+    }
+
+    const candidateRoots = new Set<string>();
+    candidateRoots.add(path.resolve(this.config.projectRoot));
+    candidateRoots.add(path.resolve(this.config.engineRoot));
+    for (const item of liveBridges) {
+      if (item.projectRoot) candidateRoots.add(path.resolve(item.projectRoot));
+    }
+
+    for (const searchDir of this.config.projectSearchDirs ?? []) {
+      try {
+        const entries = await fs.readdir(searchDir, { withFileTypes: true });
+        for (const entry of entries) {
+          if (entry.isDirectory() && !entry.name.startsWith(".")) {
+            candidateRoots.add(path.resolve(searchDir, entry.name));
+          }
+        }
+      } catch {
+        // Ignore unreadable search dirs.
+      }
+    }
+
+    const knownProjects: Array<Record<string, unknown>> = [];
+    for (const root of Array.from(candidateRoots).sort()) {
+      try {
+        const entries = await fs.readdir(root, { withFileTypes: true });
+        const bamProjectEntry = entries.find((e) => e.isFile() && e.name.toLowerCase().endsWith(".bamproject"));
+        const hasAssets = entries.some((e) => e.isDirectory() && e.name.toLowerCase() === "assets");
+        if (!bamProjectEntry && !hasAssets) continue;
+
+        const key = process.platform === "win32" ? root.toLowerCase() : root;
+        const live = liveByRoot.get(key);
+        knownProjects.push({
+          name: path.basename(root),
+          projectRoot: root,
+          projectFile: bamProjectEntry ? path.join(root, bamProjectEntry.name) : null,
+          hasAssets,
+          isActive: key === activeKey,
+          isLive: live !== undefined,
+          ...(live ? { bridgePort: live.port, pid: live.pid } : {}),
+        });
+      } catch {
+        // Ignore unreadable candidate roots.
+      }
+    }
+
+    const mode = activeInfo ? "editor-live" : "offline-cli";
+    return makeOk(mode, {
+      ok: true,
+      activeProjectRoot: this.config.projectRoot,
+      engineRoot: this.config.engineRoot,
+      connected: activeInfo !== null,
+      autoDiscover: this.config.autoDiscover ?? false,
+      projectLocked: this.bridge.isProjectLocked?.() ?? false,
+      liveEditors: liveBridges.map((b) => ({
+        projectRoot: b.projectRoot ?? null,
+        projectName: b.projectRoot ? path.basename(b.projectRoot) : null,
+        pid: b.pid,
+        port: b.port,
+        startedAtUtc: b.startedAtUtc ?? b.startedAt ?? null,
+      })),
+      knownProjects,
+    });
+  }
+
+  async selectProject(params: { projectRoot: string }): Promise<ToolResponsePayload> {
+    const requested = params.projectRoot.trim();
+    if (!requested) {
+      return makeError("offline-cli", "MISSING_FIELD", "select_project requires non-empty 'projectRoot'.");
+    }
+
+    if (requested.toLowerCase() === "auto") {
+      this.bridge.unlockProjectSelection?.();
+      const liveInfo = await this.bridge.checkLive();
+      if (liveInfo?.projectRoot) {
+        this.syncProjectRoot(liveInfo.projectRoot);
+      }
+      const mode = liveInfo ? "editor-live" : "offline-cli";
+      return makeOk(mode, {
+        ok: true,
+        projectRoot: this.config.projectRoot,
+        projectName: path.basename(this.config.projectRoot),
+        connected: liveInfo !== null,
+        projectLocked: false,
+        ...(liveInfo ? { bridgePort: liveInfo.port, pid: liveInfo.pid } : {}),
+      });
+    }
+
+    const resolved = path.resolve(requested);
+    try {
+      const stat = await fs.stat(resolved);
+      if (!stat.isDirectory()) {
+        return makeError("offline-cli", "INVALID_PROJECT_ROOT", `'${resolved}' is not a directory.`);
+      }
+      const entries = await fs.readdir(resolved, { withFileTypes: true });
+      const hasBamProject = entries.some((e) => e.isFile() && e.name.toLowerCase().endsWith(".bamproject"));
+      const hasAssets = entries.some((e) => e.isDirectory() && e.name.toLowerCase() === "assets");
+      if (!hasBamProject && !hasAssets) {
+        return makeError("offline-cli", "INVALID_PROJECT_ROOT",
+          `'${resolved}' does not look like a BamEngine project (missing .bamproject and Assets/).`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return makeError("offline-cli", "PROJECT_NOT_FOUND", `Cannot access project directory '${resolved}': ${msg}`);
+    }
+
+    this.bridge.setProjectRoot?.(resolved, true);
+    this.syncProjectRoot(resolved);
+
+    const liveInfo = await this.bridge.checkLive();
+    const mode = liveInfo ? "editor-live" : "offline-cli";
+    return makeOk(mode, {
+      ok: true,
+      projectRoot: resolved,
+      projectName: path.basename(resolved),
+      connected: liveInfo !== null,
+      projectLocked: true,
+      ...(liveInfo ? { bridgePort: liveInfo.port, pid: liveInfo.pid } : {}),
+    });
+  }
+
   async checkShader(params: { path: string }): Promise<ToolResponsePayload> {
     return this.callLiveOnly("shader.check", { path: params.path }, "check_shader");
+  }
+
+  async compileShaderGraph(params: {
+    graphPath: string;
+    materialPath?: string;
+    textureSlots?: Record<string, string>;
+    nodeSlots?: Array<{ nodeId: number; slot?: number; pin?: string; name?: string; defaultTexture?: string }>;
+  }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = { graphPath: params.graphPath };
+    if (params.materialPath !== undefined) payload.materialPath = params.materialPath;
+    if (params.textureSlots !== undefined) payload.textureSlots = params.textureSlots;
+    if (params.nodeSlots !== undefined) payload.nodeSlots = params.nodeSlots;
+    return this.callLiveOnly("shader.compile_graph", payload, "compile_shader_graph");
   }
 
   async validateAsset(params: { path: string }): Promise<ToolResponsePayload> {
@@ -478,6 +701,23 @@ export class BamToolRouter {
       params.scenePath,
       params.dryRun
     );
+  }
+
+  async instantiateModel(params: {
+    uri: string;
+    name?: string;
+    parentId?: number;
+    position?: number[];
+    eulerRotation?: number[];
+    scale?: number[];
+  }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = { uri: params.uri };
+    if (params.name !== undefined) payload.name = params.name;
+    if (params.parentId !== undefined) payload.parentId = params.parentId;
+    if (params.position !== undefined) payload.position = params.position;
+    if (params.eulerRotation !== undefined) payload.eulerRotation = params.eulerRotation;
+    if (params.scale !== undefined) payload.scale = params.scale;
+    return this.callLiveOnly("scene.instantiate_model", payload, "instantiate_model");
   }
 
   async saveScene(params: { path?: string }): Promise<ToolResponsePayload> {

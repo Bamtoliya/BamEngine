@@ -357,8 +357,8 @@ namespace Editor
                 addAction("MoveLeft", "A");
                 addAction("MoveRight", "D");
                 addAction("Jump", "Space");
-                addAction("Sprint", "LeftShift");
-                addAction("PrimaryAction", "MouseLeft");
+                addAction("Sprint", "LShift");
+                addAction("PrimaryAction", "Mouse:Left");
                 addAction("Interact", "E");
             }
             else
@@ -368,7 +368,7 @@ namespace Editor
                 addAction("MoveLeft", "A");
                 addAction("MoveRight", "D");
                 addAction("Jump", "Space");
-                addAction("Sprint", "LeftShift");
+                addAction("Sprint", "LShift");
                 addAction("Interact", "E");
             }
 

@@ -9,6 +9,7 @@
 #include "StaticMeshRendererComponent.h"
 #include "IconsFontAwesome7.h"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <glm/gtc/type_ptr.hpp>
@@ -441,9 +442,9 @@ namespace Editor
 		if (targetSize.x <= 0.0f || targetSize.y <= 0.0f)
 		{
 			targetSize = ImGui::GetContentRegionAvail();
-			targetSize.x = (std::max)(64.0f, targetSize.x);
-			targetSize.y = (std::max)(64.0f, targetSize.y);
 		}
+		targetSize.x = std::floor((std::max)(64.0f, targetSize.x));
+		targetSize.y = std::floor((std::max)(64.0f, targetSize.y));
 		m_Widget.Draw(targetSize);
 	}
 

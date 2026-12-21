@@ -312,7 +312,23 @@ void ImGuiManager::End()
 	default:
 		break;
 	}
-	
+	m_PlatformWindowsPending = true;
+}
+
+void ImGuiManager::RenderPlatformWindows()
+{
+	if (!m_PlatformWindowsPending)
+		return;
+	m_PlatformWindowsPending = false;
+
+	ImGuiIO& io = ImGui::GetIO();
+	if ((io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable) == 0)
+		return;
+
+	// 메인 프레임 커맨드 리스트가 GPU 큐에 제출된 뒤 보조 OS 창을 기록·제출해야
+	// 분리된 리소스 편집기(MaterialEditor 등)의 프리뷰 RT 샘플링이 메인 렌더링과 순서 역전/깜빡임 없이 동기화된다.
+	ImGui::UpdatePlatformWindows();
+	ImGui::RenderPlatformWindowsDefault();
 }
 
 void ImGuiManager::ProcessEvent(const SDL_Event* event)

@@ -490,8 +490,9 @@ void MaterialEditor::DrawLeftPane(float width, float height)
 		m_PreviewHeight = std::clamp(m_PreviewHeight, minPreviewH, (std::max)(minPreviewH, usableHeight - minSettingsH));
 		const float settingsHeight = (std::max)(1.0f, usableHeight - m_PreviewHeight);
 
-		// ── 1-A. 상단: 3D 머티리얼 프리뷰 위젯 ──
-		if (ImGui::BeginChild("##MaterialPreviewContainer", ImVec2(0.0f, m_PreviewHeight), true))
+		// ── 1-A. 상단: 3D 머티리얼 프리뷰 위젯 (스크롤바 피드백 진동 및 매 프레임 RT 재생성 깜빡임 차단) ──
+		if (ImGui::BeginChild("##MaterialPreviewContainer", ImVec2(0.0f, m_PreviewHeight), true,
+			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
 		{
 			m_PreviewRenderer.DrawUI(m_Material);
 		}

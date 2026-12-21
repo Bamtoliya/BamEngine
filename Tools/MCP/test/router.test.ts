@@ -933,3 +933,212 @@ test("routes telemetry RPC tools to live Editor bridge", async () => {
     await fs.rm(projectRoot, { recursive: true, force: true });
   }
 });
+
+test("auto-discovers live Editor from global registry and switches active project", async () => {
+  const defaultProject = await makeTempProject();
+  const demoProject = await makeTempProject();
+  const registryDir = await fs.mkdtemp(path.join(os.tmpdir(), "bam-mcp-reg-"));
+  const token = "autodiscover-token-0123456789abcdef0123456789abcdef0123456789ab";
+
+  await fs.writeFile(path.join(demoProject, "DemoProject.bamproject"), "{}", "utf8");
+  await fs.writeFile(path.join(demoProject, "Assets", "Scenes", "DemoOnly.bamscene.json"), "{}", "utf8");
+
+  const server = http.createServer((req, res) => {
+    if (req.headers.authorization !== `Bearer ${token}`) {
+      res.writeHead(401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "Unauthorized" } }));
+      return;
+    }
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      const rpc = JSON.parse(body) as { id: number; method: string };
+      let result: Record<string, unknown> = { ok: true };
+      if (rpc.method === "bridge.ping") {
+        result = { ok: true, protocolVersion: 1, pid: process.pid, port, projectRoot: demoProject };
+      } else if (rpc.method === "editor.get_state") {
+        result = { projectRoot: demoProject, projectName: path.basename(demoProject), sceneName: "DemoOnly" };
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
+    });
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const addr = server.address();
+  const port = typeof addr === "object" && addr ? addr.port : 0;
+
+  await fs.mkdir(path.join(demoProject, ".bam"), { recursive: true });
+  const discoveryJson = JSON.stringify({
+    protocolVersion: 1,
+    pid: process.pid,
+    port,
+    token,
+    projectRoot: demoProject,
+    startedAtUtc: new Date().toISOString(),
+  });
+  await fs.writeFile(path.join(demoProject, ".bam", "editor-bridge.json"), discoveryJson, "utf8");
+  await fs.writeFile(path.join(registryDir, `bridge-${process.pid}.json`), discoveryJson, "utf8");
+
+  try {
+    const config: McpRuntimeConfig = {
+      ...makeConfig(defaultProject),
+      autoDiscover: true,
+      registryDir,
+      projectSearchDirs: [path.dirname(demoProject)],
+    };
+    const offline = new OfflineCliClient(config);
+    const bridge = new EditorBridgeClient(defaultProject, 5000, {
+      autoDiscover: true,
+      registryDir,
+      projectSearchDirs: config.projectSearchDirs,
+      onProjectRootChanged: (newRoot) => {
+        config.projectRoot = newRoot;
+        offline.setProjectRoot(newRoot);
+      },
+    });
+    const router = new BamToolRouter({ config, bridge, offline });
+
+    // Even though MCP started with defaultProject, get_editor_state auto-discovers live demoProject
+    const state = await router.getEditorState();
+    assert.equal(state.isError, undefined);
+    assert.equal(state.data.mode, "editor-live");
+    assert.equal(state.data.connected, true);
+    assert.equal(state.data.projectRoot, demoProject);
+    assert.equal(offline.getProjectRoot(), demoProject);
+
+    // Offline asset read also reflects the switched projectRoot
+    const readRes = await router.readAsset({ path: "Project://Scenes/DemoOnly.bamscene.json" });
+    assert.equal(readRes.isError, undefined);
+    assert.equal(readRes.data.content, "{}");
+
+    // list_projects reports both liveEditors and knownProjects
+    const listRes = await router.listProjects();
+    assert.equal(listRes.isError, undefined);
+    assert.equal(listRes.data.activeProjectRoot, demoProject);
+    const liveEditors = listRes.data.liveEditors as Array<{ projectRoot: string }>;
+    assert.equal(liveEditors.length, 1);
+    assert.equal(liveEditors[0].projectRoot, demoProject);
+
+    // select_project pins to defaultProject (offline) and rejects non-project dirs
+    const pinRes = await router.selectProject({ projectRoot: defaultProject });
+    assert.equal(pinRes.isError, undefined);
+    assert.equal(pinRes.data.projectRoot, defaultProject);
+    assert.equal(pinRes.data.connected, false);
+    assert.equal(pinRes.data.projectLocked, true);
+
+    const autoRes = await router.selectProject({ projectRoot: "auto" });
+    assert.equal(autoRes.isError, undefined);
+    assert.equal(autoRes.data.projectRoot, demoProject);
+    assert.equal(autoRes.data.connected, true);
+    assert.equal(autoRes.data.projectLocked, false);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await fs.rm(defaultProject, { recursive: true, force: true });
+    await fs.rm(demoProject, { recursive: true, force: true });
+    await fs.rm(registryDir, { recursive: true, force: true });
+  }
+});
+
+test("import_assets supports batch import with async polling and get_import_status", async () => {
+  const projectRoot = await makeTempProject();
+  const token = "import-token-0123456789abcdef0123456789abcdef0123456789abcdef01";
+  let statusPolls = 0;
+  let lastImportParams: Record<string, unknown> | undefined;
+
+  const server = http.createServer((req, res) => {
+    if (req.headers.authorization !== `Bearer ${token}`) {
+      res.writeHead(401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "Unauthorized" } }));
+      return;
+    }
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      const rpc = JSON.parse(body) as { id: number; method: string; params?: Record<string, unknown> };
+      let result: Record<string, unknown> = { ok: true };
+      if (rpc.method === "bridge.ping") {
+        result = { ok: true, protocolVersion: 1, port, projectRoot };
+      } else if (rpc.method === "assets.import") {
+        lastImportParams = rpc.params;
+        result = {
+          ok: true,
+          jobId: "import-1",
+          status: "running",
+          total: 2,
+          queued: 1,
+          running: 1,
+          succeeded: 0,
+          failed: 0,
+          items: [
+            { sourcePath: "I:/Assets/a.gltf", destDir: "Project://Models", kind: "model", status: "running" },
+            { sourcePath: "I:/Assets/b.gltf", destDir: "Project://Models", kind: "model", status: "queued" },
+          ],
+        };
+      } else if (rpc.method === "assets.import_status") {
+        statusPolls++;
+        const done = statusPolls >= 2;
+        result = {
+          ok: true,
+          jobId: "import-1",
+          status: done ? "completed" : "running",
+          total: 2,
+          queued: 0,
+          running: done ? 0 : 1,
+          succeeded: done ? 2 : 1,
+          failed: 0,
+          items: [
+            { sourcePath: "I:/Assets/a.gltf", destDir: "Project://Models", kind: "model", status: "succeeded", createdAssetCount: 1, createdAssets: ["Project://Models/a/a.bammodel"] },
+            { sourcePath: "I:/Assets/b.gltf", destDir: "Project://Models", kind: "model", status: done ? "succeeded" : "running", ...(done ? { createdAssetCount: 1, createdAssets: ["Project://Models/b/b.bammodel"] } : {}) },
+          ],
+        };
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
+    });
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const addr = server.address();
+  const port = typeof addr === "object" && addr ? addr.port : 0;
+
+  await fs.mkdir(path.join(projectRoot, ".bam"), { recursive: true });
+  await fs.writeFile(
+    path.join(projectRoot, ".bam", "editor-bridge.json"),
+    JSON.stringify({ protocolVersion: 1, pid: process.pid, port, token, projectRoot }),
+    "utf8"
+  );
+
+  try {
+    const config = makeConfig(projectRoot);
+    const router = new BamToolRouter({
+      config,
+      bridge: new EditorBridgeClient(projectRoot, 5000),
+      offline: new OfflineCliClient(config),
+    });
+
+    const importRes = await router.importAssets({
+      items: [
+        { sourcePath: "I:/Assets/a.gltf", destDir: "Project://Models" },
+        { sourcePath: "I:/Assets/b.gltf", destDir: "Project://Models" },
+      ],
+      modelOptions: { dccPreset: "blender", generateLods: true },
+      waitForCompletion: true,
+      waitTimeoutMs: 5000,
+    });
+    assert.equal(importRes.isError, undefined);
+    assert.equal(importRes.data.status, "completed");
+    assert.equal(importRes.data.succeeded, 2);
+    assert.equal(statusPolls, 2);
+    assert.ok(Array.isArray(lastImportParams?.items));
+
+    const statusRes = await router.getImportStatus({ jobId: "import-1" });
+    assert.equal(statusRes.isError, undefined);
+    assert.equal(statusRes.data.jobId, "import-1");
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await fs.rm(projectRoot, { recursive: true, force: true });
+  }
+});

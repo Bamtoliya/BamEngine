@@ -31,12 +31,22 @@ namespace Tools::ModelConversion
         bool IsEmbedded = false;   // GLB/FBX 내부에 포함된 텍스처인지 여부
         std::vector<uint8_t> EmbeddedData; // 임베디드 이미지 파일 바이너리 (PNG, JPG 바이트)
     };
+    enum class MaterialAlphaMode : std::uint8_t
+    {
+        Opaque = 0,
+        Mask = 1,
+        Blend = 2,
+    };
+
     struct MaterialData
     {
         std::string Name;
         std::array<float, 4> BaseColorFactor{ 1.f, 1.f, 1.f, 1.f };
         float MetallicFactor = 0.f;
         float RoughnessFactor = 0.5f;
+        MaterialAlphaMode AlphaMode = MaterialAlphaMode::Opaque;
+        float AlphaCutoff = 0.5f;
+        bool DoubleSided = false;
         TextureBindingInfo BaseColorTexture;          // Slot 0 (Albedo / Base Color)
         TextureBindingInfo NormalTexture;             // Slot 1 (Normal)
         TextureBindingInfo MetallicRoughnessTexture;  // Slot 2 (Metallic-Roughness / ORM)

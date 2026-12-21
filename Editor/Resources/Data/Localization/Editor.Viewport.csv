@@ -181,3 +181,8 @@ Viewport,VisMetallic,Metallic,메탈릭
 Viewport,VisDepth,Depth,깊이
 Viewport,VisOverdraw,Overdraw,오버드로우
 Viewport,VisLightingOnly,Lighting Only,라이팅 전용
+Viewport,PaneBack,Back,후면
+Viewport,PaneLeft,Left,좌측면
+Viewport,PaneBottom,Bottom,하단
+Viewport,PaneSceneCamera,Scene Camera,씬 카메라
+Viewport,ViewModeMenu,View Mode,뷰 모드

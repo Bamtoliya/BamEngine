@@ -88,6 +88,9 @@ void PreviewViewportWidget::Initialize(const std::wstring& widgetId, uint32 widt
 	m_Id = widgetId;
 	m_Width = std::max(width, 64u);
 	m_Height = std::max(height, 64u);
+	m_PendingWidth = 0;
+	m_PendingHeight = 0;
+	m_DrawnSize = ImVec2(static_cast<float>(m_Width), static_cast<float>(m_Height));
 	m_ShowGrid = enableGrid;
 
 	// 1. 격리된 독립 프리뷰 씬 생성 (acceptSceneMeshes=false 로 메인 씬 유입 차단)
@@ -149,6 +152,9 @@ void PreviewViewportWidget::Free()
 	m_IsFocused = false;
 	m_FocusModel = entt::null;
 	m_ModelFocusPending = false;
+	m_PendingWidth = 0;
+	m_PendingHeight = 0;
+	m_DrawnSize = ImVec2(0.0f, 0.0f);
 
 	m_Grid.Free();
 	m_PostProcessChain.Free();
@@ -579,6 +585,17 @@ void PreviewViewportWidget::BeginFrame(Engine::f32 dt)
 {
 	if (!m_PreviewScene) return;
 
+	// Draw() 도중 렌더타깃을 즉시 파괴/재생성하면 방금 렌더링된 프레임이 검은 텍스처로 덮여 깜빡인다.
+	// 리사이즈는 항상 다음 프레임의 렌더링 제출(BeginFrame) 직전에만 일괄 반영한다.
+	if (!m_BakeOverrideActive && m_PendingWidth > 0 && m_PendingHeight > 0)
+	{
+		const uint32 pendingW = m_PendingWidth;
+		const uint32 pendingH = m_PendingHeight;
+		m_PendingWidth = 0;
+		m_PendingHeight = 0;
+		CheckResize(pendingW, pendingH);
+	}
+
 	auto& reg = m_PreviewScene->GetRegistry();
 	if (!m_HostPoseControl)
 	{
@@ -744,11 +761,17 @@ void PreviewViewportWidget::Submit(Engine::f32 dt)
 void PreviewViewportWidget::Draw(const ImVec2& size)
 {
 	const ImVec2 avail = (size.x > 0.0f && size.y > 0.0f) ? size : ImGui::GetContentRegionAvail();
+	uint32 targetWidth = m_Width;
+	uint32 targetHeight = m_Height;
 	if (!m_BakeOverrideActive)
 	{
-		const uint32 targetWidth = static_cast<uint32>(std::max(avail.x, 64.0f));
-		const uint32 targetHeight = static_cast<uint32>(std::max(avail.y, 64.0f));
-		CheckResize(targetWidth, targetHeight);
+		targetWidth = static_cast<uint32>(std::floor(std::max(avail.x, 64.0f)));
+		targetHeight = static_cast<uint32>(std::floor(std::max(avail.y, 64.0f)));
+		if (targetWidth != m_Width || targetHeight != m_Height)
+		{
+			m_PendingWidth = targetWidth;
+			m_PendingHeight = targetHeight;
+		}
 	}
 	if (m_ModelFocusPending)
 	{
@@ -776,7 +799,8 @@ void PreviewViewportWidget::Draw(const ImVec2& size)
 	}
 
 	const ImVec2 startCursor = ImGui::GetCursorPos();
-	const ImVec2 widgetSize(static_cast<float>(m_Width), static_cast<float>(m_Height));
+	const ImVec2 widgetSize(static_cast<float>(targetWidth), static_cast<float>(targetHeight));
+	m_DrawnSize = widgetSize;
 
 	// 오버레이 툴바는 같은 크기의 버튼을 한 줄로만 배치한다. 폭이 부족하면 줄바꿈하지 않고 툴바 영역에서 잘린다.
 	const auto& style = ImGui::GetStyle();

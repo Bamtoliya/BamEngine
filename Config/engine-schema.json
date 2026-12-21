@@ -25643,6 +25643,28 @@
           }
         },
         {
+          "name": "NormalAlignStrength",
+          "qualifiedName": "Engine::TerrainFoliageLayer::NormalAlignStrength",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FOLIAGE_PLACEMENT",
+            "DisplayName": "PROP_TERRAIN_FOLIAGE_NORMAL_ALIGN_STRENGTH",
+            "EditCondition": "AlignToNormal",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0, 1.0, 0.05",
+            "RangeMax": 1,
+            "RangeMin": 0,
+            "Step": 0.050000000000000003,
+            "Tooltip": "TOOLTIP_TERRAIN_FOLIAGE_NORMAL_ALIGN_STRENGTH"
+          }
+        },
+        {
           "name": "CullDistance",
           "qualifiedName": "Engine::TerrainFoliageLayer::CullDistance",
           "access": "public",
@@ -32043,6 +32065,62 @@
             "Range": "4, 256",
             "RangeMax": 256,
             "RangeMin": 4
+          }
+        },
+        {
+          "name": "ConformToTerrain",
+          "qualifiedName": "Engine::WaterBodyComponent::ConformToTerrain",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_WATER_CONFORM_TO_TERRAIN",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "TerrainSurfaceOffset",
+          "qualifiedName": "Engine::WaterBodyComponent::TerrainSurfaceOffset",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_WATER_TERRAIN_SURFACE_OFFSET",
+            "Editable": true,
+            "Optional": true,
+            "Range": "-5.0, 10.0, 0.05",
+            "RangeMax": 10,
+            "RangeMin": -5,
+            "Step": 0.050000000000000003
+          }
+        },
+        {
+          "name": "SlopeFlowBoost",
+          "qualifiedName": "Engine::WaterBodyComponent::SlopeFlowBoost",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_WATER_SLOPE_FLOW_BOOST",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0, 5.0, 0.1",
+            "RangeMax": 5,
+            "RangeMin": 0,
+            "Step": 0.10000000000000001
           }
         },
         {
