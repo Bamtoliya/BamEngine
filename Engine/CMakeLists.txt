@@ -199,6 +199,14 @@ else()
     target_compile_definitions(Engine PUBLIC BAM_WITH_GAMEPLAY_PACK=0)
 endif()
 
+if(BAMENGINE_ENABLE_ONNX)
+    find_package(onnxruntime CONFIG REQUIRED)
+    target_link_libraries(Engine PRIVATE onnxruntime::onnxruntime)
+    target_compile_definitions(Engine PUBLIC BAM_ENABLE_ONNX=1)
+else()
+    target_compile_definitions(Engine PUBLIC BAM_ENABLE_ONNX=0)
+endif()
+
 set(_engine_glm_definitions
     GLM_FORCE_DEPTH_ZERO_TO_ONE
     GLM_FORCE_LEFT_HANDED

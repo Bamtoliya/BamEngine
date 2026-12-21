@@ -13,6 +13,11 @@
 #include "Logger.h"
 #if !BAM_SHIPPING
 #include "CartPoleEnvironment.h"
+#include "SceneRLEnvironment.h"
+#include "ArticulatedMotionRLEnvironment.h"
+#include "VectorizedRLEnvironment.h"
+#include "RLPolicy.h"
+#include "RigParameterOptimizer.h"
 #include "RLServer.h"
 #endif
 #include "ClientCliOptions.h"
@@ -706,20 +711,167 @@ int main(int argc, char* argv[])
     // ── 강화학습 헤드리스 모드 (--rl 또는 --headless-rl) ──
     if (cliOptions.HeadlessRL)
     {
-        auto env = std::make_shared<Engine::CartPoleEnvironment>();
-        Engine::RLServer server(env);
-        if (server.Start(9999))
+        Engine::RLServer server;
+        auto makeArticulatedConfig = [](bool dynamicBalance) -> Engine::ArticulatedMotionRLConfig
         {
-            fmt::print("=====================================================\n");
-            fmt::print("  BamEngine RLServer running on 127.0.0.1:9999\n");
-            fmt::print("  Waiting for Python gymnasium client... (Ctrl+C to stop)\n");
-            fmt::print("=====================================================\n");
-
-            while (server.IsRunning())
+            Engine::ArticulatedMotionRLConfig cfg{};
+            if (dynamicBalance)
             {
-                if (server.AcceptClient())
-                    server.ServeClient();
+                cfg.Name = "ArticulatedBalance-v0";
+                cfg.Mode = Engine::EArticulatedTaskMode::DynamicBalance;
+                cfg.RootIsStatic = false;
             }
+            return cfg;
+        };
+
+        if (!cliOptions.RLOptimizeRigOutPath.empty())
+        {
+            const bool isBalance = (cliOptions.RLEnv == "articulated_balance");
+            Engine::ArticulatedMotionRLConfig baseCfg = makeArticulatedConfig(isBalance);
+
+            std::unique_ptr<Engine::IRLPolicy> policy;
+            if (!cliOptions.RLEvalPolicyPath.empty())
+            {
+                std::string policyErr;
+                policy = Engine::LoadRLPolicyFromFile(cliOptions.RLEvalPolicyPath, policyErr);
+                if (!policy)
+                {
+                    fmt::print(stderr, "Failed to load RL policy '{}': {}\n", cliOptions.RLEvalPolicyPath, policyErr);
+                    return 1;
+                }
+            }
+
+            Engine::RigOptimizationSettings optSettings{};
+            optSettings.evalSeed = cliOptions.RLSeed;
+            optSettings.evalSteps = static_cast<Engine::int32>(cliOptions.RLSteps);
+            optSettings.iterations = static_cast<Engine::int32>(cliOptions.RLOptIterations);
+
+            const Engine::RigOptimizationComparisonReport report =
+                Engine::RigParameterOptimizer::OptimizeAndCompare(baseCfg, policy.get(), optSettings);
+            if (!report.succeeded)
+            {
+                fmt::print(stderr, "Rig parameter optimization failed: {}\n", report.errorMessage);
+                return 1;
+            }
+
+            std::string saveErr;
+            if (!report.overrideAsset.SaveToFile(cliOptions.RLOptimizeRigOutPath, saveErr))
+            {
+                fmt::print(stderr, "Failed to save rig override '{}': {}\n", cliOptions.RLOptimizeRigOutPath, saveErr);
+                return 1;
+            }
+
+            const auto& bestJ = report.overrideAsset.jointOverrides.front();
+            fmt::print("=====================================================\n");
+            fmt::print("  BamEngine Rig PD Parameter Optimization Comparison\n");
+            fmt::print("  Env: {} | Policy: {} | Iters: {} | Seed: {}\n", baseCfg.Name,
+                policy ? cliOptions.RLEvalPolicyPath : "(Baseline PD Reference Tracker)", cliOptions.RLOptIterations, cliOptions.RLSeed);
+            fmt::print("  [Baseline ] reward={:.3f}, poseErr={:.4f} rad, torqueCost={:.4f}, score={:.3f}\n",
+                report.baseline.totalReward, report.baseline.meanPoseError, report.baseline.meanTorqueCost, report.baseline.objectiveScore);
+            fmt::print("  [Optimized] reward={:.3f}, poseErr={:.4f} rad, torqueCost={:.4f}, score={:.3f} (improved={})\n",
+                report.optimized.totalReward, report.optimized.meanPoseError, report.optimized.meanTorqueCost, report.optimized.objectiveScore,
+                report.improved ? "true" : "false");
+            fmt::print("  Best Joint PD: freq={:.2f} Hz, damp={:.2f}, maxTorque={:.1f} Nm\n",
+                bestJ.frequency, bestJ.damping, bestJ.maxTorque);
+            fmt::print("  Saved non-destructive override: {}\n", cliOptions.RLOptimizeRigOutPath);
+            fmt::print("=====================================================\n");
+            return 0;
+        }
+
+        if (!cliOptions.RLEvalPolicyPath.empty())
+        {
+            std::shared_ptr<Engine::IRLEnvironment> env;
+            if (cliOptions.RLEnv == "scene_nav")
+                env = std::make_shared<Engine::SceneRLEnvironment>();
+            else if (cliOptions.RLEnv == "articulated_track")
+                env = std::make_shared<Engine::ArticulatedMotionRLEnvironment>(makeArticulatedConfig(false));
+            else if (cliOptions.RLEnv == "articulated_balance")
+                env = std::make_shared<Engine::ArticulatedMotionRLEnvironment>(makeArticulatedConfig(true));
+            else
+                env = std::make_shared<Engine::CartPoleEnvironment>();
+
+            env->Initialize();
+
+            std::string policyErr;
+            auto policy = Engine::LoadRLPolicyFromFile(cliOptions.RLEvalPolicyPath, policyErr);
+            if (!policy)
+            {
+                fmt::print(stderr, "Failed to load RL policy '{}': {}\n", cliOptions.RLEvalPolicyPath, policyErr);
+                return 1;
+            }
+
+            const Engine::RLPolicyEvalReport report = Engine::EvaluateRLPolicy(
+                *env, *policy, cliOptions.RLSeed, static_cast<Engine::int32>(cliOptions.RLSteps));
+            if (!report.succeeded)
+            {
+                fmt::print(stderr, "RL policy evaluation failed: {}\n", report.errorMessage);
+                return 1;
+            }
+
+            fmt::print("=====================================================\n");
+            fmt::print("  BamEngine C++ RL Policy Playback\n");
+            fmt::print("  Env: {} | Backend: {} | Policy: {}\n", env->GetName(), policy->GetBackendName(), cliOptions.RLEvalPolicyPath);
+            fmt::print("  Seed: {} | Steps: {} | Reward: {:.3f} | MeanPoseErr: {:.4f} rad\n",
+                cliOptions.RLSeed, report.stepsExecuted, report.totalReward, report.meanPoseError);
+            fmt::print("  Inference: mean={:.4f} ms, p95={:.4f} ms | SimThroughput: {:.1f} steps/s\n",
+                report.meanInferenceMs, report.p95InferenceMs, report.stepsPerSecond);
+            fmt::print("=====================================================\n");
+            return 0;
+        }
+
+        if (cliOptions.RLNumEnvs > 1u)
+        {
+            std::shared_ptr<Engine::VectorizedRLEnvironment> vecEnv;
+            if (cliOptions.RLEnv == "scene_nav")
+                vecEnv = Engine::VectorizedRLEnvironment::CreateSceneNavigation(cliOptions.RLNumEnvs, true);
+            else if (cliOptions.RLEnv == "articulated_track")
+                vecEnv = Engine::VectorizedRLEnvironment::CreateArticulatedMotion(cliOptions.RLNumEnvs, makeArticulatedConfig(false), true);
+            else if (cliOptions.RLEnv == "articulated_balance")
+                vecEnv = Engine::VectorizedRLEnvironment::CreateArticulatedMotion(cliOptions.RLNumEnvs, makeArticulatedConfig(true), true);
+            else
+                vecEnv = Engine::VectorizedRLEnvironment::CreateCartPole(cliOptions.RLNumEnvs, true);
+
+            if (!vecEnv)
+            {
+                fmt::print(stderr, "Failed to create vectorized RL environment: {}\n", cliOptions.RLEnv);
+                return 1;
+            }
+            vecEnv->Initialize();
+            server.SetVectorizedEnvironment(std::move(vecEnv));
+        }
+        else
+        {
+            std::shared_ptr<Engine::IRLEnvironment> env;
+            if (cliOptions.RLEnv == "scene_nav")
+                env = std::make_shared<Engine::SceneRLEnvironment>();
+            else if (cliOptions.RLEnv == "articulated_track")
+                env = std::make_shared<Engine::ArticulatedMotionRLEnvironment>(makeArticulatedConfig(false));
+            else if (cliOptions.RLEnv == "articulated_balance")
+                env = std::make_shared<Engine::ArticulatedMotionRLEnvironment>(makeArticulatedConfig(true));
+            else
+                env = std::make_shared<Engine::CartPoleEnvironment>();
+
+            env->Initialize();
+            server.SetEnvironment(std::move(env));
+        }
+
+        if (!server.Start(cliOptions.RLPort))
+        {
+            fmt::print(stderr, "Failed to start BamEngine RLServer on 127.0.0.1:{}\n", cliOptions.RLPort);
+            return 1;
+        }
+
+        fmt::print("=====================================================\n");
+        fmt::print("  BamEngine RLServer running on 127.0.0.1:{}\n", cliOptions.RLPort);
+        fmt::print("  Env: {} | NumEnvs: {} | Mode: {}\n", cliOptions.RLEnv, cliOptions.RLNumEnvs,
+            cliOptions.RLNumEnvs > 1u ? "vectorized" : "single");
+        fmt::print("  Waiting for Python gymnasium client... (Ctrl+C to stop)\n");
+        fmt::print("=====================================================\n");
+
+        while (server.IsRunning())
+        {
+            if (server.AcceptClient())
+                server.ServeClient();
         }
         return 0;
     }

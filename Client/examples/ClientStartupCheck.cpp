@@ -131,6 +131,61 @@ int main()
                 "Unknown CLI flag must be rejected."))
             return 1;
 
+        const char* argvRlDefault[] = { "Client.exe", "--rl" };
+        if (!Check(Client::ParseClientCliOptions(static_cast<int>(std::size(argvRlDefault)), argvRlDefault, parsed, cliErr) &&
+                parsed.HeadlessRL && parsed.RLEnv == "cartpole" && parsed.RLPort == 9999 && parsed.RLNumEnvs == 1,
+                "Default --rl options must resolve to cartpole on port 9999 with 1 env."))
+            return 1;
+
+        const char* argvRlSceneVec[] = { "Client.exe", "--rl", "--rl-env", "Scene_Nav", "--rl-port", "10001", "--rl-num-envs", "8" };
+        if (!Check(Client::ParseClientCliOptions(static_cast<int>(std::size(argvRlSceneVec)), argvRlSceneVec, parsed, cliErr) &&
+                parsed.HeadlessRL && parsed.RLEnv == "scene_nav" && parsed.RLPort == 10001 && parsed.RLNumEnvs == 8,
+                "Valid --rl-env/--rl-port/--rl-num-envs options must parse cleanly."))
+            return 1;
+
+        const char* argvRlArticulated[] = { "Client.exe", "--rl", "--rl-env", "Articulated_Track", "--rl-num-envs", "4" };
+        if (!Check(Client::ParseClientCliOptions(static_cast<int>(std::size(argvRlArticulated)), argvRlArticulated, parsed, cliErr) &&
+                parsed.HeadlessRL && parsed.RLEnv == "articulated_track" && parsed.RLNumEnvs == 4,
+                "Valid --rl-env articulated_track must parse cleanly."))
+            return 1;
+
+        const char* argvRlEval[] = { "Client.exe", "--rl", "--rl-env", "articulated_track", "--rl-eval-policy", "Saved/RL/policy.json", "--rl-seed", "9000", "--rl-steps", "120" };
+        if (!Check(Client::ParseClientCliOptions(static_cast<int>(std::size(argvRlEval)), argvRlEval, parsed, cliErr) &&
+                parsed.HeadlessRL && parsed.RLEvalPolicyPath == "Saved/RL/policy.json" && parsed.RLSeed == 9000 && parsed.RLSteps == 120,
+                "Valid --rl-eval-policy/--rl-seed/--rl-steps options must parse cleanly."))
+            return 1;
+
+        const char* argvRlEvalBadSteps[] = { "Client.exe", "--rl", "--rl-steps", "0" };
+        if (!Check(!Client::ParseClientCliOptions(static_cast<int>(std::size(argvRlEvalBadSteps)), argvRlEvalBadSteps, parsed, cliErr),
+                "Providing --rl-steps 0 must be rejected."))
+            return 1;
+
+        const char* argvRlOptRig[] = { "Client.exe", "--rl", "--rl-env", "articulated_track", "--rl-optimize-rig", "Saved/RL/opt.bamrigopt.json", "--rl-opt-iters", "32" };
+        if (!Check(Client::ParseClientCliOptions(static_cast<int>(std::size(argvRlOptRig)), argvRlOptRig, parsed, cliErr) &&
+                parsed.HeadlessRL && parsed.RLOptimizeRigOutPath == "Saved/RL/opt.bamrigopt.json" && parsed.RLOptIterations == 32,
+                "Valid --rl-optimize-rig/--rl-opt-iters options must parse cleanly."))
+            return 1;
+
+        const char* argvRlNoFlag[] = { "Client.exe", "--rl-env", "scene_nav" };
+        if (!Check(!Client::ParseClientCliOptions(static_cast<int>(std::size(argvRlNoFlag)), argvRlNoFlag, parsed, cliErr),
+                "Providing --rl-env without --rl must be rejected."))
+            return 1;
+
+        const char* argvRlBadEnv[] = { "Client.exe", "--rl", "--rl-env", "unknown_env" };
+        if (!Check(!Client::ParseClientCliOptions(static_cast<int>(std::size(argvRlBadEnv)), argvRlBadEnv, parsed, cliErr),
+                "Unsupported --rl-env value must be rejected."))
+            return 1;
+
+        const char* argvRlBadPort[] = { "Client.exe", "--rl", "--rl-port", "70000" };
+        if (!Check(!Client::ParseClientCliOptions(static_cast<int>(std::size(argvRlBadPort)), argvRlBadPort, parsed, cliErr),
+                "Out-of-range --rl-port must be rejected."))
+            return 1;
+
+        const char* argvRlBadNumEnvs[] = { "Client.exe", "--rl", "--rl-num-envs", "300" };
+        if (!Check(!Client::ParseClientCliOptions(static_cast<int>(std::size(argvRlBadNumEnvs)), argvRlBadNumEnvs, parsed, cliErr),
+                "Out-of-range --rl-num-envs must be rejected."))
+            return 1;
+
         const auto nullCapture = Engine::SaveTextureToPng(nullptr, nullptr, fs::path("unused.png"));
         if (!Check(!nullCapture.Succeeded() && nullCapture.Status == Engine::ETexturePngCaptureStatus::NoImage,
                 "SaveTextureToPng must report NoImage for null RHI/texture."))

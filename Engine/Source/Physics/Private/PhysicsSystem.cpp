@@ -1740,6 +1740,10 @@ uint64 PhysicsSystem::CreateConstraint3D(Scene& scene, const PhysicsConstraint3D
 	jDesc.LinearLimitMax = desc.linearLimitMax;
 	jDesc.AngularLimitMin = desc.angularLimitMin;
 	jDesc.AngularLimitMax = desc.angularLimitMax;
+	jDesc.SwingNormalHalfConeAngle = desc.swingNormalHalfConeAngle;
+	jDesc.SwingPlaneHalfConeAngle = desc.swingPlaneHalfConeAngle;
+	jDesc.TwistMinAngle = desc.twistMinAngle;
+	jDesc.TwistMaxAngle = desc.twistMaxAngle;
 	jDesc.EnableCollision = desc.enableCollision;
 	return world3D.CreateConstraint(jDesc);
 #else
@@ -1756,6 +1760,72 @@ void PhysicsSystem::DestroyConstraint3D(Scene& scene, uint64 constraintHandle)
 #else
 	(void)scene; (void)constraintHandle;
 #endif
+}
+
+bool PhysicsSystem::ConfigureJointMotor3D(Scene& scene, uint64 constraintHandle, const PhysicsJointMotorSettings& settings)
+{
+#if defined(BAMENGINE_HAS_JOLT)
+	if (auto* holder = scene.GetRegistry().ctx().find<ScenePhysicsWorld3D>(); holder && holder->World)
+		return holder->World->ConfigureConstraintMotor(constraintHandle, settings);
+#else
+	(void)scene; (void)constraintHandle; (void)settings;
+#endif
+	return false;
+}
+
+bool PhysicsSystem::SetJointMotorTarget3D(Scene& scene, uint64 constraintHandle, const PhysicsJointMotorTarget& target)
+{
+#if defined(BAMENGINE_HAS_JOLT)
+	if (auto* holder = scene.GetRegistry().ctx().find<ScenePhysicsWorld3D>(); holder && holder->World)
+		return holder->World->SetConstraintMotorTarget(constraintHandle, target);
+#else
+	(void)scene; (void)constraintHandle; (void)target;
+#endif
+	return false;
+}
+
+bool PhysicsSystem::GetJointState3D(const Scene& scene, uint64 constraintHandle, PhysicsJointState3D& outState)
+{
+	outState = {};
+#if defined(BAMENGINE_HAS_JOLT)
+	if (const auto* holder = scene.GetRegistry().ctx().find<ScenePhysicsWorld3D>(); holder && holder->World)
+		return holder->World->GetConstraintState(constraintHandle, outState);
+#else
+	(void)scene; (void)constraintHandle;
+#endif
+	return false;
+}
+
+bool PhysicsSystem::HasEntityContact3D(const Scene& scene, entt::entity entity, vec3* outAverageNormal)
+{
+	if (outAverageNormal) *outAverageNormal = vec3(0.0f);
+	if (entity == entt::null) return false;
+
+	const auto events = GetCollisionEvents3D(scene);
+	vec3 normalSum(0.0f);
+	uint32 contactCount = 0u;
+	for (const auto& ev : events)
+	{
+		if (ev.type == ECollisionEventType::Exit)
+			continue;
+		if (ev.entityA == entity)
+		{
+			normalSum += ev.contactNormal;
+			++contactCount;
+		}
+		else if (ev.entityB == entity)
+		{
+			normalSum -= ev.contactNormal;
+			++contactCount;
+		}
+	}
+	if (contactCount == 0u) return false;
+	if (outAverageNormal)
+	{
+		const f32 len = glm::length(normalSum);
+		*outAverageNormal = (len > 1.0e-5f) ? (normalSum / len) : vec3(0.0f, 1.0f, 0.0f);
+	}
+	return true;
 }
 
 bool PhysicsSystem::StepCharacterVirtual3D(Scene& scene, entt::entity entity, const vec3& desiredVelocity, f32 dt, CharacterVirtualStepResult& outResult)

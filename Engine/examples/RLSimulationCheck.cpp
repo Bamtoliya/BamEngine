@@ -315,7 +315,10 @@ namespace
 		const std::string vecInfoResp = server.ProcessCommand("{\"cmd\":\"VEC_INFO\"}");
 		if (vecInfoResp.find("\"status\":\"ok\"") == std::string::npos ||
 			vecInfoResp.find("\"num_envs\":4") == std::string::npos ||
-			vecInfoResp.find("\"auto_reset\":true") == std::string::npos)
+			vecInfoResp.find("\"auto_reset\":true") == std::string::npos ||
+			vecInfoResp.find("\"low\":[") == std::string::npos ||
+			vecInfoResp.find("\"high\":[") == std::string::npos ||
+			vecInfoResp.find("inf") != std::string::npos)
 		{
 			return false;
 		}

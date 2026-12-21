@@ -31,6 +31,7 @@
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
 #include <Jolt/Physics/Constraints/SixDOFConstraint.h>
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
+#include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
 
 #include "JoltPhysicsWorld.h"
 #include "JoltJobSystemBridge.h"
@@ -582,6 +583,47 @@ namespace Engine
 			uint64 SeenFrame = 0u;
 		};
 
+		struct CustomConstraintRecord
+		{
+			EJoltConstraintType Type = EJoltConstraintType::Distance;
+			uint32 KeyA = 0u;
+			uint32 KeyB = 0u;
+			vec3 LocalAxisA = vec3(0.0f, 1.0f, 0.0f);
+			JPH::Ref<JPH::TwoBodyConstraint> Constraint;
+		};
+
+		inline vec3 OrthogonalizeNormal(const vec3& axis, const vec3& preferredNormal)
+		{
+			vec3 ortho = preferredNormal - axis * glm::dot(preferredNormal, axis);
+			if (glm::length(ortho) > 1.0e-4f)
+				return glm::normalize(ortho);
+			const vec3 fallback = (std::abs(axis.x) < 0.8f) ? vec3(1.0f, 0.0f, 0.0f) : vec3(0.0f, 1.0f, 0.0f);
+			return glm::normalize(glm::cross(axis, fallback));
+		}
+
+		inline JPH::EMotorState ToJoltMotorState(EPhysicsMotorMode mode)
+		{
+			switch (mode)
+			{
+			case EPhysicsMotorMode::Velocity: return JPH::EMotorState::Velocity;
+			case EPhysicsMotorMode::Position: return JPH::EMotorState::Position;
+			case EPhysicsMotorMode::PositionAndVelocity: return JPH::EMotorState::PositionAndVelocity;
+			default: return JPH::EMotorState::Off;
+			}
+		}
+
+		inline JPH::MotorSettings ToJoltMotorSettings(const PhysicsJointMotorSettings& settings)
+		{
+			const f32 freq = std::isfinite(settings.frequency) ? std::max(0.0f, settings.frequency) : 0.0f;
+			const f32 damp = std::isfinite(settings.damping) ? std::max(0.0f, settings.damping) : 0.0f;
+			const f32 maxTorque = std::isfinite(settings.maxTorque) ? std::max(0.0f, settings.maxTorque) : 0.0f;
+			const f32 maxForce = std::isfinite(settings.maxForce) ? std::max(0.0f, settings.maxForce) : 0.0f;
+			JPH::MotorSettings ms(JPH::ESpringMode::FrequencyAndDamping, freq, damp);
+			ms.SetTorqueLimit(maxTorque);
+			ms.SetForceLimit(maxForce);
+			return ms;
+		}
+
 		struct CharacterRecord
 		{
 			JPH::Ref<JPH::CharacterVirtual> Character;
@@ -620,7 +662,7 @@ namespace Engine
 
 		std::unordered_map<uint32, BodyRecord> Bodies;
 		std::unordered_map<uint32, JointRecord> EcsJoints;
-		std::unordered_map<uint64, JPH::Ref<JPH::TwoBodyConstraint>> CustomConstraints;
+		std::unordered_map<uint64, CustomConstraintRecord> CustomConstraints;
 		std::unordered_map<uint64, std::pair<uint32, uint32>> CustomConstraintNoCollidePairs;
 		std::unordered_set<uint64> DisabledCollisionPairs;
 		std::unordered_map<uint32, CharacterRecord> Characters;
@@ -652,10 +694,10 @@ namespace Engine
 		~Impl()
 		{
 			Characters.clear();
-			for (auto& [handle, constraint] : CustomConstraints)
+			for (auto& [handle, rec] : CustomConstraints)
 			{
-				if (constraint)
-					System.RemoveConstraint(constraint);
+				if (rec.Constraint)
+					System.RemoveConstraint(rec.Constraint);
 			}
 			CustomConstraints.clear();
 
@@ -679,11 +721,35 @@ namespace Engine
 			Bodies.clear();
 		}
 
+		void RemoveCustomConstraintsForBody(uint32 key)
+		{
+			bool pairsChanged = false;
+			for (auto it = CustomConstraints.begin(); it != CustomConstraints.end(); )
+			{
+				if (it->second.KeyA == key || it->second.KeyB == key)
+				{
+					if (it->second.Constraint)
+						System.RemoveConstraint(it->second.Constraint);
+					if (CustomConstraintNoCollidePairs.erase(it->first) > 0u)
+						pairsChanged = true;
+					it = CustomConstraints.erase(it);
+				}
+				else
+				{
+					++it;
+				}
+			}
+			if (pairsChanged)
+				RebuildDisabledCollisionPairs();
+		}
+
 		void RemoveBodyByKey(uint32 key)
 		{
 			auto it = Bodies.find(key);
 			if (it == Bodies.end())
 				return;
+
+			RemoveCustomConstraintsForBody(key);
 
 			auto& bodyInterface = System.GetBodyInterfaceNoLock();
 			if (!it->second.BodyId.IsInvalid())
@@ -1208,6 +1274,7 @@ namespace Engine
 		{
 			if (!it->second.IsCustomBody && it->second.SeenFrame != m_Impl->SyncFrame)
 			{
+				m_Impl->RemoveCustomConstraintsForBody(it->first);
 				if (!it->second.BodyId.IsInvalid())
 				{
 					if (bodyInterface.IsAdded(it->second.BodyId))
@@ -1218,6 +1285,7 @@ namespace Engine
 			}
 			else if (it->second.IsCustomBody && !world.valid(static_cast<entt::entity>(it->first)))
 			{
+				m_Impl->RemoveCustomConstraintsForBody(it->first);
 				if (!it->second.BodyId.IsInvalid())
 				{
 					if (bodyInterface.IsAdded(it->second.BodyId))
@@ -1311,6 +1379,7 @@ namespace Engine
 		{
 			if (!it->second.IsCustomBody && it->second.SeenFrame != m_Impl->SyncFrame)
 			{
+				m_Impl->RemoveCustomConstraintsForBody(it->first);
 				if (!it->second.BodyId.IsInvalid())
 				{
 					if (bodyInterface.IsAdded(it->second.BodyId))
@@ -1699,7 +1768,7 @@ namespace Engine
 			s.mPoint1 = ToJoltRVec3(desc.AnchorA);
 			s.mPoint2 = ToJoltRVec3(desc.AnchorB);
 			const vec3 axis = glm::length(desc.Axis) > 1.0e-5f ? glm::normalize(desc.Axis) : vec3(0.0f, 1.0f, 0.0f);
-			const vec3 normal = glm::length(desc.NormalAxis) > 1.0e-5f ? glm::normalize(desc.NormalAxis) : vec3(1.0f, 0.0f, 0.0f);
+			const vec3 normal = OrthogonalizeNormal(axis, desc.NormalAxis);
 			s.mHingeAxis1 = s.mHingeAxis2 = ToJoltVec3(axis);
 			s.mNormalAxis1 = s.mNormalAxis2 = ToJoltVec3(normal);
 			s.mLimitsMin = desc.MinLimit;
@@ -1714,7 +1783,7 @@ namespace Engine
 			s.mPoint1 = ToJoltRVec3(desc.AnchorA);
 			s.mPoint2 = ToJoltRVec3(desc.AnchorB);
 			const vec3 axis = glm::length(desc.Axis) > 1.0e-5f ? glm::normalize(desc.Axis) : vec3(1.0f, 0.0f, 0.0f);
-			const vec3 normal = glm::length(desc.NormalAxis) > 1.0e-5f ? glm::normalize(desc.NormalAxis) : vec3(0.0f, 1.0f, 0.0f);
+			const vec3 normal = OrthogonalizeNormal(axis, desc.NormalAxis);
 			s.mSliderAxis1 = s.mSliderAxis2 = ToJoltVec3(axis);
 			s.mNormalAxis1 = s.mNormalAxis2 = ToJoltVec3(normal);
 			s.mLimitsMin = desc.MinLimit;
@@ -1728,12 +1797,35 @@ namespace Engine
 			s.mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
 			s.mPosition1 = ToJoltRVec3(desc.AnchorA);
 			s.mPosition2 = ToJoltRVec3(desc.AnchorB);
-			s.SetLimitedAxis(JPH::SixDOFConstraintSettings::TranslationX, desc.LinearLimitMin.x, desc.LinearLimitMax.x);
-			s.SetLimitedAxis(JPH::SixDOFConstraintSettings::TranslationY, desc.LinearLimitMin.y, desc.LinearLimitMax.y);
-			s.SetLimitedAxis(JPH::SixDOFConstraintSettings::TranslationZ, desc.LinearLimitMin.z, desc.LinearLimitMax.z);
-			s.SetLimitedAxis(JPH::SixDOFConstraintSettings::RotationX, desc.AngularLimitMin.x, desc.AngularLimitMax.x);
-			s.SetLimitedAxis(JPH::SixDOFConstraintSettings::RotationY, desc.AngularLimitMin.y, desc.AngularLimitMax.y);
-			s.SetLimitedAxis(JPH::SixDOFConstraintSettings::RotationZ, desc.AngularLimitMin.z, desc.AngularLimitMax.z);
+			auto setAxisLimit = [&](JPH::SixDOFConstraintSettings::EAxis axis, f32 lo, f32 hi)
+			{
+				if (lo >= hi) s.MakeFixedAxis(axis);
+				else s.SetLimitedAxis(axis, lo, hi);
+			};
+			setAxisLimit(JPH::SixDOFConstraintSettings::TranslationX, desc.LinearLimitMin.x, desc.LinearLimitMax.x);
+			setAxisLimit(JPH::SixDOFConstraintSettings::TranslationY, desc.LinearLimitMin.y, desc.LinearLimitMax.y);
+			setAxisLimit(JPH::SixDOFConstraintSettings::TranslationZ, desc.LinearLimitMin.z, desc.LinearLimitMax.z);
+			setAxisLimit(JPH::SixDOFConstraintSettings::RotationX, desc.AngularLimitMin.x, desc.AngularLimitMax.x);
+			setAxisLimit(JPH::SixDOFConstraintSettings::RotationY, desc.AngularLimitMin.y, desc.AngularLimitMax.y);
+			setAxisLimit(JPH::SixDOFConstraintSettings::RotationZ, desc.AngularLimitMin.z, desc.AngularLimitMax.z);
+			created = bodyInterface.CreateConstraint(&s, itA->second.BodyId, itB->second.BodyId);
+			break;
+		}
+		case EJoltConstraintType::SwingTwist:
+		{
+			JPH::SwingTwistConstraintSettings s;
+			s.mSpace = JPH::EConstraintSpace::LocalToBodyCOM;
+			s.mPosition1 = ToJoltRVec3(desc.AnchorA);
+			s.mPosition2 = ToJoltRVec3(desc.AnchorB);
+			const vec3 twistAxis = glm::length(desc.Axis) > 1.0e-5f ? glm::normalize(desc.Axis) : vec3(0.0f, 1.0f, 0.0f);
+			const vec3 planeAxis = OrthogonalizeNormal(twistAxis, desc.NormalAxis);
+			s.mTwistAxis1 = s.mTwistAxis2 = ToJoltVec3(twistAxis);
+			s.mPlaneAxis1 = s.mPlaneAxis2 = ToJoltVec3(planeAxis);
+			s.mSwingType = JPH::ESwingType::Cone;
+			s.mNormalHalfConeAngle = std::clamp(desc.SwingNormalHalfConeAngle, 0.0f, 3.14159f);
+			s.mPlaneHalfConeAngle = std::clamp(desc.SwingPlaneHalfConeAngle, 0.0f, 3.14159f);
+			s.mTwistMinAngle = std::clamp(desc.TwistMinAngle, -3.14159f, 3.14159f);
+			s.mTwistMaxAngle = std::clamp(desc.TwistMaxAngle, s.mTwistMinAngle, 3.14159f);
 			created = bodyInterface.CreateConstraint(&s, itA->second.BodyId, itB->second.BodyId);
 			break;
 		}
@@ -1744,7 +1836,13 @@ namespace Engine
 
 		m_Impl->System.AddConstraint(created);
 		const uint64 handle = m_Impl->NextCustomConstraintHandle++;
-		m_Impl->CustomConstraints[handle] = created;
+		CustomConstraintRecord rec{};
+		rec.Type = desc.Type;
+		rec.KeyA = keyA;
+		rec.KeyB = keyB;
+		rec.LocalAxisA = glm::length(desc.Axis) > 1.0e-5f ? glm::normalize(desc.Axis) : vec3(0.0f, 1.0f, 0.0f);
+		rec.Constraint = created;
+		m_Impl->CustomConstraints[handle] = std::move(rec);
 		if (!desc.EnableCollision)
 		{
 			m_Impl->CustomConstraintNoCollidePairs[handle] = { keyA, keyB };
@@ -1758,11 +1856,169 @@ namespace Engine
 		auto it = m_Impl->CustomConstraints.find(constraintHandle);
 		if (it == m_Impl->CustomConstraints.end())
 			return;
-		if (it->second)
-			m_Impl->System.RemoveConstraint(it->second);
+		if (it->second.Constraint)
+			m_Impl->System.RemoveConstraint(it->second.Constraint);
 		m_Impl->CustomConstraints.erase(it);
 		if (m_Impl->CustomConstraintNoCollidePairs.erase(constraintHandle) > 0u)
 			m_Impl->RebuildDisabledCollisionPairs();
+	}
+
+	bool JoltPhysicsWorld::ConfigureConstraintMotor(uint64 constraintHandle, const PhysicsJointMotorSettings& settings)
+	{
+		auto it = m_Impl->CustomConstraints.find(constraintHandle);
+		if (it == m_Impl->CustomConstraints.end() || !it->second.Constraint)
+			return false;
+
+		const auto& rec = it->second;
+		const JPH::EMotorState motorState = ToJoltMotorState(settings.mode);
+		const JPH::MotorSettings ms = ToJoltMotorSettings(settings);
+
+		switch (rec.Type)
+		{
+		case EJoltConstraintType::Hinge:
+		{
+			auto* hinge = static_cast<JPH::HingeConstraint*>(rec.Constraint.GetPtr());
+			hinge->GetMotorSettings() = ms;
+			hinge->SetMotorState(motorState);
+			break;
+		}
+		case EJoltConstraintType::SixDOF:
+		{
+			auto* sixDof = static_cast<JPH::SixDOFConstraint*>(rec.Constraint.GetPtr());
+			constexpr JPH::SixDOFConstraintSettings::EAxis rotAxes[3] = {
+				JPH::SixDOFConstraintSettings::RotationX,
+				JPH::SixDOFConstraintSettings::RotationY,
+				JPH::SixDOFConstraintSettings::RotationZ
+			};
+			for (auto axis : rotAxes)
+			{
+				sixDof->GetMotorSettings(axis) = ms;
+				sixDof->SetMotorState(axis, motorState);
+			}
+			break;
+		}
+		case EJoltConstraintType::SwingTwist:
+		{
+			auto* st = static_cast<JPH::SwingTwistConstraint*>(rec.Constraint.GetPtr());
+			st->GetSwingMotorSettings() = ms;
+			st->GetTwistMotorSettings() = ms;
+			st->SetSwingMotorState(motorState);
+			st->SetTwistMotorState(motorState);
+			break;
+		}
+		default:
+			return false;
+		}
+
+		if (settings.mode != EPhysicsMotorMode::Off)
+		{
+			auto& bodyInterface = m_Impl->System.GetBodyInterface();
+			if (auto itA = m_Impl->Bodies.find(rec.KeyA); itA != m_Impl->Bodies.end() && !itA->second.BodyId.IsInvalid())
+				bodyInterface.ActivateBody(itA->second.BodyId);
+			if (auto itB = m_Impl->Bodies.find(rec.KeyB); itB != m_Impl->Bodies.end() && !itB->second.BodyId.IsInvalid())
+				bodyInterface.ActivateBody(itB->second.BodyId);
+		}
+		return true;
+	}
+
+	bool JoltPhysicsWorld::SetConstraintMotorTarget(uint64 constraintHandle, const PhysicsJointMotorTarget& target)
+	{
+		auto it = m_Impl->CustomConstraints.find(constraintHandle);
+		if (it == m_Impl->CustomConstraints.end() || !it->second.Constraint)
+			return false;
+
+		const auto& rec = it->second;
+		switch (rec.Type)
+		{
+		case EJoltConstraintType::Hinge:
+		{
+			auto* hinge = static_cast<JPH::HingeConstraint*>(rec.Constraint.GetPtr());
+			if (std::isfinite(target.targetAngle))
+				hinge->SetTargetAngle(target.targetAngle);
+			if (std::isfinite(target.targetAngularVelocity))
+				hinge->SetTargetAngularVelocity(target.targetAngularVelocity);
+			break;
+		}
+		case EJoltConstraintType::SixDOF:
+		{
+			auto* sixDof = static_cast<JPH::SixDOFConstraint*>(rec.Constraint.GetPtr());
+			sixDof->SetTargetOrientationBS(ToJoltQuat(target.targetOrientation));
+			if (IsFiniteVec3(target.targetAngularVelocity3D))
+				sixDof->SetTargetAngularVelocityCS(ToJoltVec3(target.targetAngularVelocity3D));
+			break;
+		}
+		case EJoltConstraintType::SwingTwist:
+		{
+			auto* st = static_cast<JPH::SwingTwistConstraint*>(rec.Constraint.GetPtr());
+			st->SetTargetOrientationBS(ToJoltQuat(target.targetOrientation));
+			if (IsFiniteVec3(target.targetAngularVelocity3D))
+				st->SetTargetAngularVelocityBS(ToJoltVec3(target.targetAngularVelocity3D));
+			break;
+		}
+		default:
+			return false;
+		}
+
+		auto& bodyInterface = m_Impl->System.GetBodyInterface();
+		if (auto itA = m_Impl->Bodies.find(rec.KeyA); itA != m_Impl->Bodies.end() && !itA->second.BodyId.IsInvalid())
+			bodyInterface.ActivateBody(itA->second.BodyId);
+		if (auto itB = m_Impl->Bodies.find(rec.KeyB); itB != m_Impl->Bodies.end() && !itB->second.BodyId.IsInvalid())
+			bodyInterface.ActivateBody(itB->second.BodyId);
+		return true;
+	}
+
+	bool JoltPhysicsWorld::GetConstraintState(uint64 constraintHandle, PhysicsJointState3D& outState) const
+	{
+		outState = {};
+		auto it = m_Impl->CustomConstraints.find(constraintHandle);
+		if (it == m_Impl->CustomConstraints.end() || !it->second.Constraint)
+			return false;
+
+		const auto& rec = it->second;
+		auto itA = m_Impl->Bodies.find(rec.KeyA);
+		auto itB = m_Impl->Bodies.find(rec.KeyB);
+		if (itA == m_Impl->Bodies.end() || itB == m_Impl->Bodies.end())
+			return false;
+
+		const auto& bodyInterface = m_Impl->System.GetBodyInterface();
+		const quat rotA = FromJoltQuat(bodyInterface.GetRotation(itA->second.BodyId));
+		const quat rotB = FromJoltQuat(bodyInterface.GetRotation(itB->second.BodyId));
+		const vec3 omegaA = FromJoltVec3(bodyInterface.GetAngularVelocity(itA->second.BodyId));
+		const vec3 omegaB = FromJoltVec3(bodyInterface.GetAngularVelocity(itB->second.BodyId));
+		const vec3 relOmegaWorld = omegaB - omegaA;
+
+		outState.valid = true;
+		outState.type = static_cast<EPhysicsConstraint3DType>(rec.Type);
+		outState.relativeRotation = glm::normalize(glm::inverse(rotA) * rotB);
+		outState.relativeAngularVelocity = glm::inverse(rotA) * relOmegaWorld;
+
+		switch (rec.Type)
+		{
+		case EJoltConstraintType::Hinge:
+		{
+			const auto* hinge = static_cast<const JPH::HingeConstraint*>(rec.Constraint.GetPtr());
+			outState.hingeAngle = hinge->GetCurrentAngle();
+			const vec3 worldAxis = rotA * rec.LocalAxisA;
+			outState.hingeAngularVelocity = glm::dot(relOmegaWorld, worldAxis);
+			outState.motorTorqueImpulse = rec.LocalAxisA * hinge->GetTotalLambdaMotor();
+			break;
+		}
+		case EJoltConstraintType::SixDOF:
+		{
+			const auto* sixDof = static_cast<const JPH::SixDOFConstraint*>(rec.Constraint.GetPtr());
+			outState.motorTorqueImpulse = FromJoltVec3(sixDof->GetTotalLambdaMotorRotation());
+			break;
+		}
+		case EJoltConstraintType::SwingTwist:
+		{
+			const auto* st = static_cast<const JPH::SwingTwistConstraint*>(rec.Constraint.GetPtr());
+			outState.motorTorqueImpulse = FromJoltVec3(st->GetTotalLambdaMotor());
+			break;
+		}
+		default:
+			break;
+		}
+		return true;
 	}
 
 	bool JoltPhysicsWorld::StepCharacterVirtual(

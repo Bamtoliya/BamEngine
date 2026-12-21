@@ -282,6 +282,10 @@ foreach(sprint_c_check IN ITEMS
     AudioMixerCheck
     FootIKCheck
     RagdollCheck
+    ArticulatedRigCheck
+    ArticulatedMotionRLCheck
+    RLPolicyCheck
+    RigParameterOptimizerCheck
     NetworkRpcCheck
     SceneStreamingCheck
     RLSimulationCheck

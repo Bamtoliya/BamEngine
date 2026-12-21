@@ -28,7 +28,8 @@ namespace Engine
 		Fixed,
 		Hinge,
 		Slider,
-		SixDOF
+		SixDOF,
+		SwingTwist
 	};
 
 	struct JoltConstraintDesc
@@ -46,6 +47,10 @@ namespace Engine
 		vec3 LinearLimitMax = vec3(0.0f);
 		vec3 AngularLimitMin = vec3(-0.785398f);
 		vec3 AngularLimitMax = vec3(0.785398f);
+		f32 SwingNormalHalfConeAngle = 0.785398f;
+		f32 SwingPlaneHalfConeAngle = 0.785398f;
+		f32 TwistMinAngle = -0.785398f;
+		f32 TwistMaxAngle = 0.785398f;
 		bool EnableCollision = false;
 	};
 
@@ -130,9 +135,12 @@ namespace Engine
 		bool RegisterMeshBody(entt::entity entity, const JoltMeshColliderDesc& desc);
 		bool HasRegisteredHeightField() const;
 
-		// 제약 조건(6-DOF / Hinge / Slider / Fixed / Distance) 직접 생성·제거
+		// 제약 조건(6-DOF / Hinge / Slider / Fixed / Distance / SwingTwist) 생성·제거 및 PD 모터 제어
 		uint64 CreateConstraint(const JoltConstraintDesc& desc);
 		void DestroyConstraint(uint64 constraintHandle);
+		bool ConfigureConstraintMotor(uint64 constraintHandle, const PhysicsJointMotorSettings& settings);
+		bool SetConstraintMotorTarget(uint64 constraintHandle, const PhysicsJointMotorTarget& target);
+		bool GetConstraintState(uint64 constraintHandle, PhysicsJointState3D& outState) const;
 
 		// JPH::CharacterVirtual 어댑터 스텝
 		bool StepCharacterVirtual(

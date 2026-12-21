@@ -366,6 +366,20 @@ namespace Engine
 
 	std::string RLServer::SerializeSpace(const RLSpace& space) const
 	{
+		auto appendBoundArray = [](std::ostringstream& ss, const std::vector<float>& values)
+		{
+			ss << "[";
+			for (std::size_t i = 0; i < values.size(); ++i)
+			{
+				if (i > 0) ss << ",";
+				if (std::isfinite(values[i]))
+					ss << std::fixed << std::setprecision(6) << values[i];
+				else
+					ss << "null";
+			}
+			ss << "]";
+		};
+
 		std::ostringstream ss;
 		if (space.Type == ERLActionType::Discrete)
 		{
@@ -379,7 +393,18 @@ namespace Engine
 				if (i > 0) ss << ",";
 				ss << space.Box.Shape[i];
 			}
-			ss << "]}";
+			ss << "]";
+			if (!space.Box.Low.empty())
+			{
+				ss << ",\"low\":";
+				appendBoundArray(ss, space.Box.Low);
+			}
+			if (!space.Box.High.empty())
+			{
+				ss << ",\"high\":";
+				appendBoundArray(ss, space.Box.High);
+			}
+			ss << "}";
 		}
 		return ss.str();
 	}

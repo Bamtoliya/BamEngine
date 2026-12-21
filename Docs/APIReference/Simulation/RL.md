@@ -2,29 +2,48 @@
 
 [API 목차](../README.md) · [API 감사](../APIAudit.md)
 
-- 기준 커밋: `770e3adb81e3a4e9ea692996df09942e74587f28` (2026-11-28 KST)
-- API 안정성: **Experimental** (문서 작성자 제안 등급, 엔진의 공식 호환성 보증 아님)
-- 검증: 공개 선언 및 일부 구현/예제 정적 확인. 신규 빌드·실행 미수행. 코드 조각은 별도 명시가 없으면 컴파일 미검증.
+- 기준일: 2026-12-21 (Track A: A1~A5 반영)
+- API 안정성: **Experimental**
+- 검증: Release 빌드 및 `RigParameterOptimizerCheck`, `RLPolicyCheck`, `ArticulatedMotionRLCheck`, `ArticulatedRigCheck`, `RLSimulationCheck`, `RagdollCheck`, `ClientStartupCheck` 전체 통과, Python ES 학습 및 C++ 추론·최적화 CLI 실측 완료 (`-DBAMENGINE_ENABLE_ONNX=ON` 실 ONNX Runtime 링크는 미검증).
 
 ## 실행 흐름
-`SceneRLEnvironment(SceneRLEnvConfig={})` → `Initialize()` → `Reset(optional seed)` → `Step(RLAction)` → 종료 조건에 따라 reset → `Close()`. `GetObservationSpace`, `GetActionSpace`로 agent의 데이터 계약을 확인한다. RLObservation, RLStepResult의 실제 필드는 RLEnvironment 정의를 확인하여 Python 등과 연결한다.
 
-```cpp
-#include "SceneRLEnvironment.h"
-void ResetEpisode(Engine::SceneRLEnvironment& env) {
-    const auto observation = env.Reset(12345ull);
-    (void)observation;
-}
-```
-전제: 초기화 성공 및 소유자가 종료를 담당한다. 예제에서 같은 seed reset, 다른 seed reset, 목표 도달과 낙하를 검사한다. `SetTargetPosition`, `SetCurriculumLevel`, `GetEpisodeReward`, `GetBestEpisodeReward`, waypoint index를 조회/설정할 수 있다. snapshot API는 SaveGameManager를 명시적으로 넘기는 경로가 있다. manager pointer를 보관하는 SetSnapshotManager는 수명 확인 필요.
+### 1. 단일·벡터화 환경 (`IRLEnvironment`, `RLServer`, `Tools/RL/bam_gym_env.py`)
+`IRLEnvironment` (`CartPoleEnvironment`, `SceneRLEnvironment`, `ArticulatedMotionRLEnvironment`) → `Initialize()` → `Reset(seed)` → `Step(RLAction)` → `Close()`.
+- `RLServer`는 `127.0.0.1` TCP JSON-line 프로토콜로 단일 명령(`get_spaces`/`INFO`/`RESET`/`STEP`/`CLOSE`)과 벡터화 명령(`VEC_INFO`/`VEC_RESET`/`VEC_STEP`/`VEC_CLOSE`)을 처리하며, `Box` 공간의 `low`/`high`(`±inf`는 `null`)를 직렬화한다.
+- `Client.exe --rl [--rl-env cartpole|scene_nav|articulated_track|articulated_balance] [--rl-port 9999] [--rl-num-envs N]`으로 헤드리스 RL 서버를 기동한다.
+- Python 어댑터 `Tools/RL/bam_gym_env.py`는 Discrete/Box 자동 대응 `BamRLEnv`(구 `BamCartPoleEnv` 별칭 유지)와 `BamVectorRLEnv`를 제공한다.
 
-## 벡터화
-예제에서는 `VectorizedRLEnvironment::CreateSceneNavigation(4,cfg,true)`, `CreateCartPole(4,true)`, `ResetAll(100ull)`을 사용한다. true의 세부 의미 및 동시 실행/스레드 안전성은 선언과 구현에서 재확인한다. 동일 seed의 전체 GPU/물리 결정성, 병렬 환경 격리, 외부 학습 라이브러리 연결을 완료 상태로 간주하지 않는다. 학습 throughput 및 reset 누수, reward 분포, 종료/절단 처리의 회귀 검증이 필요하다.
+### 2. Jolt 관절 PD 모터 & `ArticulatedRig`
+- `PhysicsSystem`: `CreateConstraint3D`(`Hinge`/`SixDOF`/`SwingTwist`), `ConfigureJointMotor3D`, `SetJointMotorTarget3D`, `GetJointState3D`(각도·각속도·상대 회전·모터 토크 임펄스), `HasEntityContact3D`.
+- `ArticulatedRig` (`Engine/Source/Animation/Public/ArticulatedRig.h`): 기존 경량 PBD `RagdollSystem`과 독립된 Jolt 다관절 강체 브리지. `Build`/`Destroy`, `SetJointHingeTarget`/`SetJointOrientationTarget`, `DriveFromLocalPose`(기준 `BoneLocalPose` 구동), `WriteSkinningMatrices`(`Skeleton` 스키닝 행렬 역기록).
+
+### 3. DeepMimic형 모션 추종 및 C++ 정책 추론 (`ArticulatedMotionRLEnvironment`, `RLPolicy`)
+- `ArticulatedMotionRLEnvironment`: `ArticulatedRig` + `Skeleton`/`Animation` 기준 클립(`AnimationEvaluator::EvaluateLocalPose`) 샘플링, 21차원 관측(`root(10) + joint×4 + contact(1) + sin/cos phase(2)`), DeepMimic 지수 커널 보상, RSI.
+- `Tools/RL/train_articulated_rl.py`: pure-NumPy Antithetic ES 학습 및 `bam_rl_mlp_v1` JSON 정책 저장.
+- `IRLPolicy` (`Engine/Source/Simulation/Public/RLPolicy.h`): 무의존성 `MlpRLPolicy`(`.json`) + 선택적 `OnnxRLPolicy`(`.onnx`, CMake `-DBAMENGINE_ENABLE_ONNX=ON`, 기본 `OFF`) + `EvaluateRLPolicy`.
+- C++ 단독 재생: `Client.exe --rl --rl-env articulated_track --rl-eval-policy <policy.json> --rl-seed 9000 --rl-steps 120`.
+
+### 4. 비파괴 리깅 PD 파라미터 최적화 (`RigParameterOptimizer`)
+- `RigParameterOptimizer::OptimizeAndCompare`: 동일 seed·스텝·모션·정책 조건에서 `Baseline` vs `Optimized` 관절 PD 게인(`frequency`, `damping`, `maxTorque`)의 포즈 오차·토크 비용·보상을 비교하고 제약 범위 내 비파괴 오버라이드 자산(`.bamrigopt.json`, `bam_rig_override_v1`)을 생성한다.
+- `RigOptimizationOverride::ApplyTo(descs, &backup)` 및 `Revert(descs, backup)`로 원본 `ArticulatedBoneDesc`를 덮어쓰지 않고 적용·되돌리기를 보장한다.
+- CLI 실행: `Client.exe --rl --rl-env articulated_track [--rl-eval-policy <policy.json>] --rl-optimize-rig <out.bamrigopt.json> --rl-opt-iters 24`.
 
 ## 관련 소스
-- [SceneRLEnvironment.h](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Engine/Source/Simulation/Public/SceneRLEnvironment.h) — `Engine/Source/Simulation/Public/SceneRLEnvironment.h`
-- [RLEnvironment.h](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Engine/Source/Simulation/Public/RLEnvironment.h) — `Engine/Source/Simulation/Public/RLEnvironment.h`
-- [VectorizedRLEnvironment.h](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Engine/Source/Simulation/Public/VectorizedRLEnvironment.h) — `Engine/Source/Simulation/Public/VectorizedRLEnvironment.h`
+- `Engine/Source/Simulation/Public/RLEnvironment.h`
+- `Engine/Source/Simulation/Public/SceneRLEnvironment.h`
+- `Engine/Source/Simulation/Public/VectorizedRLEnvironment.h`
+- `Engine/Source/Simulation/Public/RLServer.h`
+- `Engine/Source/Simulation/Public/ArticulatedMotionRLEnvironment.h`
+- `Engine/Source/Simulation/Public/RLPolicy.h`
+- `Engine/Source/Simulation/Public/RigParameterOptimizer.h`
+- `Engine/Source/Animation/Public/ArticulatedRig.h`
+- `Tools/RL/bam_gym_env.py`, `Tools/RL/train_articulated_rl.py`
 
-## 검증 및 참고 예제
-- [RLSimulationCheck.cpp](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Engine/examples/RLSimulationCheck.cpp)
+## 회귀 테스트
+- `Engine/examples/RLSimulationCheck.cpp`
+- `Engine/examples/ArticulatedRigCheck.cpp`
+- `Engine/examples/ArticulatedMotionRLCheck.cpp`
+- `Engine/examples/RLPolicyCheck.cpp`
+- `Engine/examples/RigParameterOptimizerCheck.cpp`
+- `Client/examples/ClientStartupCheck.cpp`

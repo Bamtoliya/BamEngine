@@ -4,6 +4,7 @@
 #include "CartPoleEnvironment.h"
 #endif
 #include "SceneRLEnvironment.h"
+#include "ArticulatedMotionRLEnvironment.h"
 
 namespace Engine
 {
@@ -74,6 +75,22 @@ namespace Engine
 			[config](std::size_t) -> std::unique_ptr<IRLEnvironment>
 			{
 				return std::make_unique<SceneRLEnvironment>(config);
+			},
+			autoReset);
+	}
+
+	std::shared_ptr<VectorizedRLEnvironment> VectorizedRLEnvironment::CreateArticulatedMotion(std::size_t numEnvs, bool autoReset)
+	{
+		return CreateArticulatedMotion(numEnvs, ArticulatedMotionRLConfig{}, autoReset);
+	}
+
+	std::shared_ptr<VectorizedRLEnvironment> VectorizedRLEnvironment::CreateArticulatedMotion(std::size_t numEnvs, const ArticulatedMotionRLConfig& config, bool autoReset)
+	{
+		return std::make_shared<VectorizedRLEnvironment>(
+			numEnvs,
+			[config](std::size_t) -> std::unique_ptr<IRLEnvironment>
+			{
+				return std::make_unique<ArticulatedMotionRLEnvironment>(config);
 			},
 			autoReset);
 	}

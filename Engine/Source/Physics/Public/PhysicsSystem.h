@@ -68,7 +68,16 @@ enum class EPhysicsConstraint3DType : uint8
 	Fixed,
 	Hinge,
 	Slider,
-	SixDOF
+	SixDOF,
+	SwingTwist
+};
+
+enum class EPhysicsMotorMode : uint8
+{
+	Off = 0,
+	Velocity,
+	Position,
+	PositionAndVelocity
 };
 
 struct ENGINE_API PhysicsConstraint3DDesc
@@ -86,7 +95,39 @@ struct ENGINE_API PhysicsConstraint3DDesc
 	vec3 linearLimitMax = vec3(0.0f);
 	vec3 angularLimitMin = vec3(-0.785398f);
 	vec3 angularLimitMax = vec3(0.785398f);
+	f32 swingNormalHalfConeAngle = 0.785398f;
+	f32 swingPlaneHalfConeAngle = 0.785398f;
+	f32 twistMinAngle = -0.785398f;
+	f32 twistMaxAngle = 0.785398f;
 	bool enableCollision = false;
+};
+
+struct ENGINE_API PhysicsJointMotorSettings
+{
+	EPhysicsMotorMode mode = EPhysicsMotorMode::Off;
+	f32 frequency = 6.0f;
+	f32 damping = 1.0f;
+	f32 maxTorque = 100.0f;
+	f32 maxForce = 0.0f;
+};
+
+struct ENGINE_API PhysicsJointMotorTarget
+{
+	f32 targetAngle = 0.0f;
+	f32 targetAngularVelocity = 0.0f;
+	quat targetOrientation = quat(1.0f, 0.0f, 0.0f, 0.0f);
+	vec3 targetAngularVelocity3D = vec3(0.0f);
+};
+
+struct ENGINE_API PhysicsJointState3D
+{
+	bool valid = false;
+	EPhysicsConstraint3DType type = EPhysicsConstraint3DType::Distance;
+	f32 hingeAngle = 0.0f;
+	f32 hingeAngularVelocity = 0.0f;
+	quat relativeRotation = quat(1.0f, 0.0f, 0.0f, 0.0f);
+	vec3 relativeAngularVelocity = vec3(0.0f);
+	vec3 motorTorqueImpulse = vec3(0.0f);
 };
 
 struct ENGINE_API CharacterVirtualStepResult
@@ -224,6 +265,10 @@ public:
 	static bool HasRegisteredHeightField3D(const Scene& scene);
 	static uint64 CreateConstraint3D(Scene& scene, const PhysicsConstraint3DDesc& desc);
 	static void DestroyConstraint3D(Scene& scene, uint64 constraintHandle);
+	static bool ConfigureJointMotor3D(Scene& scene, uint64 constraintHandle, const PhysicsJointMotorSettings& settings);
+	static bool SetJointMotorTarget3D(Scene& scene, uint64 constraintHandle, const PhysicsJointMotorTarget& target);
+	static bool GetJointState3D(const Scene& scene, uint64 constraintHandle, PhysicsJointState3D& outState);
+	static bool HasEntityContact3D(const Scene& scene, entt::entity entity, vec3* outAverageNormal = nullptr);
 	static bool StepCharacterVirtual3D(Scene& scene, entt::entity entity, const vec3& desiredVelocity, f32 dt, CharacterVirtualStepResult& outResult);
 };
 END

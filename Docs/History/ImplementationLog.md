@@ -2,6 +2,21 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-21] Track A (A1~A5) — 강화학습 기반 관절 모션 추종·C++ 추론·리깅 PD 파라미터 최적화 파이프라인 구현
+
+- **A1 (RL 실행 배관 정비)**: `Client/Source/ClientCliOptions.h`, `Client/Source/Main.cpp`에 `--rl-env`(`cartpole`/`scene_nav`/`articulated_track`/`articulated_balance`), `--rl-port`, `--rl-num-envs`를 추가해 `CartPoleEnvironment` 하드코딩을 제거했다. `Engine/Source/Simulation/Private/RLServer.cpp`의 `SerializeSpace`에 Box 공간 `low`/`high`(`±inf`는 JSON `null`)를 포함하고, `Tools/RL/bam_gym_env.py`에 범용 `BamRLEnv`(Discrete/Box)와 `BamVectorRLEnv`(`VEC_*`) 어댑터를 구현했다.
+- **A2 (Jolt 관절 PD 모터 & `ArticulatedRig`)**: `Engine/Source/Physics/Public/PhysicsSystem.h` 및 `Engine/Source/Physics/Private/JoltPhysicsWorld.h/.cpp`에 `SwingTwist` 제약, `Hinge`/`SixDOF`/`SwingTwist`용 `JPH::MotorSettings`(Frequency/Damping PD 제어·휴면 바디 자동 `ActivateBody`), `ConfigureJointMotor3D`/`SetJointMotorTarget3D`/`GetJointState3D`/`HasEntityContact3D` API, 바디 제거 시 커스텀 제약 자동 정리를 추가했다. 기존 PBD `RagdollSystem`은 유지하고 `Engine/Source/Animation/Public|Private/ArticulatedRig.h/.cpp`로 Jolt 다관절 강체와 `Skeleton`/`BoneLocalPose` 양방향 동기화 브리지를 분리 구현했다.
+- **A3 (DeepMimic형 모션 추종 RL 환경 & Python 학습기)**: `Engine/Source/Simulation/Public|Private/ArticulatedMotionRLEnvironment.h/.cpp`를 신설해 `ArticulatedRig` + `Skeleton`/`Animation` 기준 클립(`AnimationEvaluator::EvaluateLocalPose`) 샘플링, 21차원 관측, DeepMimic 지수 커널 보상, RSI를 구현하고 `VectorizedRLEnvironment::CreateArticulatedMotion` 및 `Tools/RL/train_articulated_rl.py`(pure-NumPy Antithetic ES + `bam_rl_mlp_v1` JSON 저장)를 연결했다.
+- **A4 (C++ 정책 추론 모듈 & Client 재생)**: `Engine/Source/Simulation/Public|Private/RLPolicy.h/.cpp`에 공통 `IRLPolicy`, 무의존성 `MlpRLPolicy`, 선택적 `OnnxRLPolicy`(`CMakeLists.txt` `BAMENGINE_ENABLE_ONNX=OFF` 기본 격리), `EvaluateRLPolicy`를 추가하고 `Client.exe --rl-eval-policy`/`--rl-seed`/`--rl-steps` 경로를 연결했다.
+- **A5 (비파괴 리깅 PD 파라미터 최적화 & 동일 조건 비교)**: `Engine/Source/Simulation/Public|Private/RigParameterOptimizer.h/.cpp`에 제약 범위 검증·`.bamrigopt.json` 비파괴 오버라이드 자산(`ApplyTo`/`Revert` 100% 원복)·동일 조건 `Baseline` vs `Optimized` 비교기(`OptimizeAndCompare`)를 구현하고 `Client.exe --rl-optimize-rig`/`--rl-opt-iters`를 연결했다.
+- **사용자 빌드·CTest·실측 검증 기록**:
+  - A1: `RLSimulationCheck`·`ClientStartupCheck` 통과, `SceneNavigation-v0` 단일 `773.9 steps/s` · 8-환경 벡터화 `740.3 steps/s` · `seed=0`/`seed=100` 결정론적 reset 및 CLI 실패 경로 확인.
+  - A2: `ArticulatedRigCheck`·`RagdollCheck`·`RLSimulationCheck` 통과(Hinge/SwingTwist PD 추종, 바닥 접촉 감지, `WriteSkinningMatrices`, `Destroy` 수명).
+  - A3: `ArticulatedMotionRLCheck` 포함 4종 통과, `train_articulated_rl.py`(8-환경 40세대, 61.7s)에서 무작위(`reward=50.13`, `poseErr=0.4803 rad`) → 학습 정책(`reward=75.87`, `poseErr=0.2510 rad`, 포즈 오차 -47.7%) 수렴 확인.
+  - A4: Release C++ `Client.exe --rl-eval-policy Saved/RL/articulated_track_policy.json` 재생 확인(`NativeMLP`, `mean=0.0048 ms`, `p95=0.0044 ms`, `674.2 steps/s`, `Reward=70.419`, `MeanPoseErr=0.3024 rad`).
+  - A5: Release 빌드 및 Track A 전체 CTest 7종(`RigParameterOptimizerCheck`, `RLPolicyCheck`, `ArticulatedMotionRLCheck`, `ArticulatedRigCheck`, `RLSimulationCheck`, `RagdollCheck`, `ClientStartupCheck`) 100% 통과 확인. `Client.exe --rl-optimize-rig Saved/RL/articulated_track_rig.bamrigopt.json`(24 iters, seed 9000) 동일 조건 비교 확인 — `[Baseline]` `reward=70.419, poseErr=0.3024 rad, torqueCost=0.2057, score=2.562` → `[Optimized]` `reward=78.136, poseErr=0.2142 rad (-29.2%), torqueCost=0.0725 (-64.8%), score=3.246 (improved=true)`.
+- **미검증 항목**: `-DBAMENGINE_ENABLE_ONNX=ON` 실 ONNX Runtime 링크/추론, 에디터 뷰포트 내 `ArticulatedRig` 스키닝 시각 렌더링, 24+ DOF 휴머노이드 전신 모델 적용, Track B(Morph Target/VMC/MediaPipe).
+
 ### [2026-12-21] `Tools/MCP` Google Account OAuth 허용목록·DCR 영속화 및 원클릭 런처 추가
 
 - 기존 소유자 비밀번호 승인 모드에 더해 실제 Google 계정 OAuth 2.0 로그인 후 허용된 검증 이메일(`email_verified === true`)만 MCP 인가 코드를 발급하는 Google OAuth 허용목록 모드를 `Tools/MCP/src/oauth.ts`에 추가했다. `GET /oauth/authorize`는 `200 OK` 동의 화면("Continue with Google")을 렌더링하고 `/oauth/google/start` → Google 로그인 → `/oauth/google/callback` → `/oauth/token` 흐름을 거친다.

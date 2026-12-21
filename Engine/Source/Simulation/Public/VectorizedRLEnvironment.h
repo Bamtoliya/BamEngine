@@ -15,6 +15,7 @@
 namespace Engine
 {
 	struct SceneRLEnvConfig;
+	struct ArticulatedMotionRLConfig;
 
 	struct ENGINE_API RLVectorStepResult
 	{
@@ -42,6 +43,8 @@ namespace Engine
 		static std::shared_ptr<VectorizedRLEnvironment> CreateCartPole(std::size_t numEnvs, bool autoReset = true);
 		static std::shared_ptr<VectorizedRLEnvironment> CreateSceneNavigation(std::size_t numEnvs, bool autoReset = true);
 		static std::shared_ptr<VectorizedRLEnvironment> CreateSceneNavigation(std::size_t numEnvs, const SceneRLEnvConfig& config, bool autoReset = true);
+		static std::shared_ptr<VectorizedRLEnvironment> CreateArticulatedMotion(std::size_t numEnvs, bool autoReset = true);
+		static std::shared_ptr<VectorizedRLEnvironment> CreateArticulatedMotion(std::size_t numEnvs, const ArticulatedMotionRLConfig& config, bool autoReset = true);
 
 		void Initialize();
 		std::vector<RLObservation> ResetAll(std::optional<uint64_t> baseSeed = std::nullopt);

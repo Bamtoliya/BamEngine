@@ -12,6 +12,15 @@ namespace Client
     struct ClientCliOptions
     {
         bool HeadlessRL = false;
+        std::string RLEnv;
+        std::uint16_t RLPort = 9999;
+        std::uint32_t RLNumEnvs = 1;
+        std::string RLEvalPolicyPath;
+        std::string RLOptimizeRigOutPath;
+        std::uint64_t RLSeed = 9000;
+        std::uint32_t RLSteps = 120;
+        std::uint32_t RLOptIterations = 24;
+        bool HasRLOption = false;
         std::string ProjectRoot;
         std::string ScenePath;
         std::string RhiBackend;
@@ -64,6 +73,22 @@ namespace Client
             equalsIgnoreCase(text, "webgpu") || equalsIgnoreCase(text, "metal");
     }
 
+    inline bool IsSupportedRLEnvName(std::string_view text)
+    {
+        auto equalsIgnoreCase = [](std::string_view a, std::string_view b) -> bool
+        {
+            if (a.size() != b.size()) return false;
+            for (std::size_t i = 0; i < a.size(); ++i)
+            {
+                if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
+                    return false;
+            }
+            return true;
+        };
+        return equalsIgnoreCase(text, "cartpole") || equalsIgnoreCase(text, "scene_nav") ||
+            equalsIgnoreCase(text, "articulated_track") || equalsIgnoreCase(text, "articulated_balance");
+    }
+
     inline bool ParseClientCliOptions(int argc, const char* const* argv, ClientCliOptions& out, std::string& outError)
     {
         out = {};
@@ -86,6 +111,89 @@ namespace Client
             if (arg == "--rl" || arg == "--headless-rl")
             {
                 out.HeadlessRL = true;
+            }
+            else if (arg == "--rl-env")
+            {
+                if (!requireValue(out.RLEnv, arg)) return false;
+                if (!IsSupportedRLEnvName(out.RLEnv))
+                {
+                    outError = "--rl-env must be one of cartpole, scene_nav, articulated_track, or articulated_balance.";
+                    return false;
+                }
+                for (char& ch : out.RLEnv) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                out.HasRLOption = true;
+            }
+            else if (arg == "--rl-port")
+            {
+                std::string raw;
+                if (!requireValue(raw, arg)) return false;
+                std::uint32_t parsedPort = 0;
+                if (!ParsePositiveUint32(raw, parsedPort) || parsedPort > 65535u)
+                {
+                    outError = "--rl-port must be an integer in [1, 65535].";
+                    return false;
+                }
+                out.RLPort = static_cast<std::uint16_t>(parsedPort);
+                out.HasRLOption = true;
+            }
+            else if (arg == "--rl-num-envs")
+            {
+                std::string raw;
+                if (!requireValue(raw, arg)) return false;
+                if (!ParsePositiveUint32(raw, out.RLNumEnvs) || out.RLNumEnvs > 256u)
+                {
+                    outError = "--rl-num-envs must be an integer in [1, 256].";
+                    return false;
+                }
+                out.HasRLOption = true;
+            }
+            else if (arg == "--rl-eval-policy")
+            {
+                if (!requireValue(out.RLEvalPolicyPath, arg)) return false;
+                out.HasRLOption = true;
+            }
+            else if (arg == "--rl-seed")
+            {
+                std::string raw;
+                if (!requireValue(raw, arg)) return false;
+                std::uint64_t parsedSeed = 0;
+                const char* begin = raw.data();
+                const char* end = begin + raw.size();
+                const auto res = std::from_chars(begin, end, parsedSeed);
+                if (raw.empty() || res.ec != std::errc{} || res.ptr != end)
+                {
+                    outError = "--rl-seed must be a non-negative integer.";
+                    return false;
+                }
+                out.RLSeed = parsedSeed;
+                out.HasRLOption = true;
+            }
+            else if (arg == "--rl-steps")
+            {
+                std::string raw;
+                if (!requireValue(raw, arg)) return false;
+                if (!ParsePositiveUint32(raw, out.RLSteps) || out.RLSteps > 100000u)
+                {
+                    outError = "--rl-steps must be an integer in [1, 100000].";
+                    return false;
+                }
+                out.HasRLOption = true;
+            }
+            else if (arg == "--rl-optimize-rig")
+            {
+                if (!requireValue(out.RLOptimizeRigOutPath, arg)) return false;
+                out.HasRLOption = true;
+            }
+            else if (arg == "--rl-opt-iters")
+            {
+                std::string raw;
+                if (!requireValue(raw, arg)) return false;
+                if (!ParsePositiveUint32(raw, out.RLOptIterations) || out.RLOptIterations > 5000u)
+                {
+                    outError = "--rl-opt-iters must be an integer in [1, 5000].";
+                    return false;
+                }
+                out.HasRLOption = true;
             }
             else if (arg == "--project")
             {
@@ -163,6 +271,17 @@ namespace Client
         {
             outError = "--width and --height must be specified together.";
             return false;
+        }
+
+        if (out.HasRLOption && !out.HeadlessRL)
+        {
+            outError = "--rl-env, --rl-port, and --rl-num-envs require --rl.";
+            return false;
+        }
+
+        if (out.HeadlessRL && out.RLEnv.empty())
+        {
+            out.RLEnv = "cartpole";
         }
 
         return true;
