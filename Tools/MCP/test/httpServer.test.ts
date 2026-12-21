@@ -348,3 +348,224 @@ test("Streamable HTTP enforces httpMaxSessions with 503 and frees capacity after
     await handle.close();
   }
 });
+
+test("OAuth 2.1 + PKCE S256 full flow works with DCR, consent password, token rotation, and revoke", async () => {
+  assert.throws(
+    () => loadConfig(["--transport", "http", "--oauth"], {}),
+    /OAuth mode requires an owner password/
+  );
+  const oauthRemoteCfg = loadConfig(
+    ["--transport", "http", "--host", "0.0.0.0", "--oauth-password", "pw-123"],
+    {}
+  );
+  assert.equal(oauthRemoteCfg.httpOAuthEnabled, true);
+  assert.equal(oauthRemoteCfg.httpOAuthPassword, "pw-123");
+
+  const ownerPassword = "bam-owner-secret-password";
+  const handle = await startStreamableHttpServer(
+    makeHttpConfig(process.cwd(), {
+      httpOAuthEnabled: true,
+      httpOAuthPassword: ownerPassword,
+    }),
+    createMinimalTestMcpServer
+  );
+  const baseUrl = `http://${handle.host}:${handle.port}`;
+  const mcpUrl = `${baseUrl}${handle.path}`;
+
+  try {
+    // 1) Unauthenticated request returns 401 with RFC 9728 resource_metadata hint
+    const unauthResp = await fetch(mcpUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: MCP_ACCEPT_HEADER },
+      body: makeInitializeBody(1),
+    });
+    assert.equal(unauthResp.status, 401);
+    const wwwAuth = unauthResp.headers.get("www-authenticate") ?? "";
+    assert.match(wwwAuth, /resource_metadata="http:\/\/127\.0\.0\.1:\d+\/\.well-known\/oauth-protected-resource\/mcp"/);
+
+    // 2) Protected Resource & Authorization Server metadata respect X-Forwarded-* headers
+    const prmResp = await fetch(`${baseUrl}/.well-known/oauth-protected-resource/mcp`, {
+      headers: { "X-Forwarded-Proto": "https", "X-Forwarded-Host": "mcp.example.com" },
+    });
+    assert.equal(prmResp.status, 200);
+    const prm = (await prmResp.json()) as { resource: string; authorization_servers: string[] };
+    assert.equal(prm.resource, "https://mcp.example.com/mcp");
+    assert.deepEqual(prm.authorization_servers, ["https://mcp.example.com"]);
+
+    const asmResp = await fetch(`${baseUrl}/.well-known/oauth-authorization-server`);
+    assert.equal(asmResp.status, 200);
+    const asm = (await asmResp.json()) as {
+      authorization_endpoint: string;
+      token_endpoint: string;
+      registration_endpoint: string;
+      code_challenge_methods_supported: string[];
+    };
+    assert.equal(asm.authorization_endpoint, `${baseUrl}/oauth/authorize`);
+    assert.equal(asm.token_endpoint, `${baseUrl}/oauth/token`);
+    assert.equal(asm.registration_endpoint, `${baseUrl}/oauth/register`);
+    assert.deepEqual(asm.code_challenge_methods_supported, ["S256"]);
+
+    // 3) Dynamic Client Registration (RFC 7591)
+    const redirectUri = "https://gemini.google.com/oauth/callback";
+    const regResp = await fetch(`${baseUrl}/oauth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_name: "Gemini Custom App Test",
+        redirect_uris: [redirectUri],
+        token_endpoint_auth_method: "none",
+      }),
+    });
+    assert.equal(regResp.status, 201);
+    const reg = (await regResp.json()) as { client_id: string };
+    assert.ok(reg.client_id);
+
+    // Prepare PKCE S256 pair
+    const crypto = await import("node:crypto");
+    const codeVerifier = crypto.randomBytes(32).toString("base64url");
+    const codeChallenge = crypto.createHash("sha256").update(codeVerifier, "ascii").digest("base64url");
+    const state = "state-xyz-123";
+
+    // 4) GET /oauth/authorize renders HTML consent form
+    const authGetUrl = new URL(`${baseUrl}/oauth/authorize`);
+    authGetUrl.searchParams.set("response_type", "code");
+    authGetUrl.searchParams.set("client_id", reg.client_id);
+    authGetUrl.searchParams.set("redirect_uri", redirectUri);
+    authGetUrl.searchParams.set("code_challenge", codeChallenge);
+    authGetUrl.searchParams.set("code_challenge_method", "S256");
+    authGetUrl.searchParams.set("state", state);
+
+    const authGetResp = await fetch(authGetUrl);
+    assert.equal(authGetResp.status, 200);
+    const authHtml = await authGetResp.text();
+    assert.match(authHtml, /Authorize BamEngine MCP/);
+
+    // 5) POST wrong password -> 401
+    const wrongPwResp = await fetch(`${baseUrl}/oauth/authorize`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        response_type: "code",
+        client_id: reg.client_id,
+        redirect_uri: redirectUri,
+        code_challenge: codeChallenge,
+        code_challenge_method: "S256",
+        state,
+        scope: "mcp",
+        action: "approve",
+        password: "wrong-password",
+      }),
+    });
+    assert.equal(wrongPwResp.status, 401);
+
+    // 6) POST correct password -> 302 with code & state
+    const okAuthResp = await fetch(`${baseUrl}/oauth/authorize`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        response_type: "code",
+        client_id: reg.client_id,
+        redirect_uri: redirectUri,
+        code_challenge: codeChallenge,
+        code_challenge_method: "S256",
+        state,
+        scope: "mcp",
+        action: "approve",
+        password: ownerPassword,
+      }),
+    });
+    assert.equal(okAuthResp.status, 302);
+    const location = okAuthResp.headers.get("location") ?? "";
+    const callbackUrl = new URL(location);
+    assert.equal(callbackUrl.searchParams.get("state"), state);
+    const authCode = callbackUrl.searchParams.get("code");
+    assert.ok(authCode);
+
+    // 7) Exchange code with valid PKCE verifier
+    const tokenResp = await fetch(`${baseUrl}/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code: authCode,
+        client_id: reg.client_id,
+        redirect_uri: redirectUri,
+        code_verifier: codeVerifier,
+      }),
+    });
+    assert.equal(tokenResp.status, 200);
+    const tokens = (await tokenResp.json()) as {
+      access_token: string;
+      refresh_token: string;
+      token_type: string;
+    };
+    assert.equal(tokens.token_type, "Bearer");
+    assert.ok(tokens.access_token);
+    assert.ok(tokens.refresh_token);
+
+    // Reusing the same single-use code must fail
+    const reuseResp = await fetch(`${baseUrl}/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code: authCode,
+        client_id: reg.client_id,
+        redirect_uri: redirectUri,
+        code_verifier: codeVerifier,
+      }),
+    });
+    assert.equal(reuseResp.status, 400);
+
+    // 8) Access /mcp using OAuth access_token
+    const initResp = await fetch(mcpUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: MCP_ACCEPT_HEADER,
+        Authorization: `Bearer ${tokens.access_token}`,
+      },
+      body: makeInitializeBody(99),
+    });
+    assert.equal(initResp.status, 200);
+    await initResp.text();
+
+    // 9) Refresh token rotates tokens
+    const refreshResp = await fetch(`${baseUrl}/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: tokens.refresh_token,
+        client_id: reg.client_id,
+      }),
+    });
+    assert.equal(refreshResp.status, 200);
+    const rotated = (await refreshResp.json()) as { access_token: string; refresh_token: string };
+    assert.ok(rotated.access_token);
+    assert.notEqual(rotated.refresh_token, tokens.refresh_token);
+
+    // 10) Revoking rotated access token invalidates it
+    const revokeResp = await fetch(`${baseUrl}/oauth/revoke`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token: rotated.access_token }),
+    });
+    assert.equal(revokeResp.status, 200);
+
+    const revokedResp = await fetch(mcpUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: MCP_ACCEPT_HEADER,
+        Authorization: `Bearer ${rotated.access_token}`,
+      },
+      body: makeInitializeBody(100),
+    });
+    assert.equal(revokedResp.status, 401);
+  } finally {
+    await handle.close();
+  }
+});

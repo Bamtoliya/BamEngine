@@ -58,16 +58,30 @@ npm test
 | `--port` | `BAM_MCP_PORT` | `3333` | HTTP 바인딩 포트 (`0` 지정 시 OS 임시 포트 할당) |
 | `--http-path` | `BAM_MCP_PATH` | `/mcp` | Streamable HTTP 엔드포인트 경로 |
 | `--auth-token` | `BAM_MCP_AUTH_TOKEN` | 없음 | `Authorization: Bearer <token>` 인증 토큰 (SHA-256 타이밍 안전 비교) |
+| `--oauth` | `BAM_MCP_OAUTH` | `false` | 자체 내장 OAuth 2.1 + PKCE(`S256`) + DCR(RFC 7591) 활성화 |
+| `--oauth-password` | `BAM_MCP_OAUTH_PASSWORD` | 없음 | OAuth 승인 화면용 소유자 비밀번호 (설정 시 `--oauth` 자동 활성) |
+| `--public-url` | `BAM_MCP_PUBLIC_URL` | 자동 추론 | 외부 공개 HTTPS Origin. 미지정 시 `X-Forwarded-Proto`/`Host` 기반 추론 |
+| `--oauth-client-id` / `--oauth-client-secret` | `BAM_MCP_OAUTH_CLIENT_ID` / `BAM_MCP_OAUTH_CLIENT_SECRET` | 없음 | 선택적 사전 등록(static) OAuth 클라이언트 자격 증명 |
 | `--allow-unauthenticated-remote` | `BAM_MCP_ALLOW_UNAUTHENTICATED_REMOTE` | `false` | 비루프백 호스트 무인증 바인딩 강제 허용 (비권장) |
 | — | `BAM_MCP_SESSION_TTL_MS` | `1800000` (30분) | 유휴 HTTP 세션 자동 만료 시간(ms) |
 | — | `BAM_MCP_MAX_SESSIONS` | `32` | 동시 활성 HTTP 세션 최대 수 (초과 시 `503` 반환) |
 
 ```powershell
-# 로컬 루프백(127.0.0.1:3333)에서 Bearer 토큰을 걸고 Streamable HTTP 서버 기동
+# Bearer 토큰 모드로 기동
 node Tools/MCP/dist/src/index.js --transport http --host 127.0.0.1 --port 3333 --auth-token "<비밀-토큰>"
+
+# Gemini 커스텀 커넥터 등 표준 OAuth 2.1(PKCE S256) 모드로 기동 (권장 런처 사용)
+.\Tools\MCP\start-remote-mcp.ps1 -PublicUrl "<외부-HTTPS-Origin>"
+# Cloudflare Tunnel까지 한 번에 실행
+.\Tools\MCP\start-remote-mcp.ps1 -PublicUrl "<외부-HTTPS-Origin>" -StartTunnel -TunnelName "bam-mcp"
 ```
 
-원격 접속이 필요한 경우 서버는 `127.0.0.1`에 바인딩한 뒤 로컬 HTTPS 터널(Cloudflare Tunnel 등)로 포워딩하고, 클라이언트 설정의 `serverUrl`(Antigravity `mcp_config.json`) 또는 `httpUrl`(Gemini CLI `settings.json`)에 엔드포인트 주소(`/mcp`)와 `Authorization: Bearer <비밀-토큰>` 헤더를 등록합니다.
+OAuth 모드에서는 아래 표준 엔드포인트가 함께 노출되며, `401` 응답에 RFC 9728 `resource_metadata` 헤더를 포함합니다.
+- `GET /.well-known/oauth-protected-resource` (및 `/mcp` suffix)
+- `GET /.well-known/oauth-authorization-server` (`/.well-known/openid-configuration` 포함, RFC 9207 `iss` 지원)
+- `POST /oauth/register`, `GET/POST /oauth/authorize`, `POST /oauth/token`, `POST /oauth/revoke`
+
+원격 접속이 필요한 경우 서버는 `127.0.0.1`에 바인딩한 뒤 로컬 HTTPS 터널(Cloudflare Tunnel 등)로 포워딩하고, Gemini 커스텀 커넥터에는 공개 엔드포인트(`/mcp`)를 등록하거나 Antigravity(`serverUrl`)·Gemini CLI(`httpUrl`)에 엔드포인트 주소를 등록합니다.
 
 ## 제공 도구 (16종)
 

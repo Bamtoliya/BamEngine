@@ -3,6 +3,7 @@ import http, { IncomingMessage, ServerResponse } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { McpRuntimeConfig } from "./config.js";
+import { SingleUserOAuthProvider } from "./oauth.js";
 
 interface SessionEntry {
   server: McpServer;
@@ -41,12 +42,26 @@ export async function startStreamableHttpServer(
   const requestedPort = config.httpPort ?? 3333;
   const endpointPath = config.httpPath ?? "/mcp";
   const authToken = config.httpAuthToken;
+  const oauthProvider =
+    config.httpOAuthEnabled && config.httpOAuthPassword
+      ? new SingleUserOAuthProvider({
+          mcpPath: endpointPath,
+          password: config.httpOAuthPassword,
+          publicUrl: config.httpPublicUrl,
+          staticClientId: config.httpOAuthClientId,
+          staticClientSecret: config.httpOAuthClientSecret,
+          accessTokenTtlMs: config.httpOAuthAccessTtlMs,
+          refreshTokenTtlMs: config.httpOAuthRefreshTtlMs,
+        })
+      : null;
+  const requiresAuth = Boolean(authToken || oauthProvider);
   const sessionTtlMs = Math.max(50, config.httpSessionTtlMs ?? 30 * 60 * 1000);
   const maxSessions = Math.max(1, config.httpMaxSessions ?? 32);
 
   const sessions = new Map<string, SessionEntry>();
 
   async function evictExpiredSessions(now: number = Date.now()): Promise<void> {
+    oauthProvider?.pruneExpired(now);
     const expired: SessionEntry[] = [];
     for (const [id, entry] of sessions) {
       if (now - entry.lastActiveAt > sessionTtlMs) {
@@ -64,13 +79,39 @@ export async function startStreamableHttpServer(
   reaperTimer.unref();
 
   async function handleMcpRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (authToken && !verifyBearerToken(req.headers.authorization, authToken)) {
-      res.setHeader("WWW-Authenticate", 'Bearer realm="bamengine-mcp"');
-      writeJsonRpcError(res, 401, -32001, "Unauthorized: Missing or invalid Bearer token");
-      return;
+    const reqUrl = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+
+    if (oauthProvider) {
+      const handled = await oauthProvider.handleRequest(req, res, reqUrl.pathname);
+      if (handled) return;
     }
 
-    const reqUrl = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+    const authKind = req.headers.authorization?.startsWith("Bearer ")
+      ? "bearer"
+      : req.headers.authorization
+        ? "other"
+        : "none";
+    const hasSession = Boolean(req.headers["mcp-session-id"]);
+    res.once("finish", () => {
+      console.error(
+        `[bamengine-mcp:http] ${req.method} ${reqUrl.pathname} -> ${res.statusCode} ` +
+          `(auth=${authKind}, session=${hasSession ? "yes" : "no"})`
+      );
+    });
+
+    if (requiresAuth) {
+      const okStatic = authToken ? verifyBearerToken(req.headers.authorization, authToken) : false;
+      const okOAuth = oauthProvider ? oauthProvider.verifyAccessToken(req.headers.authorization) : false;
+      if (!okStatic && !okOAuth) {
+        const wwwAuth = oauthProvider
+          ? oauthProvider.getWwwAuthenticateHeader(req)
+          : 'Bearer realm="bamengine-mcp"';
+        res.setHeader("WWW-Authenticate", wwwAuth);
+        writeJsonRpcError(res, 401, -32001, "Unauthorized: Missing or invalid Bearer token");
+        return;
+      }
+    }
+
     if (reqUrl.pathname !== endpointPath) {
       writeJsonRpcError(res, 404, -32000, `Not Found: Use ${endpointPath}`);
       return;

@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-21] `Tools/MCP` 자체 내장 OAuth 2.1(PKCE `S256`)·진단 로그 및 원격 실행 런처 추가
+
+- Gemini 커스텀 커넥터의 표준 OAuth 요구사항을 외부 유료 인증 서비스 없이 충족하기 위해 `Tools/MCP/src/oauth.ts`를 신설했다. RFC 9728(`/.well-known/oauth-protected-resource` 및 `/mcp` suffix), RFC 8414(`/.well-known/oauth-authorization-server`·`openid-configuration`), RFC 9207(`iss`), RFC 7591 DCR(`/oauth/register`), 단일 사용자 소유자 비밀번호 승인 페이지(`/oauth/authorize`), PKCE `S256`·Refresh Token 회전(`/oauth/token`), 폐기(`/oauth/revoke`) 및 `X-Forwarded-Proto`/`Host` 기반 Origin 추론을 구현했다.
+- `Tools/MCP/src/config.ts`·`httpServer.ts`·`index.ts`에 `--oauth`/`--oauth-password`/`--public-url`/`--oauth-client-id`/`--oauth-client-secret` 옵션, `401` `resource_metadata` 힌트 헤더, 비밀값을 제외한 `[bamengine-mcp:oauth]`/`[bamengine-mcp:http]` 요청 진단 로그를 연결했다. 원격 서버와 선택적 Cloudflare Tunnel을 한 번에 기동하는 `Tools/MCP/start-remote-mcp.ps1` 런처를 추가하고 [통합 계획](../Plans/Core/AIAgentIntegrationPlan.md)·`Tools/MCP/README.md`를 갱신했다.
+- **검증**: `Tools/MCP`에서 `npm test`(`tsc` 빌드 + 11/11 통과) 확인. 실환경에서 Cloudflare Tunnel(`mcp.bamowl.com`)을 거쳐 Gemini 커스텀 커넥터 연결 및 라이브 에디터(`DemoProject`, `04_SponzaGIAndVSM`, Bridge 포트 `4667`) 대상 `get_editor_state`·`list_projects` 호출 성공을 확인했다.
+
 ### [2026-12-21] `Tools/MCP` 선택적 Streamable HTTP 전송 모드 및 단위 테스트 추가
 
 - `Tools/MCP/src/config.ts`·`httpServer.ts`·`index.ts`에서 기존 기본 `stdio` 모드를 유지하면서 `--transport http`(`BAM_MCP_TRANSPORT=http`) 지정 시 Stateful `StreamableHTTPServerTransport` 서버를 기동하도록 확장했다. 단일 `BamToolRouter`를 공유하되 세션(`Mcp-Session-Id`)마다 `createBamMcpServer(router)`로 독립 `McpServer`를 생성하며, 기본 `127.0.0.1` 바인딩·비루프백 무인증 바인딩 거부·SHA-256 `timingSafeEqual` Bearer 인증·유휴 세션 TTL 정리·최대 세션 상한(`503`)을 적용했다. [통합 계획](../Plans/Core/AIAgentIntegrationPlan.md) 및 `Tools/MCP/README.md`에 계약과 실행 옵션을 반영했다.

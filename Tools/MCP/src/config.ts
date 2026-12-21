@@ -19,6 +19,13 @@ export interface McpRuntimeConfig {
   allowUnauthenticatedRemote?: boolean;
   httpSessionTtlMs?: number;
   httpMaxSessions?: number;
+  httpOAuthEnabled?: boolean;
+  httpOAuthPassword?: string;
+  httpPublicUrl?: string;
+  httpOAuthClientId?: string;
+  httpOAuthClientSecret?: string;
+  httpOAuthAccessTtlMs?: number;
+  httpOAuthRefreshTtlMs?: number;
 }
 
 function firstExistingPath(candidates: string[]): string | null {
@@ -121,15 +128,37 @@ export function loadConfig(argv: string[] = process.argv.slice(2), env: NodeJS.P
   const httpPath = normalizeHttpPath(argMap.get("http-path") ?? env.BAM_MCP_PATH ?? "/mcp");
   const rawToken = argMap.get("auth-token") ?? env.BAM_MCP_AUTH_TOKEN;
   const httpAuthToken = rawToken && rawToken.trim().length > 0 ? rawToken.trim() : undefined;
+  const rawOAuthPassword = argMap.get("oauth-password") ?? env.BAM_MCP_OAUTH_PASSWORD;
+  const httpOAuthPassword = rawOAuthPassword && rawOAuthPassword.length > 0 ? rawOAuthPassword : undefined;
+  const httpOAuthEnabled =
+    flagSet.has("oauth") ||
+    env.BAM_MCP_OAUTH === "1" ||
+    env.BAM_MCP_OAUTH === "true" ||
+    httpOAuthPassword !== undefined;
+  const rawPublicUrl = argMap.get("public-url") ?? env.BAM_MCP_PUBLIC_URL;
+  const httpPublicUrl = rawPublicUrl && rawPublicUrl.trim().length > 0 ? rawPublicUrl.trim() : undefined;
+  const rawClientId = argMap.get("oauth-client-id") ?? env.BAM_MCP_OAUTH_CLIENT_ID;
+  const httpOAuthClientId = rawClientId && rawClientId.trim().length > 0 ? rawClientId.trim() : undefined;
+  const rawClientSecret = argMap.get("oauth-client-secret") ?? env.BAM_MCP_OAUTH_CLIENT_SECRET;
+  const httpOAuthClientSecret =
+    rawClientSecret && rawClientSecret.length > 0 ? rawClientSecret : undefined;
+
+  if (rawTransport === "http" && httpOAuthEnabled && !httpOAuthPassword) {
+    throw new Error(
+      `OAuth mode requires an owner password. Set --oauth-password or BAM_MCP_OAUTH_PASSWORD.`
+    );
+  }
+
   const allowUnauthenticatedRemote =
     flagSet.has("allow-unauthenticated-remote") ||
     env.BAM_MCP_ALLOW_UNAUTHENTICATED_REMOTE === "1" ||
     env.BAM_MCP_ALLOW_UNAUTHENTICATED_REMOTE === "true";
 
-  if (rawTransport === "http" && !isLoopbackHost(httpHost) && !httpAuthToken && !allowUnauthenticatedRemote) {
+  const hasAuth = Boolean(httpAuthToken || httpOAuthEnabled);
+  if (rawTransport === "http" && !isLoopbackHost(httpHost) && !hasAuth && !allowUnauthenticatedRemote) {
     throw new Error(
       `Refusing to bind HTTP MCP server to non-loopback host "${httpHost}" without authentication. ` +
-        `Set --auth-token / BAM_MCP_AUTH_TOKEN, bind to 127.0.0.1, or pass --allow-unauthenticated-remote.`
+        `Set --auth-token / BAM_MCP_AUTH_TOKEN, --oauth-password / BAM_MCP_OAUTH_PASSWORD, bind to 127.0.0.1, or pass --allow-unauthenticated-remote.`
     );
   }
 
@@ -148,5 +177,12 @@ export function loadConfig(argv: string[] = process.argv.slice(2), env: NodeJS.P
     allowUnauthenticatedRemote,
     httpSessionTtlMs: Number(env.BAM_MCP_SESSION_TTL_MS ?? 30 * 60 * 1000),
     httpMaxSessions: Number(env.BAM_MCP_MAX_SESSIONS ?? 32),
+    httpOAuthEnabled,
+    httpOAuthPassword,
+    httpPublicUrl,
+    httpOAuthClientId,
+    httpOAuthClientSecret,
+    httpOAuthAccessTtlMs: env.BAM_MCP_OAUTH_ACCESS_TTL_MS ? Number(env.BAM_MCP_OAUTH_ACCESS_TTL_MS) : undefined,
+    httpOAuthRefreshTtlMs: env.BAM_MCP_OAUTH_REFRESH_TTL_MS ? Number(env.BAM_MCP_OAUTH_REFRESH_TTL_MS) : undefined,
   };
 }

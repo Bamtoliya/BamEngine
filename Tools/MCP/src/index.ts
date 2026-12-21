@@ -634,7 +634,14 @@ async function main() {
 
   if (config.transport === "http") {
     const handle = await startStreamableHttpServer(config, () => createBamMcpServer(router));
-    const authLabel = config.httpAuthToken ? "bearer-auth" : "no-auth(loopback)";
+    const authLabel =
+      config.httpOAuthEnabled && config.httpAuthToken
+        ? "oauth+bearer-auth"
+        : config.httpOAuthEnabled
+          ? "oauth"
+          : config.httpAuthToken
+            ? "bearer-auth"
+            : "no-auth(loopback)";
     console.error(
       `[bamengine-mcp] HTTP listening on http://${handle.host}:${handle.port}${handle.path} ` +
         `(auth=${authLabel}, project=${config.projectRoot})`
