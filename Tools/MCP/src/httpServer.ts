@@ -42,14 +42,27 @@ export async function startStreamableHttpServer(
   const requestedPort = config.httpPort ?? 3333;
   const endpointPath = config.httpPath ?? "/mcp";
   const authToken = config.httpAuthToken;
+  const googleOAuth =
+    config.httpGoogleOAuthClientId &&
+    config.httpGoogleOAuthClientSecret &&
+    config.httpGoogleOAuthAllowedEmails &&
+    config.httpGoogleOAuthAllowedEmails.length > 0
+      ? {
+          clientId: config.httpGoogleOAuthClientId,
+          clientSecret: config.httpGoogleOAuthClientSecret,
+          allowedEmails: config.httpGoogleOAuthAllowedEmails,
+        }
+      : undefined;
   const oauthProvider =
-    config.httpOAuthEnabled && config.httpOAuthPassword
+    config.httpOAuthEnabled && (config.httpOAuthPassword || googleOAuth)
       ? new SingleUserOAuthProvider({
           mcpPath: endpointPath,
           password: config.httpOAuthPassword,
+          google: googleOAuth,
           publicUrl: config.httpPublicUrl,
           staticClientId: config.httpOAuthClientId,
           staticClientSecret: config.httpOAuthClientSecret,
+          clientsFilePath: config.httpOAuthClientsFile,
           accessTokenTtlMs: config.httpOAuthAccessTtlMs,
           refreshTokenTtlMs: config.httpOAuthRefreshTtlMs,
         })

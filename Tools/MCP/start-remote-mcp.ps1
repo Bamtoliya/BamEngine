@@ -1,10 +1,13 @@
 [CmdletBinding()]
 param(
-    [string]$BindHost = $(if ($env:BAM_MCP_HOST) { $env:BAM_MCP_HOST } else { "127.0.0.1" }),
-    [int]$Port = $(if ($env:BAM_MCP_PORT) { [int]$env:BAM_MCP_PORT } else { 3333 }),
-    [string]$HttpPath = $(if ($env:BAM_MCP_PATH) { $env:BAM_MCP_PATH } else { "/mcp" }),
+    [string]$BindHost = $env:BAM_MCP_HOST,
+    [int]$Port = $(if ($env:BAM_MCP_PORT) { [int]$env:BAM_MCP_PORT } else { 0 }),
+    [string]$HttpPath = $env:BAM_MCP_PATH,
     [string]$PublicUrl = $env:BAM_MCP_PUBLIC_URL,
     [string]$OAuthPassword = $env:BAM_MCP_OAUTH_PASSWORD,
+    [string]$GoogleClientId = $env:BAM_MCP_GOOGLE_CLIENT_ID,
+    [string]$GoogleClientSecret = $env:BAM_MCP_GOOGLE_CLIENT_SECRET,
+    [string]$AllowedEmails = $env:BAM_MCP_ALLOWED_EMAILS,
     [string]$TunnelName = $env:BAM_MCP_TUNNEL_NAME,
     [switch]$StartTunnel,
     [switch]$Rebuild
@@ -13,6 +16,31 @@ param(
 $ErrorActionPreference = "Stop"
 $McpRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $EntryJs = Join-Path $McpRoot "dist\src\index.js"
+$LocalConfigPath = Join-Path $McpRoot ".env.local.json"
+
+if (Test-Path $LocalConfigPath) {
+    $cfg = Get-Content -Raw -Encoding UTF8 $LocalConfigPath | ConvertFrom-Json
+    if (-not $BindHost -and $cfg.host) { $BindHost = [string]$cfg.host }
+    if ($Port -eq 0 -and $cfg.port) { $Port = [int]$cfg.port }
+    if (-not $HttpPath -and $cfg.httpPath) { $HttpPath = [string]$cfg.httpPath }
+    if (-not $PublicUrl -and $cfg.publicUrl) { $PublicUrl = [string]$cfg.publicUrl }
+    if (-not $OAuthPassword -and $cfg.oauthPassword) { $OAuthPassword = [string]$cfg.oauthPassword }
+    if (-not $GoogleClientId -and $cfg.googleClientId) { $GoogleClientId = [string]$cfg.googleClientId }
+    if (-not $GoogleClientSecret -and $cfg.googleClientSecret) { $GoogleClientSecret = [string]$cfg.googleClientSecret }
+    if (-not $AllowedEmails -and $cfg.allowedEmails) {
+        if ($cfg.allowedEmails -is [System.Array]) {
+            $AllowedEmails = ($cfg.allowedEmails | ForEach-Object { [string]$_ }) -join ","
+        } else {
+            $AllowedEmails = [string]$cfg.allowedEmails
+        }
+    }
+    if (-not $TunnelName -and $cfg.tunnelName) { $TunnelName = [string]$cfg.tunnelName }
+    if (-not $StartTunnel -and $cfg.startTunnel -eq $true) { $StartTunnel = $true }
+}
+
+if ([string]::IsNullOrWhiteSpace($BindHost)) { $BindHost = "127.0.0.1" }
+if ($Port -eq 0) { $Port = 3333 }
+if ([string]::IsNullOrWhiteSpace($HttpPath)) { $HttpPath = "/mcp" }
 
 if ($Rebuild -or -not (Test-Path $EntryJs)) {
     Write-Host "[bamengine-mcp] Building TypeScript..." -ForegroundColor Cyan
@@ -27,7 +55,15 @@ if ($Rebuild -or -not (Test-Path $EntryJs)) {
     }
 }
 
-if ([string]::IsNullOrWhiteSpace($OAuthPassword)) {
+$useGoogleOAuth = -not [string]::IsNullOrWhiteSpace($GoogleClientId)
+if ($useGoogleOAuth) {
+    if ([string]::IsNullOrWhiteSpace($GoogleClientSecret) -or [string]::IsNullOrWhiteSpace($AllowedEmails)) {
+        throw "Google OAuth mode requires googleClientId, googleClientSecret, and allowedEmails (via .env.local.json, env vars, or flags)."
+    }
+    $env:BAM_MCP_GOOGLE_CLIENT_ID = $GoogleClientId
+    $env:BAM_MCP_GOOGLE_CLIENT_SECRET = $GoogleClientSecret
+    $env:BAM_MCP_ALLOWED_EMAILS = $AllowedEmails
+} elseif ([string]::IsNullOrWhiteSpace($OAuthPassword)) {
     $secure = Read-Host "Enter OAuth owner password (BAM_MCP_OAUTH_PASSWORD)" -AsSecureString
     $ptr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
     try {
@@ -35,10 +71,13 @@ if ([string]::IsNullOrWhiteSpace($OAuthPassword)) {
     } finally {
         [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
     }
+    if ([string]::IsNullOrWhiteSpace($OAuthPassword)) {
+        throw "OAuth password cannot be empty."
+    }
 }
 
-if ([string]::IsNullOrWhiteSpace($OAuthPassword)) {
-    throw "OAuth password cannot be empty."
+if (-not [string]::IsNullOrWhiteSpace($OAuthPassword)) {
+    $env:BAM_MCP_OAUTH_PASSWORD = $OAuthPassword
 }
 
 if ($StartTunnel) {
@@ -62,7 +101,6 @@ if ($StartTunnel) {
     }
 }
 
-$env:BAM_MCP_OAUTH_PASSWORD = $OAuthPassword
 $nodeArgs = @(
     $EntryJs,
     "--transport", "http",
@@ -75,7 +113,8 @@ if (-not [string]::IsNullOrWhiteSpace($PublicUrl)) {
     $nodeArgs += @("--public-url", $PublicUrl)
 }
 
-Write-Host "[bamengine-mcp] Starting Streamable HTTP + OAuth server on http://${BindHost}:${Port}${HttpPath}" -ForegroundColor Green
+$modeText = if ($useGoogleOAuth) { "Google OAuth allowlist" } else { "password OAuth" }
+Write-Host "[bamengine-mcp] Starting Streamable HTTP ($modeText) on http://${BindHost}:${Port}${HttpPath}" -ForegroundColor Green
 if (-not [string]::IsNullOrWhiteSpace($PublicUrl)) {
     Write-Host "[bamengine-mcp] Public URL: $PublicUrl" -ForegroundColor DarkGray
 }

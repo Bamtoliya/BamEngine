@@ -21,9 +21,13 @@ export interface McpRuntimeConfig {
   httpMaxSessions?: number;
   httpOAuthEnabled?: boolean;
   httpOAuthPassword?: string;
+  httpGoogleOAuthClientId?: string;
+  httpGoogleOAuthClientSecret?: string;
+  httpGoogleOAuthAllowedEmails?: string[];
   httpPublicUrl?: string;
   httpOAuthClientId?: string;
   httpOAuthClientSecret?: string;
+  httpOAuthClientsFile?: string;
   httpOAuthAccessTtlMs?: number;
   httpOAuthRefreshTtlMs?: number;
 }
@@ -130,11 +134,34 @@ export function loadConfig(argv: string[] = process.argv.slice(2), env: NodeJS.P
   const httpAuthToken = rawToken && rawToken.trim().length > 0 ? rawToken.trim() : undefined;
   const rawOAuthPassword = argMap.get("oauth-password") ?? env.BAM_MCP_OAUTH_PASSWORD;
   const httpOAuthPassword = rawOAuthPassword && rawOAuthPassword.length > 0 ? rawOAuthPassword : undefined;
+  const rawGoogleClientId = argMap.get("google-oauth-client-id") ?? env.BAM_MCP_GOOGLE_CLIENT_ID;
+  const httpGoogleOAuthClientId =
+    rawGoogleClientId && rawGoogleClientId.trim().length > 0 ? rawGoogleClientId.trim() : undefined;
+  const rawGoogleClientSecret = argMap.get("google-oauth-client-secret") ?? env.BAM_MCP_GOOGLE_CLIENT_SECRET;
+  const httpGoogleOAuthClientSecret =
+    rawGoogleClientSecret && rawGoogleClientSecret.length > 0 ? rawGoogleClientSecret : undefined;
+  const rawAllowedEmails = argMap.get("allowed-google-emails") ?? env.BAM_MCP_ALLOWED_EMAILS;
+  const httpGoogleOAuthAllowedEmails = rawAllowedEmails
+    ? rawAllowedEmails.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)
+    : undefined;
+  const hasAnyGoogleOAuth = Boolean(
+    httpGoogleOAuthClientId || httpGoogleOAuthClientSecret || (httpGoogleOAuthAllowedEmails && httpGoogleOAuthAllowedEmails.length > 0)
+  );
+  const hasFullGoogleOAuth = Boolean(
+    httpGoogleOAuthClientId && httpGoogleOAuthClientSecret && httpGoogleOAuthAllowedEmails && httpGoogleOAuthAllowedEmails.length > 0
+  );
+  if (rawTransport === "http" && hasAnyGoogleOAuth && !hasFullGoogleOAuth) {
+    throw new Error(
+      `Google OAuth mode requires all three settings: --google-oauth-client-id, --google-oauth-client-secret, and --allowed-google-emails.`
+    );
+  }
+
   const httpOAuthEnabled =
     flagSet.has("oauth") ||
     env.BAM_MCP_OAUTH === "1" ||
     env.BAM_MCP_OAUTH === "true" ||
-    httpOAuthPassword !== undefined;
+    httpOAuthPassword !== undefined ||
+    hasFullGoogleOAuth;
   const rawPublicUrl = argMap.get("public-url") ?? env.BAM_MCP_PUBLIC_URL;
   const httpPublicUrl = rawPublicUrl && rawPublicUrl.trim().length > 0 ? rawPublicUrl.trim() : undefined;
   const rawClientId = argMap.get("oauth-client-id") ?? env.BAM_MCP_OAUTH_CLIENT_ID;
@@ -143,9 +170,19 @@ export function loadConfig(argv: string[] = process.argv.slice(2), env: NodeJS.P
   const httpOAuthClientSecret =
     rawClientSecret && rawClientSecret.length > 0 ? rawClientSecret : undefined;
 
-  if (rawTransport === "http" && httpOAuthEnabled && !httpOAuthPassword) {
+  const defaultClientsFile = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../.bam-oauth-clients.json"
+  );
+  const rawClientsFile = argMap.get("oauth-clients-file") ?? env.BAM_MCP_OAUTH_CLIENTS_FILE;
+  const httpOAuthClientsFile =
+    rawClientsFile && rawClientsFile.trim().length > 0
+      ? path.resolve(rawClientsFile.trim())
+      : defaultClientsFile;
+
+  if (rawTransport === "http" && httpOAuthEnabled && !httpOAuthPassword && !hasFullGoogleOAuth) {
     throw new Error(
-      `OAuth mode requires an owner password. Set --oauth-password or BAM_MCP_OAUTH_PASSWORD.`
+      `OAuth mode requires either --oauth-password / BAM_MCP_OAUTH_PASSWORD or Google OAuth settings (--google-oauth-client-id, --google-oauth-client-secret, --allowed-google-emails).`
     );
   }
 
@@ -158,7 +195,7 @@ export function loadConfig(argv: string[] = process.argv.slice(2), env: NodeJS.P
   if (rawTransport === "http" && !isLoopbackHost(httpHost) && !hasAuth && !allowUnauthenticatedRemote) {
     throw new Error(
       `Refusing to bind HTTP MCP server to non-loopback host "${httpHost}" without authentication. ` +
-        `Set --auth-token / BAM_MCP_AUTH_TOKEN, --oauth-password / BAM_MCP_OAUTH_PASSWORD, bind to 127.0.0.1, or pass --allow-unauthenticated-remote.`
+        `Set --auth-token / BAM_MCP_AUTH_TOKEN, --oauth-password / BAM_MCP_OAUTH_PASSWORD, Google OAuth settings, bind to 127.0.0.1, or pass --allow-unauthenticated-remote.`
     );
   }
 
@@ -179,9 +216,13 @@ export function loadConfig(argv: string[] = process.argv.slice(2), env: NodeJS.P
     httpMaxSessions: Number(env.BAM_MCP_MAX_SESSIONS ?? 32),
     httpOAuthEnabled,
     httpOAuthPassword,
+    httpGoogleOAuthClientId,
+    httpGoogleOAuthClientSecret,
+    httpGoogleOAuthAllowedEmails,
     httpPublicUrl,
     httpOAuthClientId,
     httpOAuthClientSecret,
+    httpOAuthClientsFile,
     httpOAuthAccessTtlMs: env.BAM_MCP_OAUTH_ACCESS_TTL_MS ? Number(env.BAM_MCP_OAUTH_ACCESS_TTL_MS) : undefined,
     httpOAuthRefreshTtlMs: env.BAM_MCP_OAUTH_REFRESH_TTL_MS ? Number(env.BAM_MCP_OAUTH_REFRESH_TTL_MS) : undefined,
   };

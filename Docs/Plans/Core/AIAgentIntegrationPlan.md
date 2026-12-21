@@ -338,4 +338,4 @@ BamClient --project <dir> --scene <Project://...bamscene.json> --frames <N> --sc
 | `AI-INT-05` | Editor 브리지 기본 활성 정책 | 기본 OFF, 에디터 설정(일반 → AI Agent Bridge 활성화) 토글 + `--enable-bridge` CLI 오버라이드 | **확정 (2026-12-15)** |
 | `AI-INT-06` | MCP 서버 구현 언어 | Node/TypeScript (`@modelcontextprotocol/sdk`, `zod`, ESM) | **확정 (2026-12-15)** |
 | `AI-INT-07` | MCP 전송 계층 확장 | 기본 `stdio` 유지 + 선택적 Stateful Streamable HTTP(`127.0.0.1` 기본 바인딩, SHA-256 `timingSafeEqual` Bearer 인증, 유휴 세션 TTL·최대 세션 상한) | **확정 (2026-12-21)** |
-| `AI-INT-08` | 원격 MCP OAuth 인증 방식 | 외부 SaaS 없이 `Tools/MCP/src/oauth.ts`에 단일 사용자용 OAuth 2.1 + PKCE(`S256`) + DCR(RFC 7591) + RFC 9728/8414/9207 메타데이터 내장 (`$0`, 소유자 비밀번호 승인) | **확정 (2026-12-21)** |
+| `AI-INT-08` | 원격 MCP OAuth 인증 방식 | 외부 SaaS 없이 `Tools/MCP/src/oauth.ts`에 단일 사용자용 OAuth 2.1 + PKCE(`S256`) + DCR(RFC 7591, 파일 영속화) + RFC 9728/8414/9207 메타데이터 내장 (`$0`, Google Account OAuth 허용목록 및 소유자 비밀번호 모드 지원) | **확정 (2026-12-21)** |

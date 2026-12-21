@@ -352,7 +352,7 @@ test("Streamable HTTP enforces httpMaxSessions with 503 and frees capacity after
 test("OAuth 2.1 + PKCE S256 full flow works with DCR, consent password, token rotation, and revoke", async () => {
   assert.throws(
     () => loadConfig(["--transport", "http", "--oauth"], {}),
-    /OAuth mode requires an owner password/
+    /OAuth mode requires either --oauth-password/
   );
   const oauthRemoteCfg = loadConfig(
     ["--transport", "http", "--host", "0.0.0.0", "--oauth-password", "pw-123"],
@@ -566,6 +566,142 @@ test("OAuth 2.1 + PKCE S256 full flow works with DCR, consent password, token ro
     });
     assert.equal(revokedResp.status, 401);
   } finally {
+    await handle.close();
+  }
+});
+
+test("Google Account OAuth allowlist approves allowed verified email and rejects unauthorized emails", async () => {
+  assert.throws(
+    () => loadConfig(["--transport", "http", "--google-oauth-client-id", "gid-only"], {}),
+    /Google OAuth mode requires all three settings/
+  );
+  const googleCfg = loadConfig(
+    [
+      "--transport",
+      "http",
+      "--host",
+      "0.0.0.0",
+      "--google-oauth-client-id",
+      "test-gid",
+      "--google-oauth-client-secret",
+      "test-gsecret",
+      "--allowed-google-emails",
+      "Owner@Example.com, second@example.com",
+    ],
+    {}
+  );
+  assert.equal(googleCfg.httpOAuthEnabled, true);
+  assert.deepEqual(googleCfg.httpGoogleOAuthAllowedEmails, ["owner@example.com", "second@example.com"]);
+
+  const handle = await startStreamableHttpServer(
+    makeHttpConfig(process.cwd(), {
+      httpOAuthEnabled: true,
+      httpPublicUrl: "https://mcp.example.com",
+      httpGoogleOAuthClientId: "test-gid",
+      httpGoogleOAuthClientSecret: "test-gsecret",
+      httpGoogleOAuthAllowedEmails: ["owner@example.com"],
+    }),
+    createMinimalTestMcpServer
+  );
+  const baseUrl = `http://${handle.host}:${handle.port}`;
+  const originalFetch = globalThis.fetch;
+
+  try {
+    const regResp = await originalFetch(`${baseUrl}/oauth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_name: "Gemini Google OAuth Test",
+        redirect_uris: ["https://gemini.google.com/oauth/callback"],
+        token_endpoint_auth_method: "none",
+      }),
+    });
+    assert.equal(regResp.status, 201);
+    const { client_id: clientId } = (await regResp.json()) as { client_id: string };
+
+    const crypto = await import("node:crypto");
+    const codeVerifier = crypto.randomBytes(32).toString("base64url");
+    const codeChallenge = crypto.createHash("sha256").update(codeVerifier, "ascii").digest("base64url");
+
+    const makeAuthUrl = (state: string) => {
+      const u = new URL(`${baseUrl}/oauth/authorize`);
+      u.searchParams.set("response_type", "code");
+      u.searchParams.set("client_id", clientId);
+      u.searchParams.set("redirect_uri", "https://gemini.google.com/oauth/callback");
+      u.searchParams.set("code_challenge", codeChallenge);
+      u.searchParams.set("code_challenge_method", "S256");
+      u.searchParams.set("state", state);
+      return u;
+    };
+
+    // 1) GET /oauth/authorize renders 200 OK consent page with Continue with Google link
+    const consent1 = await originalFetch(makeAuthUrl("s1"), { redirect: "manual" });
+    assert.equal(consent1.status, 200);
+    const consentHtml1 = await consent1.text();
+    const startMatch1 = consentHtml1.match(/href="(\/oauth\/google\/start\?state=[^"]+)"/);
+    assert.ok(startMatch1, "Expected /oauth/google/start link in consent page");
+
+    const start1 = await originalFetch(`${baseUrl}${startMatch1[1]}`, { redirect: "manual" });
+    assert.equal(start1.status, 302);
+    const googleUrl1 = new URL(start1.headers.get("location") ?? "");
+    assert.equal(googleUrl1.origin, "https://accounts.google.com");
+    assert.equal(googleUrl1.searchParams.get("client_id"), "test-gid");
+    assert.equal(googleUrl1.searchParams.get("redirect_uri"), "https://mcp.example.com/oauth/google/callback");
+    const gState1 = googleUrl1.searchParams.get("state") ?? "";
+    assert.ok(gState1);
+
+    // Mock Google token + userinfo endpoints (allowed verified email)
+    let mockUserInfo = { email: "owner@example.com", email_verified: true };
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const u = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (u === "https://oauth2.googleapis.com/token") {
+        return new Response(JSON.stringify({ access_token: "g-access-token" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (u === "https://openidconnect.googleapis.com/v1/userinfo") {
+        return new Response(JSON.stringify(mockUserInfo), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+
+    const cbOk = await originalFetch(
+      `${baseUrl}/oauth/google/callback?state=${encodeURIComponent(gState1)}&code=g-code-1`,
+      { redirect: "manual" }
+    );
+    assert.equal(cbOk.status, 302);
+    const finalCb = new URL(cbOk.headers.get("location") ?? "");
+    assert.equal(finalCb.origin, "https://gemini.google.com");
+    assert.equal(finalCb.searchParams.get("state"), "s1");
+    assert.equal(finalCb.searchParams.get("iss"), "https://mcp.example.com");
+    assert.ok(finalCb.searchParams.get("code"));
+
+    // 2) Unauthorized Google email -> 403 Forbidden
+    const consent2 = await originalFetch(makeAuthUrl("s2"), { redirect: "manual" });
+    assert.equal(consent2.status, 200);
+    const startMatch2 = (await consent2.text()).match(/href="(\/oauth\/google\/start\?state=[^"]+)"/);
+    assert.ok(startMatch2);
+    const start2 = await originalFetch(`${baseUrl}${startMatch2[1]}`, { redirect: "manual" });
+    const gState2 = new URL(start2.headers.get("location") ?? "").searchParams.get("state") ?? "";
+    mockUserInfo = { email: "stranger@example.com", email_verified: true };
+    const cbDenied = await originalFetch(
+      `${baseUrl}/oauth/google/callback?state=${encodeURIComponent(gState2)}&code=g-code-2`,
+      { redirect: "manual" }
+    );
+    assert.equal(cbDenied.status, 403);
+
+    // 3) Invalid / reused state -> 400
+    const cbBadState = await originalFetch(
+      `${baseUrl}/oauth/google/callback?state=${encodeURIComponent(gState2)}&code=g-code-2`,
+      { redirect: "manual" }
+    );
+    assert.equal(cbBadState.status, 400);
+  } finally {
+    globalThis.fetch = originalFetch;
     await handle.close();
   }
 });

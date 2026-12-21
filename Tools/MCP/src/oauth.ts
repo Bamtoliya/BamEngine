@@ -1,12 +1,22 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { IncomingMessage, ServerResponse } from "node:http";
+
+export interface GoogleOAuthConfig {
+  clientId: string;
+  clientSecret: string;
+  allowedEmails: string[];
+}
 
 export interface OAuthProviderConfig {
   mcpPath: string;
-  password: string;
+  password?: string;
+  google?: GoogleOAuthConfig;
   publicUrl?: string;
   staticClientId?: string;
   staticClientSecret?: string;
+  clientsFilePath?: string;
   accessTokenTtlMs?: number;
   refreshTokenTtlMs?: number;
   codeTtlMs?: number;
@@ -37,9 +47,26 @@ interface TokenEntry {
   expiresAt: number;
 }
 
+interface PendingGoogleLogin {
+  clientId: string;
+  redirectUri: string;
+  codeChallenge: string;
+  scope: string;
+  state: string;
+  origin: string;
+  callbackUrl: string;
+  expiresAt: number;
+}
+
 const MAX_DYNAMIC_CLIENTS = 128;
 const MAX_BODY_BYTES = 64 * 1024;
 const DEFAULT_SCOPE = "mcp";
+const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
+const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo";
+const GOOGLE_START_PATH = "/oauth/google/start";
+const GOOGLE_CANCEL_PATH = "/oauth/google/cancel";
+const GOOGLE_CALLBACK_PATH = "/oauth/google/callback";
 
 function timingSafeStringEqual(a: string, b: string): boolean {
   const hashA = crypto.createHash("sha256").update(a, "utf8").digest();
@@ -140,13 +167,16 @@ function parseBasicAuth(authHeader: string | undefined): { clientId: string; cli
 
 export class SingleUserOAuthProvider {
   private readonly mcpPath: string;
-  private readonly password: string;
+  private readonly password?: string;
+  private readonly google?: { clientId: string; clientSecret: string; allowedEmails: Set<string> };
   private readonly publicUrl?: string;
+  private readonly clientsFilePath?: string;
   private readonly accessTokenTtlMs: number;
   private readonly refreshTokenTtlMs: number;
   private readonly codeTtlMs: number;
 
   private readonly clients = new Map<string, RegisteredClient>();
+  private readonly pendingGoogleLogins = new Map<string, PendingGoogleLogin>();
   private readonly authCodes = new Map<string, AuthCodeEntry>();
   private readonly accessTokens = new Map<string, TokenEntry>();
   private readonly refreshTokens = new Map<string, TokenEntry>();
@@ -154,10 +184,22 @@ export class SingleUserOAuthProvider {
   constructor(config: OAuthProviderConfig) {
     this.mcpPath = config.mcpPath;
     this.password = config.password;
+    if (config.google) {
+      this.google = {
+        clientId: config.google.clientId.trim(),
+        clientSecret: config.google.clientSecret.trim(),
+        allowedEmails: new Set(
+          config.google.allowedEmails.map((e) => e.trim().toLowerCase()).filter(Boolean)
+        ),
+      };
+    }
     this.publicUrl = config.publicUrl ? config.publicUrl.replace(/\/+$/, "") : undefined;
+    this.clientsFilePath = config.clientsFilePath;
     this.accessTokenTtlMs = Math.max(1000, config.accessTokenTtlMs ?? 60 * 60 * 1000);
     this.refreshTokenTtlMs = Math.max(1000, config.refreshTokenTtlMs ?? 30 * 24 * 60 * 60 * 1000);
     this.codeTtlMs = Math.max(1000, config.codeTtlMs ?? 2 * 60 * 1000);
+
+    this.loadPersistedClients();
 
     if (config.staticClientId) {
       this.clients.set(config.staticClientId, {
@@ -168,6 +210,46 @@ export class SingleUserOAuthProvider {
         tokenEndpointAuthMethod: config.staticClientSecret ? "client_secret_post" : "none",
         isStatic: true,
       });
+    }
+  }
+
+  private loadPersistedClients(): void {
+    if (!this.clientsFilePath) return;
+    try {
+      if (!fs.existsSync(this.clientsFilePath)) return;
+      const raw = fs.readFileSync(this.clientsFilePath, "utf8");
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return;
+      for (const item of parsed) {
+        if (
+          item &&
+          typeof item === "object" &&
+          typeof (item as RegisteredClient).clientId === "string" &&
+          Array.isArray((item as RegisteredClient).redirectUris)
+        ) {
+          const client = item as RegisteredClient;
+          this.clients.set(client.clientId, { ...client, isStatic: false });
+        }
+      }
+      if (this.clients.size > 0) {
+        console.error(`[bamengine-mcp:oauth] loaded ${this.clients.size} persisted client(s)`);
+      }
+    } catch (err) {
+      console.error("[bamengine-mcp:oauth] failed to load persisted clients:", err);
+    }
+  }
+
+  private savePersistedClients(): void {
+    if (!this.clientsFilePath) return;
+    try {
+      const dynamicClients = Array.from(this.clients.values()).filter((c) => !c.isStatic);
+      const dir = path.dirname(this.clientsFilePath);
+      fs.mkdirSync(dir, { recursive: true });
+      const tmpPath = `${this.clientsFilePath}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(dynamicClients, null, 2), "utf8");
+      fs.renameSync(tmpPath, this.clientsFilePath);
+    } catch (err) {
+      console.error("[bamengine-mcp:oauth] failed to persist clients:", err);
     }
   }
 
@@ -203,6 +285,9 @@ export class SingleUserOAuthProvider {
   }
 
   pruneExpired(now: number = Date.now()): void {
+    for (const [k, v] of this.pendingGoogleLogins) {
+      if (now > v.expiresAt) this.pendingGoogleLogins.delete(k);
+    }
     for (const [k, v] of this.authCodes) {
       if (now > v.expiresAt) this.authCodes.delete(k);
     }
@@ -227,6 +312,9 @@ export class SingleUserOAuthProvider {
       pathname === oidcMetaPath ||
       pathname === "/oauth/register" ||
       pathname === "/oauth/authorize" ||
+      pathname === GOOGLE_START_PATH ||
+      pathname === GOOGLE_CANCEL_PATH ||
+      pathname === GOOGLE_CALLBACK_PATH ||
       pathname === "/oauth/token" ||
       pathname === "/oauth/revoke";
 
@@ -286,6 +374,18 @@ export class SingleUserOAuthProvider {
     }
     if (pathname === "/oauth/authorize") {
       await this.handleAuthorize(req, res);
+      return true;
+    }
+    if (pathname === GOOGLE_START_PATH) {
+      this.handleGoogleStart(req, res);
+      return true;
+    }
+    if (pathname === GOOGLE_CANCEL_PATH) {
+      this.handleGoogleCancel(req, res);
+      return true;
+    }
+    if (pathname === GOOGLE_CALLBACK_PATH) {
+      await this.handleGoogleCallback(req, res);
       return true;
     }
     if (pathname === "/oauth/token") {
@@ -358,6 +458,7 @@ export class SingleUserOAuthProvider {
       tokenEndpointAuthMethod,
       isStatic: false,
     });
+    this.savePersistedClients();
 
     const response: Record<string, unknown> = {
       client_id: clientId,
@@ -480,6 +581,76 @@ export class SingleUserOAuthProvider {
         return;
       }
 
+      if (this.google) {
+        const origin = this.resolveOrigin(req);
+        const callbackUrl = `${origin}${GOOGLE_CALLBACK_PATH}`;
+        const googleState = crypto.randomBytes(24).toString("base64url");
+        this.pendingGoogleLogins.set(googleState, {
+          clientId,
+          redirectUri,
+          codeChallenge,
+          scope,
+          state,
+          origin,
+          callbackUrl,
+          expiresAt: Date.now() + 5 * 60 * 1000,
+        });
+        let redirectHost = redirectUri;
+        try {
+          redirectHost = new URL(redirectUri).host;
+        } catch {
+          // keep raw
+        }
+        const startHref = `${GOOGLE_START_PATH}?state=${encodeURIComponent(googleState)}`;
+        const cancelHref = `${GOOGLE_CANCEL_PATH}?state=${encodeURIComponent(googleState)}`;
+        console.error(`[bamengine-mcp:oauth] rendering Google sign-in page (redirect_host=${redirectHost})`);
+        writeHtml(
+          res,
+          200,
+          `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Authorize BamEngine MCP</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background:#f5f6f8; color:#1c1e21; margin:0; padding:32px 16px; display:flex; justify-content:center; }
+    .card { background:#fff; max-width:420px; width:100%; border-radius:12px; padding:24px; box-shadow:0 4px 18px rgba(0,0,0,0.08); }
+    h1 { font-size:20px; margin:0 0 8px; }
+    p { font-size:14px; line-height:1.5; margin:0 0 12px; color:#4a5058; }
+    .meta { background:#f0f2f5; border-radius:8px; padding:10px 12px; font-size:13px; margin:0 0 18px; word-break:break-all; }
+    .actions { display:flex; gap:10px; }
+    a.btn { flex:1; text-align:center; text-decoration:none; padding:11px 14px; border-radius:8px; font-size:14px; font-weight:600; }
+    .approve { background:#1a73e8; color:#fff; }
+    .deny { background:#e4e7eb; color:#1c1e21; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Authorize BamEngine MCP</h1>
+    <p><strong>${escapeHtml(client.clientName)}</strong> is requesting access to your local BamEngine MCP server.</p>
+    <div class="meta">
+      <div><strong>Redirect:</strong> ${escapeHtml(redirectHost)}</div>
+      <div><strong>Scope:</strong> ${escapeHtml(scope)}</div>
+      <div><strong>Callback:</strong> ${escapeHtml(callbackUrl)}</div>
+    </div>
+    <p>Sign in with your allowed Google account to continue.</p>
+    <div class="actions">
+      <a class="btn deny" href="${escapeHtml(cancelHref)}">Cancel</a>
+      <a class="btn approve" href="${escapeHtml(startHref)}">Continue with Google</a>
+    </div>
+  </main>
+</body>
+</html>`
+        );
+        return;
+      }
+
+      if (!this.password) {
+        writeJson(res, 500, { error: "server_error", error_description: "No OAuth login method configured" });
+        return;
+      }
+
       writeHtml(
         res,
         200,
@@ -497,6 +668,10 @@ export class SingleUserOAuthProvider {
     }
 
     if (req.method === "POST") {
+      if (!this.password) {
+        writeJson(res, 405, { error: "method_not_allowed", error_description: "Password login is disabled" });
+        return;
+      }
       let raw: string;
       try {
         raw = await readBodyText(req);
@@ -565,6 +740,163 @@ export class SingleUserOAuthProvider {
     }
 
     writeJson(res, 405, { error: "method_not_allowed" });
+  }
+
+  private handleGoogleStart(req: IncomingMessage, res: ServerResponse): void {
+    if (req.method !== "GET") {
+      writeJson(res, 405, { error: "method_not_allowed" });
+      return;
+    }
+    if (!this.google) {
+      writeJson(res, 404, { error: "not_found", error_description: "Google OAuth is not enabled" });
+      return;
+    }
+    const reqUrl = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+    const googleState = reqUrl.searchParams.get("state") ?? "";
+    const pending = this.pendingGoogleLogins.get(googleState);
+    if (!pending || Date.now() > pending.expiresAt) {
+      this.pendingGoogleLogins.delete(googleState);
+      writeHtml(
+        res,
+        400,
+        "<!doctype html><html><body style='font-family:system-ui;padding:32px'><h1>Login expired</h1><p>Please restart the connection from Gemini.</p></body></html>"
+      );
+      return;
+    }
+    const googleAuth = new URL(GOOGLE_AUTH_URL);
+    googleAuth.searchParams.set("client_id", this.google.clientId);
+    googleAuth.searchParams.set("redirect_uri", pending.callbackUrl);
+    googleAuth.searchParams.set("response_type", "code");
+    googleAuth.searchParams.set("scope", "openid email");
+    googleAuth.searchParams.set("state", googleState);
+    googleAuth.searchParams.set("prompt", "select_account");
+    console.error(`[bamengine-mcp:oauth] redirecting to Google sign-in (callback=${pending.callbackUrl})`);
+    res.writeHead(302, { Location: googleAuth.toString(), "Cache-Control": "no-store" });
+    res.end();
+  }
+
+  private handleGoogleCancel(req: IncomingMessage, res: ServerResponse): void {
+    if (req.method !== "GET") {
+      writeJson(res, 405, { error: "method_not_allowed" });
+      return;
+    }
+    const reqUrl = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+    const googleState = reqUrl.searchParams.get("state") ?? "";
+    const pending = this.pendingGoogleLogins.get(googleState);
+    this.pendingGoogleLogins.delete(googleState);
+    if (!pending) {
+      writeHtml(
+        res,
+        400,
+        "<!doctype html><html><body style='font-family:system-ui;padding:32px'><h1>Canceled</h1><p>You may close this tab.</p></body></html>"
+      );
+      return;
+    }
+    this.redirectWithError(res, pending.redirectUri, "access_denied", "Authorization denied by owner", pending.state);
+  }
+
+  private async handleGoogleCallback(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.method !== "GET") {
+      writeJson(res, 405, { error: "method_not_allowed" });
+      return;
+    }
+    if (!this.google) {
+      writeJson(res, 404, { error: "not_found", error_description: "Google OAuth is not enabled" });
+      return;
+    }
+
+    const reqUrl = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+    const q = reqUrl.searchParams;
+    const googleState = q.get("state") ?? "";
+    const googleCode = q.get("code") ?? "";
+    const googleError = q.get("error") ?? "";
+
+    const pending = this.pendingGoogleLogins.get(googleState);
+    this.pendingGoogleLogins.delete(googleState);
+    if (!pending || Date.now() > pending.expiresAt) {
+      writeHtml(
+        res,
+        400,
+        "<!doctype html><html><body style='font-family:system-ui;padding:32px'><h1>Login expired</h1><p>Please restart the connection from Gemini.</p></body></html>"
+      );
+      return;
+    }
+
+    if (googleError || !googleCode) {
+      this.redirectWithError(
+        res,
+        pending.redirectUri,
+        "access_denied",
+        googleError || "Missing Google authorization code",
+        pending.state
+      );
+      return;
+    }
+
+    try {
+      const tokenResp = await fetch(GOOGLE_TOKEN_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          code: googleCode,
+          client_id: this.google.clientId,
+          client_secret: this.google.clientSecret,
+          redirect_uri: pending.callbackUrl,
+          grant_type: "authorization_code",
+        }),
+      });
+      if (!tokenResp.ok) {
+        console.error(`[bamengine-mcp:oauth] Google token exchange failed (${tokenResp.status})`);
+        this.redirectWithError(res, pending.redirectUri, "server_error", "Google token exchange failed", pending.state);
+        return;
+      }
+      const tokenData = (await tokenResp.json()) as { access_token?: string };
+      if (!tokenData.access_token) {
+        this.redirectWithError(res, pending.redirectUri, "server_error", "Missing Google access token", pending.state);
+        return;
+      }
+
+      const userInfoResp = await fetch(GOOGLE_USERINFO_URL, {
+        headers: { Authorization: `Bearer ${tokenData.access_token}` },
+      });
+      if (!userInfoResp.ok) {
+        console.error(`[bamengine-mcp:oauth] Google userinfo failed (${userInfoResp.status})`);
+        this.redirectWithError(res, pending.redirectUri, "server_error", "Failed to verify Google account", pending.state);
+        return;
+      }
+      const userInfo = (await userInfoResp.json()) as { email?: string; email_verified?: boolean };
+      const email = (userInfo.email ?? "").trim().toLowerCase();
+      if (!email || userInfo.email_verified !== true || !this.google.allowedEmails.has(email)) {
+        console.error(`[bamengine-mcp:oauth] Google login denied (email_verified=${userInfo.email_verified === true}, allowed=false)`);
+        writeHtml(
+          res,
+          403,
+          `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Access Denied</title></head><body style="font-family:system-ui;background:#f5f6f8;padding:40px 16px;display:flex;justify-content:center"><main style="background:#fff;max-width:420px;border-radius:12px;padding:24px;box-shadow:0 4px 18px rgba(0,0,0,0.08)"><h1 style="margin:0 0 8px;font-size:20px;color:#c62828">Access Denied</h1><p style="margin:0;font-size:14px;color:#4a5058">The signed-in Google account (${escapeHtml(email || "unknown")}) is not authorized to access this BamEngine MCP server.</p></main></body></html>`
+        );
+        return;
+      }
+
+      console.error(`[bamengine-mcp:oauth] Google login approved (allowed=true)`);
+      const mcpCode = crypto.randomBytes(24).toString("base64url");
+      this.authCodes.set(mcpCode, {
+        code: mcpCode,
+        clientId: pending.clientId,
+        redirectUri: pending.redirectUri,
+        codeChallenge: pending.codeChallenge,
+        scope: pending.scope,
+        expiresAt: Date.now() + this.codeTtlMs,
+      });
+
+      const target = new URL(pending.redirectUri);
+      target.searchParams.set("code", mcpCode);
+      if (pending.state) target.searchParams.set("state", pending.state);
+      target.searchParams.set("iss", pending.origin);
+      res.writeHead(302, { Location: target.toString(), "Cache-Control": "no-store" });
+      res.end();
+    } catch (err) {
+      console.error("[bamengine-mcp:oauth] Google callback error:", err);
+      this.redirectWithError(res, pending.redirectUri, "server_error", "Google OAuth callback error", pending.state);
+    }
   }
 
   private redirectWithError(

@@ -634,11 +634,13 @@ async function main() {
 
   if (config.transport === "http") {
     const handle = await startStreamableHttpServer(config, () => createBamMcpServer(router));
+    const hasGoogleOAuth = Boolean(config.httpGoogleOAuthClientId);
+    const oauthModeLabel = hasGoogleOAuth ? "google-oauth" : "oauth";
     const authLabel =
       config.httpOAuthEnabled && config.httpAuthToken
-        ? "oauth+bearer-auth"
+        ? `${oauthModeLabel}+bearer-auth`
         : config.httpOAuthEnabled
-          ? "oauth"
+          ? oauthModeLabel
           : config.httpAuthToken
             ? "bearer-auth"
             : "no-auth(loopback)";

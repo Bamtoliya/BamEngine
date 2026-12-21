@@ -2,6 +2,13 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-21] `Tools/MCP` Google Account OAuth 허용목록·DCR 영속화 및 원클릭 런처 추가
+
+- 기존 소유자 비밀번호 승인 모드에 더해 실제 Google 계정 OAuth 2.0 로그인 후 허용된 검증 이메일(`email_verified === true`)만 MCP 인가 코드를 발급하는 Google OAuth 허용목록 모드를 `Tools/MCP/src/oauth.ts`에 추가했다. `GET /oauth/authorize`는 `200 OK` 동의 화면("Continue with Google")을 렌더링하고 `/oauth/google/start` → Google 로그인 → `/oauth/google/callback` → `/oauth/token` 흐름을 거친다.
+- 서버 재시작 시 `invalid_client`(`Unknown client_id`)가 재발하지 않도록 DCR 등록 클라이언트를 `Tools/MCP/.bam-oauth-clients.json`(기본값, git 무시)에 원자적으로 영속 저장하도록 보강했다. `config.ts`·`httpServer.ts`·`index.ts`에 관련 CLI/환경 변수와 `google-oauth` 기동 로그를 연결했다.
+- git 무시 대상 `Tools/MCP/.env.local.json`과 `Tools/MCP/.gitignore`를 구성하고, MCP 서버와 Cloudflare Tunnel을 한 번에 기동하는 `Tools/MCP/start-bam-mcp.cmd` 및 확장된 `start-remote-mcp.ps1`을 추가했다. `Tools/MCP/README.md`와 [통합 계획](../Plans/Core/AIAgentIntegrationPlan.md)을 함께 갱신했다.
+- **검증**: `Tools/MCP`에서 `npm test`(`tsc` 빌드 + 12/12 통과) 확인. 실환경에서 Cloudflare Tunnel(`mcp.bamowl.com`, `/mcp`) → Google Account OAuth 로그인(`GET /oauth/google/callback` → `Google login approved (allowed=true)` → `POST /oauth/token`) → Gemini 커스텀 커넥터 연결을 마쳤으며, 라이브 에디터(`DemoProject`, `04_SponzaGIAndVSM`, Bridge 포트 `14467`, 엔티티 `642`, `dirty: false`, `unresolvedMissingResources: 0`) 대상 `list_projects`·`get_editor_state` 호출 성공을 확인했다.
+
 ### [2026-12-21] `Tools/MCP` 자체 내장 OAuth 2.1(PKCE `S256`)·진단 로그 및 원격 실행 런처 추가
 
 - Gemini 커스텀 커넥터의 표준 OAuth 요구사항을 외부 유료 인증 서비스 없이 충족하기 위해 `Tools/MCP/src/oauth.ts`를 신설했다. RFC 9728(`/.well-known/oauth-protected-resource` 및 `/mcp` suffix), RFC 8414(`/.well-known/oauth-authorization-server`·`openid-configuration`), RFC 9207(`iss`), RFC 7591 DCR(`/oauth/register`), 단일 사용자 소유자 비밀번호 승인 페이지(`/oauth/authorize`), PKCE `S256`·Refresh Token 회전(`/oauth/token`), 폐기(`/oauth/revoke`) 및 `X-Forwarded-Proto`/`Host` 기반 Origin 추론을 구현했다.
