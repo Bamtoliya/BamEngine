@@ -1,4 +1,5 @@
 #include "motionVector.hlsli"
+#include "terrainSnow.hlsli"
 
 // 움직인 지형의 모션 벡터. 높이맵으로 정점을 옮기는 terrainVS와 같은 식이어야 화면의 면과 위치가 일치한다.
 // 높이맵 자체가 바뀌는 프레임은 이전 높이를 알 수 없으므로 호출하지 않는다.
@@ -29,5 +30,9 @@ MotionVertex main(VS_INPUT input, uint vertexId : SV_VertexID)
 	displacedPosition.y = gHeightMap.Load(int3(index, 0)) * gObject.HeightfieldData.x + input.Position.y;
 
 	const float4 position = float4(displacedPosition, 1.0f);
-	return MakeMotionVertex(mul(gObject.World, position), mul(gObject.PreviousWorld, position));
+	float4 current = mul(gObject.World, position);
+	float4 previous = mul(gObject.PreviousWorld, position);
+	current.y += TerrainSnowHeight(gHeightMap, index, lastIndex, gObject.HeightfieldData.xyz, gObject.World, current.xyz);
+	previous.y += TerrainSnowHeight(gHeightMap, index, lastIndex, gObject.HeightfieldData.xyz, gObject.PreviousWorld, previous.xyz);
+	return MakeMotionVertex(current, previous);
 }

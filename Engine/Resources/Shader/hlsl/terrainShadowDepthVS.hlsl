@@ -1,4 +1,4 @@
-#include "common.hlsli"
+#include "terrainSnow.hlsli"
 
 struct VS_INPUT
 {
@@ -37,7 +37,8 @@ VS_OUTPUT main(VS_INPUT input, uint vertexId : SV_VertexID)
     float3 position = input.Position;
     position.y = heightMap.Load(int3(index, 0)) * ubo.HeightfieldData.x + input.Position.y;
 
-    const float4 worldPosition = mul(ubo.WorldMatrix, float4(position, 1.0f));
+    float4 worldPosition = mul(ubo.WorldMatrix, float4(position, 1.0f));
+    worldPosition.y += TerrainSnowHeight(heightMap, index, lastIndex, ubo.HeightfieldData.xyz, ubo.WorldMatrix, worldPosition.xyz);
     output.Position = mul(commonData.ViewProjection, worldPosition);
     output.TexCoord = input.TexCoord;
     return output;

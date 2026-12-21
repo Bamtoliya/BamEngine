@@ -221,21 +221,34 @@ struct TerrainErosionParams
 	uint32 Seed = 42u;
 };
 
-// 스플라인 기반 지형 높이 변형 설정(L3-1: 도로 평탄화·성토·강바닥 절토).
+// 스플라인 기반 지형 높이 변형 설정(L3-1: 도로 평탄화·성토·강바닥 절토·U자 하천 수로).
 enum class ETerrainSplineDeformMode : uint8
 {
 	Flatten = 0,
 	RaiseOnly,
-	LowerOnly
+	LowerOnly,
+	RiverChannel
 };
 struct TerrainSplineDeformParams
 {
 	ETerrainSplineDeformMode Mode = ETerrainSplineDeformMode::Flatten;
-	f32 Width = 6.0f;         // 중심 평탄 폭(m)
+	f32 Width = 6.0f;         // 중심 평탄/수로 폭(m)
 	f32 FalloffWidth = 4.0f;  // 외곽 감쇠 폭(m)
-	f32 HeightOffset = 0.0f;  // 스플라인 높이 기준 오프셋(m, 음수면 강바닥 파기)
+	f32 HeightOffset = 0.0f;  // 스플라인 높이 기준 오프셋(m, 음수면 강바닥 깊이)
 	f32 Strength = 1.0f;      // 변형 적용 강도(0~1)
 	uint32 SamplesPerSegment = 16;
+};
+
+// 스플라인 급경사 절벽 구간에서 자동 검출한 폭포(ParticleFluidVolumeComponent) 배치 정보.
+struct TerrainWaterfallPlacement
+{
+	vec3 WorldCenter{ 0.0f };
+	vec3 BoundsHalfExtents{ 8.0f, 10.0f, 8.0f };
+	vec3 EmitterOffset{ 0.0f, 6.0f, 0.0f };
+	vec3 EmitterHalfExtents{ 2.2f, 0.35f, 0.55f };
+	vec3 InitialVelocity{ 0.0f, -1.8f, 2.0f };
+	f32 DropHeight = 0.0f;
+	f32 MaxSlopeDeg = 0.0f;
 };
 
 // 스플라인 기반 자동 레이어·속성 페인팅 설정(L3-2).
@@ -346,9 +359,11 @@ public:
 	// 청크 또는 전체 타일 범위에서 수면이 지형보다 높은 셀만 모아 수면 Mesh를 생성한다(W2). 수면이 없으면 nullptr.
 	static Mesh* CreateWaterMesh(const TerrainComponent& terrain, uint32 minVertexX, uint32 maxVertexX, uint32 minVertexZ, uint32 maxVertexZ);
 	// 스플라인 경로를 따라 강(River) 수면 리본 메시(VertexMaterial::color에 Flow Vector 인코딩)를 생성한다(W3).
+	// sceneRegistry와 conformToTerrain이 주어지면 각 분할 링이 실제 지형 표면 높이를 샘플링해 곡면 지형에 밀착하고 경사 법선·유속 가속을 계산한다.
 	// outOutlines가 있으면 닫힌 볼륨 옆면(R6b)용 가장자리 고리(CreateWaterSkirtMesh 약속의 방향)를 채운다.
 	static Mesh* CreateRiverSplineMesh(const SplineComponent& spline, const mat4& splineWorldMatrix, f32 width, f32 flowSpeed, uint32 subdivisions = 48,
-		std::vector<std::vector<vec3>>* outOutlines = nullptr);
+		std::vector<std::vector<vec3>>* outOutlines = nullptr, const entt::registry* sceneRegistry = nullptr,
+		bool conformToTerrain = false, f32 terrainSurfaceOffset = 0.35f, f32 slopeFlowBoost = 1.5f);
 	// 수면 가장자리 고리마다 아래로 내려가는 옆면 메시(닫힌 볼륨, R6b). 각 고리는 닫혀 있고, 위에서 볼 때 바깥 법선이 (dz, 0, -dx)가 되는 방향이다
 	// (격자라면 -Z 변을 +X로 먼저 지나는 방향). xyz는 수면 가장자리 로컬 위치, w는 그 아래 옆면 바닥의 로컬 Y.
 	// 옆면 정점의 texCoord.y는 수면에서 내려온 깊이(윗줄 0)이고, 물 VS가 윗줄만 파도로 움직인다.
@@ -432,10 +447,16 @@ public:
 	static bool ApplyThermalErosion(TerrainComponent& terrain, const TerrainErosionParams& params);
 	// 결정적 물방울 기반 수력 침식(Hydraulic Erosion) 필터를 적용한다(L2-3).
 	static bool ApplyHydraulicErosion(TerrainComponent& terrain, const TerrainErosionParams& params);
-	// 스플라인 경로를 따라 지형 높이를 평탄화·성토·절토한다(L3-1).
+	// 스플라인 경로를 따라 지형 높이를 평탄화·성토·절토·U자 하천 수로로 변형한다(L3-1).
 	static bool ApplySplineDeform(TerrainComponent& terrain, const glm::mat4& terrainWorldMatrix, const SplineComponent& spline, const glm::mat4& splineWorldMatrix, const TerrainSplineDeformParams& params);
 	// 스플라인 경로를 따라 스플랫 레이어 및 속성 맵을 자동 페인팅한다(L3-2).
 	static bool ApplySplinePaint(TerrainComponent& terrain, const glm::mat4& terrainWorldMatrix, const SplineComponent& spline, const glm::mat4& splineWorldMatrix, const TerrainSplinePaintParams& params);
+	// 스플라인의 모든 제어점을 활성 지형 표면 높이(+ heightOffset)에 밀착시킨다. enforceDownhill이 true면 상류→하류 단조 하강을 보장한다.
+	static bool SnapSplineToTerrain(const entt::registry& registry, SplineComponent& spline, const glm::mat4& splineWorldMatrix, f32 heightOffset = 0.25f, bool enforceDownhill = false);
+	// 고지대 시작점(startWorldPos)에서 지형 최대 경사 하강(Steepest Descent) 방향을 따라 목표 수위(minEndWorldY)까지 자연 하천 유로 월드 점열을 추적한다.
+	static bool TraceDownhillRiverPath(const entt::registry& registry, const vec3& startWorldPos, f32 minEndWorldY, f32 stepDistance, uint32 maxControlPoints, std::vector<vec3>& outWorldPoints);
+	// 스플라인 경로에서 급경사 절벽 낙하 구간을 검출해 폭포(ParticleFluidVolumeComponent) 최적 배치 정보를 산출한다.
+	static bool DetectSplineWaterfallDrop(const entt::registry& registry, const SplineComponent& spline, const glm::mat4& splineWorldMatrix, f32 riverWidth, f32 minSlopeDeg, f32 minDropHeight, TerrainWaterfallPlacement& outPlacement);
 	static Mesh* CreateFoliageCardMesh(ETerrainFoliageCardPreset preset);
 	// 파트와 사용 가능한 LOD의 경계를 합치고 모델 원점 기준의 반경을 구한다. 실패 시 출력은 변경하지 않는다.
 	static bool ComputeFoliageModelBounds(std::span<const FoliagePartBounds> parts, BoundingBox& outBounds, f32& outRadius);

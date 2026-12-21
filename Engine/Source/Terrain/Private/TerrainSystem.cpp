@@ -2141,15 +2141,27 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 				if (!spline || !spline->IsValid()) continue;
 				hashFloat(body.RiverWidth);
 				hashFloat(body.FlowSpeed);
+				hashCombine(body.ConformToTerrain ? 1u : 0u);
+				hashFloat(body.TerrainSurfaceOffset);
+				hashFloat(body.SlopeFlowBoost);
 				hashCombine(spline->Closed ? 1u : 0u);
 				hashCombine(spline->Points.size());
 				for (const auto& pt : spline->Points)
 				{
 					hashFloat(pt.Position.x); hashFloat(pt.Position.y); hashFloat(pt.Position.z);
 				}
+				if (body.ConformToTerrain)
+				{
+					for (int col = 0; col < 4; ++col)
+						for (int row = 0; row < 4; ++row) hashFloat(worldTransform.worldMatrix[col][row]);
+					hashCombine(terrainSignature());
+				}
 				if (!body.CachedMesh || body.CachedSignature != sig)
 				{
-					body.CachedMesh = WrapOwnedMesh(TerrainUtility::CreateRiverSplineMesh(*spline, worldTransform.worldMatrix, body.RiverWidth, body.FlowSpeed, body.Subdivisions, &body.CachedSkirtOutlines));
+					body.CachedMesh = WrapOwnedMesh(TerrainUtility::CreateRiverSplineMesh(
+						*spline, worldTransform.worldMatrix, body.RiverWidth, body.FlowSpeed, body.Subdivisions,
+						&body.CachedSkirtOutlines, &scene->GetRegistry(),
+						body.ConformToTerrain, body.TerrainSurfaceOffset, body.SlopeFlowBoost));
 					body.CachedSignature = sig;
 				}
 			}

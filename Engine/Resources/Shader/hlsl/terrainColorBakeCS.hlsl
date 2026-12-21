@@ -43,20 +43,22 @@ void main(uint3 id : SV_DispatchThreadID)
 	const float3 worldDy = mul(terrainObject.WorldMatrix, float4(0.0f, 0.0f, spacing.y, 0.0f)).xyz;
 	const TerrainPixel pixel = TerrainBeginPixelExplicit(worldPos, N, uv, worldDx, worldDy, 1.0e6f);
 
-	// terrainPS.hlsl과 같은 순서: 칠한 레이어 합성 → 절벽 레이어.
-	float4 color;
-	float3 normalTS;
-	float roughness, metallic, ao;
-	TerrainBlendLayersPBR(pixel, color, normalTS, roughness, metallic, ao);
+	// terrainPS.hlsl과 같은 순서: 칠한 레이어 합성 → 절벽 레이어(Height-Blend 일치).
+	float4 color = 0.0f.xxxx;
+	float3 normalTS = float3(0.0f, 0.0f, 1.0f);
+	float roughness = 0.85f, metallic = 0.0f, ao = 1.0f, baseHeight = 0.5f, unusedCavity = 0.5f;
 	const int cliffLayer = TerrainCliffLayerIndex();
 	const float cliffWeight = TerrainCliffWeight(pixel);
+	[branch] if (cliffWeight < 1.0f)
+		TerrainBlendLayersPBRDetail(pixel, color, normalTS, roughness, metallic, ao, baseHeight, unusedCavity);
 	[branch] if (cliffWeight > 0.0f && cliffLayer >= 0)
 	{
 		float4 cliffColor;
 		float3 cliffNormalTS;
 		float4 cliffOrmh;
-		TerrainSampleLayerSurface(pixel, (uint)cliffLayer, cliffColor, cliffNormalTS, cliffOrmh);
-		color = lerp(color, cliffColor, cliffWeight);
+		TerrainSampleCliffSurface(pixel, (uint)cliffLayer, cliffColor, cliffNormalTS, cliffOrmh);
+		const float cliffBlend = TerrainComputeCliffHeightBlend(cliffWeight, baseHeight, cliffOrmh.a);
+		color = lerp(color, cliffColor, cliffBlend);
 	}
 
 	const uint4 bytes = uint4(round(float4(BakeLinearToSRGB(color.rgb), 1.0f - saturate(pixel.Hole)) * 255.0f));

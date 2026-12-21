@@ -164,10 +164,17 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 		emission = emissionSample.rgb * (any(gMaterial.emissiveColor > 0.0f) ? gMaterial.emissiveColor : 1.0f);
 	}
 
-	uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_APPLY_SSAO | (input.NoDecals > 0.5f ? 0u : FLAG_RECEIVE_DECALS);
-	if (input.GrassRoot.w > 0.0f) defaultMeshFlags |= FLAG_FOLIAGE_TRANSMISSION;
+	const bool isGrass = (input.GrassRoot.w > 0.0f);
+	const bool isFoliageCard = isGrass || ((gMaterial.materialFlags >> MATERIAL_ALPHA_CUTOFF_SHIFT) != 0u);
+	uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | (isFoliageCard ? 0u : FLAG_APPLY_SSAO) | (input.NoDecals > 0.5f ? 0u : FLAG_RECEIVE_DECALS);
+	if (isGrass) defaultMeshFlags |= FLAG_FOLIAGE_TRANSMISSION;
 
 	ApplyGrassClumpVariation(input.GrassRoot, input.GrassVariation, diffuse.rgb);
+	if (isGrass && (gMaterial.materialFlags & (FLAG_HAS_DIFFUSE_MAP | FLAG_HAS_NORMAL_MAP)) == 0u)
+	{
+		ApplyGrassBladeMicroDetail(input.GrassRoot, input.TexCoord, input.CardHeight, input.Tangent,
+			diffuse.rgb, worldNormal, roughness, cavity);
+	}
 	BlendGrassCardRoot(input.GrassRoot, input.CardHeight, diffuse.rgb, worldNormal, ao);
 	uint shadingModel = GetMaterialShadingModel(gMaterial.materialFlags);
 	float3 shadingParams = gMaterial.shadingParams;
@@ -179,8 +186,6 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 		else
 			ApplySurfaceWetness(diffuse.rgb, roughness, metallic, input.WorldPos, normalize(input.Normal));
 
-		const bool isGrass = (input.GrassRoot.w > 0.0f);
-		const bool isFoliageCard = isGrass || ((gMaterial.materialFlags >> MATERIAL_ALPHA_CUTOFF_SHIFT) != 0u);
 		const float foliageHeight = isGrass ? input.CardHeight : 1.0f;
 		ApplySurfaceAccumulation(input.WorldPos, worldNormal, diffuse.rgb, roughness, metallic,
 			emission, shadingModel, shadingParams, 1.0f, 0.0f, isFoliageCard, foliageHeight);

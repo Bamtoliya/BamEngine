@@ -103,10 +103,12 @@ BamEngine의 터레인·랜드스케이프 시스템은 단일 고해상도 지�
 
 ## 4. PBR 8레이어 셰이딩 · 절벽 규칙 · POM (L1, L2, R4)
 
-- **레이어 에셋 (`TerrainLayerAsset`)**: 각 슬롯(0~7)에 `Albedo`, `Normal`, `ORMH`(R=AO, G=Roughness, B=Metallic, A=Height), `UseTriplanar`(급경사 3축 투영, R4-2에서 월드 공간 노멀 재배향 적용), `UseStochasticTiling`(평면 타일 반복 완화), `Walkable`, `NavCost`, `SurfaceType`을 설정한다.
+- **레이어 에셋 (`TerrainLayerAsset`)**: 각 슬롯(0~7)에 `Albedo`, `Normal`, `ORMH`(R=AO, G=Roughness, B=Metallic, A=Height), `UseTriplanar`(급경사 3축 투영, R4-2에서 월드 공간 노멀 재배향 적용), `UseStochasticTiling`(평면 및 Triplanar 타일 반복 완화), `Walkable`, `NavCost`, `SurfaceType`을 설정한다.
 - **절벽 규칙 통일 (R4-1)**: `LandscapeComponent`의 `ApplyCliffLayer`, `CliffLayerIndex`, `CliffStartSlopeDeg`, `CliffEndSlopeDeg`, `WalkableMaxSlopeDeg`를 기본 셰이더(`terrainPS.hlsl`), 기본 지형 셰이더 그래프, 바이옴 자동 스플랫, 내비게이션(`NavGrid`)이 함께 공유한다. `ApplyCliffLayer`를 끄면 칠한 레이어만 표시된다.
-- **Height-based Blending & 근거리 POM**: `HeightBlendContrast`로 레이어 경계 대비를 조절하며, 평면 레이어(`!UseTriplanar`, `!UseStochasticTiling`)에 `ORMH`가 연결되어 있으면 카메라 32m 이내에서 `ORMH.A` 기반 근거리 POM(시차 폐색 매핑)이 적용된다.
+- **Height-based Blending & 근거리 POM**: `HeightBlendContrast`로 레이어 경계 대비를 조절하며, 기본 지형 셰이더에서 평면·Triplanar 레이어에 `ORMH`가 연결되어 있으면 카메라 32m 이내에서 `ORMH.A` 기반 근거리 POM(시차 폐색 매핑)이 적용된다.
+- **타일 반복 완화**: 평면은 인접 타일 세 장의 회전과 오프셋을 섞는다. Triplanar와 함께 켜면 각 투영면의 삼각 격자에서 타일별 방향·크기·시작점을 바꿔 섞는다. 결 방향을 유지해야 하는 지층은 반복 완화를 끄면 된다. 반복 무늬를 줄이지만 원본의 특징적인 바위 형태가 다시 보일 수 있다.
 - **원거리 매크로 타일링**: `MacroTilingScale`, `MacroBlendStartDistance`, `MacroBlendEndDistance`, `MacroBlendStrength`로 원거리 반복 무늬를 완화한다.
+- **절벽 암반 표현**: 자동 절벽 레이어에 Triplanar와 타일 반복 완화를 모두 켜고 높이가 포함된 ORMH를 연결하면 큰 암반의 색 변화와 균열이 생긴다. 노멀 맵을 연결하면 큰 돌출부의 결도 보인다. `MacroTilingScale`이 작을수록 암반이 커진다. `MacroBlendStrength`가 0이면 효과가 꺼지고 0.5부터 최대 강도다. 두 설정은 원거리 매크로에도 쓰인다. 표면 음영만 변하므로 실루엣과 충돌은 유지된다.
 - **페인트 자동 마스크**: `Paint` 도구에서 **높이 범위(`MinHeight`~`MaxHeight`)**와 **경사 범위(`MinSlopeDeg`~`MaxSlopeDeg`)**를 켜면 조건에 맞는 정점만 자동으로 칠해진다.
 - **커스텀 셰이더 그래프**: 머티리얼 에디터에서 도메인을 `Terrain`으로 설정하고 `Terrain.LayerBlend`, `Terrain.LayerSample`, `Terrain.CliffWeight`, `Terrain.CliffSample` 노드로 커스텀 지형 머티리얼을 작성해 `LandscapeComponent::TerrainMaterial`에 연결할 수 있다(DX12 전용).
 

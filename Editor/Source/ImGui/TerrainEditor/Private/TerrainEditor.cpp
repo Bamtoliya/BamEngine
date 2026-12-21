@@ -1,5 +1,7 @@
 ﻿#include "TerrainEditor.h"
 #include "WaterBodyComponent.h"
+#include "ParticleFluidVolumeComponent.h"
+#include "EntityFactory.h"
 #include "EditorUI.h"
 #include "ImGuiManager.h"
 #include "Application.h"
@@ -1506,11 +1508,45 @@ void TerrainEditor::Draw()
 			}
 			else tabTooltip("Terrain.Tool.Generate");
 
-			// ── 5. 스플라인 탭 (Terrain ↔ Spline 연동) ──
+			// ── 5. 스플라인 탭 (Terrain ↔ Spline · 강 · 폭포 지형 상호작용) ──
 			if (ImGui::BeginTabItem(LOCAL_LABEL("TerrainEditor.TabSpline").c_str(), nullptr, tabFlags(ETerrainEditorTab::Spline)))
 			{
 				m_ActiveTab = ETerrainEditorTab::Spline;
 				tabTooltip("Terrain.Tool.Spline");
+
+				// 지형 스플라인 탭에서는 브러시 스컬프트 대신 뷰포트 스플라인 기즈모/Shift+좌클릭 배치가 동작하도록 전환
+				if (EditorUI::TextButton("CreateTerrainSpline", "TerrainEditor.CreateTerrainSpline", fileActionOpt))
+				{
+					m_IsSculpting = false;
+					const auto* terrWorld = registry.try_get<Engine::WorldTransformComponent>(targetHandle);
+					const Engine::vec3 baseOrigin = terrWorld ? Engine::vec3(terrWorld->worldMatrix[3]) : Engine::vec3(0.0f);
+					Engine::Entity newSplineEnt = EntityFactory::CreateEmptyEntity(scene, L"RiverSpline");
+					if (newSplineEnt)
+					{
+						auto& sp = scene->AddComponent<Engine::SplineComponent>(newSplineEnt);
+						sp.Closed = false;
+						sp.Points.clear();
+						const Engine::vec2 offsets[3] = { { 0.0f, 16.0f }, { 0.0f, 8.0f }, { 0.0f, 0.0f } };
+						for (const auto& off : offsets)
+						{
+							Engine::vec3 wp(baseOrigin.x + off.x, baseOrigin.y, baseOrigin.z + off.y);
+							Engine::TerrainSurfaceSample surf{};
+							if (Engine::TerrainUtility::SampleSceneHeightWorld(registry, wp.x, wp.z, surf))
+								wp.y = surf.WorldY + m_RiverSurfaceOffset;
+							Engine::SplinePoint pt{};
+							pt.Position = wp;
+							sp.Points.push_back(pt);
+						}
+						m_TargetSplineEntity = newSplineEnt;
+						SelectionManager::Get().SetSelectedEntity(newSplineEnt);
+					}
+				}
+
+				ImGui::PushTextWrapPos(0.0f);
+				ImGui::TextDisabled("%s", LOCAL_CSTR("TerrainEditor.SplineViewportHint"));
+				ImGui::PopTextWrapPos();
+				ImGui::Checkbox(LOCAL_LABEL("TerrainEditor.SplineAutoSnap").c_str(), &m_SplineSnapToTerrain);
+				ImGui::Spacing();
 
 				std::vector<Engine::Entity> splineEntities;
 				auto splineView = registry.view<Engine::SplineComponent, Engine::WorldTransformComponent>();
@@ -1529,6 +1565,14 @@ void TerrainEditor::Draw()
 				}
 				else
 				{
+					// 뷰포트에서 다른 스플라인 엔티티를 선택 중이면 자동으로 대상을 동기화한다.
+					if (const auto primarySel = SelectionManager::Get().GetPrimarySelectedEntity();
+						primarySel && primarySel.GetScene() == scene &&
+						registry.all_of<Engine::SplineComponent, Engine::WorldTransformComponent>(primarySel.GetEntityHandle()))
+					{
+						m_TargetSplineEntity = primarySel;
+					}
+
 					const bool splineValid = m_TargetSplineEntity && m_TargetSplineEntity.GetScene() == scene &&
 						registry.all_of<Engine::SplineComponent, Engine::WorldTransformComponent>(m_TargetSplineEntity.GetEntityHandle());
 					if (!splineValid)
@@ -1551,7 +1595,11 @@ void TerrainEditor::Draw()
 							{
 								const bool isSel = (ent == m_TargetSplineEntity);
 								if (ImGui::Selectable(getSplineName(ent).c_str(), isSel))
+								{
 									m_TargetSplineEntity = ent;
+									SelectionManager::Get().SetSelectedEntity(ent);
+									m_IsSculpting = false;
+								}
 								if (isSel) ImGui::SetItemDefaultFocus();
 							}
 							ImGui::EndCombo();
@@ -1563,9 +1611,10 @@ void TerrainEditor::Draw()
 						const char* deformModes[] = {
 							LOCAL_CSTR("TerrainEditor.SplineFlatten"),
 							LOCAL_CSTR("TerrainEditor.SplineRaiseOnly"),
-							LOCAL_CSTR("TerrainEditor.SplineLowerOnly")
+							LOCAL_CSTR("TerrainEditor.SplineLowerOnly"),
+							LOCAL_CSTR("TerrainEditor.SplineRiverChannel")
 						};
-						if (ImGui::Combo("##SplineDeformMode", &deformMode, deformModes, 3))
+						if (ImGui::Combo("##SplineDeformMode", &deformMode, deformModes, 4))
 							m_SplineDeformParams.Mode = static_cast<Engine::ETerrainSplineDeformMode>(deformMode);
 
 						EditorUI::PropertyRow("TerrainEditor.SplineWidth");
@@ -1609,43 +1658,285 @@ void TerrainEditor::Draw()
 						m_SplinePaintParams.Attribute = static_cast<uint8>(attr);
 					}
 
+					const entt::entity splineHandle = m_TargetSplineEntity.GetEntityHandle();
 					const auto* terrainTransform = registry.try_get<Engine::WorldTransformComponent>(targetHandle);
-					const auto* splineComp = registry.try_get<Engine::SplineComponent>(m_TargetSplineEntity.GetEntityHandle());
-					const auto* splineTransform = registry.try_get<Engine::WorldTransformComponent>(m_TargetSplineEntity.GetEntityHandle());
+					auto* splineComp = registry.try_get<Engine::SplineComponent>(splineHandle);
+					const auto* splineTransform = registry.try_get<Engine::WorldTransformComponent>(splineHandle);
+
+					// 랜드스케이프 멀티 타일 전체를 함께 처리하기 위한 타일 수집 헬퍼
+					std::vector<entt::entity> targetTerrainTiles;
+					if (landscapeEntity != entt::null)
+					{
+						if (const auto* lh = registry.try_get<Engine::HierarchyComponent>(landscapeEntity))
+						{
+							for (entt::entity child : lh->children)
+								if (registry.valid(child) && registry.all_of<Engine::TerrainComponent, Engine::WorldTransformComponent>(child))
+									targetTerrainTiles.push_back(child);
+						}
+					}
+					if (targetTerrainTiles.empty() && terrainTransform)
+						targetTerrainTiles.push_back(targetHandle);
+
 					if (terrainTransform && splineComp && splineTransform)
 					{
+						if (EditorUI::TextButton("SnapSplineToTerrain", "TerrainEditor.SnapSplineToTerrain", fileActionOpt))
+						{
+							const std::array<entt::entity, 1> targets{ splineHandle };
+							SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, targets);
+							if (Engine::TerrainUtility::SnapSplineToTerrain(registry, *splineComp, splineTransform->worldMatrix, m_RiverSurfaceOffset, false))
+							{
+								if (auto* wb = registry.try_get<Engine::WaterBodyComponent>(splineHandle)) wb->CachedSignature = 0;
+								SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, targets);
+								Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.SnapSplineToTerrain"));
+							}
+						}
+						if (EditorUI::TextButton("SnapSplineDownhill", "TerrainEditor.SnapSplineDownhill", fileActionOpt))
+						{
+							const std::array<entt::entity, 1> targets{ splineHandle };
+							SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, targets);
+							if (Engine::TerrainUtility::SnapSplineToTerrain(registry, *splineComp, splineTransform->worldMatrix, m_RiverSurfaceOffset, true))
+							{
+								if (auto* wb = registry.try_get<Engine::WaterBodyComponent>(splineHandle)) wb->CachedSignature = 0;
+								SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, targets);
+								Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.SnapSplineDownhill"));
+							}
+						}
+
 						if (EditorUI::TextButton("ApplySplineDeform", "TerrainEditor.ApplySplineDeform", fileActionOpt))
 						{
-							recordTerrainEdit("TerrainEditor.HistorySplineDeform", [&]
+							SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, targetTerrainTiles);
+							bool any = false;
+							for (entt::entity tile : targetTerrainTiles)
+							{
+								auto& tc = registry.get<Engine::TerrainComponent>(tile);
+								const auto& tw = registry.get<Engine::WorldTransformComponent>(tile);
+								if (Engine::TerrainUtility::ApplySplineDeform(tc, tw.worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplineDeformParams))
 								{
-									return Engine::TerrainUtility::ApplySplineDeform(*terrainComp, terrainTransform->worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplineDeformParams);
-								});
+									Engine::TerrainUtility::SyncSceneTerrainSeams(registry, tile);
+									tc.IsFoliageDirty = true;
+									any = true;
+								}
+							}
+							if (any)
+							{
+								SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, targetTerrainTiles);
+								Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.HistorySplineDeform"));
+							}
 						}
 						if (EditorUI::TextButton("ApplySplinePaint", "TerrainEditor.ApplySplinePaint", fileActionOpt))
 						{
-							recordTerrainEdit("TerrainEditor.HistorySplinePaint", [&]
+							SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, targetTerrainTiles);
+							bool any = false;
+							for (entt::entity tile : targetTerrainTiles)
+							{
+								auto& tc = registry.get<Engine::TerrainComponent>(tile);
+								const auto& tw = registry.get<Engine::WorldTransformComponent>(tile);
+								if (Engine::TerrainUtility::ApplySplinePaint(tc, tw.worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplinePaintParams))
 								{
-									return Engine::TerrainUtility::ApplySplinePaint(*terrainComp, terrainTransform->worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplinePaintParams);
-								});
+									tc.IsFoliageDirty = true;
+									any = true;
+								}
+							}
+							if (any)
+							{
+								SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, targetTerrainTiles);
+								Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.HistorySplinePaint"));
+							}
 						}
-						if (EditorUI::TextButton("ApplySplineBoth", "TerrainEditor.ApplySplineBoth", fileActionOpt))
+
+						ImGui::Spacing();
+						ImGui::SeparatorText(LOCAL_CSTR("TerrainEditor.HydrologySection"));
+						if (EditorUI::BeginPropertyTable("TerrainHydrologyFields", EditorUI::InspectorPropertyTableStyle()))
 						{
-							recordTerrainEdit("TerrainEditor.HistorySplineBoth", [&]
-								{
-									const bool d = Engine::TerrainUtility::ApplySplineDeform(*terrainComp, terrainTransform->worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplineDeformParams);
-									const bool p = Engine::TerrainUtility::ApplySplinePaint(*terrainComp, terrainTransform->worldMatrix, *splineComp, splineTransform->worldMatrix, m_SplinePaintParams);
-									return d || p;
-								});
+							EditorUI::PropertyRow("TerrainEditor.RiverSurfaceOffset");
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							ImGui::SliderFloat("##RiverSurfaceOffset", &m_RiverSurfaceOffset, 0.05f, 3.0f, "%.2f m");
+
+							EditorUI::PropertyRow("TerrainEditor.RiverFlowSpeed");
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							ImGui::SliderFloat("##RiverFlowSpeed", &m_RiverFlowSpeed, 0.2f, 8.0f, "%.1f m/s");
+
+							EditorUI::PropertyRow("TerrainEditor.RiverTargetEndLevel");
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							ImGui::SliderFloat("##RiverEndLevel", &m_RiverEndWaterLevel, -10.0f, 50.0f, "%.2f m");
+
+							EditorUI::PropertyRow("TerrainEditor.WaterfallMinSlope");
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							ImGui::SliderFloat("##WfMinSlope", &m_WaterfallMinSlopeDeg, 20.0f, 75.0f, "%.0f deg");
+
+							EditorUI::PropertyRow("TerrainEditor.WaterfallMinDrop");
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							ImGui::SliderFloat("##WfMinDrop", &m_WaterfallMinDrop, 1.0f, 30.0f, "%.1f m");
+							EditorUI::EndPropertyTable();
 						}
+
+						if (EditorUI::TextButton("TraceNaturalRiver", "TerrainEditor.TraceNaturalRiver", fileActionOpt) && !splineComp->Points.empty())
+						{
+							// 씬에 Lake/Ocean이 있으면 해당 수면 높이를 우선 하류 기준점으로 삼는다.
+							f32 endWaterY = m_RiverEndWaterLevel;
+							for (auto [wbEnt, wb, wbTr] : registry.view<Engine::WaterBodyComponent, Engine::WorldTransformComponent>().each())
+							{
+								if (wbEnt != splineHandle && (wb.BodyType == Engine::EWaterBodyType::Lake || wb.BodyType == Engine::EWaterBodyType::Ocean))
+								{
+									endWaterY = wbTr.worldMatrix[3].y;
+									m_RiverEndWaterLevel = endWaterY;
+									break;
+								}
+							}
+							const Engine::vec3 startWorld = Engine::vec3(splineTransform->worldMatrix * Engine::vec4(splineComp->Points.front().Position, 1.0f));
+							std::vector<Engine::vec3> tracedWorld;
+							if (Engine::TerrainUtility::TraceDownhillRiverPath(registry, startWorld, endWaterY, 3.0f, 12u, tracedWorld))
+							{
+								const Engine::mat4 invSplineWorld = glm::inverse(splineTransform->worldMatrix);
+								const std::array<entt::entity, 1> targets{ splineHandle };
+								SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, targets);
+								splineComp->Points.clear();
+								for (const auto& wp : tracedWorld)
+								{
+									Engine::SplinePoint pt{};
+									pt.Position = Engine::vec3(invSplineWorld * Engine::vec4(wp.x, wp.y + m_RiverSurfaceOffset, wp.z, 1.0f));
+									splineComp->Points.push_back(pt);
+								}
+								if (auto* wb = registry.try_get<Engine::WaterBodyComponent>(splineHandle)) wb->CachedSignature = 0;
+								SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, targets);
+								Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.TraceNaturalRiver"));
+							}
+						}
+
+						if (EditorUI::TextButton("BuildFullRiverChannel", "TerrainEditor.BuildFullRiverChannel", fileActionOpt))
+						{
+							std::vector<entt::entity> combinedTargets = targetTerrainTiles;
+							combinedTargets.push_back(splineHandle);
+							SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, combinedTargets);
+
+							// 1) 스플라인을 먼저 현재 지형 표면에 밀착(단조 하강)시킨다.
+							Engine::TerrainUtility::SnapSplineToTerrain(registry, *splineComp, splineTransform->worldMatrix, 0.0f, true);
+
+							// 2) 모든 대상 타일에 U자 하천 수로 절토 + 수변 암석/모래 스플랫 + Water 속성 적용
+							Engine::TerrainSplineDeformParams channelParams = m_SplineDeformParams;
+							channelParams.Mode = Engine::ETerrainSplineDeformMode::RiverChannel;
+							if (std::abs(channelParams.HeightOffset) < 0.25f) channelParams.HeightOffset = -1.1f;
+							Engine::TerrainSplinePaintParams riverPaint = m_SplinePaintParams;
+							riverPaint.Width = channelParams.Width;
+							riverPaint.FalloffWidth = (std::max)(2.0f, channelParams.FalloffWidth);
+							riverPaint.PaintAttribute = true;
+							riverPaint.Attribute = static_cast<uint8>(Engine::ETerrainAttribute::Water);
+
+							for (entt::entity tile : targetTerrainTiles)
+							{
+								auto& tc = registry.get<Engine::TerrainComponent>(tile);
+								const auto& tw = registry.get<Engine::WorldTransformComponent>(tile);
+								Engine::TerrainUtility::ApplySplineDeform(tc, tw.worldMatrix, *splineComp, splineTransform->worldMatrix, channelParams);
+								Engine::TerrainUtility::ApplySplinePaint(tc, tw.worldMatrix, *splineComp, splineTransform->worldMatrix, riverPaint);
+								Engine::TerrainUtility::SyncSceneTerrainSeams(registry, tile);
+								tc.IsFoliageDirty = true;
+							}
+
+							// 3) 파인 강바닥 위로 수면 오프셋만큼 스플라인을 재밀착하고 지형 밀착 강(WaterBodyComponent) 구성
+							const f32 bedDepth = std::abs(channelParams.HeightOffset);
+							const f32 surfaceOffset = std::clamp(m_RiverSurfaceOffset, 0.15f, bedDepth + 0.5f);
+							Engine::TerrainUtility::SnapSplineToTerrain(registry, *splineComp, splineTransform->worldMatrix, surfaceOffset, false);
+
+							auto& waterBody = registry.get_or_emplace<Engine::WaterBodyComponent>(splineHandle);
+							waterBody.IsEnabled = true;
+							waterBody.BodyType = Engine::EWaterBodyType::River;
+							waterBody.RiverWidth = (std::max)(1.5f, channelParams.Width);
+							waterBody.FlowSpeed = m_RiverFlowSpeed;
+							waterBody.Subdivisions = (std::max)(96u, waterBody.Subdivisions);
+							waterBody.ConformToTerrain = true;
+							waterBody.TerrainSurfaceOffset = surfaceOffset;
+							waterBody.SlopeFlowBoost = 1.6f;
+							waterBody.VolumeDepth = (std::max)(1.2f, bedDepth + 0.5f);
+							if (!waterBody.WaterMaterial.Get())
+							{
+								auto matHandle = Engine::ResourceManager::Get().GetResourceHandle<Engine::MaterialInterface>(L"Engine://Material/WaterSurfaceMaterial.bammat.json");
+								if (!matHandle.Get())
+									matHandle = Engine::ResourceHandle<Engine::MaterialInterface>(Engine::ResourceManager::Get().LoadFile(L"Engine://Material/WaterSurfaceMaterial.bammat.json"));
+								if (matHandle.Get())
+									waterBody.WaterMaterial = matHandle;
+							}
+							waterBody.CachedSignature = 0;
+
+							SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, combinedTargets);
+							Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.BuildFullRiverChannel"));
+						}
+
+						if (EditorUI::TextButton("SpawnCliffWaterfall", "TerrainEditor.SpawnCliffWaterfall", fileActionOpt))
+						{
+							const f32 riverW = registry.any_of<Engine::WaterBodyComponent>(splineHandle)
+								? registry.get<Engine::WaterBodyComponent>(splineHandle).RiverWidth
+								: (std::max)(2.0f, m_SplineDeformParams.Width);
+							Engine::TerrainWaterfallPlacement placement{};
+							if (!Engine::TerrainUtility::DetectSplineWaterfallDrop(
+								registry, *splineComp, splineTransform->worldMatrix, riverW, m_WaterfallMinSlopeDeg, m_WaterfallMinDrop, placement))
+							{
+								NotificationManager::Get().AddNotification(
+									LOCAL("TerrainEditor.Title"), LOCAL("TerrainEditor.WaterfallNoDropFound"), ELogLevel::Warn, 4.0f);
+							}
+							else
+							{
+								const std::wstring wfName = Engine::Unicode::Utf8ToWide(getSplineName(m_TargetSplineEntity) + "_Waterfall");
+								Engine::Entity wfEntity = Engine::Entity::Null();
+								for (auto [ent, nc, pbf] : registry.view<Engine::NameComponent, Engine::ParticleFluidVolumeComponent>().each())
+								{
+									if (nc.name == wfName) { wfEntity = scene->FindEntity(ent); break; }
+								}
+								if (!wfEntity)
+									wfEntity = EntityFactory::CreateEmptyEntity(scene, wfName);
+
+								if (wfEntity)
+								{
+									const entt::entity wfHandle = wfEntity.GetEntityHandle();
+									const std::array<entt::entity, 1> wfTargets{ wfHandle };
+									SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, wfTargets);
+
+									auto& tr = registry.get<Engine::TransformComponent>(wfHandle);
+									tr.position = placement.WorldCenter;
+									tr.eulerRotation = Engine::vec3(0.0f);
+									tr.rotation = Engine::quat(1.0f, 0.0f, 0.0f, 0.0f);
+									tr.scale = Engine::vec3(1.0f);
+
+									auto& pbf = registry.get_or_emplace<Engine::ParticleFluidVolumeComponent>(wfHandle);
+									pbf.IsEnabled = true;
+									pbf.SurfaceMode = Engine::EParticleFluidSurfaceMode::ScreenSpaceFluid;
+									pbf.EmitterShape = Engine::EParticleFluidEmitterShape::Box;
+									pbf.ParticleBudget = Engine::EParticleFluidBudget::High;
+									pbf.BoundsHalfExtents = placement.BoundsHalfExtents;
+									pbf.EmitterOffset = placement.EmitterOffset;
+									pbf.EmitterHalfExtents = placement.EmitterHalfExtents;
+									pbf.InitialVelocity = placement.InitialVelocity;
+									pbf.EmissionRate = std::clamp(riverW * 950.0f, 2500.0f, 12000.0f);
+									pbf.EnableCoreSheet = true;
+									pbf.CoreSheetOpacity = 0.82f;
+									pbf.CoreSheetScrollSpeed = 2.6f;
+									pbf.EnableWhitewater = true;
+									pbf.EnableTerrainCollision = true;
+									pbf.EnableColliderCollision = true;
+									pbf.EnableInteractors = true;
+									pbf.UseSceneWind = true;
+
+									SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, wfTargets);
+									Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.SpawnCliffWaterfall"));
+									NotificationManager::Get().AddNotification(
+										LOCAL("TerrainEditor.Title"),
+										LOCAL_FMT("TerrainEditor.WaterfallPlaced", placement.DropHeight, placement.MaxSlopeDeg),
+										ELogLevel::Info, 4.0f);
+								}
+							}
+						}
+
 						if (EditorUI::TextButton("CreateRiverWaterBody", "TerrainEditor.CreateRiverWaterBody", fileActionOpt))
 						{
-							const entt::entity splineHandle = m_TargetSplineEntity.GetEntityHandle();
 							const std::array<entt::entity, 1> targets{ splineHandle };
 							SceneEditSnapshot before = SceneEditSnapshot::Capture(*scene, targets);
 							auto& waterBody = registry.get_or_emplace<Engine::WaterBodyComponent>(splineHandle);
 							waterBody.IsEnabled = true;
 							waterBody.BodyType = Engine::EWaterBodyType::River;
-							waterBody.RiverWidth = (std::max)(1.0f, m_SplineDeformParams.Width * 2.0f);
+							waterBody.RiverWidth = (std::max)(1.0f, m_SplineDeformParams.Width);
+							waterBody.FlowSpeed = m_RiverFlowSpeed;
+							waterBody.Subdivisions = (std::max)(96u, waterBody.Subdivisions);
+							waterBody.ConformToTerrain = true;
+							waterBody.TerrainSurfaceOffset = m_RiverSurfaceOffset;
 							waterBody.CachedSignature = 0;
 							SceneEditSnapshot after = SceneEditSnapshot::Capture(*scene, targets);
 							Application::Get().GetEditHistory().Record(std::move(before), std::move(after), LOCAL("TerrainEditor.CreateRiverWaterBody"));

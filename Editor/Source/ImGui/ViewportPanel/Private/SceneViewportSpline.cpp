@@ -16,6 +16,8 @@
 #include "PIEManager.h"
 #include "PrefabModeManager.h"
 #include "TerrainEditor.h"
+#include "TerrainUtility.h"
+#include "WaterBodyComponent.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -448,8 +450,29 @@ bool SceneViewportPanel::DrawSplinePointEditor(bool imageHovered)
 					}
 					else
 					{
+						vec3 newWorldPos(pointWorld[3]);
+						const bool autoTerrainSnap = m_SurfaceSnapEnabled ||
+							(TerrainEditor::Get() && TerrainEditor::Get()->IsSplineSnapToTerrain() && !input.IsAltPressed());
+						if (autoTerrainSnap)
+						{
+							Engine::TerrainSurfaceSample surf{};
+							if (Engine::TerrainUtility::SampleSceneHeightWorld(world, newWorldPos.x, newWorldPos.z, surf))
+							{
+								f32 snapOffset = 0.15f;
+								if (const auto* wb = world.try_get<Engine::WaterBodyComponent>(entity);
+									wb && wb->BodyType == Engine::EWaterBodyType::River)
+								{
+									snapOffset = wb->TerrainSurfaceOffset;
+								}
+								else if (TerrainEditor::Get())
+								{
+									snapOffset = TerrainEditor::Get()->GetRiverSurfaceOffset();
+								}
+								newWorldPos.y = surf.WorldY + snapOffset;
+							}
+						}
 						valid = TryTransformLocalPoint(
-							glm::inverse(ownerMatrix), vec3(pointWorld[3]), candidate.Position);
+							glm::inverse(ownerMatrix), newWorldPos, candidate.Position);
 					}
 
 					bool applied = false;
@@ -512,12 +535,90 @@ bool SceneViewportPanel::DrawSplinePointEditor(bool imageHovered)
 	if (imageHovered && hoveredPoint >= 0 && !usingNow)
 		ImGui::SetTooltip("%s", LOCAL_FMT("Spline.PointHint", hoveredPoint).c_str());
 
+	// Alt+Shift+좌클릭으로 호버된 제어점 삭제 (최소 2개 유지)
+	const bool canRemoveHovered = imageHovered && ImGui::IsWindowHovered() &&
+		!ImGui::IsAnyItemActive() && !ImGui::GetIO().WantTextInput &&
+		input.IsAltPressed() && input.IsShiftPressed() && hoveredPoint >= 0 &&
+		spline->Points.size() > 2u && !usingNow && !gizmoOver;
+	if (canRemoveHovered && input.IsMouseButtonDown(EMouseButton::Left))
+	{
+		const std::array targets{ entity };
+		auto before = SceneEditSnapshot::Capture(*scene, targets);
+		if (before)
+		{
+			spline->Points.erase(spline->Points.begin() + hoveredPoint);
+			auto after = SceneEditSnapshot::Capture(*scene, targets);
+			if (after)
+			{
+				history.Record(std::move(before), std::move(after), "History.Command.MoveSplinePoint");
+				m_SplinePointIndex = std::min(hoveredPoint, static_cast<int>(spline->Points.size()) - 1);
+				m_SplinePointExpected = spline->Points;
+				m_SplinePointRevision = history.Revision();
+				m_PickingRequest.pending = false;
+				return true;
+			}
+		}
+	}
+
 	const bool canSelect = imageHovered && ImGui::IsWindowHovered() &&
 		!ImGui::IsAnyItemActive() && !ImGui::GetIO().WantTextInput && !navigating &&
 		!usingNow && !gizmoOver && !ImGuizmo::IsUsingAny();
 
 	if (canSelect && input.IsMouseButtonDown(EMouseButton::Left))
 	{
+		// Shift+좌클릭: 클릭한 지형/표면 위치에 새 스플라인 제어점을 즉시 추가하고 선택한다.
+		if (hoveredPoint < 0 && input.IsShiftPressed() && invertible &&
+			spline->Points.size() < Engine::SplineComponent::MaxControlPoints)
+		{
+			if (const auto hitWorldOpt = PickWorldPoint(mouse))
+			{
+				vec3 placeWorld = *hitWorldOpt;
+				Engine::TerrainSurfaceSample surf{};
+				if (Engine::TerrainUtility::SampleSceneHeightWorld(world, placeWorld.x, placeWorld.z, surf))
+				{
+					f32 snapOffset = 0.15f;
+					if (const auto* wb = world.try_get<Engine::WaterBodyComponent>(entity);
+						wb && wb->BodyType == Engine::EWaterBodyType::River)
+					{
+						snapOffset = wb->TerrainSurfaceOffset;
+					}
+					else if (TerrainEditor::Get())
+					{
+						snapOffset = TerrainEditor::Get()->GetRiverSurfaceOffset();
+					}
+					placeWorld.y = surf.WorldY + snapOffset;
+				}
+
+				vec3 localPos{};
+				if (TryTransformLocalPoint(glm::inverse(ownerMatrix), placeWorld, localPos))
+				{
+					const std::array targets{ entity };
+					auto before = SceneEditSnapshot::Capture(*scene, targets);
+					if (before)
+					{
+						Engine::SplinePoint newPt{};
+						newPt.Position = localPos;
+						const int insertIdx = (m_SplinePointIndex >= 0 && static_cast<size_t>(m_SplinePointIndex + 1) < spline->Points.size())
+							? (m_SplinePointIndex + 1)
+							: static_cast<int>(spline->Points.size());
+						spline->Points.insert(spline->Points.begin() + insertIdx, newPt);
+						auto after = SceneEditSnapshot::Capture(*scene, targets);
+						if (after)
+						{
+							history.Record(std::move(before), std::move(after), "History.Command.MoveSplinePoint");
+							m_SplinePointIndex = insertIdx;
+							m_SplinePointExpected = spline->Points;
+							m_SplinePointRevision = history.Revision();
+							if (m_GizmoOperation != ImGuizmo::TRANSLATE && m_GizmoOperation != ImGuizmo::ROTATE)
+								m_GizmoOperation = ImGuizmo::TRANSLATE;
+							m_PickingRequest.pending = false;
+							return true;
+						}
+					}
+				}
+			}
+		}
+
 		m_SplinePointIndex = hoveredPoint;
 		if (hoveredPoint >= 0)
 		{

@@ -213,3 +213,20 @@ TerrainEditor,WaterFlatten,Flatten Water,수면 평탄화
 TerrainEditor,WaterErase,Erase Water,수면 지우기
 TerrainEditor,WaterStrength,Water Strength,수면 강도
 TerrainEditor,CreateRiverWaterBody,Create / Update River WaterBody,강 수체(WaterBody) 생성/갱신
+TerrainEditor,SplineRiverChannel,River Channel (U-Carve),하천 수로 (U자 절토)
+TerrainEditor,CreateTerrainSpline,+ New Terrain-Snapped Spline,+ 새 지형 밀착 스플라인 생성
+TerrainEditor,SplineViewportHint,"Tip: Select spline + Shift+Left-Click terrain to add surface points (Alt+Shift+Click point to remove).","팁: 스플라인 선택 후 뷰포트 지형을 Shift+좌클릭하면 표면에 제어점이 추가됩니다 (제어점 Alt+Shift+클릭 시 삭제)."
+TerrainEditor,SplineAutoSnap,Auto-Snap Points to Terrain on Drag/Add,드래그·추가 시 지형 표면 자동 밀착
+TerrainEditor,SnapSplineToTerrain,Snap All Points to Terrain Surface,모든 제어점 지형 표면 밀착
+TerrainEditor,SnapSplineDownhill,Snap & Enforce Downhill Slope,표면 밀착 + 상류→하류 단조 하강 보정
+TerrainEditor,TraceNaturalRiver,Auto-Trace Natural Downhill River Path,시작점→저지대 자연 하천 유로 자동 추적
+TerrainEditor,HydrologySection,River & Waterfall Hydrology Builder,강 · 폭포 지형 상호작용 빌더
+TerrainEditor,RiverSurfaceOffset,Water Surface Offset,수면 높이 오프셋
+TerrainEditor,RiverFlowSpeed,River Flow Speed,강 유속
+TerrainEditor,RiverTargetEndLevel,Target End Elevation,하류 목표 수위
+TerrainEditor,WaterfallMinSlope,Waterfall Min Slope,폭포 검출 최소 경사각
+TerrainEditor,WaterfallMinDrop,Waterfall Min Drop,폭포 검출 최소 낙차
+TerrainEditor,BuildFullRiverChannel,Build River (U-Carve Bed + Paint + Surface River),강 일괄 생성 (U자 수로 절토 + 페인트 + 표면 밀착 강)
+TerrainEditor,SpawnCliffWaterfall,Auto-Place Waterfall on Steep Drop,급경사 절벽 구간 폭포(ParticleFluid) 자동 배치/정렬
+TerrainEditor,WaterfallNoDropFound,No steep cliff drop matching the slope/drop thresholds was found along this spline.,현재 스플라인 경로에서 설정한 최소 경사각·낙차 이상인 절벽 구간을 찾지 못했습니다.
+TerrainEditor,WaterfallPlaced,"Placed waterfall (drop {:.1f} m, max slope {:.0f} deg).","폭포를 자동 배치했습니다 (낙차 {:.1f} m, 최대 경사 {:.0f}°)."

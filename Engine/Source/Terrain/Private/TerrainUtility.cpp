@@ -689,7 +689,8 @@ Mesh* TerrainUtility::CreateWaterMesh(const TerrainComponent& terrain, uint32 mi
 }
 
 Mesh* TerrainUtility::CreateRiverSplineMesh(const SplineComponent& spline, const mat4& splineWorldMatrix, f32 width, f32 flowSpeed, uint32 subdivisions,
-	std::vector<std::vector<vec3>>* outOutlines)
+	std::vector<std::vector<vec3>>* outOutlines, const entt::registry* sceneRegistry,
+	bool conformToTerrain, f32 terrainSurfaceOffset, f32 slopeFlowBoost)
 {
 	if (!spline.IsValid() || width <= 0.01f || subdivisions < 2u) return nullptr;
 
@@ -704,23 +705,92 @@ Mesh* TerrainUtility::CreateRiverSplineMesh(const SplineComponent& spline, const
 	indices.reserve(static_cast<std::size_t>(subdivisions) * 6u);
 
 	const f32 halfW = width * 0.5f;
-	const f32 encodedSpeed = std::clamp(flowSpeed / 4.0f, 0.0f, 1.0f);
 	const mat3 rotWorld = mat3(splineWorldMatrix);
-	vec3 minBounds(FLT_MAX);
-	vec3 maxBounds(-FLT_MAX);
+	const f32 detWorld = glm::determinant(splineWorldMatrix);
+	const bool canConform = conformToTerrain && sceneRegistry != nullptr && std::isfinite(detWorld) && std::abs(detWorld) > 1e-6f;
+	const mat4 invSplineWorld = canConform ? glm::inverse(splineWorldMatrix) : mat4(1.0f);
+
+	std::vector<vec3> ringCenters(ringCount);
+	std::vector<vec3> ringTangents(ringCount);
+	std::vector<f32> ringMinFloorY(ringCount, -FLT_MAX);
 
 	for (uint32 i = 0; i < ringCount; ++i)
 	{
 		const f64 t = static_cast<f64>(i) / static_cast<f64>(subdivisions);
 		SplineSample sample{};
 		if (!SplineCurve::Evaluate(controlPoints, spline.Closed, t, sample)) return nullptr;
+		vec3 localTan = sample.Tangent;
+		if (glm::length(localTan) < 1e-5f) localTan = vec3(0.0f, 0.0f, 1.0f);
+		ringTangents[i] = glm::normalize(localTan);
+		ringCenters[i] = sample.Position;
 
-		vec3 localTangent = sample.Tangent;
-		if (glm::length(localTangent) < 1e-5f) localTangent = vec3(0.0f, 0.0f, 1.0f);
-		localTangent = glm::normalize(localTangent);
+		if (canConform)
+		{
+			vec3 worldCenter = vec3(splineWorldMatrix * vec4(sample.Position, 1.0f));
+			TerrainSurfaceSample centerSurf{};
+			if (SampleSceneHeightWorld(*sceneRegistry, worldCenter.x, worldCenter.z, centerSurf))
+			{
+				vec3 worldTanXZ = rotWorld * ringTangents[i];
+				worldTanXZ.y = 0.0f;
+				if (glm::length(worldTanXZ) < 1e-5f) worldTanXZ = vec3(0.0f, 0.0f, 1.0f);
+				worldTanXZ = glm::normalize(worldTanXZ);
+				const vec3 worldRight = glm::normalize(vec3(-worldTanXZ.z, 0.0f, worldTanXZ.x));
 
-		vec3 worldTangentXZ = rotWorld * localTangent;
-		worldTangentXZ.y = 0.0f;
+				f32 minSafeTerrainY = centerSurf.WorldY;
+				TerrainSurfaceSample leftSurf{}, rightSurf{};
+				if (SampleSceneHeightWorld(*sceneRegistry, worldCenter.x - worldRight.x * halfW * 0.45f, worldCenter.z - worldRight.z * halfW * 0.45f, leftSurf))
+					minSafeTerrainY = (std::max)(minSafeTerrainY, leftSurf.WorldY - 0.15f);
+				if (SampleSceneHeightWorld(*sceneRegistry, worldCenter.x + worldRight.x * halfW * 0.45f, worldCenter.z + worldRight.z * halfW * 0.45f, rightSurf))
+					minSafeTerrainY = (std::max)(minSafeTerrainY, rightSurf.WorldY - 0.15f);
+
+				ringMinFloorY[i] = minSafeTerrainY + 0.05f;
+				worldCenter.y = (std::max)(ringMinFloorY[i], centerSurf.WorldY + terrainSurfaceOffset);
+				ringCenters[i] = vec3(invSplineWorld * vec4(worldCenter, 1.0f));
+			}
+		}
+	}
+
+	// 지형 정점 격자에 의한 수면 꺾임을 완화하되 볼록한 지형 위로 항상 수면을 유지한다.
+	if (canConform && ringCount >= 3u)
+	{
+		std::vector<vec3> smoothed = ringCenters;
+		for (uint32 pass = 0; pass < 2u; ++pass)
+		{
+			for (uint32 i = 1u; i + 1u < ringCount; ++i)
+			{
+				const f32 avgLocalY = 0.25f * ringCenters[i - 1u].y + 0.5f * ringCenters[i].y + 0.25f * ringCenters[i + 1u].y;
+				vec3 worldPt = vec3(splineWorldMatrix * vec4(ringCenters[i].x, avgLocalY, ringCenters[i].z, 1.0f));
+				if (ringMinFloorY[i] > -FLT_MAX * 0.5f)
+					worldPt.y = (std::max)(worldPt.y, ringMinFloorY[i]);
+				smoothed[i] = vec3(invSplineWorld * vec4(worldPt, 1.0f));
+			}
+			ringCenters = smoothed;
+		}
+	}
+
+	vec3 minBounds(FLT_MAX);
+	vec3 maxBounds(-FLT_MAX);
+	f32 accumulatedArc = 0.0f;
+
+	for (uint32 i = 0; i < ringCount; ++i)
+	{
+		if (i > 0u)
+			accumulatedArc += glm::length(vec3(splineWorldMatrix * vec4(ringCenters[i], 1.0f)) - vec3(splineWorldMatrix * vec4(ringCenters[i - 1u], 1.0f)));
+
+		vec3 localTangent = ringTangents[i];
+		if (ringCount >= 2u)
+		{
+			const uint32 prevIdx = (i > 0u) ? (i - 1u) : 0u;
+			const uint32 nextIdx = (i + 1u < ringCount) ? (i + 1u) : (ringCount - 1u);
+			const vec3 diff = ringCenters[nextIdx] - ringCenters[prevIdx];
+			if (glm::length(diff) > 1e-5f)
+				localTangent = glm::normalize(diff);
+		}
+
+		const vec3 worldTangent3D = glm::length(rotWorld * localTangent) > 1e-5f
+			? glm::normalize(rotWorld * localTangent)
+			: vec3(0.0f, 0.0f, 1.0f);
+		vec3 worldTangentXZ(worldTangent3D.x, 0.0f, worldTangent3D.z);
 		if (glm::length(worldTangentXZ) < 1e-5f) worldTangentXZ = vec3(0.0f, 0.0f, 1.0f);
 		worldTangentXZ = glm::normalize(worldTangentXZ);
 
@@ -728,19 +798,29 @@ Mesh* TerrainUtility::CreateRiverSplineMesh(const SplineComponent& spline, const
 		if (glm::length(localRight) < 1e-5f) localRight = vec3(1.0f, 0.0f, 0.0f);
 		localRight = glm::normalize(localRight);
 
-		const vec3 pLeft = sample.Position - localRight * halfW;
-		const vec3 pRight = sample.Position + localRight * halfW;
+		vec3 localNormal = glm::cross(localTangent, localRight);
+		if (glm::length(localNormal) < 1e-5f) localNormal = vec3(0.0f, 1.0f, 0.0f);
+		else localNormal = glm::normalize(localNormal);
+		if (localNormal.y < 0.0f) localNormal = -localNormal;
+
+		const f32 downhillSlope = std::clamp(-worldTangent3D.y, 0.0f, 1.0f);
+		const f32 boostedSpeed = flowSpeed * (1.0f + std::max(0.0f, slopeFlowBoost) * downhillSlope);
+		const f32 encodedSpeed = std::clamp(boostedSpeed / 4.0f, 0.0f, 1.0f);
+
+		const vec3 pLeft = ringCenters[i] - localRight * halfW;
+		const vec3 pRight = ringCenters[i] + localRight * halfW;
 		const std::size_t base = static_cast<std::size_t>(i) * 2u;
 		positions[base].position = pLeft;
 		positions[base + 1u].position = pRight;
 
+		const f32 vCoord = accumulatedArc / (std::max)(width, 1.0f);
 		const vec4 flowColor(worldTangentXZ.x * 0.5f + 0.5f, worldTangentXZ.z * 0.5f + 0.5f, encodedSpeed, 0.0f);
 		for (uint32 side = 0; side < 2u; ++side)
 		{
 			auto& mat = materials[base + side];
-			mat.texCoord = vec2(static_cast<f32>(side), static_cast<f32>(t) * 8.0f);
+			mat.texCoord = vec2(static_cast<f32>(side), vCoord);
 			mat.texCoord1 = mat.texCoord;
-			mat.normal = vec3(0.0f, 1.0f, 0.0f);
+			mat.normal = localNormal;
 			mat.tangent = localRight;
 			mat.binormal = localTangent;
 			mat.color = flowColor;
@@ -3045,9 +3125,21 @@ bool TerrainUtility::ApplySplineDeform(TerrainComponent& terrain, const glm::mat
 
 			const std::size_t idx = static_cast<std::size_t>(z) * axisCount + x;
 			const f32 curH = terrain.HeightData[idx];
-			const f32 targetH = std::clamp((splineY + params.HeightOffset) * invMaxHeight, 0.0f, 1.0f);
-			if (params.Mode == ETerrainSplineDeformMode::RaiseOnly && targetH <= curH) continue;
-			if (params.Mode == ETerrainSplineDeformMode::LowerOnly && targetH >= curH) continue;
+			f32 targetH = std::clamp((splineY + params.HeightOffset) * invMaxHeight, 0.0f, 1.0f);
+			if (params.Mode == ETerrainSplineDeformMode::RiverChannel)
+			{
+				const f32 channelDepth = std::abs(params.HeightOffset) > 1e-4f ? std::abs(params.HeightOffset) : 1.0f;
+				const f32 u = innerHalf > 1e-4f ? std::clamp(dist / innerHalf, 0.0f, 1.0f) : 1.0f;
+				const f32 bedOffset = -channelDepth * (1.0f - u * u);
+				targetH = std::clamp((splineY + bedOffset) * invMaxHeight, 0.0f, 1.0f);
+				// 하천 수로 모드는 기존 사면보다 높은 인위적 둑을 쌓지 않고 자연스럽게 강바닥과 제방만 깎아낸다.
+				if (targetH >= curH) continue;
+			}
+			else
+			{
+				if (params.Mode == ETerrainSplineDeformMode::RaiseOnly && targetH <= curH) continue;
+				if (params.Mode == ETerrainSplineDeformMode::LowerOnly && targetH >= curH) continue;
+			}
 
 			const f32 nextH = std::clamp(glm::mix(curH, targetH, w * strength), 0.0f, 1.0f);
 			if (std::abs(nextH - curH) > 1e-5f)
@@ -3184,6 +3276,223 @@ bool TerrainUtility::ApplySplinePaint(TerrainComponent& terrain, const glm::mat4
 		terrain.IsDataDirty = true;
 	}
 	return splatModified || attrModified;
+}
+
+bool TerrainUtility::SnapSplineToTerrain(const entt::registry& registry, SplineComponent& spline,
+	const glm::mat4& splineWorldMatrix, f32 heightOffset, bool enforceDownhill)
+{
+	if (spline.Points.empty()) return false;
+	const f32 det = glm::determinant(splineWorldMatrix);
+	if (!std::isfinite(det) || std::abs(det) <= 1e-6f) return false;
+	const glm::mat4 invWorld = glm::inverse(splineWorldMatrix);
+
+	bool modified = false;
+	f32 runningMaxWorldY = FLT_MAX;
+	for (std::size_t i = 0; i < spline.Points.size(); ++i)
+	{
+		vec3 worldPt = vec3(splineWorldMatrix * vec4(spline.Points[i].Position, 1.0f));
+		TerrainSurfaceSample surf{};
+		if (!SampleSceneHeightWorld(registry, worldPt.x, worldPt.z, surf))
+			continue;
+
+		f32 targetWorldY = surf.WorldY + heightOffset;
+		if (enforceDownhill && i > 0u)
+			targetWorldY = (std::min)(targetWorldY, runningMaxWorldY);
+		runningMaxWorldY = targetWorldY;
+
+		const vec3 nextLocal = vec3(invWorld * vec4(worldPt.x, targetWorldY, worldPt.z, 1.0f));
+		if (glm::length(nextLocal - spline.Points[i].Position) > 1e-4f)
+		{
+			spline.Points[i].Position = nextLocal;
+			modified = true;
+		}
+	}
+	return modified;
+}
+
+bool TerrainUtility::TraceDownhillRiverPath(const entt::registry& registry, const vec3& startWorldPos,
+	f32 minEndWorldY, f32 stepDistance, uint32 maxControlPoints, std::vector<vec3>& outWorldPoints)
+{
+	outWorldPoints.clear();
+	TerrainSurfaceSample startSurf{};
+	if (!SampleSceneHeightWorld(registry, startWorldPos.x, startWorldPos.z, startSurf))
+		return false;
+
+	const f32 step = std::clamp(stepDistance, 0.5f, 16.0f);
+	const uint32 maxPts = std::clamp(maxControlPoints, 3u, static_cast<uint32>(SplineComponent::MaxControlPoints));
+	const f32 eps = (std::max)(0.5f, step * 0.35f);
+
+	std::vector<vec3> densePath;
+	densePath.emplace_back(startWorldPos.x, startSurf.WorldY, startWorldPos.z);
+
+	vec2 curXZ(startWorldPos.x, startWorldPos.z);
+	f32 curY = startSurf.WorldY;
+	vec2 momentumDir(0.0f, 0.0f);
+	constexpr uint32 kMaxSimSteps = 256u;
+
+	for (uint32 s = 0; s < kMaxSimSteps; ++s)
+	{
+		if (curY <= minEndWorldY + 0.05f)
+			break;
+
+		TerrainSurfaceSample sxP{}, sxN{}, szP{}, szN{};
+		const bool hasXP = SampleSceneHeightWorld(registry, curXZ.x + eps, curXZ.y, sxP);
+		const bool hasXN = SampleSceneHeightWorld(registry, curXZ.x - eps, curXZ.y, sxN);
+		const bool hasZP = SampleSceneHeightWorld(registry, curXZ.x, curXZ.y + eps, szP);
+		const bool hasZN = SampleSceneHeightWorld(registry, curXZ.x, curXZ.y - eps, szN);
+		if (!hasXP && !hasXN && !hasZP && !hasZN) break;
+
+		const f32 dhdx = ((hasXP ? sxP.WorldY : curY) - (hasXN ? sxN.WorldY : curY)) / ((hasXP && hasXN) ? (2.0f * eps) : eps);
+		const f32 dhdz = ((hasZP ? szP.WorldY : curY) - (hasZN ? szN.WorldY : curY)) / ((hasZP && hasZN) ? (2.0f * eps) : eps);
+		vec2 grad(-dhdx, -dhdz);
+		const f32 gradLen = glm::length(grad);
+
+		vec2 moveDir(0.0f);
+		if (gradLen > 1e-3f)
+		{
+			grad /= gradLen;
+			moveDir = (glm::length(momentumDir) > 1e-3f) ? glm::normalize(momentumDir * 0.45f + grad * 0.55f) : grad;
+		}
+		else if (glm::length(momentumDir) > 1e-3f)
+		{
+			moveDir = glm::normalize(momentumDir);
+		}
+		else
+		{
+			break;
+		}
+
+		const vec2 nextXZ = curXZ + moveDir * step;
+		TerrainSurfaceSample nextSurf{};
+		if (!SampleSceneHeightWorld(registry, nextXZ.x, nextXZ.y, nextSurf))
+			break;
+
+		// 평지/소규모 웅덩이를 지날 때 관성으로 통과하되 급격한 역류 오르막은 중단한다.
+		if (nextSurf.WorldY > curY + 0.75f)
+			break;
+
+		momentumDir = moveDir;
+		curXZ = nextXZ;
+		curY = (std::min)(curY, nextSurf.WorldY);
+		densePath.emplace_back(curXZ.x, nextSurf.WorldY, curXZ.y);
+	}
+
+	if (densePath.size() < 2u)
+		return false;
+
+	if (densePath.size() <= maxPts)
+	{
+		outWorldPoints = std::move(densePath);
+	}
+	else
+	{
+		outWorldPoints.reserve(maxPts);
+		for (uint32 i = 0; i < maxPts; ++i)
+		{
+			const f32 t = static_cast<f32>(i) / static_cast<f32>(maxPts - 1u);
+			const std::size_t srcIdx = std::min<std::size_t>(densePath.size() - 1u, static_cast<std::size_t>(std::lround(t * static_cast<f32>(densePath.size() - 1u))));
+			outWorldPoints.push_back(densePath[srcIdx]);
+		}
+	}
+	return outWorldPoints.size() >= 2u;
+}
+
+bool TerrainUtility::DetectSplineWaterfallDrop(const entt::registry& registry, const SplineComponent& spline,
+	const glm::mat4& splineWorldMatrix, f32 riverWidth, f32 minSlopeDeg, f32 minDropHeight, TerrainWaterfallPlacement& outPlacement)
+{
+	if (!spline.IsValid() || spline.Points.size() < 2u) return false;
+
+	std::vector<vec3> controlPoints;
+	controlPoints.reserve(spline.Points.size());
+	for (const auto& pt : spline.Points) controlPoints.push_back(pt.Position);
+
+	constexpr uint32 kSamples = 96u;
+	std::vector<vec3> worldSamples(kSamples + 1u);
+	for (uint32 i = 0; i <= kSamples; ++i)
+	{
+		SplineSample sample{};
+		if (!SplineCurve::Evaluate(controlPoints, spline.Closed, static_cast<f64>(i) / static_cast<f64>(kSamples), sample))
+			return false;
+		vec3 wp = vec3(splineWorldMatrix * vec4(sample.Position, 1.0f));
+		TerrainSurfaceSample surf{};
+		if (SampleSceneHeightWorld(registry, wp.x, wp.z, surf))
+			wp.y = surf.WorldY;
+		worldSamples[i] = wp;
+	}
+
+	const f32 minTan = std::tan(glm::radians(std::clamp(minSlopeDeg, 15.0f, 85.0f)));
+	int32 bestStart = -1, bestEnd = -1;
+	f32 bestDrop = 0.0f;
+	f32 bestMaxSlopeDeg = 0.0f;
+
+	int32 curStart = -1;
+	f32 curMaxSlope = 0.0f;
+	for (uint32 i = 0; i < kSamples; ++i)
+	{
+		const vec3 d = worldSamples[i + 1u] - worldSamples[i];
+		const f32 horiz = glm::length(vec2(d.x, d.z));
+		const f32 drop = -d.y;
+		const f32 slopeRatio = (horiz > 1e-4f) ? (drop / horiz) : (drop > 0.0f ? 100.0f : 0.0f);
+		if (drop > 0.0f && slopeRatio >= minTan)
+		{
+			if (curStart < 0) { curStart = static_cast<int32>(i); curMaxSlope = 0.0f; }
+			curMaxSlope = (std::max)(curMaxSlope, glm::degrees(std::atan(slopeRatio)));
+		}
+		else if (curStart >= 0)
+		{
+			const f32 totalDrop = worldSamples[static_cast<std::size_t>(curStart)].y - worldSamples[i].y;
+			if (totalDrop >= minDropHeight && totalDrop > bestDrop)
+			{
+				bestDrop = totalDrop;
+				bestStart = curStart;
+				bestEnd = static_cast<int32>(i);
+				bestMaxSlopeDeg = curMaxSlope;
+			}
+			curStart = -1;
+		}
+	}
+	if (curStart >= 0)
+	{
+		const f32 totalDrop = worldSamples[static_cast<std::size_t>(curStart)].y - worldSamples[kSamples].y;
+		if (totalDrop >= minDropHeight && totalDrop > bestDrop)
+		{
+			bestDrop = totalDrop;
+			bestStart = curStart;
+			bestEnd = static_cast<int32>(kSamples);
+			bestMaxSlopeDeg = curMaxSlope;
+		}
+	}
+
+	if (bestStart < 0 || bestEnd <= bestStart)
+		return false;
+
+	const vec3 lipPos = worldSamples[static_cast<std::size_t>(bestStart)];
+	const vec3 poolPos = worldSamples[static_cast<std::size_t>(bestEnd)];
+	vec2 flowDirXZ(poolPos.x - lipPos.x, poolPos.z - lipPos.z);
+	const f32 horizSpan = glm::length(flowDirXZ);
+	if (horizSpan > 1e-4f) flowDirXZ /= horizSpan;
+	else flowDirXZ = vec2(0.0f, -1.0f);
+
+	const vec3 midWorld(0.5f * (lipPos.x + poolPos.x), 0.5f * (lipPos.y + poolPos.y), 0.5f * (lipPos.z + poolPos.z));
+	const f32 halfWidth = std::clamp(riverWidth * 0.5f, 0.75f, 12.0f);
+	const f32 halfY = (std::max)(4.0f, bestDrop * 0.5f + 2.5f);
+	const f32 halfXZ = (std::max)(halfWidth + 4.0f, horizSpan * 0.5f + 4.5f);
+
+	outPlacement.WorldCenter = midWorld;
+	outPlacement.BoundsHalfExtents = vec3(halfXZ, halfY, halfXZ);
+	outPlacement.EmitterOffset = lipPos - midWorld + vec3(flowDirXZ.x * 0.35f, 0.45f, flowDirXZ.y * 0.35f);
+	// 흐름 방향에 맞춰 에미터 가로/세로 폭 정렬
+	const f32 absX = std::abs(flowDirXZ.x);
+	const f32 absZ = std::abs(flowDirXZ.y);
+	outPlacement.EmitterHalfExtents = vec3(
+		glm::mix(halfWidth, 0.55f, absX),
+		0.35f,
+		glm::mix(halfWidth, 0.55f, absZ));
+	const f32 launchSpeed = std::clamp(1.8f + horizSpan * 0.22f, 1.8f, 6.5f);
+	outPlacement.InitialVelocity = vec3(flowDirXZ.x * launchSpeed, -1.6f, flowDirXZ.y * launchSpeed);
+	outPlacement.DropHeight = bestDrop;
+	outPlacement.MaxSlopeDeg = bestMaxSlopeDeg;
+	return true;
 }
 
 namespace
@@ -3725,45 +4034,66 @@ Mesh* TerrainUtility::CreateFoliageCardMesh(ETerrainFoliageCardPreset preset)
 
 	if (blade)
 	{
-		// Opaque 절차적 잔디 가닥 클럼프(7가닥 × 5삼각형 = 35삼각형). 알파테스트 없이 Early-Z를 그대로 활용한다.
-		constexpr uint32 bladeCount = 7u;
-		constexpr uint32 segmentCount = 3u; // 하단 2개 쿼드 + 상단 뾰족한 삼각형 1개
+		// Opaque 절차적 잔디 가닥 클럼프(11가닥 × 7삼각형 = 77삼각형). 3계층(중앙 장초·중간 아치·외곽 하단 새순) 구조와
+		// 4단 곡률·비틀림·세장형 테이퍼로 각진 리본 인상을 없애면서 알파테스트 없이 Early-Z를 그대로 활용한다.
+		constexpr uint32 bladeCount = 11u;
+		constexpr uint32 segmentCount = 4u; // 하단 3개 곡면 쿼드 + 상단 세장형 끝단 삼각형 1개
 		constexpr f32 goldenAngle = 2.39996323f; // 약 137.5도
+		constexpr f32 pi = 3.14159265f;
 		const vec3 up(0.0f, 1.0f, 0.0f);
 
 		for (uint32 b = 0u; b < bladeCount; ++b)
 		{
 			const f32 fi = static_cast<f32>(b);
-			const f32 radius = (b == 0u) ? 0.03f : (0.10f + 0.14f * std::sqrt(fi / static_cast<f32>(bladeCount - 1u)));
-			const f32 orbitAngle = fi * goldenAngle;
+			const bool innerTier = (b < 3u);
+			const bool outerSkirt = (b >= 7u);
+			const f32 normIdx = fi / static_cast<f32>(bladeCount - 1u);
+			const f32 radius = (b == 0u) ? 0.02f : (0.06f + 0.17f * std::sqrt(normIdx));
+			const f32 orbitAngle = fi * goldenAngle + 0.18f * std::sin(fi * 3.7f);
 			const vec3 rootOffset(std::cos(orbitAngle) * radius, 0.0f, std::sin(orbitAngle) * radius);
 
-			const f32 faceAngle = orbitAngle + 0.35f * std::sin(fi * 2.1f);
+			const f32 faceAngle = orbitAngle + 0.52f * std::sin(fi * 2.1f + 0.4f);
 			const vec3 facing(std::cos(faceAngle), 0.0f, std::sin(faceAngle));
-			const vec3 right = glm::cross(up, facing);
+			const vec3 baseRight = glm::cross(up, facing);
 
-			const f32 bladeHeight = 0.72f + 0.30f * (0.5f + 0.5f * std::sin(fi * 1.7f + 0.5f));
-			const f32 baseWidth = 0.075f + 0.025f * (0.5f + 0.5f * std::cos(fi * 2.3f));
-			const f32 bendAmount = 0.22f + 0.18f * (0.5f + 0.5f * std::sin(fi * 3.1f));
+			const f32 tierHeightBase = innerTier ? 0.88f : (outerSkirt ? 0.44f : 0.66f);
+			const f32 tierHeightSpan = innerTier ? 0.20f : (outerSkirt ? 0.18f : 0.22f);
+			const f32 bladeHeight = tierHeightBase + tierHeightSpan * (0.5f + 0.5f * std::sin(fi * 1.7f + 0.5f));
+			const f32 baseWidth = (outerSkirt ? 0.033f : 0.038f) + 0.013f * (0.5f + 0.5f * std::cos(fi * 2.3f));
+			const f32 tierBendBase = innerTier ? 0.15f : (outerSkirt ? 0.29f : 0.23f);
+			const f32 bendAmount = tierBendBase + 0.15f * (0.5f + 0.5f * std::sin(fi * 3.1f));
+			const f32 totalTwist = 0.34f * std::sin(fi * 2.9f + 0.7f);
+
+			// 한 클럼프 내에서도 가닥별 엽록소 명도·온도 미세 변주 부여
+			const f32 bladeWarmth = 0.5f + 0.5f * std::sin(fi * 4.3f + 1.1f);
+			const vec3 rootTint = glm::mix(vec3(0.40f, 0.54f, 0.30f), vec3(0.48f, 0.58f, 0.33f), bladeWarmth);
+			const vec3 tipTint = glm::mix(vec3(0.88f, 0.98f, 0.70f), vec3(0.98f, 1.00f, 0.76f), bladeWarmth);
 
 			const uint32 firstVertex = static_cast<uint32>(positions.size());
 			for (uint32 row = 0u; row < segmentCount; ++row)
 			{
 				const f32 t = static_cast<f32>(row) / static_cast<f32>(segmentCount);
-				const f32 width = baseWidth * (1.0f - 0.55f * t * t);
-				const vec3 center = rootOffset + vec3(0.0f, bladeHeight * t, 0.0f) + facing * (bendAmount * t * t);
-				const vec3 tangentAlong = glm::normalize(vec3(0.0f, bladeHeight, 0.0f) + facing * (2.0f * bendAmount * t));
-				const vec3 flatNormal = glm::normalize(glm::cross(right, tangentAlong) + 0.85f * up);
-				// 뿌리→끝단 명암 그라데이션(Opaque 기본 머티리얼만 붙여도 자연스러운 잔디 톤 유지, Color.a = t로 바람/뿌리 블렌드 호환)
-				const vec3 rgb = glm::mix(vec3(0.45f, 0.58f, 0.34f), vec3(0.92f, 1.0f, 0.74f), t);
+				const f32 sheathBelly = 0.86f + 0.14f * std::sin(t * pi);
+				const f32 width = baseWidth * sheathBelly * (1.0f - 0.74f * std::pow(t, 1.25f));
+				const f32 arch = bendAmount * (0.65f * t * t + 0.35f * t * t * t);
+				const f32 dArchDt = bendAmount * (1.30f * t + 1.05f * t * t);
+				const vec3 center = rootOffset + vec3(0.0f, bladeHeight * t, 0.0f) + facing * arch;
+				const vec3 tangentAlong = glm::normalize(vec3(0.0f, bladeHeight, 0.0f) + facing * dArchDt);
+
+				const f32 twist = totalTwist * t;
+				const vec3 planeNormal = glm::normalize(glm::cross(baseRight, tangentAlong));
+				const vec3 right = glm::normalize(baseRight * std::cos(twist) + planeNormal * std::sin(twist));
+				const vec3 flatNormal = glm::normalize(glm::cross(right, tangentAlong) + 0.65f * up);
+				const vec3 rgb = glm::mix(rootTint, tipTint, std::pow(t, 0.85f));
 
 				for (uint32 side = 0u; side < 2u; ++side)
 				{
 					const f32 u = static_cast<f32>(side);
 					const f32 sideSign = (side == 0u) ? -1.0f : 1.0f;
-					// 약한 V자 법선 기울기로 햇빛 하이라이트 입체감 부여
-					const vec3 normal = glm::normalize(flatNormal + sideSign * 0.35f * right);
-					positions.emplace_back(center + (u - 0.5f) * width * right);
+					// 또렷한 V자 주맥 단면 법선과 미세한 오목 오프셋으로 입체 하이라이트 형성
+					const vec3 normal = glm::normalize(flatNormal + sideSign * 0.48f * right);
+					const vec3 vFoldOffset = flatNormal * (-0.10f * width);
+					positions.emplace_back(center + (u - 0.5f) * width * right + vFoldOffset);
 					materials.emplace_back(normal, vec2(u, t), right, tangentAlong, vec4(rgb, t));
 				}
 
@@ -3774,13 +4104,15 @@ Mesh* TerrainUtility::CreateFoliageCardMesh(ETerrainFoliageCardPreset preset)
 				}
 			}
 
-			// 상단 뾰족한 끝점(t = 1.0)
+			// 상단 세장형 끝점(t = 1.0)
 			const vec3 tipCenter = rootOffset + vec3(0.0f, bladeHeight, 0.0f) + facing * bendAmount;
-			const vec3 tipAlong = glm::normalize(vec3(0.0f, bladeHeight, 0.0f) + facing * (2.0f * bendAmount));
-			const vec3 tipNormal = glm::normalize(glm::cross(right, tipAlong) + 0.95f * up);
+			const vec3 tipAlong = glm::normalize(vec3(0.0f, bladeHeight, 0.0f) + facing * (2.35f * bendAmount));
+			const vec3 tipPlaneNormal = glm::normalize(glm::cross(baseRight, tipAlong));
+			const vec3 tipRight = glm::normalize(baseRight * std::cos(totalTwist) + tipPlaneNormal * std::sin(totalTwist));
+			const vec3 tipNormal = glm::normalize(glm::cross(tipRight, tipAlong) + 0.75f * up);
 			const uint32 tipIndex = static_cast<uint32>(positions.size());
 			positions.emplace_back(tipCenter);
-			materials.emplace_back(tipNormal, vec2(0.5f, 1.0f), right, tipAlong, vec4(0.96f, 1.0f, 0.78f, 1.0f));
+			materials.emplace_back(tipNormal, vec2(0.5f, 1.0f), tipRight, tipAlong, vec4(tipTint, 1.0f));
 
 			const uint32 lastRowBase = firstVertex + (segmentCount - 1u) * 2u;
 			indices.insert(indices.end(), { lastRowBase, lastRowBase + 1u, tipIndex });
@@ -3877,6 +4209,20 @@ vec3 TerrainUtility::SampleFoliageRootColor(const TerrainComponent& terrain, con
 	return weightSum > 0.0f ? color / weightSum : layerColors.front();
 }
 
+namespace
+{
+	vec3 ResolveFoliageAlignedNormal(const vec3& surfaceNormal, bool alignToNormal, f32 alignStrength)
+	{
+		if (!alignToNormal) return vec3(0.0f, 1.0f, 0.0f);
+		const f32 t = std::clamp(std::isfinite(alignStrength) ? alignStrength : 1.0f, 0.0f, 1.0f);
+		if (t >= 1.0f) return surfaceNormal;
+		if (t <= 0.0f) return vec3(0.0f, 1.0f, 0.0f);
+		const vec3 blended = glm::mix(vec3(0.0f, 1.0f, 0.0f), surfaceNormal, t);
+		const f32 lenSq = glm::dot(blended, blended);
+		return lenSq > 1e-8f ? blended / std::sqrt(lenSq) : vec3(0.0f, 1.0f, 0.0f);
+	}
+}
+
 uint64 TerrainUtility::ComputeFoliageConfigHash(const TerrainComponent& terrain)
 {
 	uint64 h = 14695981039346656037ULL;
@@ -3929,6 +4275,9 @@ uint64 TerrainUtility::ComputeFoliageConfigHash(const TerrainComponent& terrain)
 		mix(&rule.MinScale, sizeof(rule.MinScale));
 		mix(&rule.MaxScale, sizeof(rule.MaxScale));
 		mix(&rule.AlignToNormal, sizeof(rule.AlignToNormal));
+		const f32 rawStrength = std::isfinite(rule.NormalAlignStrength) ? rule.NormalAlignStrength : 1.0f;
+		const f32 alignStrength = std::clamp(rawStrength, 0.0f, 1.0f);
+		if (rule.AlignToNormal && alignStrength != 1.0f) mix(&alignStrength, sizeof(alignStrength));
 		mix(&rule.Seed, sizeof(rule.Seed));
 	}
 	return h;
@@ -4171,7 +4520,7 @@ bool TerrainUtility::GenerateFoliageInstances(const TerrainComponent& terrain, s
 
 				TerrainFoliageInstance inst{};
 				inst.LocalPosition = vec3(localX, normH * terrain.MaxHeight, localZ);
-				inst.LocalNormal = rule.AlignToNormal ? localNormal : vec3(0.0f, 1.0f, 0.0f);
+				inst.LocalNormal = ResolveFoliageAlignedNormal(localNormal, rule.AlignToNormal, rule.NormalAlignStrength);
 				inst.Yaw = (static_cast<f32>(h1 & 0xFFFFu) / 65535.0f) * 6.2831853f;
 				inst.Scale = glm::mix(minS, maxS, static_cast<f32>(h2 & 0xFFFFu) / 65535.0f);
 				inst.LayerIndex = layerIdx;
@@ -4221,8 +4570,10 @@ uint32 TerrainUtility::ResnapFoliageInstances(const TerrainComponent& terrain, s
 			continue;
 		}
 		inst.LocalPosition.y = normH * terrain.MaxHeight;
-		const bool alignNormal = inst.LayerIndex < terrain.FoliageLayers.size() ? terrain.FoliageLayers[inst.LayerIndex].AlignToNormal : true;
-		inst.LocalNormal = alignNormal ? localNormal : vec3(0.0f, 1.0f, 0.0f);
+		const bool hasLayer = inst.LayerIndex < terrain.FoliageLayers.size();
+		const bool alignNormal = hasLayer ? terrain.FoliageLayers[inst.LayerIndex].AlignToNormal : true;
+		const f32 alignStrength = hasLayer ? terrain.FoliageLayers[inst.LayerIndex].NormalAlignStrength : 1.0f;
+		inst.LocalNormal = ResolveFoliageAlignedNormal(localNormal, alignNormal, alignStrength);
 		instances[writeIdx++] = inst;
 	}
 	instances.resize(writeIdx);

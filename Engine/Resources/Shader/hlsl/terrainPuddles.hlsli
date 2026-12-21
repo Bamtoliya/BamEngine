@@ -28,6 +28,42 @@ float TerrainPuddleHeight(float2 texel, float2 lastTexel, uint neighbors)
 	return terrainHeightMap.SampleLevel(TERRAIN_SAMPLER, TerrainPuddleHeightUV(texel, lastTexel), 0);
 }
 
+// 정점 보간 법선 대신 높이맵(및 이웃 타일 높이맵) 중앙 차분을 픽셀마다 바이리니어 샘플링해 Chunk LOD 저하 시에도 산세 음영과 절벽 경사를 선명하게 유지한다.
+float3 EvaluateTerrainHeightfieldNormal(float2 terrainUV, float3 fallbackNormal)
+{
+	const float maxHeight = terrainObject.HeightfieldData.x;
+	if (maxHeight <= 1e-5f)
+		return fallbackNormal;
+
+	uint width, height;
+	terrainHeightMap.GetDimensions(width, height);
+	if (width < 2u || height < 2u)
+		return fallbackNormal;
+
+	const float2 lastTexel = float2(width - 1u, height - 1u);
+	const float2 texel = saturate(terrainUV) * lastTexel;
+	const float2 cellSpacing = max(terrainObject.HeightfieldData.yz, float2(1e-6f, 1e-6f));
+	const uint neighbors = (uint)terrainObject.HeightfieldData.w;
+
+	const float xL = ((neighbors & 1u) != 0u) ? (texel.x - 1.0f) : max(texel.x - 1.0f, 0.0f);
+	const float xR = ((neighbors & 2u) != 0u) ? (texel.x + 1.0f) : min(texel.x + 1.0f, lastTexel.x);
+	const float zD = ((neighbors & 4u) != 0u) ? (texel.y - 1.0f) : max(texel.y - 1.0f, 0.0f);
+	const float zU = ((neighbors & 8u) != 0u) ? (texel.y + 1.0f) : min(texel.y + 1.0f, lastTexel.y);
+
+	const float hL = TerrainPuddleHeight(float2(xL, texel.y), lastTexel, neighbors) * maxHeight;
+	const float hR = TerrainPuddleHeight(float2(xR, texel.y), lastTexel, neighbors) * maxHeight;
+	const float hD = TerrainPuddleHeight(float2(texel.x, zD), lastTexel, neighbors) * maxHeight;
+	const float hU = TerrainPuddleHeight(float2(texel.x, zU), lastTexel, neighbors) * maxHeight;
+
+	const float slopeX = (hR - hL) / max((xR - xL) * cellSpacing.x, 1e-6f);
+	const float slopeZ = (hU - hD) / max((zU - zD) * cellSpacing.y, 1e-6f);
+	const float3 worldTangent = mul(terrainObject.WorldMatrix, float4(1.0f, slopeX, 0.0f, 0.0f)).xyz;
+	const float3 worldBitangent = mul(terrainObject.WorldMatrix, float4(0.0f, slopeZ, 1.0f, 0.0f)).xyz;
+	const float3 geoNormal = cross(worldBitangent, worldTangent);
+	const float lenSq = dot(geoNormal, geoNormal);
+	return lenSq > 1e-8f ? geoNormal * rsqrt(lenSq) : fallbackNormal;
+}
+
 // ETerrainAttribute::Water(64/255 ≈ 0.25)만 골라내어 Hole(255/255) 경계 보간 아티팩트 없이 바이리니어 보간한다.
 float SampleTerrainWaterAttribute(float2 terrainUV)
 {

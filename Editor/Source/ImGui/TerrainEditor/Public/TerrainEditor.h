@@ -56,6 +56,8 @@ public:
 	const Engine::TerrainRegionStamp& GetRegionStamp() const { return m_RegionStamp; }
 	bool GetPasteSplat() const { return m_PasteSplat; }
 	float GetPasteStrength() const { return m_PasteStrength; }
+	bool IsSplineSnapToTerrain() const { return m_SplineSnapToTerrain; }
+	float GetRiverSurfaceOffset() const { return m_RiverSurfaceOffset; }
 
 	// 단축키(ShortcutManager)와 패널 UI가 함께 쓰는 조작
 	bool CanUseLayerShortcuts() const { return IsSculptingActive() && m_Tool == ETerrainTool::Paint; }
@@ -94,8 +96,14 @@ private:
 	std::vector<TerrainBrushPreset> m_UserPresets;
 	Engine::TerrainProceduralParams m_ProceduralParams{};
 	Engine::TerrainErosionParams m_ErosionParams{};
-	Engine::TerrainSplineDeformParams m_SplineDeformParams{};
-	Engine::TerrainSplinePaintParams m_SplinePaintParams{};
+	Engine::TerrainSplineDeformParams m_SplineDeformParams{ Engine::ETerrainSplineDeformMode::RiverChannel, 5.0f, 3.5f, -1.1f, 1.0f, 24u };
+	Engine::TerrainSplinePaintParams m_SplinePaintParams{ 5.0f, 3.0f, true, 2u, 1.0f, true, 2u, 24u };
+	bool m_SplineSnapToTerrain = true;
+	float m_RiverSurfaceOffset = 0.35f;
+	float m_RiverFlowSpeed = 2.2f;
+	float m_RiverEndWaterLevel = 2.8f;
+	float m_WaterfallMinSlopeDeg = 35.0f;
+	float m_WaterfallMinDrop = 2.5f;
 	int m_RecipePreset = 0; // 0=Mountain, 1=Canyon, 2=Archipelago
 	bool m_RecipeApplyAutoSplat = true;
 	Engine::TerrainWorldPreview m_WorldPreview;

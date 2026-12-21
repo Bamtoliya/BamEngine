@@ -5,11 +5,14 @@
 
 float4 BuildGrassCardRoot(float3 normalCofactor, float packedColor)
 {
-	[branch] if (packedColor <= 0.0f)
+	[branch] if (packedColor == 0.0f)
 		return 0.0f;
 
 	const float lengthSq = dot(normalCofactor, normalCofactor);
 	const float3 up = lengthSq > 0.0f ? normalCofactor * rsqrt(lengthSq) : float3(0.0f, 1.0f, 0.0f);
+	// 나무 식생(packedColor < 0)은 w=0으로 잔디 전용 경로를 비활성화하되, xyz에 상향 축을 남겨 뒷면 법선 반전을 막는다.
+	if (packedColor < 0.0f)
+		return float4(up, 0.0f);
 	return float4(up, packedColor);
 }
 
@@ -48,7 +51,12 @@ float3 GrassCardFacingNormal(float3 normal, float4 grassRoot, bool isFrontFace)
 	if (isFrontFace)
 		return normal;
 	if (grassRoot.w == 0.0f)
+	{
+		// 나무 수관 잎 카드(grassRoot.xyz != 0)는 방사형 수관 법선을 이미 사용하므로 뒷면에서 부호를 뒤집지 않는다.
+		if (dot(grassRoot.xyz, grassRoot.xyz) > 0.5f)
+			return normal;
 		return -normal;
+	}
 	// 뒷면도 위를 향하도록 상향 성분을 보존한다.
 	return 2.0f * dot(normal, grassRoot.xyz) * grassRoot.xyz - normal;
 }
@@ -108,6 +116,41 @@ void BlendGrassCardRoot(float4 grassRoot, float height, inout float3 albedo, ino
 	// 법선을 반만 세운다. 다 세우면 뿌리가 지면처럼 해와 하늘빛을 정면으로 받아 가장 밝아진다.
 	const float3 blendedNormal = lerp(normal, grassRoot.xyz, 0.5f * weight);
 	normal = dot(blendedNormal, blendedNormal) > 1e-6f ? normalize(blendedNormal) : grassRoot.xyz;
+}
+
+// 텍스처 없는 절차적 3D 잔디 블레이드(BladeClump)에 중앙 주맥(Midrib)·평행 섬유맥(fwidth 주파수 감쇠)·큐티클 거칠기 구배를 부여한다.
+void ApplyGrassBladeMicroDetail(float4 grassRoot, float2 uv, float height, float3 tangent,
+	inout float3 albedo, inout float3 worldNormal, inout float roughness, inout float cavity)
+{
+	[branch] if (grassRoot.w <= 0.0f)
+		return;
+
+	const float crossU = uv.x * 2.0f - 1.0f;
+	const float absU = abs(crossU);
+	const float derivU = abs(ddx(crossU)) + abs(ddy(crossU));
+	const float detailFade = 1.0f - smoothstep(0.05f, 0.22f, derivU);
+
+	// 1. 중앙 주맥(Midrib) 및 가장자리 색조 구배: 주맥은 연한 황록색 관다발 톤, 가장자리는 엽록소 밀도를 높여 납작한 리본 인상을 없앤다.
+	const float midrib = exp(-absU * 13.0f) * (1.0f - 0.45f * height);
+	const float veins = sin(absU * 26.0f) * detailFade * (1.0f - absU * 0.6f);
+	const float3 midribTint = albedo * float3(1.16f, 1.14f, 0.92f);
+	albedo = lerp(albedo, midribTint, 0.42f * midrib);
+	albedo *= 1.0f + 0.045f * veins - 0.06f * absU * absU;
+
+	// 2. 횡단면 곡률 + 미세 평행맥 법선 섭동: 접선(블레이드 폭 방향)을 따라 둥근 단면과 주맥 능선 하이라이트를 만든다.
+	const float3 orthoT = tangent - worldNormal * dot(tangent, worldNormal);
+	const float orthoTLenSq = dot(orthoT, orthoT);
+	if (orthoTLenSq > 1e-6f)
+	{
+		const float3 T = orthoT * rsqrt(orthoTLenSq);
+		const float ridgeSlope = (crossU >= 0.0f ? 1.0f : -1.0f) * midrib * 0.22f * detailFade;
+		const float veinSlope = cos(absU * 26.0f) * (crossU >= 0.0f ? 1.0f : -1.0f) * 0.06f * detailFade;
+		worldNormal = normalize(worldNormal + T * (crossU * 0.24f + ridgeSlope + veinSlope));
+	}
+
+	// 3. 뿌리→끝단 왁스 큐티클 거칠기 구배 및 중앙 골 미세 Cavity
+	roughness = clamp(roughness * lerp(1.12f, 0.76f, smoothstep(0.12f, 0.88f, height)) - 0.05f * midrib, 0.08f, 1.0f);
+	cavity = clamp(cavity * (1.0f - 0.14f * midrib), 0.0f, 1.0f);
 }
 
 #endif

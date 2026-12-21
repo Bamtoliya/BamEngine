@@ -1,7 +1,8 @@
 #include "shading_flags.hlsli"
 #include "specularAA.hlsli"
 #include "terrainPuddles.hlsli"
-#include "surfaceAccumulation.hlsli"
+#define BAM_TERRAIN_SNOW_PIXEL
+#include "terrainSnow.hlsli"
 
 // 기본 지형 표면. 셰이더 그래프 Terrain 도메인이 같은 함수(terrainLayers.hlsli)로 같은 결과를 만들 수 있다.
 
@@ -29,61 +30,115 @@ struct PS_OUTPUT
 PS_OUTPUT main(PS_INPUT input)
 {
 	PS_OUTPUT output;
-	const float3 N = normalize(input.Normal);
+	const float3 N = EvaluateTerrainHeightfieldNormal(input.TexCoord, normalize(input.Normal));
 	const TerrainPixel pixel = TerrainBeginPixel(input.WorldPos, N, input.TexCoord);
 
 	if (TerrainIsHole(pixel))
 		clip(-1);
 
 	// 칠한 레이어 PBR 합성(Height-based Blending, ORMH, Triplanar, 원거리 매크로 타일링 포함).
-	// 가파른 절벽은 랜드스케이프/지형의 절벽 설정(ApplyCliffLayer, CliffLayerIndex, CliffStart/EndSlopeDeg)을 따른다.
-	float4 paintedColor;
-	float3 paintedNormalTS;
-	float paintedRoughness;
-	float paintedMetallic;
-	float paintedAO;
-	TerrainBlendLayersPBR(pixel, paintedColor, paintedNormalTS, paintedRoughness, paintedMetallic, paintedAO);
-
+	// 가파른 절벽은 랜드스케이프/지형의 절벽 설정(ApplyCliffLayer, CliffLayerIndex, CliffStart/EndSlopeDeg)과 ORMH 높이를 함께 반영한다.
 	const int cliffLayer = TerrainCliffLayerIndex();
 	const float cliffWeight = TerrainCliffWeight(pixel);
-	float4 finalColor = paintedColor;
-	float3 finalNormalTS = paintedNormalTS;
-	float finalRoughness = paintedRoughness;
-	float finalMetallic = paintedMetallic;
-	float finalAO = paintedAO;
+	float4 finalColor = 0.0f.xxxx;
+	float3 finalNormalTS = float3(0.0f, 0.0f, 1.0f);
+	float finalRoughness = 0.0f;
+	float finalMetallic = 0.0f;
+	float finalAO = 1.0f;
+	float baseHeight = 0.5f;
+	float finalCavity = 0.5f;
+	// 절벽이 완전히 덮은 픽셀에서는 아래쪽 페인트 레이어의 POM을 생략한다.
+	[branch] if (cliffWeight < 1.0f)
+		TerrainBlendLayersPBRDetail(pixel, finalColor, finalNormalTS, finalRoughness, finalMetallic, finalAO, baseHeight, finalCavity);
 	[branch] if (cliffWeight > 0.0f && cliffLayer >= 0)
 	{
 		float4 cliffColor;
 		float3 cliffNormalTS;
 		float4 cliffOrmh;
-		TerrainSampleLayerSurface(pixel, (uint)cliffLayer, cliffColor, cliffNormalTS, cliffOrmh);
-		finalColor = lerp(paintedColor, cliffColor, cliffWeight);
-		finalNormalTS = normalize(lerp(paintedNormalTS, cliffNormalTS, cliffWeight));
-		finalAO = lerp(paintedAO, cliffOrmh.r, cliffWeight);
-		finalRoughness = lerp(paintedRoughness, cliffOrmh.g, cliffWeight);
-		finalMetallic = lerp(paintedMetallic, cliffOrmh.b, cliffWeight);
+		TerrainSampleCliffSurface(pixel, (uint)cliffLayer, cliffColor, cliffNormalTS, cliffOrmh);
+		const float cliffBlend = TerrainComputeCliffHeightBlend(cliffWeight, baseHeight, cliffOrmh.a);
+		const float cliffCavity = TerrainLayerHasOrmh((uint)cliffLayer) ? TerrainEvaluateMicroCavity(pixel, cliffOrmh) : 0.5f;
+		// 절벽 전이 경계(바위와 풀·흙이 맞물리는 틈새)에 미세 접촉 음영을 살짝 더해 경계 입체감을 보강한다.
+		const float transitionCrevice = 4.0f * cliffBlend * (1.0f - cliffBlend);
+		finalColor = lerp(finalColor, cliffColor, cliffBlend);
+		finalNormalTS = normalize(lerp(finalNormalTS, cliffNormalTS, cliffBlend));
+		finalAO = lerp(finalAO, cliffOrmh.r, cliffBlend) * (1.0f - 0.12f * transitionCrevice);
+		finalRoughness = lerp(finalRoughness, cliffOrmh.g, cliffBlend);
+		finalMetallic = lerp(finalMetallic, cliffOrmh.b, cliffBlend);
+		finalCavity = lerp(finalCavity, cliffCavity, cliffBlend) - 0.06f * transitionCrevice;
 	}
 	finalColor *= input.Color;
 	finalRoughness = clamp(finalRoughness, 0.04f, 1.0f);
 	finalMetallic = saturate(finalMetallic);
 
-	const float3 T = normalize(input.Tangent - dot(input.Tangent, N) * N);
-	const float3 B = cross(N, T);
-	const float3x3 TBN = float3x3(T, B, N);
+	// Triplanar 월드 노멀을 접선 공간으로 보낸 기저와 동일해야 한다.
+	const float3x3 TBN = float3x3(pixel.WorldTangent, pixel.WorldBitangent, pixel.WorldNormal);
 	float3 worldNormal = normalize(mul(finalNormalTS, TBN));
+	const float waterAttr = SampleTerrainWaterAttribute(input.TexCoord);
+	// 수중 바닥 자갈·강돌 자동 노출 및 수변 모세관 젖음: 자갈 레이어(3: wet_mud_pebbles, 4: cliff_talus_scree)가 바인딩된 자연 지형에서
+	// 물 아래에 초록 잔디(Layer 0)가 그대로 비치지 않도록 2K 강자갈·파쇄석 높이 블렌딩으로 전환하고 물가 습윤 광택을 부여한다.
+	float autoShoreWet = 0.0f;
+	if (TerrainLayerHasNormal(3u) && TerrainLayerHasOrmh(3u))
+	{
+		const float lakeLevel = (commonData.EnvironmentPadding.y > 0.001f) ? commonData.EnvironmentPadding.x : 2.80f;
+		const float shoreJitter = (frac(sin(dot(floor(pixel.WorldPos.xz * 3.1f), float2(12.9898f, 78.233f))) * 43758.5453f) - 0.5f) * 0.14f;
+		const float belowLake = 1.0f - smoothstep(lakeLevel - 0.12f + shoreJitter, lakeLevel + 0.24f + shoreJitter, pixel.WorldPos.y);
+		const float contactWet = max(waterAttr, max(EvaluateWaterContactWetness(pixel.WorldPos),
+			1.0f - smoothstep(lakeLevel + 0.04f + shoreJitter, lakeLevel + 0.58f + shoreJitter, pixel.WorldPos.y)));
+		autoShoreWet = contactWet * (1.0f - cliffWeight * 0.65f);
+
+		const float pebbleBedMask = saturate(max(belowLake, waterAttr * 0.95f) * (1.0f - cliffWeight * 0.85f));
+		if (pebbleBedMask > 0.01f)
+		{
+			const float4 pebbleCol = TerrainSampleAlbedoAtScale(pixel, 3u, 1.45f) * terrainObject.LayerTint[3];
+			const float3 pebbleN   = TerrainSampleNormalAtScale(pixel, 3u, 1.45f);
+			const float4 pebbleOrm = TerrainSampleLayerOrmh(pixel, 3u, 0.5f);
+			float4 bedCol = pebbleCol;
+			float3 bedN   = pebbleN;
+			float4 bedOrm = pebbleOrm;
+			if (TerrainLayerHasNormal(4u) && TerrainLayerHasOrmh(4u))
+			{
+				const float4 screeCol = TerrainSampleAlbedoAtScale(pixel, 4u, 1.30f) * terrainObject.LayerTint[4];
+				const float3 screeN   = TerrainSampleNormalAtScale(pixel, 4u, 1.30f);
+				const float4 screeOrm = TerrainSampleLayerOrmh(pixel, 4u, 0.5f);
+				const float screeMix  = smoothstep(pebbleOrm.a - 0.18f, pebbleOrm.a + 0.18f, screeOrm.a * 0.92f) * 0.55f;
+				bedCol = lerp(pebbleCol, screeCol, screeMix);
+				bedN   = normalize(lerp(pebbleN, screeN, screeMix));
+				bedOrm = lerp(pebbleOrm, screeOrm, screeMix);
+			}
+			const float grassReplace = saturate(pebbleBedMask * (0.65f + 0.35f * pixel.Weights0.x));
+			const float heightBoost  = smoothstep(baseHeight - 0.22f, baseHeight + 0.16f, bedOrm.a);
+			const float bedBlend     = saturate(grassReplace * lerp(0.72f, 1.0f, heightBoost));
+			finalColor = lerp(finalColor, bedCol, bedBlend);
+			worldNormal = normalize(lerp(worldNormal, normalize(mul(bedN, TBN)), bedBlend));
+			finalAO = lerp(finalAO, bedOrm.r, bedBlend);
+			finalRoughness = lerp(finalRoughness, bedOrm.g, bedBlend);
+		}
+	}
 	ApplyWetTerrainSurface(pixel, input.TexCoord, finalMetallic, finalColor.rgb, finalRoughness, worldNormal);
+	if (autoShoreWet > 0.005f)
+	{
+		const float wetFactor = autoShoreWet * (1.0f - finalMetallic);
+		finalColor.rgb *= lerp(1.0f, 0.56f, wetFactor);
+		finalRoughness = lerp(finalRoughness, min(finalRoughness, 0.10f), wetFactor * 0.88f);
+		worldNormal = normalize(lerp(worldNormal, pixel.WorldNormal, wetFactor * 0.30f));
+	}
+	// 물막이 자갈 틈을 채우는 물가에서는 미세 Cavity 자기 그림자를 부드럽게 완화한다.
+	finalCavity = clamp(lerp(finalCavity, 0.5f, saturate(max(waterAttr, autoShoreWet) * 0.85f)), 0.08f, 0.5f);
 
 	float3 terrainEmission = float3(0.0f, 0.0f, 0.0f);
 	uint terrainShadingModel = SHADING_MODEL_DEFAULT_LIT;
 	float3 terrainShadingParams = DEFAULT_SHADING_DATA.rgb;
-	const float waterDryMask = 1.0f - SampleTerrainWaterAttribute(input.TexCoord);
+	float waterDryMask = 1.0f - waterAttr;
+	[branch] if (commonData.WeatherParams.x > 0.001f && round(commonData.WeatherParams.y) == 1.0f)
+		waterDryMask = TerrainSnowDryMask(terrainHoleMask, input.TexCoord);
 	ApplySurfaceAccumulation(input.WorldPos, worldNormal, finalColor.rgb, finalRoughness, finalMetallic,
 		terrainEmission, terrainShadingModel, terrainShadingParams, waterDryMask);
 
 	const uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_RECEIVE_DECALS | FLAG_APPLY_SSAO;
 	output.Diffuse = finalColor;
 	output.Normal = float4(worldNormal * 0.5f + 0.5f, PackShadingData(terrainShadingModel, defaultMeshFlags));
-	output.PBR = float4(ApplySpecularAntiAliasing(finalRoughness, worldNormal), finalMetallic, 0.5f, saturate(finalAO));
+	output.PBR = float4(ApplySpecularAntiAliasing(finalRoughness, worldNormal), finalMetallic, finalCavity, saturate(finalAO));
 	output.Emission = float4(terrainEmission, 0.0f);
 	output.Picking = input.PickingId;
 	output.ShadingData = float4(terrainShadingParams, DEFAULT_SHADING_DATA.a);

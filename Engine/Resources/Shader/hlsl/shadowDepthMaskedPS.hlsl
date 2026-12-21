@@ -35,7 +35,7 @@ void main(PS_INPUT input)
 	[branch]
 	if (gMaterial.materialFlags & FLAG_HAS_DIFFUSE_MAP)
 	{
-		alpha *= diffuseMap.SampleBias(materialSampler, input.TexCoord, -1.0f).a;
+		alpha *= diffuseMap.SampleBias(materialSampler, input.TexCoord, -0.35f).a;
 	}
 	// 기준값 비트가 0이면 Masked가 아닌 반투명 재질이다. 알파가 낮을수록 더 많은 섀도맵 픽셀을 버려
 	// 섀도 필터가 평균을 내면 그림자가 알파만큼 옅어진다(디더링). Masked는 기준값으로 자른다.

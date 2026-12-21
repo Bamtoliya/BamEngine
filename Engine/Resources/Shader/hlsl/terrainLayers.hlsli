@@ -182,7 +182,7 @@ bool TerrainLayerUseTriplanar(uint layer)
 
 bool TerrainLayerUseStochasticTiling(uint layer)
 {
-	return (TerrainLayerFlags(layer) & 8u) != 0u && !TerrainLayerUseTriplanar(layer);
+	return (TerrainLayerFlags(layer) & 8u) != 0u;
 }
 
 float TerrainLayerWeight(TerrainPixel pixel, uint layer)
@@ -323,9 +323,9 @@ float3 TerrainSampleNormalAtScale(TerrainPixel pixel, uint layer, float scale)
 }
 
 // 레이어 하나의 알베도 × 색 배율. 원거리 매크로 타일링과 Triplanar 옵션을 반영한다.
-float4 TerrainSampleRegularLayerAlbedo(TerrainPixel pixel, uint layer)
+float4 TerrainSampleRegularLayerAlbedo(TerrainPixel pixel, TerrainPixel detail, uint layer)
 {
-	float4 albedo = TerrainSampleAlbedoAtScale(pixel, layer, 1.0f);
+	float4 albedo = TerrainSampleAlbedoAtScale(detail, layer, 1.0f);
 	[branch] if (pixel.MacroBlend > 0.01f)
 	{
 		const float4 macroAlbedo = TerrainSampleAlbedoAtScale(pixel, layer, TerrainMacroTilingScale());
@@ -335,12 +335,12 @@ float4 TerrainSampleRegularLayerAlbedo(TerrainPixel pixel, uint layer)
 }
 
 // 레이어 하나의 접선 공간 노멀. 노멀 텍스처가 없거나 값이 비정상이면 기본 접선 노멀(0, 0, 1)을 반환한다.
-float3 TerrainSampleLayerNormalTS(TerrainPixel pixel, uint layer)
+float3 TerrainSampleLayerNormalTS(TerrainPixel pixel, TerrainPixel detail, uint layer)
 {
 	[branch] if (!TerrainLayerHasNormal(layer))
 		return float3(0.0f, 0.0f, 1.0f);
 
-	float3 n = TerrainSampleNormalAtScale(pixel, layer, 1.0f);
+	float3 n = TerrainSampleNormalAtScale(detail, layer, 1.0f);
 	[branch] if (pixel.MacroBlend > 0.01f)
 	{
 		const float3 macroN = TerrainSampleNormalAtScale(pixel, layer, TerrainMacroTilingScale());
@@ -383,86 +383,73 @@ uint TerrainTilingHash(int2 cell)
 	return hash ^ (hash >> 16u);
 }
 
-uint TerrainTilingHash(int2 cell);
 
-// ORMH.A 높이 채널을 이용한 근거리 평면 시차 폐색 매핑(POM).
-float2 TerrainPlanarParallaxUV(TerrainPixel pixel, uint layer, float2 uv, float2 uvDx, float2 uvDy)
+
+// 한 레이어의 전체 깊이에 해당하는 월드 이동량. 평면은 기존 접선 방향을 XZ에 대응시킨다.
+float3 TerrainParallaxTravel(TerrainPixel pixel, uint layer, out int steps)
 {
+	steps = 0;
 	if (!TerrainLayerHasOrmh(layer) || pixel.CameraDist >= 32.0f)
-		return uv;
+		return 0.0f.xxx;
+
 	const float3 viewOffset = commonData.CameraPos - pixel.WorldPos;
 	const float viewLenSq = dot(viewOffset, viewOffset);
 	if (viewLenSq <= 1e-6f)
-		return uv;
+		return 0.0f.xxx;
+
 	const float3 V = viewOffset * rsqrt(viewLenSq);
 	const float facing = dot(V, pixel.WorldNormal);
 	const float distFade = 1.0f - smoothstep(16.0f, 32.0f, pixel.CameraDist);
 	const float scale = 0.04f * distFade * smoothstep(0.15f, 0.35f, facing);
 	if (scale <= 1e-4f)
-		return uv;
+		return 0.0f.xxx;
 
-	const float2 viewUV = float2(dot(V, pixel.WorldTangent), dot(V, -pixel.WorldBitangent));
-	const int stepCount = (int)lerp(16.0f, 6.0f, saturate(facing));
-	const float layerStep = rcp((float)stepCount);
-	const float2 uvStep = (viewUV / max(facing, 0.15f)) * (scale * layerStep);
-	float2 currentUv = uv;
-	float gap = 1.0f - TerrainSampleOrmhRawUV(layer, uv, uvDx, uvDy).a;
-	if (gap <= 0.0f)
-		return uv;
-
-	[loop] for (int step = 1; step <= stepCount; ++step)
-	{
-		const float previousGap = gap;
-		currentUv -= uvStep;
-		gap = 1.0f - TerrainSampleOrmhRawUV(layer, currentUv, uvDx, uvDy).a - step * layerStep;
-		if (gap <= 0.0f)
-			return lerp(currentUv + uvStep, currentUv, saturate(previousGap / max(previousGap - gap, 1e-6f)));
-	}
-	return currentUv;
+	const bool tri = TerrainLayerUseTriplanar(layer);
+	const bool multi = tri || TerrainLayerUseStochasticTiling(layer);
+	steps = (int)lerp(multi ? 6.0f : 16.0f, multi ? 4.0f : 6.0f, saturate(facing));
+	const float3 direction = tri ? V - pixel.WorldNormal * facing
+		: float3(dot(V, pixel.WorldTangent), 0.0f, dot(V, -pixel.WorldBitangent));
+	return direction * (TerrainLayerTiling(layer) * scale / max(facing, 0.15f));
 }
 
-void TerrainSampleLayerSurface(TerrainPixel pixel, uint layer, out float4 albedo, out float3 normal, out float4 ormh)
+// Triplanar는 세 투영면이 같은 월드 교차점을 공유한다. 평면은 타일 회전까지 반영한 UV에서 탐색한다.
+float TerrainParallaxDepth(TerrainPixel pixel, uint layer, int steps, bool triplanar, float3 worldTravel,
+	float2 uv, float2 uvTravel, float2 uvDx, float2 uvDy)
 {
-	[branch] if (!TerrainLayerUseStochasticTiling(layer))
+	if (steps == 0)
+		return 0.0f;
+
+	const float stepSize = rcp((float)steps);
+	float previousGap = 0.0f;
+	[loop] for (int i = 0; i <= steps; ++i)
 	{
-		if (!TerrainLayerUseTriplanar(layer) && TerrainLayerHasOrmh(layer) && pixel.CameraDist < 32.0f)
+		const float depth = i * stepSize;
+		float height;
+		[branch] if (triplanar)
 		{
-			const float invTiling = 1.0f / TerrainLayerTiling(layer);
-			const float2 uvDx = pixel.WorldDx.xz * invTiling;
-			const float2 uvDy = pixel.WorldDy.xz * invTiling;
-			const float2 pomUv = TerrainPlanarParallaxUV(pixel, layer, pixel.WorldPos.xz * invTiling, uvDx, uvDy);
-			albedo = TerrainSampleAlbedoRawUV(layer, pomUv, uvDx, uvDy);
-			[branch] if (pixel.MacroBlend > 0.01f)
-				albedo = lerp(albedo, TerrainSampleAlbedoAtScale(pixel, layer, TerrainMacroTilingScale()), pixel.MacroBlend);
-			albedo *= terrainObject.LayerTint[layer];
-
-			if (TerrainLayerHasNormal(layer))
-			{
-				const bool isBC5 = (TerrainLayerFlags(layer) & 4u) != 0u;
-				normal = TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, pomUv, uvDx, uvDy), isBC5);
-				[branch] if (pixel.MacroBlend > 0.01f)
-					normal = normalize(lerp(normal, TerrainSampleNormalAtScale(pixel, layer, TerrainMacroTilingScale()), pixel.MacroBlend));
-			}
-			else
-			{
-				normal = float3(0.0f, 0.0f, 1.0f);
-			}
-
-			const float4 sampleVal = TerrainSampleOrmhRawUV(layer, pomUv, uvDx, uvDy);
-			ormh = float4(saturate(sampleVal.r), clamp(sampleVal.g, 0.04f, 1.0f), saturate(sampleVal.b), saturate(sampleVal.a));
-			return;
+			TerrainPixel probe = pixel;
+			probe.WorldPos -= worldTravel * depth;
+			height = TerrainSampleLayerOrmh(probe, layer, 0.0f).a;
 		}
-		albedo = TerrainSampleRegularLayerAlbedo(pixel, layer);
-		normal = TerrainSampleLayerNormalTS(pixel, layer);
-		ormh = TerrainSampleLayerOrmh(pixel, layer, dot(albedo.rgb, float3(0.299f, 0.587f, 0.114f)));
-		return;
+		else
+		{
+			height = TerrainSampleOrmhRawUV(layer, uv - uvTravel * depth, uvDx, uvDy).a;
+		}
+		const float gap = 1.0f - height - depth;
+		if (gap <= 0.0f)
+			return max(0.0f, depth - stepSize * saturate(-gap / max(previousGap - gap, 1e-6f)));
+		previousGap = gap;
 	}
+	return 1.0f;
+}
 
-	const float invTiling = 1.0f / TerrainLayerTiling(layer);
-	const float2 uv = pixel.WorldPos.xz * invTiling;
-	const float2 uvDx = pixel.WorldDx.xz * invTiling;
-	const float2 uvDy = pixel.WorldDy.xz * invTiling;
-	const float2 grid = uv * 0.5f;
+// 각 투영면의 UV, 미분, 시차 방향을 같은 타일 좌표계에서 처리한다.
+void TerrainSampleTiledPlane(TerrainPixel pixel, uint layer, int steps, uint plane, float2 uv, float2 uvDx, float2 uvDy,
+	float2 uvTravel, out float4 albedo, out float3 normal, out float4 ormh)
+{
+	// 절벽은 정삼각 격자를 써서 수평·수직으로 늘어서는 혼합 경계를 줄인다.
+	const bool tri = TerrainLayerUseTriplanar(layer);
+	const float2 grid = tri ? float2(uv.x - uv.y * 0.57735027f, uv.y * 1.15470054f) : uv * 0.5f;
 	const int2 cell = int2(floor(grid));
 	const float2 fraction = frac(grid);
 	const float diagonal = fraction.x + fraction.y;
@@ -472,6 +459,8 @@ void TerrainSampleLayerSurface(TerrainPixel pixel, uint layer, out float4 albedo
 	float3 weights = upper ? float3(1.0f - fraction.y, 1.0f - fraction.x, diagonal - 1.0f)
 		: float3(fraction, 1.0f - diagonal);
 	weights = smoothstep(0.0f, 1.0f, weights);
+	if (tri)
+		weights = max(weights * weights - 0.002f, 0.0f);
 	weights /= dot(weights, 1.0f.xxx);
 
 	const bool hasNormal = TerrainLayerHasNormal(layer);
@@ -482,20 +471,41 @@ void TerrainSampleLayerSurface(TerrainPixel pixel, uint layer, out float4 albedo
 	ormh = 0.0f.xxxx;
 	[unroll] for (uint i = 0; i < 3; ++i)
 	{
-		const uint hash = TerrainTilingHash(corners[i]);
+		[branch] if (weights[i] <= 0.0f)
+			continue;
+		const uint hash = TerrainTilingHash(corners[i] + int2(37, 71) * (int(plane) - 1));
 		const float direction = (hash & (1u << 21u)) != 0u ? -1.0f : 1.0f;
-		const float2 axis = (hash & (1u << 20u)) != 0u ? float2(0.0f, -direction) : float2(direction, 0.0f);
+		float2 axis = (hash & (1u << 20u)) != 0u ? float2(0.0f, -direction) : float2(direction, 0.0f);
+		float scale = 1.0f;
+		if (tri)
+		{
+			const float angle = float((hash >> 20u) & 255u) * (6.28318531f / 256.0f);
+			sincos(angle, axis.y, axis.x);
+			scale = lerp(0.84f, 1.16f, float(hash >> 28u) / 15.0f);
+		}
 		const float2x2 rotation = float2x2(axis.x, axis.y, -axis.y, axis.x);
+		const float2x2 mapping = rotation * scale;
 		const float2 offset = float2(hash & 1023u, (hash >> 10u) & 1023u) / 1024.0f;
-		const float2 mappedUV = mul(rotation, uv) + offset;
-		const float2 mappedDx = mul(rotation, uvDx);
-		const float2 mappedDy = mul(rotation, uvDy);
+		const float2 baseUV = mul(mapping, uv) + offset;
+		const float2 mappedDx = mul(mapping, uvDx);
+		const float2 mappedDy = mul(mapping, uvDy);
+		const float2 mappedTravel = mul(mapping, uvTravel);
+		// 기여도가 낮은 타일은 시차만 부드럽게 줄인다. 색·노멀·높이의 혼합 가중치는 유지한다.
+		const float relief = smoothstep(0.06f, 0.16f, weights[i]);
+		float2 mappedUV = baseUV;
+		[branch] if (steps > 0 && relief > 0.0f)
+		{
+			const float2 ray = mappedTravel * relief;
+			const float depth = TerrainParallaxDepth(pixel, layer, steps, false, 0.0f.xxx, baseUV, ray, mappedDx, mappedDy);
+			mappedUV -= ray * depth;
+		}
 		albedo += weights[i] * TerrainSampleAlbedoRawUV(layer, mappedUV, mappedDx, mappedDy);
 		[branch] if (hasNormal)
 		{
 			const float3 mappedNormal = TerrainDecodeNormalSample(TerrainSampleNormalRawUV(layer, mappedUV, mappedDx, mappedDy), isBC5);
-			// The terrain TBN's green axis points against V, so the inverse UV rotation is conjugated by a green-axis flip.
-			normal += weights[i] * float3(mul(rotation, mappedNormal.xy), mappedNormal.z);
+			// XZ 투영에서만 노멀의 녹색 축이 V와 반대여서 역회전 방향이 달라진다.
+			const float2 n = plane == 1u ? mul(rotation, mappedNormal.xy) : mul(mappedNormal.xy, rotation);
+			normal += weights[i] * float3(n, mappedNormal.z);
 		}
 		[branch] if (hasOrmh)
 			ormh += weights[i] * TerrainSampleOrmhRawUV(layer, mappedUV, mappedDx, mappedDy);
@@ -526,6 +536,124 @@ void TerrainSampleLayerSurface(TerrainPixel pixel, uint layer, out float4 albedo
 		ormh = float4(1.0f, TerrainLayerRoughness(layer), TerrainLayerMetallic(layer), dot(albedo.rgb, float3(0.299f, 0.587f, 0.114f)));
 }
 
+float2 TerrainPlaneUV(float3 p, uint plane)
+{
+	return plane == 0u ? p.zy : (plane == 1u ? p.xz : p.xy);
+}
+
+void TerrainSampleLayerSurface(TerrainPixel pixel, uint layer, out float4 albedo, out float3 normal, out float4 ormh)
+{
+	const float invTiling = 1.0f / TerrainLayerTiling(layer);
+	const float2 uv = pixel.WorldPos.xz * invTiling;
+	const float2 uvDx = pixel.WorldDx.xz * invTiling;
+	const float2 uvDy = pixel.WorldDy.xz * invTiling;
+	int steps;
+	const float3 travel = TerrainParallaxTravel(pixel, layer, steps);
+	const float2 uvTravel = travel.xz * invTiling;
+	const bool triplanar = TerrainLayerUseTriplanar(layer);
+	const bool stochastic = TerrainLayerUseStochasticTiling(layer);
+	[branch] if (!stochastic)
+	{
+		TerrainPixel detail = pixel;
+		detail.WorldPos -= travel * TerrainParallaxDepth(pixel, layer, steps, triplanar, travel, uv, uvTravel, uvDx, uvDy);
+		albedo = TerrainSampleRegularLayerAlbedo(pixel, detail, layer);
+		normal = TerrainSampleLayerNormalTS(pixel, detail, layer);
+		ormh = TerrainSampleLayerOrmh(detail, layer, dot(albedo.rgb, float3(0.299f, 0.587f, 0.114f)));
+		return;
+	}
+	[branch] if (!triplanar)
+	{
+		TerrainSampleTiledPlane(pixel, layer, steps, 1u, uv, uvDx, uvDy, uvTravel, albedo, normal, ormh);
+		return;
+	}
+
+	const float3 N = pixel.WorldNormal;
+	float3 weights = TerrainTriplanarWeights(N);
+	weights = max(weights - 0.01f, 0.0f);
+	weights /= dot(weights, 1.0f.xxx);
+	albedo = 0.0f.xxxx;
+	ormh = 0.0f.xxxx;
+	float3 worldNormal = 0.0f.xxx;
+	[loop] for (uint plane = 0; plane < 3; ++plane)
+	{
+		const float weight = weights[plane];
+		[branch] if (weight <= 0.0f)
+			continue;
+
+		float4 color, material;
+		float3 n;
+		TerrainSampleTiledPlane(pixel, layer, steps, plane, TerrainPlaneUV(pixel.WorldPos, plane) * invTiling,
+			TerrainPlaneUV(pixel.WorldDx, plane) * invTiling, TerrainPlaneUV(pixel.WorldDy, plane) * invTiling,
+			TerrainPlaneUV(travel, plane) * invTiling, color, n, material);
+		albedo += weight * color;
+		ormh += weight * material;
+		const float3 projected = plane == 0u ? float3(n.z * N.x, n.y + N.y, n.x + N.z)
+			: (plane == 1u ? float3(n.x + N.x, n.z * N.y, -n.y + N.z) : float3(n.x + N.x, n.y + N.y, n.z * N.z));
+		worldNormal += weight * normalize(projected);
+	}
+	normal = normalize(float3(dot(worldNormal, pixel.WorldTangent), dot(worldNormal, pixel.WorldBitangent), dot(worldNormal, N)));
+}
+
+// 절벽의 갈라진 면은 월드 공간에 고정한다. 픽셀보다 가는 틈은 폭을 넓히며 대비를 줄인다.
+float TerrainRockJoint(TerrainPixel pixel, float3 axis, float phase, float strength, inout float3 slope)
+{
+	const float d = frac(dot(pixel.WorldPos, axis) + phase + 0.5f) - 0.5f;
+	const float footprint = abs(dot(pixel.WorldDx, axis)) + abs(dot(pixel.WorldDy, axis));
+	const float width = 0.009f + 0.5f * footprint;
+	const float depth = strength * (0.009f / width);
+	const float rim = 1.0f - smoothstep(width, width + 0.055f, abs(d));
+	slope += normalize(axis) * (sign(d) * rim * depth);
+	return depth * (1.0f - smoothstep(0.0f, width, abs(d)));
+}
+
+// 기존 ORMH와 노멀을 큰 스케일로 겹쳐 암반과 세부 결을 분리한다. 페인트 레이어에는 적용하지 않는다.
+void TerrainSampleCliffSurface(TerrainPixel pixel, uint layer, out float4 color, out float3 normal, out float4 ormh)
+{
+	TerrainSampleLayerSurface(pixel, layer, color, normal, ormh);
+	const float strength = saturate(terrainObject.TerrainShadingExtra.x * 2.0f);
+	[branch] if (!TerrainLayerUseTriplanar(layer) || !TerrainLayerUseStochasticTiling(layer)
+		|| !TerrainLayerHasOrmh(layer) || strength <= 0.0f)
+		return;
+
+	const float scale = TerrainMacroTilingScale();
+	TerrainPixel rock = pixel;
+	rock.WorldPos *= scale * 0.31f;
+	rock.WorldDx *= scale * 0.31f;
+	rock.WorldDy *= scale * 0.31f;
+	const float mass = TerrainSampleLayerOrmh(rock, layer, 0.5f).a;
+	// 큰 홈이 같은 높이에 늘어서지 않도록 암반 좌표와 밉 기울기를 함께 변형한다.
+	const float3 frequency = float3(0.41f, 0.29f, 0.37f);
+	float3 wave, derivative;
+	sincos(pixel.WorldPos.yzx * frequency, wave, derivative);
+	const float3 gradient = derivative * frequency * 1.15f;
+	rock.WorldPos = (pixel.WorldPos + wave * 1.15f) * (scale * 0.83f) + float3(0.53f, 0.19f, 0.71f);
+	rock.WorldDx = (pixel.WorldDx + gradient * pixel.WorldDx.yzx) * (scale * 0.83f);
+	rock.WorldDy = (pixel.WorldDy + gradient * pixel.WorldDy.yzx) * (scale * 0.83f);
+	const float block = TerrainSampleLayerOrmh(rock, layer, 0.5f).a;
+
+	const float relief = 0.58f * mass + 0.42f * block;
+	const float crest = smoothstep(0.25f, 0.76f, relief);
+	const float cavity = 1.0f - smoothstep(0.12f, 0.40f, lerp(block, mass, 0.20f));
+	float3 slope = 0.0f.xxx;
+	const float warp = (mass - 0.5f) * 0.63f + (block - 0.5f) * 0.24f;
+	const float bedding = TerrainRockJoint(pixel, float3(0.061f, 0.24f, -0.047f), warp, 1.0f - crest, slope);
+	const float fracture = TerrainRockJoint(pixel, float3(0.17f, -0.042f, 0.13f), 0.37f - warp, cavity, slope);
+	const float crack = max(bedding, fracture);
+
+	const float3 tint = lerp(float3(0.48f, 0.54f, 0.60f), float3(1.22f, 1.14f, 1.02f), crest);
+	color.rgb *= lerp(1.0f.xxx, tint * (1.0f - 0.28f * cavity - 0.52f * crack), strength);
+	ormh.r *= 1.0f - strength * (0.22f * cavity + 0.55f * crack);
+	ormh.g = saturate(ormh.g + strength * (0.07f * cavity - 0.08f * crest));
+	// 암반 돌출부(crest)는 먼저 드러나고 절리·층리 틈(cavity·crack)은 풀·흙이 남도록 높이 채널에 반영한다.
+	const float rockHeight = lerp(ormh.a, saturate(ormh.a * 0.62f + relief * 0.38f), strength * 0.75f);
+	ormh.a = saturate(rockHeight - strength * (0.18f * cavity + 0.38f * crack));
+
+	float2 bump = -float2(dot(slope, pixel.WorldTangent), dot(slope, pixel.WorldBitangent));
+	[branch] if (TerrainLayerHasNormal(layer))
+		bump += 1.35f * TerrainSampleNormalAtScale(rock, layer, 1.0f).xy;
+	normal = normalize(float3(normal.xy + strength * bump * normal.z, normal.z));
+}
+
 float4 TerrainSampleLayer(TerrainPixel pixel, uint layer)
 {
 	float4 albedo;
@@ -538,11 +666,41 @@ float4 TerrainSampleLayer(TerrainPixel pixel, uint layer)
 float4 TerrainSampleCliffLayer(TerrainPixel pixel)
 {
 	const int idx = TerrainCliffLayerIndex();
-	return idx < 0 ? float4(0.0f, 0.0f, 0.0f, 1.0f) : TerrainSampleLayer(pixel, (uint)idx);
+	if (idx < 0)
+		return float4(0.0f, 0.0f, 0.0f, 1.0f);
+	float4 color, ormh;
+	float3 normal;
+	TerrainSampleCliffSurface(pixel, (uint)idx, color, normal, ormh);
+	return color;
 }
 
-// 가중치가 있는 레이어의 알베도·접선 노멀·거칠기·금속성·AO를 Height-based Blending으로 섞는다.
-void TerrainBlendLayersPBR(TerrainPixel pixel, out float4 outAlbedo, out float3 outTangentNormal, out float outRoughness, out float outMetallic, out float outAO)
+// 근거리 ORMH 높이·AO로부터 자갈 틈·암반 절리의 미세 차폐(G-Buffer Cavity: 0.5 중립, 그 아래는 틈새 자기 그림자)를 구한다.
+float TerrainEvaluateMicroCavity(TerrainPixel pixel, float4 ormh)
+{
+	const float microFade = 1.0f - smoothstep(18.0f, 42.0f, pixel.CameraDist);
+	if (microFade <= 0.001f)
+		return 0.5f;
+	const float pit = saturate((0.52f - ormh.a) * 1.45f) * (0.45f + 0.55f * (1.0f - ormh.r));
+	const float aoCrevice = saturate((0.82f - ormh.r) * 1.15f);
+	const float crevice = saturate(max(pit, aoCrevice * 0.75f)) * microFade;
+	return clamp(0.5f - crevice * 0.34f, 0.12f, 0.5f);
+}
+
+// 절벽 가중치(0~1) 양 끝 경계(0→0, 1→1)를 정확히 보존하면서 바위 돌출부가 먼저 드러나고 틈새에 토양·식생이 남는 Height-Blend 계수를 계산한다.
+float TerrainComputeCliffHeightBlend(float cliffWeight, float baseHeight, float cliffHeight)
+{
+	if (cliffWeight <= 0.0f) return 0.0f;
+	if (cliffWeight >= 1.0f) return 1.0f;
+	const float contrast = saturate(terrainObject.TerrainShadingParams.x);
+	const float halfWidth = lerp(0.55f, 0.14f, contrast);
+	const float baseScore = (1.0f - cliffWeight) * (1.0f + saturate(baseHeight));
+	const float cliffScore = cliffWeight * (1.0f + saturate(cliffHeight));
+	return smoothstep(-halfWidth, halfWidth, cliffScore - baseScore);
+}
+
+// 가중치가 있는 레이어의 알베도·접선 노멀·거칠기·금속성·AO·합성 높이·미세 Cavity를 Height-based Blending으로 섞는다.
+void TerrainBlendLayersPBRDetail(TerrainPixel pixel, out float4 outAlbedo, out float3 outTangentNormal,
+	out float outRoughness, out float outMetallic, out float outAO, out float outHeight, out float outCavity)
 {
 	float4 layerAlbedos[8];
 	float3 layerNormals[8];
@@ -584,6 +742,8 @@ void TerrainBlendLayersPBR(TerrainPixel pixel, out float4 outAlbedo, out float3 
 	outRoughness = 0.0f;
 	outMetallic = 0.0f;
 	outAO = 0.0f;
+	outHeight = 0.0f;
+	outCavity = 0.0f;
 	float weightSum = 0.0f;
 
 	[unroll] for (uint i = 0; i < 8; ++i)
@@ -596,6 +756,9 @@ void TerrainBlendLayersPBR(TerrainPixel pixel, out float4 outAlbedo, out float3 
 		outAO += layerOrmhs[i].r * w;
 		outRoughness += layerOrmhs[i].g * w;
 		outMetallic += layerOrmhs[i].b * w;
+		outHeight += layerOrmhs[i].a * w;
+		const float layerCavity = TerrainLayerHasOrmh(i) ? TerrainEvaluateMicroCavity(pixel, layerOrmhs[i]) : 0.5f;
+		outCavity += layerCavity * w;
 		weightSum += w;
 	}
 
@@ -606,22 +769,32 @@ void TerrainBlendLayersPBR(TerrainPixel pixel, out float4 outAlbedo, out float3 
 		outRoughness *= invSum;
 		outMetallic *= invSum;
 		outAO *= invSum;
+		outHeight *= invSum;
+		outCavity *= invSum;
 	}
 	else
 	{
 		outAO = 1.0f;
 		outRoughness = 0.85f;
+		outHeight = 0.5f;
+		outCavity = 0.5f;
 	}
 
 	const float normalLenSq = dot(outTangentNormal, outTangentNormal);
 	outTangentNormal = normalLenSq > 1e-6f ? outTangentNormal * rsqrt(normalLenSq) : float3(0.0f, 0.0f, 1.0f);
 }
 
+void TerrainBlendLayersPBR(TerrainPixel pixel, out float4 outAlbedo, out float3 outTangentNormal, out float outRoughness, out float outMetallic, out float outAO)
+{
+	float unusedHeight, unusedCavity;
+	TerrainBlendLayersPBRDetail(pixel, outAlbedo, outTangentNormal, outRoughness, outMetallic, outAO, unusedHeight, unusedCavity);
+}
+
 // 하위 호환 4-출력 오버로드.
 void TerrainBlendLayersPBR(TerrainPixel pixel, out float4 outAlbedo, out float3 outTangentNormal, out float outRoughness, out float outMetallic)
 {
-	float unusedAO;
-	TerrainBlendLayersPBR(pixel, outAlbedo, outTangentNormal, outRoughness, outMetallic, unusedAO);
+	float unusedAO, unusedHeight, unusedCavity;
+	TerrainBlendLayersPBRDetail(pixel, outAlbedo, outTangentNormal, outRoughness, outMetallic, unusedAO, unusedHeight, unusedCavity);
 }
 
 // 가중치가 있는 레이어 알베도만 합성(셰이더 그래프 Terrain.LayerBlend 노드 공용).
@@ -629,10 +802,8 @@ float4 TerrainBlendLayers(TerrainPixel pixel)
 {
 	float4 color;
 	float3 unusedNormal;
-	float unusedRoughness;
-	float unusedMetallic;
-	float unusedAO;
-	TerrainBlendLayersPBR(pixel, color, unusedNormal, unusedRoughness, unusedMetallic, unusedAO);
+	float unusedRoughness, unusedMetallic, unusedAO, unusedHeight, unusedCavity;
+	TerrainBlendLayersPBRDetail(pixel, color, unusedNormal, unusedRoughness, unusedMetallic, unusedAO, unusedHeight, unusedCavity);
 	return color;
 }
 

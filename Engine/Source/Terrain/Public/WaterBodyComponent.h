@@ -42,6 +42,18 @@ namespace Engine
 		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(4, 256), DISPLAY_NAME("PROP_WATER_SUBDIVISIONS"), CATEGORY("CATEGORY_RENDER"))
 		uint32 Subdivisions = 48u;
 
+		// River일 때 각 분할 링이 실제 지형 높이를 샘플링해 곡면 지형에 밀착하고, 경사도에 비례해 유속과 법선을 자동 보정한다.
+		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_WATER_CONFORM_TO_TERRAIN"), CATEGORY("CATEGORY_RENDER"))
+		bool ConformToTerrain = true;
+
+		// ConformToTerrain 활성화 시 지형 바닥(강바닥 중심)으로부터 띄울 수면 높이 오프셋(m).
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(-5.0, 10.0, 0.05), DISPLAY_NAME("PROP_WATER_TERRAIN_SURFACE_OFFSET"), CATEGORY("CATEGORY_RENDER"))
+		f32 TerrainSurfaceOffset = 0.35f;
+
+		// River 급경사 구간 유속 가속 배율.
+		PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0, 5.0, 0.1), DISPLAY_NAME("PROP_WATER_SLOPE_FLOW_BOOST"), CATEGORY("CATEGORY_RENDER"))
+		f32 SlopeFlowBoost = 1.5f;
+
 		// Lake/Ocean 수면 평면 가로/세로 크기(m).
 		PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_WATER_EXTENT"), CATEGORY("CATEGORY_RENDER"))
 		vec2 Extent{ 40.0f, 40.0f };

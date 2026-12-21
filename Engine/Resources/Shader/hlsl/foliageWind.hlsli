@@ -167,7 +167,9 @@ float3 ComputeFoliageWindOffset(float3 localPosition, float3 worldPosition, Inst
 	if (weatherAccum > 0.001f)
 	{
 		offset *= (1.0f - 0.50f * weatherAccum);
-		offset.y -= grass ? (0.24f * weatherAccum * weight) : (0.48f * weatherAccum * (0.35f + 0.65f * weight));
+		const float treeRadial = saturate(length(modelPos.xz) * max(shape.y, 0.25f) * 1.4f);
+		const float treeCanopyDroop = smoothstep(0.25f, 0.85f, height) * (0.25f + 0.75f * treeRadial);
+		offset.y -= grass ? (0.24f * weatherAccum * weight) : (0.48f * weatherAccum * treeCanopyDroop);
 	}
 	if (weatherRain > 0.01f)
 	{

@@ -174,6 +174,8 @@ namespace Engine
 				vec3 riverVel(0.0f);
 				if (SampleRiverSplineAt(*spline, transform.worldMatrix, body.RiverWidth, body.FlowSpeed, worldX, worldZ, riverY, riverVel))
 				{
+					if (body.ConformToTerrain && outResult.HasTerrain)
+						riverY = (std::max)(outResult.TerrainHeight + 0.05f, outResult.TerrainHeight + body.TerrainSurfaceOffset);
 					if (!outResult.HasWater || riverY > outResult.WaterHeight)
 					{
 						outResult.HasWater = true;

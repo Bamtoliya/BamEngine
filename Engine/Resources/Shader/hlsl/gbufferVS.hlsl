@@ -36,8 +36,9 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
     VS_OUTPUT output;
     const InstanceData instance = g_Instances[instanceId];
     const float4x4 world = GetFoliageWorldMatrix(instance);
-    float4 worldPosition = mul(world, float4(input.Position, 1.0f));
-    worldPosition.xyz += ComputeFoliageWindOffset(input.Position, worldPosition.xyz, g_Instances[instanceId], input.Color);
+    const float4 baseWorldPosition = mul(world, float4(input.Position, 1.0f));
+    const float3 windOffset = ComputeFoliageWindOffset(input.Position, baseWorldPosition.xyz, instance, input.Color);
+    const float4 worldPosition = float4(baseWorldPosition.xyz + windOffset, baseWorldPosition.w);
 
     output.Position = mul(commonData.ViewProjection, worldPosition);
     output.WorldPos = worldPosition.xyz;
@@ -58,12 +59,20 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
     const float3 tangent = instance.PickingData.w == -4.0f ? float3(1.0f, 0.0f, 0.0f) : input.Tangent;
     output.Tangent = normalize(mul(world, float4(tangent, 0.0f)).xyz);
     output.Color = input.Color;
-    output.PickingId = g_Instances[instanceId].PickingData.x;
-    output.NoDecals = g_Instances[instanceId].PickingData.y;
+    output.PickingId = instance.PickingData.x;
+    output.NoDecals = instance.PickingData.y;
 
-    output.DistanceFade = g_Instances[instanceId].PickingData.z;
-    output.GrassRoot = BuildGrassCardRoot(cross(axisZ, axisX) * determinantSign, g_Instances[instanceId].PickingData.w);
+    output.DistanceFade = instance.PickingData.z;
+    output.GrassRoot = BuildGrassCardRoot(cross(axisZ, axisX) * determinantSign, instance.PickingData.w);
     output.CardHeight = GrassHeight(input.Position.y, instance.CustomData, input.TexCoord.y);
+    if (instance.PickingData.w > 0.0f)
+    {
+        // 잔디가 바람 결로 누울 때 법선도 함께 기울여 초원 위를 흐르는 햇빛·하늘 반사 물결(Wind Sheen)을 만든다.
+        output.Normal = normalize(output.Normal + float3(windOffset.x, 0.0f, windOffset.z) * (0.85f * output.CardHeight));
+        const float3 reorthoT = output.Tangent - output.Normal * dot(output.Tangent, output.Normal);
+        if (dot(reorthoT, reorthoT) > 1e-6f)
+            output.Tangent = normalize(reorthoT);
+    }
     if (instance.PickingData.w == -4.0f)
     {
         // 임포스터 빌보드: 원본 인스턴스의 수평 회전(Yaw) 및 미러 부호를 전달해 3D 나무와 각도를 동기화한다.
