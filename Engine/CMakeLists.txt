@@ -207,6 +207,12 @@ else()
     target_compile_definitions(Engine PUBLIC BAM_ENABLE_ONNX=0)
 endif()
 
+if(BAMENGINE_ENABLE_SPOUT2 AND WIN32)
+    target_compile_definitions(Engine PUBLIC BAM_ENABLE_SPOUT2=1)
+else()
+    target_compile_definitions(Engine PUBLIC BAM_ENABLE_SPOUT2=0)
+endif()
+
 set(_engine_glm_definitions
     GLM_FORCE_DEPTH_ZERO_TO_ONE
     GLM_FORCE_LEFT_HANDED

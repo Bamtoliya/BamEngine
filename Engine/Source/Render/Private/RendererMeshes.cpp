@@ -806,13 +806,21 @@ EResult Renderer::RenderSkinnedMeshes(f32 dt, vector<SkinnedDrawCommand>& comman
 		if (command.material != lastMaterial || command.mesh != lastMesh || mirrored != lastMirrored)
 		{
 			if (IsFailure(BindMeshPipeline(command.mesh, command.material, passType, pipelineDesc, nullptr, mirrored)))
-				return EResult::Fail;
+			{
+				// [결함 격리]: 정적 RenderMeshes와 동일하게 문제 머티리얼 드로우만 건너뛰고 전체 프레임 중단을 방지
+				lastMaterial = nullptr;
+				lastMesh = nullptr;
+				continue;
+			}
 			lastMirrored = mirrored;
 		}
 		if (command.material != lastMaterial)
 		{
 			if (IsFailure(command.material->Bind(2)))
-				return EResult::Fail;
+			{
+				lastMaterial = nullptr;
+				continue;
+			}
 			lastMaterial = command.material;
 		}
 		// 드로우별 머티리얼 상수 버퍼 바인딩 (slot 2: b0, space3)

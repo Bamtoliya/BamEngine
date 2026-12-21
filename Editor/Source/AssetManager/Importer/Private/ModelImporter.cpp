@@ -1557,6 +1557,12 @@ namespace
 					matInst->SetBlendMode(Engine::EBlendMode::AlphaBlend);
 					matInst->SetDepthMode(Engine::EDepthMode::ReadOnly);
 					matInst->SetPrimaryPassType(Engine::ERenderPassType::ForwardTransparent);
+					if (const auto* skinnedBase = baseMat.Get())
+					{
+						const auto vsHandle = skinnedBase->GetVertexShaderHandle();
+						if (vsHandle.IsValid())
+							matInst->SetVertexShaderHandle(vsHandle);
+					}
 					if (const auto* transMat = state.TransparentBaseMaterial.Get())
 					{
 						const auto psHandle = transMat->GetPixelShaderHandle();

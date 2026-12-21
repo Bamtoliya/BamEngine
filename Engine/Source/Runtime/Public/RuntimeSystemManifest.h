@@ -20,7 +20,7 @@ namespace RuntimeSystemManifest
     template<typename Manager>
     bool RegisterRendering(Manager& manager)
     {
-        return Add<MeshRenderSystem, SpriteRenderSystem, SpriteAnimationSystem, TilemapRenderSystem, AnimationSystem>(manager);
+        return Add<MeshRenderSystem, SpriteRenderSystem, SpriteAnimationSystem, TilemapRenderSystem, AnimationSystem, AvatarSystem>(manager);
     }
 
     template<typename Manager>

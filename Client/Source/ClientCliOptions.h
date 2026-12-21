@@ -30,6 +30,8 @@ namespace Client
         std::uint32_t Width = 0;
         std::uint32_t Height = 0;
         bool ExitAfterFrames = false;
+        bool TransparentBackground = false;
+        std::string BroadcastSpoutSender;
         std::vector<std::string> ExecCommands;
 
         [[nodiscard]] bool IsAutomationMode() const noexcept
@@ -253,6 +255,14 @@ namespace Client
             else if (arg == "--exit")
             {
                 out.ExitAfterFrames = true;
+            }
+            else if (arg == "--transparent-bg")
+            {
+                out.TransparentBackground = true;
+            }
+            else if (arg == "--broadcast-spout")
+            {
+                if (!requireValue(out.BroadcastSpoutSender, arg)) return false;
             }
             else if (arg == "--exec")
             {

@@ -21,6 +21,7 @@
 #include "RLServer.h"
 #endif
 #include "ClientCliOptions.h"
+#include "BroadcastOutput.h"
 #include "ConsoleRegistry.h"
 #include "ClientGameRuntime.h"
 #include "ClientStartupSplash.h"
@@ -56,6 +57,11 @@ public:
 
     ~Application()
     {
+        if (m_BroadcastOutput)
+        {
+            m_BroadcastOutput->Shutdown();
+            m_BroadcastOutput.reset();
+        }
         if (Engine::RuntimeSettingsManager::IsCreated())
             Engine::RuntimeSettingsManager::Get().SetHostCallbacks({});
 
@@ -130,6 +136,8 @@ public:
         const auto& runtimeSettings = Engine::RuntimeSettingsManager::Get().GetAppliedSettings();
         const char* title = settings.WindowTitle.empty() ? "BamEngine Client" : settings.WindowTitle.c_str();
         SDL_WindowFlags windowFlags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
+        if (m_Cli.TransparentBackground)
+            windowFlags |= SDL_WINDOW_TRANSPARENT;
         if (runtimeSettings.Fullscreen && !m_Cli.IsAutomationMode())
             windowFlags |= SDL_WINDOW_FULLSCREEN;
         const int initialWidth = m_Cli.Width > 0 ? static_cast<int>(m_Cli.Width) : runtimeSettings.ResolutionWidth;
@@ -222,6 +230,30 @@ public:
         }
         if (initialized != Engine::EResult::Success)
             return initialized;
+
+        if (m_Cli.TransparentBackground || !m_Cli.BroadcastSpoutSender.empty())
+        {
+            Engine::Avatar::BroadcastOutputDesc bDesc{};
+            bDesc.backend = !m_Cli.BroadcastSpoutSender.empty()
+                ? Engine::Avatar::EBroadcastBackend::Spout2DX12
+                : Engine::Avatar::EBroadcastBackend::WindowCapture;
+            bDesc.senderName = m_Cli.BroadcastSpoutSender.empty() ? "BamEngineAvatar" : m_Cli.BroadcastSpoutSender;
+            bDesc.width = static_cast<Engine::uint32>(width);
+            bDesc.height = static_cast<Engine::uint32>(height);
+            bDesc.transparentAlpha = m_Cli.TransparentBackground;
+
+            std::string bErr;
+            m_BroadcastOutput = Engine::Avatar::CreateBroadcastOutput(bDesc, bErr);
+            if (m_BroadcastOutput)
+            {
+                BAM_LOG(Info, "Client", "Broadcast", "Broadcast output active: backend={}, sender='{}', {}x{}, transparent={}",
+                    m_BroadcastOutput->GetBackendName(), bDesc.senderName, bDesc.width, bDesc.height, bDesc.transparentAlpha);
+            }
+            else
+            {
+                BAM_LOG(Warn, "Client", "Broadcast", "Requested broadcast backend unavailable ({}); continuing with standard window output.", bErr);
+            }
+        }
 
 #if !BAM_SHIPPING
         for (const auto& cmd : m_Cli.ExecCommands)
@@ -686,6 +718,7 @@ private:
     SDL_Window* m_Window = nullptr;
     ClientGameRuntime m_ClientRuntime;
     ClientCliOptions m_Cli;
+    std::unique_ptr<Engine::Avatar::IBroadcastOutput> m_BroadcastOutput;
     Engine::TexturePngCaptureResult m_CaptureResult;
     std::vector<Engine::LogEntry> m_CapturedLogs;
     std::uint64_t m_DroppedLogCount = 0;

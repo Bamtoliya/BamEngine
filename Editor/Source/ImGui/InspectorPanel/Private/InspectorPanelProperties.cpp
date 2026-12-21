@@ -1,4 +1,155 @@
 #include "InspectorPanelInternal.h"
+#include "ArticulatedPolicyPlayerComponent.h"
+#include "AvatarControllerComponent.h"
+#include <cstdio>
+
+static bool DrawMorphTargetSlidersForTargets(
+	const std::vector<Engine::SkinnedMeshRendererComponent*>& targets,
+	const std::string& headerLabel,
+	const char* tableId)
+{
+	std::vector<std::string> uniqueNames;
+	std::unordered_set<std::string> seen;
+	for (auto* skinned : targets)
+	{
+		if (!skinned) continue;
+		const Engine::Mesh* mesh = skinned->meshHandle.Get();
+		if (!mesh || !mesh->HasMorphTargets()) continue;
+		for (const auto& t : mesh->GetMorphTargets())
+		{
+			if (seen.insert(t.name).second)
+				uniqueNames.push_back(t.name);
+		}
+	}
+	if (uniqueNames.empty())
+		return false;
+
+	bool modified = false;
+	ImGui::Spacing();
+	ImGui::Separator();
+	if (!ImGui::TreeNodeEx(headerLabel.c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+		return false;
+
+	static std::string s_MorphFilter;
+	if (uniqueNames.size() > 6u)
+	{
+		char filterBuf[128] = {};
+		std::snprintf(filterBuf, sizeof(filterBuf), "%s", s_MorphFilter.c_str());
+		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 32.0f);
+		if (ImGui::InputTextWithHint("##MorphTargetSearch", LOCAL_CSTR("Inspector.MorphTargetsSearchHint"), filterBuf, sizeof(filterBuf)))
+			s_MorphFilter = filterBuf;
+		if (ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape))
+			s_MorphFilter.clear();
+		ImGui::SameLine();
+		if (ImGui::Button("X##ClearMorphSearch"))
+			s_MorphFilter.clear();
+	}
+
+	if (ImGui::SmallButton(LOCAL_CSTR("Inspector.MorphTargetsResetAll")))
+	{
+		for (auto* skinned : targets)
+			if (skinned) skinned->ClearMorphWeights();
+		modified = true;
+	}
+
+	auto matchesFilter = [](const std::string& name, const std::string& filter) -> bool
+	{
+		if (filter.empty()) return true;
+		auto toLower = [](unsigned char c) { return static_cast<char>(std::tolower(c)); };
+		std::string lowerName(name.size(), '\0'), lowerFilter(filter.size(), '\0');
+		std::transform(name.begin(), name.end(), lowerName.begin(), toLower);
+		std::transform(filter.begin(), filter.end(), lowerFilter.begin(), toLower);
+		return lowerName.find(lowerFilter) != std::string::npos;
+	};
+
+	if (EditorUI::BeginPropertyTable(tableId, EditorUI::InspectorPropertyTableStyle()))
+	{
+		for (std::size_t i = 0; i < uniqueNames.size(); ++i)
+		{
+			const std::string& name = uniqueNames[i];
+			if (uniqueNames.size() > 6u && !matchesFilter(name, s_MorphFilter))
+				continue;
+
+			float weight = 0.0f;
+			for (auto* skinned : targets)
+			{
+				if (skinned && skinned->meshHandle.Get() && skinned->meshHandle.Get()->FindMorphTargetIndex(name) >= 0)
+				{
+					weight = skinned->GetMorphWeight(name);
+					break;
+				}
+			}
+
+			ImGui::PushID(static_cast<int>(i));
+			EditorUI::PropertyLabel(name.c_str());
+			EditorUI::PropertyValue();
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::SliderFloat("##MorphWeight", &weight, 0.0f, 1.0f, "%.3f"))
+			{
+				for (auto* skinned : targets)
+				{
+					if (skinned && skinned->meshHandle.Get() && skinned->meshHandle.Get()->FindMorphTargetIndex(name) >= 0)
+						skinned->SetMorphWeight(name, weight);
+				}
+				modified = true;
+			}
+			ImGui::PopID();
+		}
+		EditorUI::EndPropertyTable();
+	}
+
+	ImGui::TreePop();
+	return modified;
+}
+
+static bool DrawSkinnedMeshMorphTargetsUI(Engine::SkinnedMeshRendererComponent& skinned)
+{
+	const Engine::Mesh* mesh = skinned.meshHandle.Get();
+	if (!mesh || !mesh->HasMorphTargets())
+		return false;
+
+	std::string header = fmt::format(fmt::runtime(LOCAL("Inspector.MorphTargetsHeader")), mesh->GetMorphTargetCount());
+	if (const auto* mat = skinned.materialHandle.Get())
+	{
+		const std::string matName = std::filesystem::path(mat->GetKey()).stem().string();
+		if (!matName.empty())
+			header += " [" + matName + "]";
+	}
+	std::vector<Engine::SkinnedMeshRendererComponent*> single = { &skinned };
+	return DrawMorphTargetSlidersForTargets(single, header, "SkinnedMeshMorphTargetSliders");
+}
+
+static bool DrawSubtreeMorphTargetsUI(entt::registry& world, entt::entity root)
+{
+	std::vector<Engine::SkinnedMeshRendererComponent*> submeshes;
+	auto collect = [&](auto& self, entt::entity cur) -> void
+	{
+		if (!world.valid(cur)) return;
+		if (auto* sr = world.try_get<Engine::SkinnedMeshRendererComponent>(cur))
+		{
+			if (const auto* mesh = sr->meshHandle.Get(); mesh && mesh->HasMorphTargets())
+				submeshes.push_back(sr);
+		}
+		if (const auto* hier = world.try_get<Engine::HierarchyComponent>(cur))
+		{
+			for (entt::entity child : hier->children)
+				self(self, child);
+		}
+	};
+	collect(collect, root);
+	if (submeshes.empty())
+		return false;
+
+	std::unordered_set<std::string> uniqueNames;
+	for (auto* sr : submeshes)
+		for (const auto& t : sr->meshHandle.Get()->GetMorphTargets())
+			uniqueNames.insert(t.name);
+
+	const std::string header = fmt::format("{} ({} parts)##UnifiedMorphTargets",
+		fmt::format(fmt::runtime(LOCAL("Inspector.MorphTargetsHeader")), uniqueNames.size()),
+		submeshes.size());
+	return DrawMorphTargetSlidersForTargets(submeshes, header, "UnifiedSubtreeMorphTargetSliders");
+}
 
 static bool IsInvalidSplineClose(const Engine::SplineComponent& spline, bool wasClosed)
 {
@@ -638,6 +789,9 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 					EditorUI::TextWrappedColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), LOCAL_CSTR("Animator.MissingRendererWarning"));
 				}
 			}
+			// AvatarController가 없을 때 루트 Animator에서도 하위 모든 서브메시(Face-0..6 등)의 모프를 한 번에 조작
+			if (!world.all_of<Engine::AvatarControllerComponent>(handle) && DrawSubtreeMorphTargetsUI(world, handle))
+				changed = true;
 			}
 		}
 		else if (object.Is<Engine::ParticleEmitterComponent>())
@@ -873,9 +1027,12 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 			auto candidate = current;
 			auto settings = componentSettings;
 			settings.ReadOnlyProperties.insert("skeletonHandle");
+			if (const auto* mesh = current.meshHandle.Get(); mesh && mesh->HasMorphTargets())
+				settings.HiddenProperties.insert("morphWeights");
 
+			bool isOpen = false;
 			if (ReflectionPropertyDrawer::DrawObject(type, reflection::ObjectView::From(candidate),
-				registry, &settings, &headerActions))
+				registry, &settings, &headerActions, &isOpen))
 			{
 				if (candidate.meshHandle != current.meshHandle &&
 					scene->ReplaceLinkedSkinnedPartMesh(entity, candidate.meshHandle) != Engine::EResult::Success)
@@ -888,7 +1045,83 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 						source->useModelMaterial = false;
 					current.materialHandle = std::move(candidate.materialHandle);
 					current.castShadow = candidate.castShadow;
+					current.receiveDecals = candidate.receiveDecals;
+					if (!settings.HiddenProperties.contains("morphWeights"))
+						current.morphWeights = std::move(candidate.morphWeights);
 					changed = true;
+				}
+			}
+			if (isOpen && DrawSkinnedMeshMorphTargetsUI(current))
+				changed = true;
+		}
+		else if (object.Is<Engine::SkinnedMeshRendererComponent>())
+		{
+			auto& skinned = world.get<Engine::SkinnedMeshRendererComponent>(handle);
+			auto settings = componentSettings;
+			if (const auto* mesh = skinned.meshHandle.Get(); mesh && mesh->HasMorphTargets())
+				settings.HiddenProperties.insert("morphWeights");
+
+			bool isOpen = false;
+			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &settings, &headerActions, &isOpen);
+			if (isOpen && DrawSkinnedMeshMorphTargetsUI(skinned))
+				changed = true;
+		}
+		else if (object.Is<Engine::AvatarControllerComponent>())
+		{
+			bool isOpen = false;
+			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &componentSettings, &headerActions, &isOpen);
+			if (isOpen)
+			{
+				const auto& avatar = world.get<Engine::AvatarControllerComponent>(handle);
+				ImGui::Spacing();
+				ImGui::Separator();
+				if (avatar.runtimeVmcListening)
+				{
+					const std::string listenStr = fmt::format(fmt::runtime(LOCAL("Inspector.AvatarStatusListening")), avatar.runtimeBoundPort);
+					ImGui::TextColored(ImVec4(0.35f, 0.90f, 0.45f, 1.0f), "%s", listenStr.c_str());
+				}
+				else
+				{
+					ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.AvatarStatusStopped"));
+				}
+				ImGui::SameLine();
+				ImGui::TextDisabled("|");
+				ImGui::SameLine();
+				if (avatar.runtimeTrackingActive)
+					ImGui::TextColored(ImVec4(0.40f, 0.80f, 1.0f, 1.0f), "%s", LOCAL_CSTR("Inspector.AvatarTrackingActive"));
+				else
+					ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.AvatarTrackingIdle"));
+
+				const std::string statsStr = fmt::format("{}  |  {}",
+					fmt::format(fmt::runtime(LOCAL("Inspector.AvatarMappedBones")), avatar.runtimeMappedHumanoidBones),
+					fmt::format(fmt::runtime(LOCAL("Inspector.AvatarPacketsReceived")), avatar.runtimePacketsReceived));
+				ImGui::TextDisabled("%s", statsStr.c_str());
+
+				if (DrawSubtreeMorphTargetsUI(world, handle))
+					changed = true;
+			}
+		}
+		else if (object.Is<Engine::ArticulatedPolicyPlayerComponent>())
+		{
+			bool isOpen = false;
+			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &componentSettings, &headerActions, &isOpen);
+			if (isOpen)
+			{
+				const auto& player = world.get<Engine::ArticulatedPolicyPlayerComponent>(handle);
+				ImGui::Spacing();
+				ImGui::Separator();
+				if (player.runtimePolicyLoaded)
+				{
+					const std::string activeStr = fmt::format(fmt::runtime(LOCAL("Inspector.RLPolicyLoaded")),
+						player.runtimeBackendName.empty() ? "NativeMLP" : player.runtimeBackendName);
+					ImGui::TextColored(ImVec4(0.35f, 0.90f, 0.45f, 1.0f), "%s", activeStr.c_str());
+					const std::string statsStr = fmt::format(fmt::runtime(LOCAL("Inspector.RLPolicyStats")),
+						player.runtimePhase, player.runtimeLastPoseError, player.runtimeLastInferMs);
+					ImGui::TextDisabled("%s", statsStr.c_str());
+				}
+				else
+				{
+					ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.RLPolicyUnloaded"));
 				}
 			}
 		}

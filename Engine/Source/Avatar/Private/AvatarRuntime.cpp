@@ -99,12 +99,18 @@ namespace Engine::Avatar
 		// 4. 추적 표정 + 립싱크 합성 후 SkinnedMeshRendererComponent에 반영
 		if (outSkinnedMesh)
 		{
-			std::unordered_map<std::string, f32> mergedBlends = m_TrackingApplier.GetSmoothedBlendshapes();
-			m_LipSync.ApplyToBlendshapes(mergedBlends, m_Config.lipSyncBlendMode);
+			const auto mergedBlends = BuildMergedBlendshapes();
 			for (const auto& [name, weight] : mergedBlends)
 			{
 				outSkinnedMesh->SetMorphWeight(name, weight);
 			}
 		}
+	}
+
+	std::unordered_map<std::string, f32> AvatarRuntime::BuildMergedBlendshapes() const
+	{
+		std::unordered_map<std::string, f32> mergedBlends = m_TrackingApplier.GetSmoothedBlendshapes();
+		m_LipSync.ApplyToBlendshapes(mergedBlends, m_Config.lipSyncBlendMode);
+		return mergedBlends;
 	}
 }

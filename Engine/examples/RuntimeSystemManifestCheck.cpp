@@ -241,7 +241,7 @@ int main()
 #if !defined(__EMSCRIPTEN__)
     const auto editorOrder = SystemOrder<
         TransformSystem, MeshRenderSystem, SpriteRenderSystem, SpriteAnimationSystem, TilemapRenderSystem,
-        AnimationSystem,
+        AnimationSystem, AvatarSystem,
 #if BAM_WITH_GAMEPLAY_PACK
         ThirdPersonControllerSystem,
 #endif
@@ -262,7 +262,7 @@ int main()
 
     auto clientOrder = SystemOrder<
         TransformSystem, SpringArmSystem, CameraSystem, LightSystem, MeshRenderSystem, SpriteRenderSystem,
-        SpriteAnimationSystem, TilemapRenderSystem, AnimationSystem, ParticleSystem, ActionTimelineSystem,
+        SpriteAnimationSystem, TilemapRenderSystem, AnimationSystem, AvatarSystem, ParticleSystem, ActionTimelineSystem,
         CompositeVFXSystem,
 #if BAM_WITH_GAMEPLAY_PACK
         ThirdPersonControllerSystem,
@@ -288,7 +288,7 @@ int main()
 
     auto commonOrder = SystemOrder<
         TransformSystem, SpringArmSystem, CameraSystem, LightSystem, MeshRenderSystem, SpriteRenderSystem,
-        SpriteAnimationSystem, TilemapRenderSystem, AnimationSystem, ParticleSystem, ActionTimelineSystem,
+        SpriteAnimationSystem, TilemapRenderSystem, AnimationSystem, AvatarSystem, ParticleSystem, ActionTimelineSystem,
         CompositeVFXSystem,
 #if BAM_WITH_GAMEPLAY_PACK
         ThirdPersonControllerSystem,

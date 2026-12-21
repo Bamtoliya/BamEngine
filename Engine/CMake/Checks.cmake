@@ -290,6 +290,9 @@ foreach(sprint_c_check IN ITEMS
     AvatarTrackingCheck
     AvatarSystemsCheck
     AvatarRuntime2DCheck
+    AvatarSystemEcsCheck
+    Avatar2DRenderBroadcastCheck
+    ArticulatedPolicyPlayerCheck
     NetworkRpcCheck
     SceneStreamingCheck
     RLSimulationCheck

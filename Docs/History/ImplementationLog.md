@@ -2,6 +2,25 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-21] 1-A · 1-B · 1-C — 아바타·RL 실전 에디터 연결, 반투명 스킨드 수정, 2D 아바타 렌더/방송 경계 및 ONNX 내보내기
+
+- **1-A (에디터 아바타 실전 연결 & 반투명 스킨드 버그 수정)**:
+  - `AvatarControllerComponent.h`, `AvatarSystem.h/.cpp`를 신설하고 `RuntimeSystemManifest::RegisterRendering`에 등록했다(`RuntimeSystemManifestCheck` 동기화). VRoid처럼 얼굴이 재질별 다중 서브메시(`Face-0..6`)로 분할된 모델을 위해 `AvatarSystem`이 하위 모든 모프 서브메시에 표정을 일괄 브로드캐스트하도록 구현했다.
+  - `InspectorPanelProperties.cpp`에 루트(`Animator`/`AvatarController`) 통합 Morph Targets 슬라이더(하위 파츠 동시 제어·검색·Reset All), 개별 서브메시 머티리얼 이름 표기, `AvatarControllerComponent` 실시간 상태 배지를 추가하고 `PreviewViewportWidget.cpp`에 라이브 모프 프리뷰를 연결했다.
+  - VRoid 반투명 스킨드 재질(`AlphaMode::Blend`) 배치 시 `ForwardTransparent` 패스(Pass ID 45)에서 `MaterialInstance::GetVertexShader`가 `nullptr`를 반환해 전체 프레임이 중단되던 결함을 `MaterialInstance.cpp`(PrimaryPassType 오버라이드 시 베이스 VS/PS 상속), `ModelImporter.cpp`(VS 핸들 명시 저장), `RendererMeshes.cpp`(`RenderSkinnedMeshes` 결함 격리 스킵) 3곳에서 수정했다.
+- **1-B (2D 아바타 렌더러 제출 & 방송 출력 경계)**:
+  - `Avatar2DComponent.h`와 `Avatar2DRenderBridge.h/.cpp`(`BuildAvatar2DDrawCommands`, `Renderer::SubmitDynamicGeometry` + `ETopology::TriangleList` + `SpriteMaterial_AlphaBlend`)를 추가하고 `AvatarSystem::OnSubmit`에서 `ForwardTransparent` 패스에 자동 제출하도록 연결했다.
+  - `BroadcastOutput.h/.cpp`(`IBroadcastOutput`, `WindowBroadcastOutput`, 선택적 `Spout2BroadcastOutput` + `CMakeLists.txt` `BAMENGINE_ENABLE_SPOUT2=OFF` 기본 격리) 및 `Client.exe --transparent-bg`/`--broadcast-spout` CLI를 추가했다.
+- **1-C (3D RL `ArticulatedRig` 뷰포트 시각화 & ONNX 내보내기)**:
+  - `ArticulatedPolicyPlayerComponent.h`와 `ArticulatedPolicyRunner.h/.cpp`(정책 `.json`/`.onnx` + `.bamrigopt.json` 비파괴 오버라이드 로드·실시간 추론·`AnimatorComponent::finalBoneMatrices` 역기록)를 `AvatarSystem::OnLateUpdate` 및 `InspectorPanelProperties.cpp`에 연결했다.
+  - `Tools/RL/export_policy_onnx.py`로 `bam_rl_mlp_v1` JSON 정책을 ONNX opset 13 `.onnx`로 내보내고 `onnxruntime` 수치 검증을 연결했다.
+- **로캘 원본 CSV**: `Engine/Resources/Data/Localization/Engine.csv` 및 `Editor/Resources/Data/Localization/Editor.Inspector.csv`에 신규 키를 추가하고 `GenerateLocalization`으로 JSON을 동기화했다.
+- **사용자 빌드·CTest·실환경 검증 기록**:
+  - Release 빌드(`GenerateLocalization`, `Engine`, `Editor`, `Client`) 및 전체 CTest(`ArticulatedPolicyPlayerCheck`, `Avatar2DRenderBroadcastCheck`, `AvatarSystemEcsCheck`, `RuntimeSystemManifestCheck`, `ClientStartupCheck` 포함) 100% 통과 확인.
+  - 에디터 실환경에서 VRoid 아바타(`AvatarSample_A`, 15개 서브메시) 씬 배치 오류 해소 및 Morph Target 실시간 표정 변형 확인.
+  - `python Tools/RL/export_policy_onnx.py --in Saved/RL/articulated_track_policy.json --out Saved/RL/articulated_track_policy.onnx --verify` 실행 확인: **`max_abs_diff=1.49e-08 (PASSED)`**.
+- **미검증 항목**: `-DBAMENGINE_ENABLE_ONNX=ON` C++ ONNX Runtime 실링크, `-DBAMENGINE_ENABLE_SPOUT2=ON` Spout2 SDK 실링크, 실 웹캠 MediaPipe 장시간 구동.
+
 ### [2026-12-21] Track B (B1~B4) — Morph Target(Blendshape)·VMC(OSC/UDP)·MediaPipe 브리지·Spring Bone·Lip Sync·3D/2D 아바타 런타임 구현
 
 - **B1 (`AF-23` Morph Target / Blendshape)**: `Engine/Source/Render/Mesh/Public|Private/MorphTarget.h/.cpp`, `Mesh.h/.cpp`, `SkinnedMeshRendererComponent.h`, `MeshRenderSystem.cpp`에 희소 델타 기반 Pre-skinning 모프 평가(`EvaluateMorphTargets`)와 엔티티별 제자리 갱신 캐시(`MorphMeshRuntimeState` + `UpdateStreamBufferInPlace`)를 구현했다(셰이더 ABI 무변경, 공유 원본 `Mesh` 비변조, 구 `.bammesh` 호환). `Animation.h/.cpp`·`AnimationEvaluator.h/.cpp`·`AnimatorComponent.h`·`AnimationSystem.cpp`에 `MorphAnimationTrack` 평가를 추가했고, `Tools/Converters/ModelConverter`의 `mNumAnimMeshes > 0` 차단을 해제해 Assimp 희소 델타 및 `mMorphMeshChannels` 추출(Model DDC v7)과 `ModelImportTask`/`ModelImporter` 연결을 완료했다. 로캘 원본 `Engine.csv`에 `PROP_MORPH_WEIGHTS`를 추가하고 `GenerateLocalization`으로 JSON을 동기화했다.

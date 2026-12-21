@@ -166,6 +166,12 @@ int main()
                 "Valid --rl-optimize-rig/--rl-opt-iters options must parse cleanly."))
             return 1;
 
+        const char* argvBroadcast[] = { "Client.exe", "--transparent-bg", "--broadcast-spout", "BamEngineVTuber" };
+        if (!Check(Client::ParseClientCliOptions(static_cast<int>(std::size(argvBroadcast)), argvBroadcast, parsed, cliErr) &&
+                parsed.TransparentBackground && parsed.BroadcastSpoutSender == "BamEngineVTuber",
+                "Valid --transparent-bg/--broadcast-spout options must parse cleanly."))
+            return 1;
+
         const char* argvRlNoFlag[] = { "Client.exe", "--rl-env", "scene_nav" };
         if (!Check(!Client::ParseClientCliOptions(static_cast<int>(std::size(argvRlNoFlag)), argvRlNoFlag, parsed, cliErr),
                 "Providing --rl-env without --rl must be rejected."))

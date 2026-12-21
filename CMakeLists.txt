@@ -35,6 +35,7 @@ endif()
 option(BAMENGINE_WITH_EDITOR "Build with editor support and editor-only engine APIs" ${_bamengine_with_editor_default})
 option(BAMENGINE_WITH_GAMEPLAY_PACK "Build optional action/combat/third-person gameplay pack" ON)
 option(BAMENGINE_ENABLE_ONNX "Enable optional ONNX Runtime C++ RL policy inference backend" OFF)
+option(BAMENGINE_ENABLE_SPOUT2 "Enable optional Windows Spout2 DX12 shared texture broadcast backend" OFF)
 
 if(EMSCRIPTEN AND BAMENGINE_WITH_EDITOR)
     message(FATAL_ERROR "BAMENGINE_WITH_EDITOR is not supported by the Emscripten build.")

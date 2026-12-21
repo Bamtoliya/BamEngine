@@ -68,6 +68,7 @@ namespace Engine::Avatar
 		[[nodiscard]] const AvatarTrackingApplier& GetTrackingApplier() const { return m_TrackingApplier; }
 		[[nodiscard]] const LipSyncAnalyzer& GetLipSyncAnalyzer() const { return m_LipSync; }
 		[[nodiscard]] const SpringBoneSolver& GetSpringBoneSolver() const { return m_SpringBone; }
+		[[nodiscard]] std::unordered_map<std::string, f32> BuildMergedBlendshapes() const;
 
 	private:
 		AvatarRuntimeConfig m_Config{};

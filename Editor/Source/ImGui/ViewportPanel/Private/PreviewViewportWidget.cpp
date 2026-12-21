@@ -702,7 +702,7 @@ void PreviewViewportWidget::Submit(Engine::f32 dt)
 	for (auto entity : skinnedView)
 	{
 		if (!Engine::IsComponentEnabled<Engine::SkinnedMeshRendererComponent>(reg, entity)) continue;
-		const auto& skinnedComp = skinnedView.get<Engine::SkinnedMeshRendererComponent>(entity);
+		auto& skinnedComp = skinnedView.get<Engine::SkinnedMeshRendererComponent>(entity);
 		const auto& transComp = skinnedView.get<Engine::WorldTransformComponent>(entity);
 		auto* mesh = skinnedComp.meshHandle.Get();
 		auto* mat = skinnedComp.materialHandle.Get();
@@ -713,6 +713,12 @@ void PreviewViewportWidget::Submit(Engine::f32 dt)
 			const auto* animator = animEntity != entt::null
 				? Engine::TryGetEnabledComponent<Engine::AnimatorComponent>(reg, animEntity) : nullptr;
 			const auto* boneMatrices = (animator && !animator->finalBoneMatrices.empty()) ? &animator->finalBoneMatrices : nullptr;
+			if (mesh->HasMorphTargets())
+			{
+				const auto* animatedMorphs = (animator && !animator->evaluatedMorphWeights.empty())
+					? &animator->evaluatedMorphWeights : nullptr;
+				mesh = skinnedComp.morphRuntime.Resolve(mesh, skinnedComp.morphWeights, animatedMorphs);
+			}
 
 			Engine::mat4 renderWorldMatrix = transComp.worldMatrix;
 			if (animEntity != entt::null)

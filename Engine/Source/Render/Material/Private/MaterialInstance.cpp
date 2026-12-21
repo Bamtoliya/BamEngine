@@ -234,7 +234,13 @@ Shader* MaterialInstance::GetVertexShader(ERenderPassType passType) const
 	if (HasPassShader(passType) || ((passType == primaryPass || primaryPass == ERenderPassType::Custom) && m_VertexShaderHandle))
 		return MaterialInterface::GetVertexShader(passType);
 	Material* baseMat = GetBaseMaterial();
-	return baseMat ? baseMat->GetVertexShader(passType) : nullptr;
+	if (!baseMat) return nullptr;
+	if (Shader* shader = baseMat->GetVertexShader(passType))
+		return shader;
+	// 인스턴스가 PrimaryPassType만 변경(예: Geometry -> ForwardTransparent)하고 VS는 베이스에서 상속하는 경우
+	if (passType == primaryPass && primaryPass != baseMat->GetPrimaryPassType())
+		return baseMat->GetVertexShader(baseMat->GetPrimaryPassType());
+	return nullptr;
 }
 Shader* MaterialInstance::GetPixelShader(ERenderPassType passType) const
 {
@@ -242,7 +248,12 @@ Shader* MaterialInstance::GetPixelShader(ERenderPassType passType) const
 	if (HasPassShader(passType) || ((passType == primaryPass || primaryPass == ERenderPassType::Custom) && m_PixelShaderHandle))
 		return MaterialInterface::GetPixelShader(passType);
 	Material* baseMat = GetBaseMaterial();
-	return baseMat ? baseMat->GetPixelShader(passType) : nullptr;
+	if (!baseMat) return nullptr;
+	if (Shader* shader = baseMat->GetPixelShader(passType))
+		return shader;
+	if (passType == primaryPass && primaryPass != baseMat->GetPrimaryPassType())
+		return baseMat->GetPixelShader(baseMat->GetPrimaryPassType());
+	return nullptr;
 }
 void MaterialInstance::SetVertexShaderHandle(const ResourceHandle<Shader>& shader)
 {
