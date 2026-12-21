@@ -5584,6 +5584,19 @@
           "isReference": false,
           "isVolatile": false,
           "metadata": {}
+        },
+        {
+          "name": "m_MorphTracks",
+          "qualifiedName": "Engine::Animation::m_MorphTracks",
+          "access": "private",
+          "type": "std::vector<MorphAnimationTrack>",
+          "canonicalType": "class std::vector<struct MorphAnimationTrack>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Optional": true
+          }
         }
       ],
       "functions": []
@@ -6337,6 +6350,196 @@
       "functions": []
     },
     {
+      "name": "ArticulatedPolicyPlayerComponent",
+      "qualifiedName": "Engine::ArticulatedPolicyPlayerComponent",
+      "kind": "struct",
+      "access": "none",
+      "isAbstract": false,
+      "bases": [],
+      "metadata": {
+        "Category": "CATEGORY_ANIMATION",
+        "Component": true,
+        "DisplayName": "STRUCT_ARTICULATED_POLICY_PLAYER"
+      },
+      "properties": [
+        {
+          "name": "Enabled",
+          "qualifiedName": "Engine::ArticulatedPolicyPlayerComponent::Enabled",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "ComponentEnable": true,
+            "DisplayName": "PROP_ENABLED",
+            "Editable": true
+          }
+        },
+        {
+          "name": "policyPath",
+          "qualifiedName": "Engine::ArticulatedPolicyPlayerComponent::policyPath",
+          "access": "public",
+          "type": "std::string",
+          "canonicalType": "class std::basic_string<char>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_ASSET_REFERENCES",
+            "DisplayName": "PROP_RL_POLICY_PATH",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "rigOverridePath",
+          "qualifiedName": "Engine::ArticulatedPolicyPlayerComponent::rigOverridePath",
+          "access": "public",
+          "type": "std::string",
+          "canonicalType": "class std::basic_string<char>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_ASSET_REFERENCES",
+            "DisplayName": "PROP_RL_RIG_OVERRIDE_PATH",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "autoPlay",
+          "qualifiedName": "Engine::ArticulatedPolicyPlayerComponent::autoPlay",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PLAYBACK",
+            "DisplayName": "PROP_RL_AUTO_PLAY",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "linkCount",
+          "qualifiedName": "Engine::ArticulatedPolicyPlayerComponent::linkCount",
+          "access": "public",
+          "type": "int32",
+          "canonicalType": "int",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_BODY_DYNAMICS",
+            "DisplayName": "PROP_RL_LINK_COUNT",
+            "Editable": true,
+            "Optional": true,
+            "Range": "2.0, 8.0",
+            "RangeMax": 8,
+            "RangeMin": 2
+          }
+        },
+        {
+          "name": "linkLength",
+          "qualifiedName": "Engine::ArticulatedPolicyPlayerComponent::linkLength",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_BODY_DYNAMICS",
+            "DisplayName": "PROP_RL_LINK_LENGTH",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.1, 3.0",
+            "RangeMax": 3,
+            "RangeMin": 0.10000000000000001
+          }
+        },
+        {
+          "name": "rootIsStatic",
+          "qualifiedName": "Engine::ArticulatedPolicyPlayerComponent::rootIsStatic",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_BODY_DYNAMICS",
+            "DisplayName": "PROP_RL_ROOT_STATIC",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "referenceCycleDuration",
+          "qualifiedName": "Engine::ArticulatedPolicyPlayerComponent::referenceCycleDuration",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PLAYBACK",
+            "DisplayName": "PROP_RL_CYCLE_DURATION",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.25, 10.0",
+            "RangeMax": 10,
+            "RangeMin": 0.25
+          }
+        },
+        {
+          "name": "referenceAmplitude",
+          "qualifiedName": "Engine::ArticulatedPolicyPlayerComponent::referenceAmplitude",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PLAYBACK",
+            "DisplayName": "PROP_RL_REF_AMPLITUDE",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.05, 1.4",
+            "RangeMax": 1.3999999999999999,
+            "RangeMin": 0.050000000000000003
+          }
+        },
+        {
+          "name": "actionAngleScale",
+          "qualifiedName": "Engine::ArticulatedPolicyPlayerComponent::actionAngleScale",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PLAYBACK",
+            "DisplayName": "PROP_RL_ACTION_SCALE",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.1, 1.5",
+            "RangeMax": 1.5,
+            "RangeMin": 0.10000000000000001
+          }
+        }
+      ],
+      "functions": []
+    },
+    {
       "name": "AtlasEntry",
       "qualifiedName": "Engine::AtlasEntry",
       "kind": "struct",
@@ -6751,6 +6954,378 @@
             "DisplayName": "PROP_MAX_DISTANCE",
             "EditCondition": "is3D",
             "Editable": true
+          }
+        }
+      ],
+      "functions": []
+    },
+    {
+      "name": "Avatar2DComponent",
+      "qualifiedName": "Engine::Avatar2DComponent",
+      "kind": "struct",
+      "access": "none",
+      "isAbstract": false,
+      "bases": [],
+      "metadata": {
+        "Category": "CATEGORY_ANIMATION",
+        "Component": true,
+        "DisplayName": "STRUCT_AVATAR_2D"
+      },
+      "properties": [
+        {
+          "name": "Enabled",
+          "qualifiedName": "Engine::Avatar2DComponent::Enabled",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "ComponentEnable": true,
+            "DisplayName": "PROP_ENABLED",
+            "Editable": true
+          }
+        },
+        {
+          "name": "assetPath",
+          "qualifiedName": "Engine::Avatar2DComponent::assetPath",
+          "access": "public",
+          "type": "std::string",
+          "canonicalType": "class std::basic_string<char>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_ASSET_REFERENCES",
+            "DisplayName": "PROP_AVATAR_2D_ASSET_PATH",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "scale",
+          "qualifiedName": "Engine::Avatar2DComponent::scale",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_AVATAR_2D_SCALE",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.01, 100.0",
+            "RangeMax": 100,
+            "RangeMin": 0.01
+          }
+        },
+        {
+          "name": "tintColor",
+          "qualifiedName": "Engine::Avatar2DComponent::tintColor",
+          "access": "public",
+          "type": "vec4",
+          "canonicalType": "struct glm::vec<4, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_AVATAR_2D_TINT",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "enableVmcReceiver",
+          "qualifiedName": "Engine::Avatar2DComponent::enableVmcReceiver",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_AVATAR_TRACKING",
+            "DisplayName": "PROP_AVATAR_ENABLE_VMC",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "vmcBindIp",
+          "qualifiedName": "Engine::Avatar2DComponent::vmcBindIp",
+          "access": "public",
+          "type": "std::string",
+          "canonicalType": "class std::basic_string<char>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_AVATAR_TRACKING",
+            "DisplayName": "PROP_AVATAR_VMC_BIND_IP",
+            "EditCondition": "enableVmcReceiver",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "vmcPort",
+          "qualifiedName": "Engine::Avatar2DComponent::vmcPort",
+          "access": "public",
+          "type": "int32",
+          "canonicalType": "int",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_AVATAR_TRACKING",
+            "DisplayName": "PROP_AVATAR_VMC_PORT",
+            "EditCondition": "enableVmcReceiver",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0, 65535.0",
+            "RangeMax": 65535,
+            "RangeMin": 0
+          }
+        },
+        {
+          "name": "parameterOverrides",
+          "qualifiedName": "Engine::Avatar2DComponent::parameterOverrides",
+          "access": "public",
+          "type": "std::unordered_map<std::string, f32>",
+          "canonicalType": "class std::unordered_map<class std::basic_string<char>, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_ANIMATION",
+            "DisplayName": "PROP_AVATAR_2D_PARAMS",
+            "Editable": true,
+            "Optional": true
+          }
+        }
+      ],
+      "functions": []
+    },
+    {
+      "name": "AvatarControllerComponent",
+      "qualifiedName": "Engine::AvatarControllerComponent",
+      "kind": "struct",
+      "access": "none",
+      "isAbstract": false,
+      "bases": [],
+      "metadata": {
+        "Category": "CATEGORY_ANIMATION",
+        "Component": true,
+        "DisplayName": "STRUCT_AVATAR_CONTROLLER"
+      },
+      "properties": [
+        {
+          "name": "Enabled",
+          "qualifiedName": "Engine::AvatarControllerComponent::Enabled",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "ComponentEnable": true,
+            "DisplayName": "PROP_ENABLED",
+            "Editable": true
+          }
+        },
+        {
+          "name": "enableVmcReceiver",
+          "qualifiedName": "Engine::AvatarControllerComponent::enableVmcReceiver",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_AVATAR_TRACKING",
+            "DisplayName": "PROP_AVATAR_ENABLE_VMC",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "vmcBindIp",
+          "qualifiedName": "Engine::AvatarControllerComponent::vmcBindIp",
+          "access": "public",
+          "type": "std::string",
+          "canonicalType": "class std::basic_string<char>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_AVATAR_TRACKING",
+            "DisplayName": "PROP_AVATAR_VMC_BIND_IP",
+            "EditCondition": "enableVmcReceiver",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "vmcPort",
+          "qualifiedName": "Engine::AvatarControllerComponent::vmcPort",
+          "access": "public",
+          "type": "int32",
+          "canonicalType": "int",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_AVATAR_TRACKING",
+            "DisplayName": "PROP_AVATAR_VMC_PORT",
+            "EditCondition": "enableVmcReceiver",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0, 65535.0",
+            "RangeMax": 65535,
+            "RangeMin": 0
+          }
+        },
+        {
+          "name": "autoMapHumanoidBones",
+          "qualifiedName": "Engine::AvatarControllerComponent::autoMapHumanoidBones",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_AVATAR_TRACKING",
+            "DisplayName": "PROP_AVATAR_AUTO_MAP_HUMANOID",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "autoMapBlendshapes",
+          "qualifiedName": "Engine::AvatarControllerComponent::autoMapBlendshapes",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_AVATAR_MAPPING",
+            "DisplayName": "PROP_AVATAR_AUTO_MAP_BLENDSHAPES",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "smoothingAlpha",
+          "qualifiedName": "Engine::AvatarControllerComponent::smoothingAlpha",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_AVATAR_TRACKING",
+            "DisplayName": "PROP_AVATAR_SMOOTHING",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.01, 1.0",
+            "RangeMax": 1,
+            "RangeMin": 0.01
+          }
+        },
+        {
+          "name": "timeoutSeconds",
+          "qualifiedName": "Engine::AvatarControllerComponent::timeoutSeconds",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_AVATAR_TRACKING",
+            "DisplayName": "PROP_AVATAR_TIMEOUT",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.05, 10.0",
+            "RangeMax": 10,
+            "RangeMin": 0.050000000000000003
+          }
+        },
+        {
+          "name": "neutralReturnSpeed",
+          "qualifiedName": "Engine::AvatarControllerComponent::neutralReturnSpeed",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_AVATAR_TRACKING",
+            "DisplayName": "PROP_AVATAR_NEUTRAL_SPEED",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.1, 30.0",
+            "RangeMax": 30,
+            "RangeMin": 0.10000000000000001
+          }
+        },
+        {
+          "name": "mirrorLeftRight",
+          "qualifiedName": "Engine::AvatarControllerComponent::mirrorLeftRight",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_AVATAR_TRACKING",
+            "DisplayName": "PROP_AVATAR_MIRROR",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "blendshapeAliases",
+          "qualifiedName": "Engine::AvatarControllerComponent::blendshapeAliases",
+          "access": "public",
+          "type": "std::unordered_map<std::string, std::string>",
+          "canonicalType": "class std::unordered_map<class std::basic_string<char>, class std::basic_string<char> >",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_AVATAR_MAPPING",
+            "DisplayName": "PROP_AVATAR_BLENDSHAPE_ALIASES",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "boneAliases",
+          "qualifiedName": "Engine::AvatarControllerComponent::boneAliases",
+          "access": "public",
+          "type": "std::unordered_map<std::string, std::string>",
+          "canonicalType": "class std::unordered_map<class std::basic_string<char>, class std::basic_string<char> >",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_AVATAR_MAPPING",
+            "DisplayName": "PROP_AVATAR_BONE_ALIASES",
+            "Editable": true,
+            "Optional": true
           }
         }
       ],
@@ -14547,6 +15122,20 @@
             "Optional": true,
             "ReadOnly": true
           }
+        },
+        {
+          "name": "m_MorphTargets",
+          "qualifiedName": "Engine::Mesh::m_MorphTargets",
+          "access": "protected",
+          "type": "std::vector<MorphTargetData>",
+          "canonicalType": "class std::vector<struct Engine::MorphTargetData>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Optional": true,
+            "ReadOnly": true
+          }
         }
       ],
       "functions": []
@@ -14976,6 +15565,98 @@
           "access": "public",
           "type": "bool",
           "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Optional": true
+          }
+        }
+      ],
+      "functions": []
+    },
+    {
+      "name": "MorphTargetData",
+      "qualifiedName": "Engine::MorphTargetData",
+      "kind": "struct",
+      "access": "none",
+      "isAbstract": false,
+      "bases": [],
+      "metadata": {},
+      "properties": [
+        {
+          "name": "name",
+          "qualifiedName": "Engine::MorphTargetData::name",
+          "access": "public",
+          "type": "std::string",
+          "canonicalType": "class std::basic_string<char>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {}
+        },
+        {
+          "name": "deltas",
+          "qualifiedName": "Engine::MorphTargetData::deltas",
+          "access": "public",
+          "type": "std::vector<MorphVertexDelta>",
+          "canonicalType": "class std::vector<struct Engine::MorphVertexDelta>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {}
+        }
+      ],
+      "functions": []
+    },
+    {
+      "name": "MorphVertexDelta",
+      "qualifiedName": "Engine::MorphVertexDelta",
+      "kind": "struct",
+      "access": "none",
+      "isAbstract": false,
+      "bases": [],
+      "metadata": {},
+      "properties": [
+        {
+          "name": "vertexIndex",
+          "qualifiedName": "Engine::MorphVertexDelta::vertexIndex",
+          "access": "public",
+          "type": "uint32",
+          "canonicalType": "unsigned int",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {}
+        },
+        {
+          "name": "positionDelta",
+          "qualifiedName": "Engine::MorphVertexDelta::positionDelta",
+          "access": "public",
+          "type": "vec3",
+          "canonicalType": "struct glm::vec<3, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {}
+        },
+        {
+          "name": "normalDelta",
+          "qualifiedName": "Engine::MorphVertexDelta::normalDelta",
+          "access": "public",
+          "type": "vec3",
+          "canonicalType": "struct glm::vec<3, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {}
+        },
+        {
+          "name": "tangentDelta",
+          "qualifiedName": "Engine::MorphVertexDelta::tangentDelta",
+          "access": "public",
+          "type": "vec3",
+          "canonicalType": "struct glm::vec<3, float>",
           "isBitField": false,
           "isReference": false,
           "isVolatile": false,
@@ -19369,6 +20050,71 @@
           }
         },
         {
+          "name": "PhysicsFixedHz",
+          "qualifiedName": "Engine::ProjectSettings::PhysicsFixedHz",
+          "access": "public",
+          "type": "std::int32_t",
+          "canonicalType": "int",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Optional": true
+          }
+        },
+        {
+          "name": "PhysicsMaxSubSteps",
+          "qualifiedName": "Engine::ProjectSettings::PhysicsMaxSubSteps",
+          "access": "public",
+          "type": "std::int32_t",
+          "canonicalType": "int",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Optional": true
+          }
+        },
+        {
+          "name": "JoltCollisionSteps",
+          "qualifiedName": "Engine::ProjectSettings::JoltCollisionSteps",
+          "access": "public",
+          "type": "std::int32_t",
+          "canonicalType": "int",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Optional": true
+          }
+        },
+        {
+          "name": "JoltVelocityIterations",
+          "qualifiedName": "Engine::ProjectSettings::JoltVelocityIterations",
+          "access": "public",
+          "type": "std::int32_t",
+          "canonicalType": "int",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Optional": true
+          }
+        },
+        {
+          "name": "JoltPositionIterations",
+          "qualifiedName": "Engine::ProjectSettings::JoltPositionIterations",
+          "access": "public",
+          "type": "std::int32_t",
+          "canonicalType": "int",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Optional": true
+          }
+        },
+        {
           "name": "ResourceStreamingBudgetMB",
           "qualifiedName": "Engine::ProjectSettings::ResourceStreamingBudgetMB",
           "access": "public",
@@ -21983,6 +22729,22 @@
           "metadata": {
             "Category": "CATEGORY_RENDER",
             "DisplayName": "PROP_RECEIVE_DECALS",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "morphWeights",
+          "qualifiedName": "Engine::SkinnedMeshRendererComponent::morphWeights",
+          "access": "public",
+          "type": "std::unordered_map<std::string, f32>",
+          "canonicalType": "class std::unordered_map<class std::basic_string<char>, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_ANIMATION",
+            "DisplayName": "PROP_MORPH_WEIGHTS",
             "Editable": true,
             "Optional": true
           }
@@ -32657,6 +33419,40 @@
       "functions": []
     },
     {
+      "name": "MorphAnimationTrack",
+      "qualifiedName": "MorphAnimationTrack",
+      "kind": "struct",
+      "access": "none",
+      "isAbstract": false,
+      "bases": [],
+      "metadata": {},
+      "properties": [
+        {
+          "name": "TargetMorphName",
+          "qualifiedName": "MorphAnimationTrack::TargetMorphName",
+          "access": "public",
+          "type": "std::string",
+          "canonicalType": "class std::basic_string<char>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {}
+        },
+        {
+          "name": "WeightKeyframes",
+          "qualifiedName": "MorphAnimationTrack::WeightKeyframes",
+          "access": "public",
+          "type": "std::vector<ScalarKeyframe>",
+          "canonicalType": "class std::vector<struct ScalarKeyframe>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {}
+        }
+      ],
+      "functions": []
+    },
+    {
       "name": "QuaternionKeyframe",
       "qualifiedName": "QuaternionKeyframe",
       "kind": "struct",
@@ -32677,6 +33473,35 @@
           "access": "public",
           "type": "Engine::quat",
           "canonicalType": "struct glm::qua<float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {}
+        }
+      ],
+      "functions": []
+    },
+    {
+      "name": "ScalarKeyframe",
+      "qualifiedName": "ScalarKeyframe",
+      "kind": "struct",
+      "access": "none",
+      "isAbstract": false,
+      "bases": [
+        {
+          "type": "Keyframe",
+          "access": "public",
+          "isVirtual": false
+        }
+      ],
+      "metadata": {},
+      "properties": [
+        {
+          "name": "Value",
+          "qualifiedName": "ScalarKeyframe::Value",
+          "access": "public",
+          "type": "Engine::f32",
+          "canonicalType": "float",
           "isBitField": false,
           "isReference": false,
           "isVolatile": false,
