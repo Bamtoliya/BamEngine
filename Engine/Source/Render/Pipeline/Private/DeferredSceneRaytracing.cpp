@@ -1,5 +1,6 @@
 #include "DeferredSceneRenderer.h"
 #include "DeferredSceneInputs.h"
+#include "TemporalAA.h"
 #include "ComponentEnable.h"
 #include "PipelineManager.h"
 #include "RenderTarget.h"
@@ -545,7 +546,8 @@ Engine::RHIPipeline* Engine::DeferredSceneRenderer::GetRaytracingPipeline(const 
 }
 
 Engine::RHITexture* Engine::DeferredSceneRenderer::DispatchRaytracedReflection(Engine::RHI& rhi, Engine::Scene* scene, RenderPassID viewID,
-	const std::wstring& positionTargetName, const CameraBuffer& camera, const RaytracedReflectionInputs& inputs)
+	const std::wstring& positionTargetName, const CameraBuffer& camera, const vec2& jitterNDC, const vec2& previousJitterNDC,
+	const RaytracedReflectionInputs& inputs)
 {
 	if (!scene || !Engine::RaytracingSceneManager::IsCreated())
 		return nullptr;
@@ -641,7 +643,7 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::DispatchRaytracedReflection(E
 	Engine::RHITexture* accumulated = textures[ReflectionAccumulated0 + frame.WriteIndex];
 	Engine::RHITexture* geometry = textures[ReflectionGeometry0 + frame.WriteIndex];
 	ReflectionDenoiseParams denoise{};
-	denoise.PrevViewProjection = frame.PrevViewProjection;
+	denoise.PrevViewProjection = ApplyTemporalJitter(frame.PrevViewProjection, frame.CameraMoved ? previousJitterNDC : jitterNDC);
 	denoise.PrevCameraPosition = frame.PrevCameraPosition;
 	denoise.HistoryState = !frame.Valid ? 0u : (frame.CameraMoved ? 1u : 2u);
 	denoise.FrameIndex = frame.FrameIndex;
@@ -777,7 +779,8 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::DispatchAmbientOcclusion(Engi
 }
 
 Engine::RHITexture* Engine::DeferredSceneRenderer::DispatchRaytracedShadowMask(Engine::RHI& rhi, Engine::Scene* scene,
-	RenderPassID viewID, const std::wstring& positionTargetName, const CameraBuffer& camera, const RaytracedShadowAssignment& lights, bool denoise)
+	RenderPassID viewID, const std::wstring& positionTargetName, const CameraBuffer& camera, const vec2& jitterNDC,
+	const vec2& previousJitterNDC, const RaytracedShadowAssignment& lights, bool denoise)
 {
 	if (!scene || !Engine::RaytracingSceneManager::IsCreated())
 		return nullptr;
@@ -864,7 +867,7 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::DispatchRaytracedShadowMask(E
 
 	// 2. 시간 누적. 앞 패스가 쓴 텍스처의 번호를 얻을 때 읽기 상태로 바뀐다.
 	RaytracedShadowDenoiseParams denoiseParams{};
-	denoiseParams.PrevViewProjection = frame.PrevViewProjection;
+	denoiseParams.PrevViewProjection = ApplyTemporalJitter(frame.PrevViewProjection, frame.CameraMoved ? previousJitterNDC : jitterNDC);
 	denoiseParams.PrevCameraPosition = frame.PrevCameraPosition;
 	denoiseParams.HistoryState = !frame.Valid ? 0u : (frame.CameraMoved ? 1u : 2u);
 	denoiseParams.Lights = lights.Lights;

@@ -164,7 +164,7 @@
     "m_ResourceType": 3,
     "m_TextureBindings": [
         {
-            "hasCustomSampler": false,
+            "hasCustomSampler": true,
             "name": "Diffuse",
             "samplerDesc": {
                 "AddressU": 0,
@@ -176,10 +176,11 @@
                     0,
                     0
                 ],
-                "MagFilter": 1,
-                "MaxAnisotropy": 1,
-                "MinFilter": 1,
-                "MipFilter": 1
+                "MagFilter": 2,
+                "MaxAnisotropy": 16,
+                "MinFilter": 2,
+                "MipFilter": 2,
+                "MipLODBias": 0
             },
             "slot": 0,
             "texture": {

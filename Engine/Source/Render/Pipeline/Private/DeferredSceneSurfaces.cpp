@@ -773,7 +773,7 @@ void Engine::DeferredSceneRenderer::SubmitTranslucentShadowMap(RenderPass* shado
 	mapPass->SetLoadOperation(ERenderPassLoadOperation::RPLO_Clear);
 	mapPass->SetEnabled(true);
 	shadowPass->SetUsesTransmittanceShadow(true);
-	renderer.RegisterShadowPassForView(mapPass, viewCamera, passes.Geometry);
+	renderer.RegisterShadowPassForView(mapPass, viewCamera, passes.Geometry, passes.AcceptSceneMeshes);
 	m_TranslucentShadowActive = true;
 }
 

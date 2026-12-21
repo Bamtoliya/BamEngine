@@ -541,14 +541,14 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 		shadowPass->SetSkipsRaytracedSpotCasters(raytracedLights.Contains(shadowLights.SpotLight));
 	}
 	if (shadowPass && shadowPass->IsEnabled())
-		renderer.RegisterShadowPassForView(shadowPass, viewCamera, passes.Geometry);
+		renderer.RegisterShadowPassForView(shadowPass, viewCamera, passes.Geometry, passes.AcceptSceneMeshes);
 	SubmitTranslucentShadowMap(shadowPass, viewCamera, passes);
 
 	auto* pointShadowPass = rpm.GetRenderPassByID(passes.PointShadow);
 	if (pointShadowPass)
 		pointShadowPass->SetSkipsRaytracedShadowCasters(raytracedLights.Contains(shadowLights.PointLight));
 	if (pointShadowPass && pointShadowPass->IsEnabled())
-		renderer.RegisterShadowPassForView(pointShadowPass, viewCamera, passes.Geometry);
+		renderer.RegisterShadowPassForView(pointShadowPass, viewCamera, passes.Geometry, passes.AcceptSceneMeshes);
 
 	// 1-0. 디스토션 V2 패스를 TAA보다 먼저 등록해 ForwardTransparent → DistortionWrite → DistortionComposite → TAA 순서를 보장한다.
 	if (auto* transparentPass = rpm.GetRenderPassByID(passes.ForwardTransparent);
@@ -1473,7 +1473,14 @@ void Engine::DeferredSceneRenderer::SubmitWeatherOcclusionPass(const CameraBuffe
 	{
 		RenderPassDesc desc{};
 		desc.name = geomPass->GetName() + L"_WeatherOcclusionPass";
-		desc.priority = (geomPass->GetPriority() > 0u) ? (geomPass->GetPriority() - 1u) : 0u;
+		// 적설 변위는 그림자 정점 단계에서도 이번 프레임의 차폐 깊이를 읽는다.
+		auto firstConsumer = geomPass->GetPriority();
+		for (const auto id : { passes.DirectionalShadow, passes.PointShadow })
+		{
+			if (auto* shadow = rpm.GetRenderPassByID(id))
+				firstConsumer = (std::min)(firstConsumer, shadow->GetPriority());
+		}
+		desc.priority = firstConsumer > 0u ? firstConsumer - 1u : 0u;
 		desc.clearFlag = ERenderPassClearFlag::Depth;
 		desc.loadOperation = ERenderPassLoadOperation::RPLO_Discard;
 		desc.stencilLoadOperation = ERenderPassLoadOperation::RPLO_Clear;

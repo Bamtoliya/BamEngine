@@ -197,7 +197,9 @@ EResult Renderer::RenderMotionVectors(const MotionVectorInfo& info, MotionHistor
 			if (!bindPipeline(info.terrainVertexShader, *command.mesh, 1u)) continue;
 			const TerrainMotionObject object{ command.worldMatrix, previous->World, vec4(heightfield.maxHeight, heightfield.cellSpacing.x, heightfield.cellSpacing.y, 0.0f) };
 			// 높이맵은 지형 G-Buffer 셰이더와 같은 슬롯(t8, space3)에 묶는다.
-			if (IsFailure(m_RHI->BindTexture(heightfield.heightmap.get(), TerrainHeightmapSlot)) ||
+			if (IsFailure(m_RHI->BindConstantBuffer(&info.camera, sizeof(CameraBuffer), 0)) ||
+				IsFailure(m_RHI->BindTexture(heightfield.heightmap.get(), TerrainHeightmapSlot)) ||
+				(heightfield.holeMask && IsFailure(m_RHI->BindTexture(heightfield.holeMask.get(), TerrainHoleMaskSlot))) ||
 				IsFailure(m_RHI->BindConstantBuffer(&object, sizeof(object), 1)) || IsFailure(command.mesh->Bind(0)) ||
 				IsFailure(command.mesh->GetIndexBuffer() ? m_RHI->DrawIndexed(command.mesh->GetIndexCount()) : m_RHI->Draw(command.mesh->GetVertexCount())))
 				return EResult::Fail;

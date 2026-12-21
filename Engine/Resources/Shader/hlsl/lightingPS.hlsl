@@ -152,7 +152,17 @@ bool FindBlocker(float3 projCoord, float depthBias, float2 searchRadius, float2x
 	int blockerCount = 0;
 	float blockerDepthSum = 0.0f;
 
-	// 8개 샘플로 주변 차폐물(Blocker) 평균 깊이 탐색 (선형 깊이 보간 오염 방지를 위해 Load 사용)
+	// 중심 텍셀 + 8개 샘플로 주변 차폐물(Blocker) 평균 깊이 탐색 (얇은 나뭇가지·잎 누락 방지, Load 사용)
+	{
+		float2 centerUV = clamp(projCoord.xy, minUV, maxUV);
+		int2 centerTexel = int2(min(uint2(centerUV * float2(shadowDims)), shadowDims - 1u));
+		float centerDepth = gShadowDepth.Load(int3(centerTexel, 0)).r;
+		if (centerDepth < projCoord.z - depthBias)
+		{
+			blockerDepthSum += centerDepth;
+			blockerCount++;
+		}
+	}
 	for (int i = 0; i < 8; ++i)
 	{
 		float2 offset = mul(rot, VOGEL_DISK_16[i * 2]) * searchRadius;
@@ -299,14 +309,18 @@ float EvaluateCascadeShadow(uint cascadeIndex, float3 worldPos, float3 normal, f
 		float avgBlockerDepth = 0.0f;
 		if (!FindBlocker(atlasProj, depthBias, texelSize * SHADOW_MAX_FILTER_TEXELS, rot, minUV, maxUV, shadowDims, avgBlockerDepth))
 		{
-			return translucent;
+			// 얇은 알파 컷아웃 잎이 9개 희소 점 샘플 사이로 빠진 경우 중심 2x2 PCF를 확인해 급격한 양지(1.0) 점멸을 막는다.
+			if (SampleShadowPCF2x2(atlasProj.xy, projection.z, depthBias, shadowDims) >= 0.999f)
+				return translucent;
 		}
-
-		// 직교 투영이라 월드 1m당 깊이와 아틀라스 UV 변화가 위치와 무관하다(아틀라스는 캐스케이드마다 절반 크기).
-		const float depthPerMeter = max(length(lightViewProjection[2].xyz), 1e-6f);
-		const float blockerDistance = max(projection.z - avgBlockerDepth, 0.0f) / depthPerMeter;
-		filterRadiusScale = clamp(ShadowPenumbraRadius(true, sourceSize, blockerDistance, 0.0f) * uvPerMeter,
-			texelSize.x * SHADOW_MIN_FILTER_TEXELS, texelSize.x * SHADOW_MAX_FILTER_TEXELS);
+		else
+		{
+			// 직교 투영이라 월드 1m당 깊이와 아틀라스 UV 변화가 위치와 무관하다(아틀라스는 캐스케이드마다 절반 크기).
+			const float depthPerMeter = max(length(lightViewProjection[2].xyz), 1e-6f);
+			const float blockerDistance = max(projection.z - avgBlockerDepth, 0.0f) / depthPerMeter;
+			filterRadiusScale = clamp(ShadowPenumbraRadius(true, sourceSize, blockerDistance, 0.0f) * uvPerMeter,
+				texelSize.x * SHADOW_MIN_FILTER_TEXELS, texelSize.x * SHADOW_MAX_FILTER_TEXELS);
+		}
 	}
 	float2 filterRadius = float2(filterRadiusScale, filterRadiusScale);
 
@@ -666,9 +680,10 @@ float CalcContactShadow(float3 worldPosition, float3 normal, float3 lightDirecti
 }
 
 // specularScale: 정반사에만 곱하는 배율(다중 산란 에너지 보정 × Cavity 차폐). 1이면 기존 결과와 같다.
+// cavityOcclusion < 1(G-Buffer PBR.b < 0.5)인 미세 자갈 틈·암반 절리에는 저각 광원에서만 강해지는 방향성 미세 자기 그림자를 반영한다(중립 0.5 이상은 1.0으로 기존과 동일).
 // anisotropy가 0이 아니면(Anisotropic 모델) 분포만 접선 anisotropyTangent 기준 이방성 GGX로 바꾼다.
 float3 CalcLight(Light light, float3 worldPosition, float3 normal, float3 viewDirection, float3 albedo, float roughness, float metallic, float3 f0, float3 specularScale,
-	float anisotropy = 0.0f, float3 anisotropyTangent = float3(1.0f, 0.0f, 0.0f))
+	float anisotropy = 0.0f, float3 anisotropyTangent = float3(1.0f, 0.0f, 0.0f), float cavityOcclusion = 1.0f)
 {
 	uint lightType = GetLightType(light.PackedFlags);
 	bool affectsDiffuse = HasLightFlag(light.PackedFlags, LIGHT_FLAG_AFFECT_DIFFUSE);
@@ -700,6 +715,10 @@ float3 CalcLight(Light light, float3 worldPosition, float3 normal, float3 viewDi
 	float normalDotLight = max(dot(normal, lightDirection), 0.0f);
 	if (normalDotLight <= 0.0f) return float3(0.0f, 0.0f, 0.0f);
 
+	const float microHorizonShadow = cavityOcclusion < 0.999f
+		? lerp(cavityOcclusion * cavityOcclusion, 1.0f, smoothstep(0.08f, 0.72f, normalDotLight) * 0.72f + 0.28f * cavityOcclusion)
+		: 1.0f;
+
 	float3 halfVector = normalize(viewDirection + lightDirection);
 	float normalDotView = max(dot(normal, viewDirection), 0.0f);
 	float ndf = anisotropy != 0.0f ? DistributionGGXAnisotropic(normal, halfVector, anisotropyTangent, roughness, anisotropy)
@@ -708,7 +727,7 @@ float3 CalcLight(Light light, float3 worldPosition, float3 normal, float3 viewDi
 	float3 fresnel = FresnelSchlick(max(dot(halfVector, viewDirection), 0.0f), f0);
 	float3 specular = ndf * geometry * fresnel / max(4.0f * normalDotView * normalDotLight, 0.0001f);
 	float3 diffuse = (1.0f - fresnel) * (1.0f - metallic) * albedo / PI;
-	float3 radiance = light.Color * light.Intensity * attenuation * normalDotLight;
+	float3 radiance = light.Color * light.Intensity * attenuation * normalDotLight * microHorizonShadow;
 	float3 result = float3(0.0f, 0.0f, 0.0f);
 
 	if (affectsDiffuse) result += diffuse * radiance;
@@ -1193,8 +1212,11 @@ PS_OUTPUT main(PS_INPUT input)
             if (ownsShadowMap || any(raytracedChannel))
             {
                 float rawShadow = 1.0f;
+                const float3 shadowBiasNormal = (shadingModel == SHADING_MODEL_SUBSURFACE && lightType == LIGHT_TYPE_DIRECTIONAL)
+                    ? normalize(lerp(normal, normalize(-light.Direction), 0.55f))
+                    : normal;
                 if (lightIndex == gLightingData.CascadeShadowLight)
-                    rawShadow = CalcShadowFactor(light, worldPosition, normal, input.Position.xy);
+                    rawShadow = CalcShadowFactor(light, worldPosition, shadowBiasNormal, input.Position.xy);
                 else if (lightIndex == gLightingData.SpotShadowLight)
                     rawShadow = CalcSpotShadowFactor(light, worldPosition, normal, input.Position.xy);
                 else if (lightIndex == gLightingData.PointShadowLight)
@@ -1251,7 +1273,7 @@ PS_OUTPUT main(PS_INPUT input)
         else
         {
             directLighting += CalcLight(light, worldPosition, normal, viewDirection, albedo, roughness, metallic, f0, specularScale,
-                anisotropy, anisotropyTangent) * shadowFactor;
+                anisotropy, anisotropyTangent, cavityOcclusion) * shadowFactor;
             [branch]
             if ((packedData & FLAG_FOLIAGE_TRANSMISSION) != 0u && lightType == LIGHT_TYPE_DIRECTIONAL)
             {

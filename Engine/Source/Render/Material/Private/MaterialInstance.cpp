@@ -188,9 +188,9 @@ EResult MaterialInstance::Bind(uint32 slot)
 		Texture* texture = binding.texture.Get();
 		if (!texture) continue;
 
-		RHISampler* sampler = binding.hasCustomSampler
-			? SamplerManager::Get().GetOrCreateSampler(binding.samplerDesc)
-			: defaultSampler;
+		const SamplerDesc* inheritedSamplerDesc = !binding.hasCustomSampler ? baseMaterial->GetSamplerDescBySlot(binding.slot) : nullptr;
+		RHISampler* sampler = binding.hasCustomSampler ? SamplerManager::Get().GetOrCreateSampler(binding.samplerDesc)
+			: (inheritedSamplerDesc ? SamplerManager::Get().GetOrCreateSampler(*inheritedSamplerDesc) : defaultSampler);
 		if (!sampler) return EResult::Fail;
 
 		ResourceStreamer::NoteBound(*texture);

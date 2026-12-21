@@ -128,6 +128,7 @@ private:
 	{
 		RHIAccelerationStructure* AccelerationStructure = nullptr;
 		uint64 LastUsedFrame = 0;
+		uint64 LastResidentLODFrame = 0;
 	};
 	struct TopLevelKey
 	{
@@ -165,6 +166,15 @@ private:
 		RHIBuffer* InstanceTables[MAX_SWAPCHAIN_BUFFERS] = {};
 		uint32 InstanceTableCapacity[MAX_SWAPCHAIN_BUFFERS] = {};
 		uint32 InstanceTableIndex = 0xFFFFFFFFu;
+		// 뷰 LOD가 경계에서 오가도 BLAS 형상이 매 프레임 바뀌지 않도록 엔티티별로 LOD를 늦게 따라간다.
+		struct StableLOD
+		{
+			int32 Current = -1;
+			int32 Candidate = -1;
+			uint32 CandidateFrames = 0;
+			uint64 LastSeenFrame = 0;
+		};
+		std::unordered_map<uint32, StableLOD> StableLODs;
 	};
 	enum class EBottomLevelState { Ready, Pending, Failed };
 
@@ -211,6 +221,7 @@ private:
 		uint32 BoneOffset = 0;
 	};
 
+	static BottomLevelKey MakeBottomLevelKey(const Mesh& mesh);
 	// Ready일 때만 bottomLevel이 유효하다. 이번 프레임 예산이 없으면 Pending을 반환하고 캐시에 남기지 않는다.
 	EBottomLevelState GetOrBuildBottomLevel(Mesh& mesh, Stats& stats, RHIAccelerationStructure*& bottomLevel);
 	EResult BuildScene(Scene& scene, uint32 viewID, bool reflections, TopLevelEntry& entry, Stats& stats);
@@ -236,6 +247,9 @@ private:
 	RHI* m_RHI = nullptr;
 	uint64 m_FrameCounter = 0;
 	uint64 m_LastBuildFrame = 0;
+	uint64 m_LastBottomLevelLogFrame = 0;
+	uint32 m_UnloggedBottomLevelBuilds = 0;
+	uint64 m_LastLODRefreshFrame = 0;
 	std::vector<TopLevelRequest> m_RequestedScenes;
 	std::unordered_map<TopLevelKey, TopLevelEntry, TopLevelKeyHash> m_TopLevels;
 	// 키의 정점·인덱스 버퍼는 참조를 보유한다. 메시가 해제된 뒤 같은 주소가 재사용되어 다른 기하를 가리키는 일을 막는다.

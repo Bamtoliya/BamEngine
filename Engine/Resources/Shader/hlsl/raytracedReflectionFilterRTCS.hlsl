@@ -1,5 +1,5 @@
 // 레이트레이싱 반사의 공간 필터 (cs_6_5, DirectX12 전용)
-// 누적 결과를 같은 면 안에서만 섞는다. 거칠수록, 닿은 물체가 멀수록, 누적이 짧을수록 넓게 섞는다.
+// 누적 결과를 같은 면 안에서만 섞는다. 거칠수록, 누적이 짧을수록 넓게 섞는다.
 #include "common.hlsli"
 #include "raytracing.hlsli"
 #include "reflection.hlsli"
@@ -36,12 +36,11 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	const float3 normal = normalize(gNormal.Load(int3(pixel, 0)).rgb * 2.0f - 1.0f);
 	const float2 invSize = 1.0f / float2(size);
 	const float3 position = ReconstructWorldPositionFromPixel(pixel, invSize, gDepth.Load(int3(pixel, 0)));
-	const float hitDistance = gBindlessTextures[gParams.HitDistanceTexture].Load(int3(pixel, 0)).r;
 	const float roughAmount = saturate((roughness - gParams.MirrorRoughness) / max(gParams.RoughnessFadeEnd - gParams.MirrorRoughness, 0.01f));
-	// 가까이 닿은 반사는 거칠어도 또렷하다.
-	const float spread = saturate(hitDistance / (hitDistance + geometry.r * 0.5f));
+	// 한 광선의 명중과 빗나감이 번갈아도 누적 결과를 읽는 위치는 유지한다.
+	// 매끄러운 면은 좁게, 거친 면은 최대 반지름까지 넓힌다.
 	const float unstable = lerp(1.6f, 1.0f, saturate(geometry.a / 8.0f));
-	const float radius = MAX_FILTER_RADIUS * roughAmount * lerp(0.35f, 1.0f, spread) * unstable;
+	const float radius = MAX_FILTER_RADIUS * roughAmount * lerp(0.35f, 1.0f, roughAmount) * unstable;
 
 	float4 sum = center;
 	float total = 1.0f;

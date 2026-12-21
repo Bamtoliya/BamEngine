@@ -840,6 +840,29 @@ void main(uint3 tid : SV_DispatchThreadID)
                             ++g_Failures;
                         }
                     }
+
+                    // 타일 광원 목록처럼 다음 프레임에 같은 버퍼를 두 뷰가 차례로 쓴다.
+                    const RHI::RHIResourceBarrier write{ nullptr, storageBuf, ERHIResourceState::UnorderedAccess };
+                    const RHI::RHIResourceBarrier read{ nullptr, storageBuf, ERHIResourceState::ShaderResource };
+                    if (csBufOk && IsSuccess(rhi->BeginFrame()))
+                    {
+                        bool ok = IsSuccess(rhi->BindPipeline(computeBufPipe));
+                        for (uint32 view = 1; ok && view <= 2; ++view)
+                        {
+                            const uint32 params[4] = { view, 0u, 0u, 0u };
+                            ok = IsSuccess(rhi->ResourceBarriers(&write, 1)) &&
+                                IsSuccess(rhi->BindConstantBuffer(params, sizeof(params), 2)) &&
+                                IsSuccess(rhi->BindComputeStorageBuffer(storageBuf, 0)) &&
+                                IsSuccess(rhi->Dispatch(1, 1, 1)) && IsSuccess(rhi->ResourceBarriers(&read, 1));
+                        }
+                        ok = ok && IsSuccess(rhi->TransitionStorageBufferToCopySource(storageBuf)) &&
+                            IsSuccess(rhi->CopyBufferToReadback(storageBuf, readbackBuf, kBufBytes));
+                        const bool submitted = IsSuccess(rhi->EndFrame());
+                        Expect(ok && submitted && IsSuccess(rhi->ReadTexturePixel(rt, 0u, 0u, syncPx)) &&
+                            mapped && mapped[0] == 20u && mapped[3] == 80u, "second view must overwrite the shared storage buffer");
+                    }
+                    else if (csBufOk)
+                        Expect(false, "second storage buffer frame must begin");
                 }
             }
 

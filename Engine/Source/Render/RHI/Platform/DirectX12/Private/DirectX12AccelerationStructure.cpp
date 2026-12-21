@@ -324,30 +324,38 @@ EResult DirectX12AccelerationStructure::BuildTopLevel(DirectX12RHI* rhi, RHIAcce
 	device->GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &prebuild);
 
 	const uint64 resultSize = AlignAccelerationStructureSize(prebuild.ResultDataMaxSizeInBytes);
-	if (!tlas->m_Result || tlas->m_ResultSizeInBytes < resultSize)
+	auto& slotResult = tlas->m_TopLevelResults[frameIndex];
+	auto& slotResultSize = tlas->m_TopLevelResultSizes[frameIndex];
+	if (!slotResult || slotResultSize < resultSize)
 	{
 		ComPtr<ID3D12Resource> result = CreateRaytracingBuffer(device, resultSize, D3D12_HEAP_TYPE_DEFAULT,
 			D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE);
 		if (!result)
 			return EResult::OutOfMemory;
-		if (tlas->m_Result)
-			rhi->DeferRelease(tlas->m_Result.Get());
-		tlas->m_Result = result;
-		tlas->m_ResultSizeInBytes = resultSize;
+		if (slotResult)
+			rhi->DeferRelease(slotResult.Get());
+		slotResult = result;
+		slotResultSize = resultSize;
 	}
+	tlas->m_Result = slotResult;
+	tlas->m_ResultSizeInBytes = slotResultSize;
 
 	const uint64 scratchSize = AlignAccelerationStructureSize(prebuild.ScratchDataSizeInBytes);
-	if (!tlas->m_Scratch || tlas->m_ScratchSizeInBytes < scratchSize)
+	auto& slotScratch = tlas->m_TopLevelScratches[frameIndex];
+	auto& slotScratchSize = tlas->m_TopLevelScratchSizes[frameIndex];
+	if (!slotScratch || slotScratchSize < scratchSize)
 	{
 		ComPtr<ID3D12Resource> scratch = CreateRaytracingBuffer(device, scratchSize, D3D12_HEAP_TYPE_DEFAULT,
 			D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, ScratchInitialState);
 		if (!scratch)
 			return EResult::OutOfMemory;
-		if (tlas->m_Scratch)
-			rhi->DeferRelease(tlas->m_Scratch.Get());
-		tlas->m_Scratch = scratch;
-		tlas->m_ScratchSizeInBytes = scratchSize;
+		if (slotScratch)
+			rhi->DeferRelease(slotScratch.Get());
+		slotScratch = scratch;
+		slotScratchSize = scratchSize;
 	}
+	tlas->m_Scratch = slotScratch;
+	tlas->m_ScratchSizeInBytes = slotScratchSize;
 
 	ID3D12GraphicsCommandList4* commandList = rhi->GetCommandList4();
 
@@ -374,6 +382,18 @@ void DirectX12AccelerationStructure::Free()
 	auto* rhi = static_cast<DirectX12RHI*>(m_RHI);
 	for (uint32 i = 0; i < MAX_SWAPCHAIN_BUFFERS; ++i)
 	{
+		if (m_TopLevelResults[i])
+		{
+			if (rhi) rhi->DeferRelease(m_TopLevelResults[i].Get());
+			m_TopLevelResults[i].Reset();
+			m_TopLevelResultSizes[i] = 0;
+		}
+		if (m_TopLevelScratches[i])
+		{
+			if (rhi) rhi->DeferRelease(m_TopLevelScratches[i].Get());
+			m_TopLevelScratches[i].Reset();
+			m_TopLevelScratchSizes[i] = 0;
+		}
 		if (!m_InstanceBuffers[i])
 			continue;
 		m_InstanceBuffers[i]->Unmap(0, nullptr);
@@ -383,7 +403,7 @@ void DirectX12AccelerationStructure::Free()
 		m_InstanceMapped[i] = nullptr;
 	}
 
-	if (rhi)
+	if (rhi && m_Type != ERHIAccelerationStructureType::TopLevel)
 	{
 		rhi->DeferRelease(m_Scratch.Get());
 		rhi->DeferRelease(m_Result.Get());

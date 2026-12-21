@@ -47,12 +47,17 @@ namespace Engine
 		return vec2(2.0f * jitterPixels.x / static_cast<f32>(glm::max(width, 1u)), -2.0f * jitterPixels.y / static_cast<f32>(glm::max(height, 1u)));
 	}
 
+	// RT 누적은 두 투영의 차이를 쓴다. 양쪽에 이번 지터를 적용해야 정지 화면의 이동량이 0이다.
+	inline mat4 ApplyTemporalJitter(const mat4& projection, const vec2& jitterNDC)
+	{
+		return glm::translate(mat4(1.0f), vec3(jitterNDC, 0.0f)) * projection;
+	}
+
 	// 투영 결과만 jitterPixels만큼 옮긴 카메라. 원근 방향(LH·RH)과 무관하게 클립 공간에서 옮긴다.
 	inline CameraBuffer MakeJitteredCamera(const CameraBuffer& camera, const vec2& jitterPixels, uint32 width, uint32 height)
 	{
-		const vec3 offset(TemporalJitterNDC(jitterPixels, width, height), 0.0f);
 		CameraBuffer jittered = camera;
-		jittered.projMatrix = glm::translate(mat4(1.0f), offset) * camera.projMatrix;
+		jittered.projMatrix = ApplyTemporalJitter(camera.projMatrix, TemporalJitterNDC(jitterPixels, width, height));
 		jittered.invProjMatrix = glm::inverse(jittered.projMatrix);
 		jittered.viewProjMatrix = jittered.projMatrix * camera.viewMatrix;
 		jittered.invViewProjMatrix = glm::inverse(jittered.viewProjMatrix);

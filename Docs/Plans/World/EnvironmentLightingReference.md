@@ -222,3 +222,42 @@ DX12 Deferred의 별도 후처리인 `Volumetric Atmosphere`는 G-Buffer 거리�
 4. **기능 연결과 이전:** 5의 구름 그림자, 13의 엔진 이전
 
 구름 진단 보기의 추가 값은 5(행성 차폐 가시성), 6(행성 차폐를 제외한 구름 투과율)이다. 3·4·6의 기준 광원 적분은 각 연속 구름층 구간당 128샘플이다. 두 구간에서는 총 광원 샘플 수가 증가한다.
+
+
+## 9. 태양이 비활성일 때의 증상과 Probe GI 의존 (2026-12-20 Sponza 점검)
+
+근거: `SceneEnvironment.cpp`(`ResolveSceneEnvironment` 태양 후보 선택), `LightSystem.cpp`(동기화), `DeferredSceneLighting.cpp`(`m_AmbientSource` 선택), `DeferredSceneRenderer.cpp`(`useProbeGI`)의 정적 확인과 MCP 실측(`04_SponzaGIAndVSM`).
+
+### 9.1 태양 후보 조건
+
+- 태양은 **컴포넌트 Enable과 엔티티 Flag(계층 활성)가 모두 켜진** Directional Light 중에서 고른다(`IsEnvironmentEntityActive`). 대기 역할 `Sun`을 먼저 찾고, 없으면 `Automatic` 중 첫 후보를 쓴다.
+- 후보가 없으면 하늘은 `CustomSunColor`·`CustomSunIntensity`로 **정상처럼 그려지지만** 직접광과 그림자는 0이다. 화면에서는 "해가 떠 있는데 어둡다"로 보인다.
+
+### 9.2 Directional Light → 하늘 밝기
+
+| 설정 | 하늘·구름·동적 IBL의 태양 색 | 하늘·구름·동적 IBL의 태양 세기 |
+| --- | --- | --- |
+| `AutoSyncDirectionalLight` 켬 + `SkyFollowsSunIntensity` 켬 | 광원 `Color` | 광원 `Intensity` |
+| `AutoSyncDirectionalLight` 켬 + `SkyFollowsSunIntensity` 끔 | 광원 `Color` | `CustomSunIntensity` |
+| 동기화 끔, 또는 활성 태양 없음 | `CustomSunColor` | `CustomSunIntensity` |
+
+- 동기화 중에는 Directional Light의 Transform 회전이 무시되고 `TimeOfDay`·`Latitude`의 방향을 쓴다.
+- `SkyRadianceScale`은 하늘과 동적 IBL의 밝기만 바꾸며 표면 직접광에는 영향이 없다.
+
+### 9.3 환경광과 Probe GI
+
+- 환경광은 3절 순서대로 하나만 쓴다. 동적 하늘 IBL이 켜진 씬(현재 Sponza)에서는 Sky Light가 있어도 환경광에 반영되지 않는다.
+- Probe GI는 씬에 활성 `ProbeGIVolumeComponent`가 있고 카메라가 그 볼륨 안에 있어야 켜진다. 렌더 설정의 `probeGI: on`만으로는 켜지지 않으며 실제 상태는 `probeGIActive`로 확인한다.
+- Probe GI는 직접광과 환경광이 표면에서 튕긴 빛을 모으므로, **태양이 비활성이면 GI를 켜도 밝기 변화가 거의 없다.** 2026-12-20 Sponza에서 볼륨을 추가해도 효과가 없던 원인이 Directional Light의 Flag 꺼짐이었다.
+
+### 9.4 점검 순서
+
+1. Directional Light 하나를 `AtmosphereRole = Sun`으로 두고 Enable과 Flag를 켠다.
+2. Sky Atmosphere의 `AutoSyncDirectionalLight`를 유지하고 방향은 `TimeOfDay`로 조절한다.
+3. 환경광은 동적 하늘 IBL 또는 Sky Light 중 하나만 쓴다.
+4. 실내 씬은 `ProbeGIVolumeComponent`로 공간을 덮고 MCP `get_viewport_render_settings`의 `probeGIActive`를 확인한다.
+
+### 9.5 개선 후보 (미구현)
+
+- `AutoSyncDirectionalLight`가 켜졌는데 활성 태양이 없으면 Inspector 또는 로그로 경고한다.
+- IBL 때문에 무시되는 Sky Light를 Inspector에 표시한다.

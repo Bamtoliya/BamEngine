@@ -134,10 +134,11 @@ bool ClipLocalFog(float3 start, float3 direction, float limit, float4 centerAndR
     return interval.y > interval.x;
 }
 
+// TAA 이후(ScenePostProcess) 단계에서 템포럴 누적 없이 매 프레임 Time*60 지터를 주면 정지 화면에서도 산란광이 60Hz로 자글거린다.
+// 공간적으로 안정된 Interleaved Gradient Noise 디더링을 사용해 TAA 이후 깜빡임을 원천 차단한다.
 float AtmosphereIGN(float2 pixelPos)
 {
-    const float2 jittered = pixelPos + float2(5.588238f, 5.588238f) * frac(commonData.Time * 60.0f);
-    return frac(52.9829189f * frac(dot(jittered, float2(0.06711056f, 0.00583715f))));
+    return frac(52.9829189f * frac(dot(pixelPos, float2(0.06711056f, 0.00583715f))));
 }
 
 float FogHash31(float3 p)
@@ -318,7 +319,7 @@ float3 ResolveVolume(float3 sceneColor, float2 uv, bool hasSurface, float3 surfa
     const float stepJitter = AtmosphereIGN(uv * float2(sceneW, sceneH));
     if (hitMask == 0u)
     {
-        IntegrateFogRange(start, direction, float2(0.0f, distanceLimit), 16u, 0u, ambient, sun, stepJitter, scattering, transmittance);
+        IntegrateFogRange(start, direction, float2(0.0f, distanceLimit), 24u, 0u, ambient, sun, stepJitter, scattering, transmittance);
         return sceneColor * transmittance + scattering;
     }
 
@@ -539,46 +540,48 @@ float EvaluateUnifiedWaterFoamMask(float3 hitWorld, float time, float verticalit
     if (coverage <= 0.0f)
         return 0.0f;
 
+    static const float2x2 kWarpRot = float2x2(0.80f, -0.60f, 0.60f, 0.80f);
     const float2 wind = normalize(waterLighting.OceanRipple.xy + float2(1.0e-5f, 0.0f));
-    const float baseTile = max(waterLighting.OceanRipple.w, 0.5f) * 0.5f;
+    const float baseTile = max(waterLighting.OceanRipple.w, 0.5f) * 0.55f;
 
-    // 수평(착수부)은 호수와 완전히 동일한 XZ 좌표를 쓰고, 수직 낙하 구간만 Y축 흐름을 부드럽게 섞음
     float2 worldPos2D = hitWorld.xz + float2(hitWorld.y * 0.42f, -hitWorld.y * 0.25f) * verticality;
     float fallFlow = time * (1.85f * verticality);
-    // 거리 기반 Mip LOD로 원경/비스듬한 각도의 흰 도트 앨리어싱 노이즈 차단
+    const float2 warp = float2(
+        WaterOrganicNoise2D(worldPos2D * 0.34f + float2(0.11f, -0.16f - 0.35f * verticality) * time),
+        WaterOrganicNoise2D(mul(kWarpRot, worldPos2D * 0.41f) - float2(0.13f, 0.19f) * time + float2(5.1f, 8.7f))) - 0.5f;
+    const float2 warpedPos = worldPos2D + warp * (baseTile * 0.95f);
     const float mipLod = clamp(log2(max(camDist * 0.28f, 1.0f)), 0.0f, 5.0f);
 
-    float density = 0.0f;
+    float s0 = 0.0f;
+    float s1 = 0.0f;
     bool hasTexture = true;
     [unroll]
     for (uint i = 0u; i < 2u; ++i)
     {
-        const float tile = baseTile * (i == 0u ? 1.0f : 1.618034f);
+        const float tile = baseTile * (i == 0u ? 1.0f : 1.7320508f);
         const float2x2 toLayer = WaterLayerRotation(wind, i);
-        const float2 drift = float2((i == 0u ? 0.25f : 0.4f) * time + fallFlow, 0.0f);
-        const float2 uv = (mul(toLayer, worldPos2D) - drift) / tile;
+        const float2 drift = float2((i == 0u ? 0.24f : -0.19f) * time + fallFlow, (i == 0u ? -0.07f : 0.29f) * time);
+        const float2 uv = (mul(toLayer, warpedPos) - drift) / tile;
         const float4 texel = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, uv, mipLod);
         if (texel.a < 0.5f)
         {
             hasTexture = false;
             break;
         }
-        density = max(density, texel.r);
+        if (i == 0u) s0 = texel.r;
+        else         s1 = texel.r;
     }
 
-    if (!hasTexture)
-    {
-        float2 p = worldPos2D / max(baseTile, 0.5f);
-        float n0 = WaterValueNoise2D(p * 1.4f + float2(0.18f, -0.14f) * time);
-        float r1 = 1.0f - abs(WaterValueNoise2D(p * 3.8f + float2(13.7f, 5.3f)) * 2.0f - 1.0f);
-        density = saturate(n0 * 0.35f + pow(saturate(r1), 2.2f) * 0.85f);
-    }
+    const float organicFbm = WaterOrganicBubbleFbm(warpedPos / max(baseTile * 0.85f, 0.35f) + float2(fallFlow * 0.28f, 0.0f), time * 0.85f);
+    float density = hasTexture
+        ? saturate(sqrt(max(s0 * s1, 0.0f)) * 0.38f + organicFbm * 0.62f)
+        : organicFbm;
 
-    const float threshold = sqrt(saturate(1.0f - min(coverage, WATER_FOAM_MAX_COVERAGE)));
+    const float threshold = lerp(0.74f, 0.22f, sqrt(saturate(min(coverage, WATER_FOAM_MAX_COVERAGE))));
     const float farFactor = saturate(mipLod / 4.0f);
-    const float softness = 0.085f + 0.22f * farFactor;
-    foamThickness = lerp(saturate((density - threshold) / max(1.0f - threshold, 0.05f)), 1.0f, farFactor * 0.65f);
-    return smoothstep(threshold - softness, threshold + softness, density) * saturate(coverage * 12.0f) * lerp(0.45f, 1.0f, foamThickness);
+    const float softness = 0.09f + 0.24f * farFactor;
+    foamThickness = lerp(saturate((density - threshold) / max(1.0f - threshold, 0.08f)), 0.88f, farFactor * 0.65f);
+    return smoothstep(threshold - softness, threshold + softness, density) * saturate(coverage * 14.0f) * lerp(0.42f, 0.96f, foamThickness);
 }
 
 float3 ShadeUnifiedWaterLiquid(

@@ -5,6 +5,24 @@
 
 namespace Engine
 {
+	// 기본 보존 기간을 지난 BLAS에만 적용한다. 미사용 LOD를 위해 추가로 남기는 결과 버퍼의 총량이다.
+	class InactiveLODCacheBudget
+	{
+	public:
+		static constexpr std::uint64_t RefreshFrames = 120;
+		static constexpr std::uint64_t MaxBytes = 256ull * 1024 * 1024;
+
+		bool TryRetain(std::uint64_t framesSinceResident, std::uint64_t bytes)
+		{
+			if (framesSinceResident >= RefreshFrames || bytes > m_Remaining) return false;
+			m_Remaining -= bytes;
+			return true;
+		}
+
+	private:
+		std::uint64_t m_Remaining = MaxBytes;
+	};
+
 	// 한 프레임에 새로 빌드할 BLAS의 한도. 개수(버퍼 생성 비용)와 삼각형 수(GPU 빌드 비용) 중 먼저 닿는 쪽에서 멈춘다.
 	class RaytracingBuildBudget
 	{

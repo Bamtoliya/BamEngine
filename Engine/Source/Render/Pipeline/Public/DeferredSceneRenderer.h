@@ -160,10 +160,10 @@ private:
 	// denoise가 참이면(크기가 있는 광원이 있음) 누적·필터까지 거친 결과를 반환한다. camera는 지터가 없는 카메라다.
 	// 조명 파이프라인 대신 Compute 파이프라인을 바인딩하므로 호출 후 조명 파이프라인을 다시 바인딩해야 한다.
 	class RHITexture* DispatchRaytracedShadowMask(class RHI& rhi, Scene* scene, RenderPassID viewID, const std::wstring& positionTargetName,
-		const CameraBuffer& camera, const RaytracedShadowAssignment& lights, bool denoise);
+		const CameraBuffer& camera, const vec2& jitterNDC, const vec2& previousJitterNDC, const RaytracedShadowAssignment& lights, bool denoise);
 	// 반사를 G-Buffer 크기로 추적하고 누적·필터한 결과를 반환한다. 조건과 주의는 그림자 마스크와 같으며, 광원·환경광 텍스처를 먼저 바인딩해야 한다.
 	class RHITexture* DispatchRaytracedReflection(class RHI& rhi, Scene* scene, RenderPassID viewID, const std::wstring& positionTargetName,
-		const CameraBuffer& camera, const struct RaytracedReflectionInputs& inputs);
+		const CameraBuffer& camera, const vec2& jitterNDC, const vec2& previousJitterNDC, const struct RaytracedReflectionInputs& inputs);
 	class RHITexture* DispatchScreenSpaceReflection(class RHI& rhi, const std::wstring& positionTargetName,
 		class RHITexture* prevSceneColor, class RHITexture* rtReflection, class RHITexture* hizTexture);
 	// 앰비언트 오클루전을 G-Buffer 크기로 계산하고 누적한 결과를 반환한다. TLAS나 셰이더가 없으면 레이트레이싱 대신 화면 공간으로 계산한다.

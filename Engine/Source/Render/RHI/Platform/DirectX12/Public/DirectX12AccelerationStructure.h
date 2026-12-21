@@ -40,7 +40,11 @@ private:
 	bool m_AllowUpdate = false;
 	uint32 m_VertexCount = 0;
 	uint32 m_IndexCount = 0;
-	// CPU가 쓰는 인스턴스 목록은 GPU가 이전 프레임 목록을 읽는 동안 덮어쓰지 않도록 프레임 슬롯별로 둔다.
+	// CPU가 쓰는 인스턴스 목록과 TLAS 결과·스크래치는 이전 프레임 GPU RayQuery가 읽는 동안 덮어쓰지 않도록 프레임 슬롯별로 둔다.
+	ComPtr<ID3D12Resource> m_TopLevelResults[MAX_SWAPCHAIN_BUFFERS];
+	uint64 m_TopLevelResultSizes[MAX_SWAPCHAIN_BUFFERS] = {};
+	ComPtr<ID3D12Resource> m_TopLevelScratches[MAX_SWAPCHAIN_BUFFERS];
+	uint64 m_TopLevelScratchSizes[MAX_SWAPCHAIN_BUFFERS] = {};
 	ComPtr<ID3D12Resource> m_InstanceBuffers[MAX_SWAPCHAIN_BUFFERS];
 	void* m_InstanceMapped[MAX_SWAPCHAIN_BUFFERS] = {};
 	uint32 m_InstanceCapacity[MAX_SWAPCHAIN_BUFFERS] = {};

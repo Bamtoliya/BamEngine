@@ -1,13 +1,13 @@
 {
     "Settings": {
-        "AmbientOcclusionMode": 0,
+        "AmbientOcclusionMode": 3,
         "AssetDirectory": "Assets",
         "EngineResourceDirectory": "Engine/Resources",
         "MeshToParticlesMaxConcurrent": 8,
         "MeshToParticlesMaxParticles": 20000,
         "ParticleMaxCpuParticles": 50000,
         "ParticleSimulationDistance": 0,
-        "ProbeGIMode": 0,
+        "ProbeGIMode": 1,
         "ProjectName": "BamEngine",
         "RaytracedReflectionMode": 1,
         "RaytracedShadowMode": 0,

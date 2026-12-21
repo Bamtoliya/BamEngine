@@ -492,6 +492,19 @@ EResult LightManager::DispatchLightCulling(const CameraBuffer& cameraBuffer, RHI
 		return EResult::Fail;
 
 	// 4. 출력 UAV 버퍼 바인딩 (u0, space3 및 u1, space3)
+	if (IsFailure(m_RHI->BindStorageBuffer(nullptr, 1)) || IsFailure(m_RHI->BindStorageBuffer(nullptr, 2)))
+		return EResult::Fail;
+	// 여러 뷰가 같은 목록을 재사용한다. 이전 뷰의 픽셀 셰이더 읽기가 끝난 뒤에만 덮어쓴다.
+	const auto transitionTiles = [&](RHI::ERHIResourceState state)
+	{
+		const RHI::RHIResourceBarrier barriers[] = {
+			{ nullptr, m_TileLightGridBuffer, state },
+			{ nullptr, m_TileLightIndexBuffer, state }
+		};
+		return m_RHI->ResourceBarriers(barriers, 2);
+	};
+	if (IsFailure(transitionTiles(RHI::ERHIResourceState::UnorderedAccess)))
+		return EResult::Fail;
 	if (IsFailure(m_RHI->BindComputeStorageBuffer(m_TileLightGridBuffer, 0)))
 		return EResult::Fail;
 	if (IsFailure(m_RHI->BindComputeStorageBuffer(m_TileLightIndexBuffer, 1)))
@@ -506,13 +519,12 @@ EResult LightManager::DispatchLightCulling(const CameraBuffer& cameraBuffer, RHI
 	if (IsFailure(m_RHI->Dispatch(dispatchTilesX, dispatchTilesY, 1)))
 		return EResult::Fail;
 
-	// 6. UAV 배리어 동기화 (컴퓨트 쓰기 완료 후 픽셀 셰이더 읽기 전환)
-	m_RHI->ResourceBarrierUAV(m_TileLightGridBuffer);
-	m_RHI->ResourceBarrierUAV(m_TileLightIndexBuffer);
+	// 6. lightingPS가 t8·t9로 읽는다. UAV 배리어만으로는 DX12의 SRV 상태가 되지 않는다.
+	const EResult readResult = transitionTiles(RHI::ERHIResourceState::ShaderResource);
 
 	// 7. 컴퓨트 파이프라인 바인딩 해제 (후속 그래픽스 패스 복원 보장)
 	m_RHI->InvalidatePipelineBinding(m_TiledCullingPipeline);
 
-	return EResult::Success;
+	return readResult;
 }
 #pragma endregion

@@ -578,6 +578,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			forwardOpaque = passes.ForwardOpaque, cloudTrace, cloudTraceDivisor, cloudTemporal, cloudSunCache, inputs = passes.LightingInputs,
 			pointDepth = passes.PointShadowInput, acceptSceneMeshes = passes.AcceptSceneMeshes, viewID = passes.Geometry, useRaytracedShadow, useRaytracedReflection,
 			raytracedOverrides = m_RaytracedShadowOverrides, ambientOcclusion, previousJitterNDC, useProbeGI,
+			jitterNDC = m_TemporalJitterNDC,
 			probeGIVolume = m_ProbeGIVolume, probeGIDebugView = m_ProbeGIDebugView, useSubsurface = m_SubsurfaceActive](f32, Engine::RenderPass*) -> Engine::EResult
 		{
 			// 실패로 일찍 끝난 프레임에 대기 패스가 지난 프레임의 텍스처 포인터를 쓰지 않도록 먼저 비운다.
@@ -693,8 +694,8 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			// 2. 조명 그래픽스 파이프라인 바인딩 (모든 그래픽스 리소스 바인딩보다 먼저 실행하여 Root Signature 상태 확립)
 			if (Engine::IsFailure(rhi->BindPipeline(m_LightingPipeline)))
 				return Engine::EResult::Fail;
-			// 3. 카메라 버퍼 바인딩 (slot 0 -> b0, space0). 반사 누적은 지터가 없는 카메라로 이전 화면을 찾는다.
-			if (Engine::IsFailure(rhi->BindConstantBuffer(&camBuf, sizeof(CameraBuffer), 0)))
+			// 3. AO·RT 깊이 복원은 G-Buffer를 그린 카메라, 이력의 이동 판정은 원래 카메라를 쓴다.
+			if (Engine::IsFailure(rhi->BindConstantBuffer(&sceneCamBuf, sizeof(CameraBuffer), 0)))
 				return Engine::EResult::Fail;
 			// 4. FogData (b0, space3)
 			if (Engine::IsFailure(rhi->BindConstantBuffer(&fogData, sizeof(fogData), 2)))
@@ -718,10 +719,11 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				}
 			}
 			// 6. 타일 결과 버퍼 바인딩 (슬롯 1 -> t8, 슬롯 2 -> t9)
-			if (auto* gridBuf = lightManager.GetTileLightGridBuffer())
-				rhi->BindStorageBuffer(gridBuf, 1);
-			if (auto* idxBuf = lightManager.GetTileLightIndexBuffer())
-				rhi->BindStorageBuffer(idxBuf, 2);
+			if (useTiledCulling)
+			{
+				useTiledCulling = Engine::IsSuccess(rhi->BindStorageBuffer(lightManager.GetTileLightGridBuffer(), 1)) &&
+					Engine::IsSuccess(rhi->BindStorageBuffer(lightManager.GetTileLightIndexBuffer(), 2));
+			}
 			// 7. 독립 프리뷰 광원 버퍼 바인딩 (slot 0 -> t6, space3)
 			ShadowLightSet localShadowLights;
 			uint32 localAtmosphereSunIndex = INVALID_SHADOW_LIGHT;
@@ -804,7 +806,8 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				// 크기가 있는 광원만 누적·필터한다. 번호로 읽는 리소스를 쓸 수 없으면 한 표본의 결과를 그대로 쓴다.
 				const bool denoise = HasSoftRaytracedShadow(shadowLights, raytracedLights) && rhi->GetCapabilities().SupportsBindlessResources;
 				rhi->BeginPassMetrics(sourceNames[4] + L"_RaytracedShadowMask");
-				Engine::RHITexture* shadowMask = DispatchRaytracedShadowMask(*rhi, targetScene, viewID, sourceNames[4], camBuf, raytracedLights, denoise);
+				Engine::RHITexture* shadowMask = DispatchRaytracedShadowMask(*rhi, targetScene, viewID, sourceNames[4],
+					camBuf, jitterNDC, previousJitterNDC, raytracedLights, denoise);
 				rhi->EndPassMetrics();
 				// Compute 파이프라인으로 바뀐 상태를 조명 파이프라인으로 되돌린다(같은 루트 시그니처라 그래픽 바인딩은 유지된다).
 				if (Engine::IsFailure(rhi->BindPipeline(m_LightingPipeline)))
@@ -820,7 +823,8 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 					m_RaytracedShadowFailureLogged = true;
 				}
 			}
-			if (lightManager.HasShadowCastingLights())
+			// 전역 LightManager 그림자 행렬은 활성 씬 광원 기준이다. 독립 프리뷰는 자기 씬 광원(localShadowLights)만 쓴다.
+			if (acceptSceneMeshes && lightManager.HasShadowCastingLights())
 				lightingData.Shadow = lightManager.GetShadowData(cameraBuffer);
 			// 메인 씬만 타일 기반 컬링을 켜고, 독립 프리뷰는 타일 컬링 없이 전체 스튜디오 광원 순회
 			lightingData.UseTiledCulling = useTiledCulling ? 1u : 0u;
@@ -889,7 +893,8 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 					reflectionInputs.ProbeAtlases = probeAtlases;
 				}
 				rhi->BeginPassMetrics(sourceNames[4] + L"_RaytracedReflection");
-				reflectionTexture = DispatchRaytracedReflection(*rhi, targetScene, viewID, sourceNames[4], camBuf, reflectionInputs);
+				reflectionTexture = DispatchRaytracedReflection(*rhi, targetScene, viewID, sourceNames[4],
+					camBuf, jitterNDC, previousJitterNDC, reflectionInputs);
 				rhi->EndPassMetrics();
 			}
 			// 8-2b. 하이브리드 Hi-Z SSR + 3단 반사 폴백 (P5-2: RT → SSR → Probe 감쇠 IBL)

@@ -666,7 +666,8 @@ CameraBuffer Engine::DeferredSceneRenderer::PrepareTemporalAA(const CameraBuffer
 	TemporalAAParams params{};
 	params.ViewProjection = camera.viewProjMatrix;
 	params.PreviousViewProjection = frame.PrevViewProjection;
-	params.InvViewProjection = camera.invViewProjMatrix;
+	// 깊이는 지터가 적용된 좌표로 복원하고, 이동량은 지터를 뺀 두 행렬로 구한다.
+	params.InvViewProjection = jittered.invViewProjMatrix;
 	params.CameraPosition = camera.cameraPosition;
 	params.HasHistory = frame.Valid ? 1u : 0u;
 	params.JitterPixels = jitter;

@@ -2212,15 +2212,17 @@ EResult DirectX12RHI::EndRenderPass()
                 depthTex && HasFlag(depthTex->GetUsage(), ETextureUsage::Sampler))
             {
                 const D3D12_RESOURCE_STATES before = depthTex->GetCurrentState();
-                if ((before & D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) == 0)
+                // 차폐 깊이는 바인드리스로 정점(적설 변위)과 픽셀(표면 퇴적)에서 함께 읽는다.
+                const auto depthRead = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+                if ((before & depthRead) != depthRead)
                 {
                     D3D12_RESOURCE_BARRIER& barrier = barriers[barrierCount++];
                     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
                     barrier.Transition.pResource = static_cast<ID3D12Resource*>(depthTex->GetNativeHandle());
                     barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
                     barrier.Transition.StateBefore = before;
-                    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-                    depthTex->SetCurrentState(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                    barrier.Transition.StateAfter = depthRead;
+                    depthTex->SetCurrentState(depthRead);
                 }
             }
         }
@@ -2792,23 +2794,27 @@ EResult DirectX12RHI::ApplyShaderResources()
         return EResult::Success;
     };
 
-    auto transitionSampledTextures = [&](DirectX12Texture* const* textures, uint32 count)
+    auto transitionSampledTextures = [&](DirectX12Texture* const* textures, uint32 count, bool passTable)
     {
         for (uint32 i = 0; i < count; ++i)
         {
             DirectX12Texture* texture = textures[i];
             if (!texture) continue;
             const D3D12_RESOURCE_STATES before = texture->GetCurrentState();
-            if ((before & sampledTargetState) != 0) continue;
+            // 지형 높이와 속성 마스크는 space3의 정점 및 픽셀 공용 입력이다.
+            auto target = sampledTargetState;
+            if (passTable && !isCompute && (i == 8u || i == 11u))
+                target |= D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+            if ((before & target) == target) continue;
 
             D3D12_RESOURCE_BARRIER barrier = {};
             barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
             barrier.Transition.pResource = static_cast<ID3D12Resource*>(texture->GetNativeHandle());
             barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
             barrier.Transition.StateBefore = before;
-            barrier.Transition.StateAfter = sampledTargetState;
+            barrier.Transition.StateAfter = target;
             m_CommandList->ResourceBarrier(1, &barrier);
-            texture->SetCurrentState(sampledTargetState);
+            texture->SetCurrentState(target);
         }
     };
 
@@ -2836,7 +2842,7 @@ EResult DirectX12RHI::ApplyShaderResources()
             hashCombinePair(hA, hB, reinterpret_cast<uintptr_t>(matTextures[slot]));
         }
 
-        transitionSampledTextures(matTextures, MAX_MATERIAL_TEXTURE_SLOTS);
+        transitionSampledTextures(matTextures, MAX_MATERIAL_TEXTURE_SLOTS, false);
 
         auto& cacheSlot = m_MaterialTableCache[static_cast<std::size_t>(hA & (LEGACY_TABLE_CACHE_SIZE - 1u))];
         const bool cacheHit = (cacheSlot.FrameId == m_LegacyTableCacheFrameId) &&
@@ -3005,7 +3011,7 @@ EResult DirectX12RHI::ApplyShaderResources()
             hashCombinePair(hA, hB, reinterpret_cast<uintptr_t>(passTextures[passSlot]));
         }
 
-        transitionSampledTextures(passTextures, MAX_PASS_TEXTURE_SLOTS);
+        transitionSampledTextures(passTextures, MAX_PASS_TEXTURE_SLOTS, true);
 
         auto& cacheSlot = m_PassTableCache[static_cast<std::size_t>(hA & (LEGACY_TABLE_CACHE_SIZE - 1u))];
         const bool cacheHit = !hasComputeTlas && (cacheSlot.FrameId == m_LegacyTableCacheFrameId) &&
@@ -3729,7 +3735,10 @@ EResult DirectX12RHI::ResourceBarriers(const RHIResourceBarrier* barriers, uint3
         else if (req.buffer && req.buffer->GetNativeHandle())
         {
             auto* dxBuf = static_cast<DirectX12Buffer*>(req.buffer);
-            const D3D12_RESOURCE_STATES currentState = dxBuf->GetCurrentState();
+            // 제출을 마친 버퍼는 COMMON으로 감쇠한다. 같은 프레임의 다음 뷰는 직전 전환 상태를 쓴다.
+            const bool firstStorageUse = dxBuf->GetBufferType() == ERHIBufferType::Storage &&
+                !IsBufferStateRecordedThisFrame(req.buffer);
+            const D3D12_RESOURCE_STATES currentState = firstStorageUse ? D3D12_RESOURCE_STATE_COMMON : dxBuf->GetCurrentState();
             if (currentState != targetState)
             {
                 D3D12_RESOURCE_BARRIER trans = {};

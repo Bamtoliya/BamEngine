@@ -49,8 +49,13 @@ bool RaytracingSceneManager::IsCreated() noexcept { return s_RaytracingSceneMana
 
 namespace
 {
-	// 이 프레임 수 동안 어느 씬에서도 쓰이지 않은 BLAS는 해제한다(메시 해제·LOD 전환 후 남은 항목 정리).
-	constexpr Engine::uint64 BottomLevelRetentionFrames = 600;
+	// 만료된 BLAS 중 활성 그룹의 상주 LOD만 별도 한도 안에서 재사용한다.
+	constexpr Engine::uint64 BottomLevelRetentionFrames = 3600;
+	// 뷰 LOD가 이 프레임 수 동안 같은 값을 유지해야 레이트레이싱 형상을 바꾼다(LOD 경계 진동 방지).
+	constexpr Engine::uint32 RaytracingLODHysteresisFrames = 30;
+	// 새 BLAS만 생긴 경우 요약 로그는 이 간격으로만 남긴다.
+	constexpr Engine::uint64 BottomLevelLogIntervalFrames = 600;
+	constexpr Engine::uint64 LODRefreshFrames = Engine::InactiveLODCacheBudget::RefreshFrames;
 	// 이 프레임 수 동안 요청되지 않은 씬의 TLAS는 해제한다. 프레임 제한된 뷰포트가 건너뛴 프레임에는 버퍼를 유지한다.
 	constexpr Engine::uint64 TopLevelRetentionFrames = 120;
 
@@ -173,6 +178,8 @@ EResult RaytracingSceneManager::BuildRequestedScenes()
 		}
 	}
 	const bool builtAnyScene = !m_RequestedScenes.empty();
+	if (builtAnyScene && m_FrameCounter - m_LastLODRefreshFrame >= LODRefreshFrames)
+		m_LastLODRefreshFrame = m_FrameCounter;
 	m_RequestedScenes.clear();
 
 	// 뷰포트는 프레임 제한 등으로 매 프레임 제출하지 않을 수 있다. 버퍼를 매번 다시 만들지 않도록
@@ -229,7 +236,11 @@ EResult RaytracingSceneManager::BuildRequestedScenes()
 	// 예산을 나눠 쓰는 동안에는 시작과 끝만 기록한다.
 	const bool pending = stats.PendingCasterCount > 0;
 	const bool pendingChanged = pending != (m_LastStats.PendingCasterCount > 0);
-	const bool resultChanged = stats.BottomLevelBuiltThisFrame > 0 || stats.TopLevelCount != m_LastStats.TopLevelCount ||
+	// 새 BLAS만 생긴 프레임은 누적했다가 일정 간격마다 한 번만 요약한다.
+	m_UnloggedBottomLevelBuilds += stats.BottomLevelBuiltThisFrame;
+	const bool bottomLevelLogDue = m_UnloggedBottomLevelBuilds > 0 &&
+		(m_LastBottomLevelLogFrame == 0 || m_FrameCounter - m_LastBottomLevelLogFrame >= BottomLevelLogIntervalFrames);
+	const bool resultChanged = bottomLevelLogDue || stats.TopLevelCount != m_LastStats.TopLevelCount ||
 		stats.InstanceCount != m_LastStats.InstanceCount ||
 		stats.UnsupportedCasterCount != m_LastStats.UnsupportedCasterCount || stats.FailedCasterCount != m_LastStats.FailedCasterCount ||
 		stats.SkinnedCount != m_LastStats.SkinnedCount || stats.SkinnedOverLimitCount != m_LastStats.SkinnedOverLimitCount;
@@ -237,10 +248,12 @@ EResult RaytracingSceneManager::BuildRequestedScenes()
 	{
 		ENGINE_LOG_INFO("Raytracing AS: {} TLAS, {} instance(s), {} BLAS ({} new, {:.2f} MB), TLAS {:.2f} MB, {} caster(s) left to shadow maps, {} pending, {} failed, "
 			"{} skinned ({} over limit, {:.2f} MB skinned vertices).",
-			stats.TopLevelCount, stats.InstanceCount, stats.BottomLevelCount, stats.BottomLevelBuiltThisFrame,
+			stats.TopLevelCount, stats.InstanceCount, stats.BottomLevelCount, m_UnloggedBottomLevelBuilds,
 			static_cast<double>(stats.BottomLevelBytes) / (1024.0 * 1024.0), static_cast<double>(stats.TopLevelBytes) / (1024.0 * 1024.0),
 			stats.UnsupportedCasterCount, stats.PendingCasterCount, stats.FailedCasterCount,
 			stats.SkinnedCount, stats.SkinnedOverLimitCount, static_cast<double>(stats.SkinnedBufferBytes) / (1024.0 * 1024.0));
+		m_UnloggedBottomLevelBuilds = 0;
+		m_LastBottomLevelLogFrame = m_FrameCounter;
 	}
 
 	m_LastStats = stats;
@@ -409,7 +422,31 @@ EResult RaytracingSceneManager::BuildScene(Scene& scene, uint32 viewID, bool ref
 
 		// 이 뷰의 GBuffer가 고른 LOD와 같은 형상으로 차폐해 자기 그림자 오차를 막는다.
 		const auto* lodGroup = TryGetEnabledComponent<LODGroupComponent>(world, entity);
-		mesh = ResidentMeshLODs(mesh, lodGroup).Find(lodGroup ? lodGroup->viewLODs.Get(viewID) : 0);
+		const ResidentMeshLODs lods(mesh, lodGroup);
+		int32 rtLOD = 0;
+		if (lodGroup)
+		{
+			const int32 viewLOD = lodGroup->viewLODs.Get(viewID);
+			auto& stable = entry.StableLODs[static_cast<uint32>(entt::to_integral(entity))];
+			stable.LastSeenFrame = m_FrameCounter;
+			if (stable.Current < 0 || viewLOD == stable.Current)
+			{
+				stable.Current = viewLOD;
+				stable.CandidateFrames = 0;
+			}
+			else if (viewLOD != stable.Candidate)
+			{
+				stable.Candidate = viewLOD;
+				stable.CandidateFrames = 1;
+			}
+			else if (++stable.CandidateFrames >= RaytracingLODHysteresisFrames)
+			{
+				stable.Current = viewLOD;
+				stable.CandidateFrames = 0;
+			}
+			rtLOD = stable.Current;
+		}
+		mesh = lods.Find(rtLOD);
 		if (!mesh)
 		{
 			if (castsShadow) ++entry.PendingCasterCount;
@@ -422,7 +459,7 @@ EResult RaytracingSceneManager::BuildScene(Scene& scene, uint32 viewID, bool ref
 		bool shadowSupported = castsShadow && staticGeometry && IsShadowCasterSupported(mesh, material, allowBindless);
 
 		RaytracingInstanceData instanceData;
-		const bool reflectionSupported = reflections && staticGeometry && IsReflectionSupported(mesh, material) &&
+		bool reflectionSupported = reflections && staticGeometry && IsReflectionSupported(mesh, material) &&
 			BuildInstanceData(*mesh, *material, nullptr, instanceData);
 		if (!reflectionSupported && shadowSupported && isMasked && !BuildInstanceData(*mesh, *material, nullptr, instanceData))
 			shadowSupported = false;
@@ -431,9 +468,49 @@ EResult RaytracingSceneManager::BuildScene(Scene& scene, uint32 viewID, bool ref
 		if (!shadowSupported && !reflectionSupported)
 			continue;
 
+		// 이미 만든 다른 LOD만 표시한다. 미상주 메시를 읽거나 새 BLAS를 미리 만들지 않는다.
+		if (lodGroup && staticGeometry && m_FrameCounter - m_LastLODRefreshFrame >= LODRefreshFrames)
+		{
+			for (uint32 lod = 0; lod < 3; ++lod)
+			{
+				if (!(lods.Mask & (1u << lod)) || lods.Meshes[lod] == mesh) continue;
+				const auto cached = m_BottomLevels.find(MakeBottomLevelKey(*lods.Meshes[lod]));
+				if (cached != m_BottomLevels.end())
+					cached->second.LastResidentLODFrame = m_FrameCounter;
+			}
+		}
+
 		// TLAS에 넣지 못한 캐스터는 Casters에 없으므로 섀도맵에 남는다.
+		// 단, LOD 전환 중 새 LOD의 BLAS가 예산 대기(Pending)일 때 이미 빌드된 다른 상주 LOD의 BLAS가 있으면
+		// 임시 폴백으로 유지해 RTAO·반사·ProbeGI·RT 그림자에서 벽면이 수 프레임간 누락되며 깜빡이는 현상을 막는다.
 		RHIAccelerationStructure* bottomLevel = nullptr;
-		const EBottomLevelState state = GetOrBuildBottomLevel(*mesh, stats, bottomLevel);
+		EBottomLevelState state = GetOrBuildBottomLevel(*mesh, stats, bottomLevel);
+		if (state == EBottomLevelState::Pending && lodGroup && staticGeometry)
+		{
+			for (uint32 lod = 0; lod < 3; ++lod)
+			{
+				if (!(lods.Mask & (1u << lod)) || lods.Meshes[lod] == mesh) continue;
+				Mesh* fallback = lods.Meshes[lod];
+				const auto cached = m_BottomLevels.find(MakeBottomLevelKey(*fallback));
+				if (cached == m_BottomLevels.end() || !cached->second.AccelerationStructure) continue;
+				const bool fbStatic = !fallback->IsSkinned();
+				bool fbShadow = castsShadow && fbStatic && IsShadowCasterSupported(fallback, material, allowBindless);
+				RaytracingInstanceData fbData{};
+				const bool fbRefl = reflections && fbStatic && IsReflectionSupported(fallback, material) &&
+					BuildInstanceData(*fallback, *material, nullptr, fbData);
+				if (!fbRefl && fbShadow && isMasked && !BuildInstanceData(*fallback, *material, nullptr, fbData))
+					fbShadow = false;
+				if (!fbShadow && !fbRefl) continue;
+				cached->second.LastUsedFrame = m_FrameCounter;
+				mesh = fallback;
+				bottomLevel = cached->second.AccelerationStructure;
+				shadowSupported = fbShadow;
+				reflectionSupported = fbRefl;
+				instanceData = fbData;
+				state = EBottomLevelState::Ready;
+				break;
+			}
+		}
 		if (state != EBottomLevelState::Ready)
 		{
 			if (shadowSupported)
@@ -547,6 +624,9 @@ EResult RaytracingSceneManager::BuildScene(Scene& scene, uint32 viewID, bool ref
 			entry.Casters.Add(entityIndex);
 	}
 
+	// 사라진 엔티티의 LOD 상태는 버린다.
+	std::erase_if(entry.StableLODs, [this](const auto& pair) { return pair.second.LastSeenFrame != m_FrameCounter; });
+
 	const EResult result = m_RHI->BuildTopLevelAS(entry.AccelerationStructure, m_InstanceScratch.data(),
 		static_cast<uint32>(m_InstanceScratch.size()));
 	if (IsSuccess(result))
@@ -572,17 +652,22 @@ size_t RaytracingSceneManager::BottomLevelKeyHash::operator()(const BottomLevelK
 	return seed;
 }
 
-RaytracingSceneManager::EBottomLevelState RaytracingSceneManager::GetOrBuildBottomLevel(Mesh& mesh, Stats& stats,
-	RHIAccelerationStructure*& bottomLevel)
+RaytracingSceneManager::BottomLevelKey RaytracingSceneManager::MakeBottomLevelKey(const Mesh& mesh)
 {
-	bottomLevel = nullptr;
 	BottomLevelKey key;
 	key.PositionBuffer = mesh.GetPositionBuffer();
 	key.IndexBuffer = mesh.GetIndexBuffer();
 	key.VertexCount = mesh.GetVertexCount();
 	key.IndexCount = mesh.GetIndexBuffer() ? mesh.GetIndexCount() : 0;
 	key.GeometryVersion = mesh.GetGeometryVersion();
+	return key;
+}
 
+RaytracingSceneManager::EBottomLevelState RaytracingSceneManager::GetOrBuildBottomLevel(Mesh& mesh, Stats& stats,
+	RHIAccelerationStructure*& bottomLevel)
+{
+	bottomLevel = nullptr;
+	const BottomLevelKey key = MakeBottomLevelKey(mesh);
 	if (const auto it = m_BottomLevels.find(key); it != m_BottomLevels.end())
 	{
 		it->second.LastUsedFrame = m_FrameCounter;
@@ -612,6 +697,10 @@ RaytracingSceneManager::EBottomLevelState RaytracingSceneManager::GetOrBuildBott
 	else
 	{
 		++stats.BottomLevelBuiltThisFrame;
+		if (m_LastStats.TopLevelCount && !m_LastStats.PendingCasterCount && stats.BottomLevelBuiltThisFrame == 1 &&
+			m_UnloggedBottomLevelBuilds == 0 && m_FrameCounter - m_LastBottomLevelLogFrame >= BottomLevelLogIntervalFrames)
+			ENGINE_LOG_INFO("Raytracing first static BLAS build in frame {}: mesh='{}', geometryVersion={}, triangles={}.",
+				m_FrameCounter, Engine::Unicode::WideToUtf8(mesh.GetKey()), key.GeometryVersion, triangleCount);
 	}
 
 	Safe_AddRef(key.PositionBuffer);
@@ -631,9 +720,17 @@ void RaytracingSceneManager::ReleaseBottomLevel(const BottomLevelKey& key, Botto
 
 void RaytracingSceneManager::PruneBottomLevels()
 {
+	InactiveLODCacheBudget budget;
 	for (auto it = m_BottomLevels.begin(); it != m_BottomLevels.end();)
 	{
 		if (m_FrameCounter - it->second.LastUsedFrame <= BottomLevelRetentionFrames)
+		{
+			++it;
+			continue;
+		}
+		const auto& entry = it->second;
+		if (entry.AccelerationStructure && budget.TryRetain(m_FrameCounter - entry.LastResidentLODFrame,
+			entry.AccelerationStructure->GetResultSizeInBytes()))
 		{
 			++it;
 			continue;

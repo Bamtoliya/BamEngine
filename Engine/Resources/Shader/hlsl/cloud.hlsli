@@ -158,11 +158,11 @@ float4 SampleDynamicWeatherMap(
 }
 
 // ── 3D 텍스처 및 2D 웨더 맵 기반 볼륨 밀도 샘플링 ──
-float SampleCloudDensity(
+float SampleCloudDensityLod(
     float3 pos, float layerBottom, float layerTop,
     VolumetricCloudData cloud, float3 windOffset, float time,
     Texture3D<float4> baseShapeTex, Texture2D<float4> weatherMapTex, SamplerState smp,
-    float detailWeight)
+    float detailWeight, float macroDetailWeight)
 {
     float dist = length(pos);
     float h = saturate((dist - layerBottom) / (layerTop - layerBottom));
@@ -175,11 +175,14 @@ float SampleCloudDensity(
     float3 advectedPos = relPos - windOffset - shearOffset;
     float2 weatherUV = advectedPos.xz * cloud.WeatherScale;
     float4 weather = SampleDynamicWeatherMap(weatherUV, cloud, time, weatherMapTex, smp);
+    float clearFade = 1.0f;
     float weatherMask = 1.0f;
     if (cloud.WeatherMapClearThreshold > 0.0f)
     {
         if (weather.r <= cloud.WeatherMapClearThreshold) return 0.0f;
-        weatherMask = smoothstep(cloud.WeatherMapClearThreshold, cloud.WeatherMapClearThreshold + 0.08f, weather.r);
+        const float fadeSpan = min(0.18f, max(1.0f - cloud.WeatherMapClearThreshold, 0.05f));
+        clearFade = smoothstep(cloud.WeatherMapClearThreshold, cloud.WeatherMapClearThreshold + fadeSpan, weather.r);
+        weatherMask = smoothstep(cloud.WeatherMapClearThreshold, cloud.WeatherMapClearThreshold + 0.06f, weather.r);
     }
     float3 shapeCoord = advectedPos * cloud.ShapeScale;
     shapeCoord.y *= 0.45f;
@@ -189,7 +192,7 @@ float SampleCloudDensity(
     const float overcast = GetCloudOvercastFactor(cloud);
     float growth = (evolution.r - 0.5f) * 0.5f;
     float localCoverage = saturate(weather.r * (cloud.CloudCoverage * 1.6f) + growth);
-    localCoverage = saturate(lerp(localCoverage, max(localCoverage, 0.70f + weather.r * 0.30f), overcast * 0.80f));
+    localCoverage = saturate(lerp(localCoverage, max(localCoverage, 0.70f + weather.r * 0.30f), overcast * 0.80f)) * clearFade;
     if (cloud.CloudCoverage <= 0.0f || localCoverage <= 0.04f) return 0.0f;
     float cloudTop = max(weather.g, 0.5f);
     const float peakRise = (1.0f - cloudTop) * (0.65f * cloud.VerticalShapeStrength);
@@ -206,24 +209,46 @@ float SampleCloudDensity(
     cloudBase = lerp(cloudBase, 0.02f, overcast * 0.70f);
     float baseShape = baseNoise * CumulusHeightGradient(h, cloudBase, cloudTop, baseNoise);
     const float stratusProfile = smoothstep(0.04f, 0.22f, h) * (1.0f - smoothstep(0.52f, 0.92f, h));
-    baseShape = lerp(baseShape, max(baseShape, stratusProfile * (0.45f + 0.55f * weather.r)), overcast * 0.55f);
+    const float noisyStratus = stratusProfile * lerp(0.32f, 1.0f, baseNoise) * (0.45f + 0.55f * weather.r) * clearFade;
+    baseShape = lerp(baseShape, max(baseShape, noisyStratus), overcast * 0.55f);
     // 낮은 밀도가 뭉게구름 덩어리 사이를 잇지 않도록 기본 형상을 더 깊게 깎는다.
     float densityCutoff = (1.0f - localCoverage) * 0.60f;
     float cloudShape = saturate((baseShape - densityCutoff) / (1.0f - densityCutoff));
     if (cloudShape <= 0.0f) return 0.0f;
-    // 가중치가 0이면 디테일 텍스처 샘플링을 건너뛴다.
-    const float erosionWeight = detailWeight * cloud.DetailErosionStrength;
-    if (erosionWeight > 0.0f)
+    // 가중치가 0이면 디테일 텍스처 샘플링을 건너뛴다. 원거리에서는 중주파 에로전으로 전환해 도형 실루엣을 파쇄한다.
+    const float fineErosionWeight = detailWeight * cloud.DetailErosionStrength;
+    const float macroErosionWeight = macroDetailWeight * cloud.DetailErosionStrength;
+    if (fineErosionWeight > 0.0f || macroErosionWeight > 0.0f)
     {
-        float3 detailCoord = advectedPos * cloud.DetailScale + warp * 2.0f;
-        float3 detailNoise = baseShapeTex.SampleLevel(smp, detailCoord, 0).gba;
-        float worley = dot(detailNoise, float3(0.625f, 0.25f, 0.125f));
-        float erosion = (1.0f - worley) * 0.20f * (1.0f - cloudShape);
-        cloudShape = saturate(cloudShape - erosion * erosionWeight);
+        float erosion = 0.0f;
+        if (fineErosionWeight > 0.0f)
+        {
+            float3 detailCoord = advectedPos * cloud.DetailScale + warp * 2.0f;
+            float3 detailNoise = baseShapeTex.SampleLevel(smp, detailCoord, 0).gba;
+            float worley = dot(detailNoise, float3(0.625f, 0.25f, 0.125f));
+            erosion += (1.0f - worley) * 0.20f * fineErosionWeight;
+        }
+        if (macroErosionWeight > 0.0f)
+        {
+            float3 macroCoord = advectedPos * (cloud.ShapeScale * 1.25f) + warp * 1.5f;
+            float2 macroNoise = baseShapeTex.SampleLevel(smp, macroCoord, 0).gb;
+            float macroWorley = dot(macroNoise, float2(0.70f, 0.30f));
+            erosion += (1.0f - macroWorley) * 0.24f * macroErosionWeight;
+        }
+        cloudShape = saturate(cloudShape - erosion * (1.0f - cloudShape));
     }
     // 실루엣 근처의 밀도를 부드럽게 0으로 줄인다.
     float edgeFade = smoothstep(0.0f, 0.15f, cloudShape);
     return cloudShape * edgeFade * cloud.CloudDensity * weatherMask * lerp(1.0f, 1.40f, overcast);
+}
+
+float SampleCloudDensity(
+    float3 pos, float layerBottom, float layerTop,
+    VolumetricCloudData cloud, float3 windOffset, float time,
+    Texture3D<float4> baseShapeTex, Texture2D<float4> weatherMapTex, SamplerState smp,
+    float detailWeight)
+{
+    return SampleCloudDensityLod(pos, layerBottom, layerTop, cloud, windOffset, time, baseShapeTex, weatherMapTex, smp, detailWeight, 0.0f);
 }
 
 float2 ComputeCloudSunTransmittance(
@@ -390,15 +415,15 @@ float4 RenderCloudLayer(
     if (hitPlanet)
         tEnd = min(tEnd, tPlanet0);
 
-    float maxTraceDist = min(cloud.TracingMaxDistance, 25000.0f);
+    float maxTraceDist = min(cloud.TracingMaxDistance, CLOUD_DISTANCE_FADE_END);
     tEnd = min(tEnd, min(tStart + maxTraceDist, CLOUD_DISTANCE_FADE_END));
     if (tEnd <= tStart)
         return float4(0.0f, 0.0f, 0.0f, 0.0f);
-    // 2. 카메라와의 거리에 따른 적응형 스텝 수 (가까운 구름: 최대 48스텝, 먼 지평선 구름: 20~24스텝)
+    // 2. 카메라와의 거리에 따른 적응형 스텝 수 (가까운 구름: 최대 48스텝, 먼 지평선 구름: 최대 36스텝)
     float distanceFactor = saturate(tStart / 15000.0f);
-    int maxSteps = int(lerp(48.0f, 24.0f, distanceFactor));
-    int minSteps = int(lerp(24.0f, 16.0f, distanceFactor));
-    const float TARGET_STEP_LENGTH = lerp(60.0f, 150.0f, distanceFactor);
+    int maxSteps = int(lerp(48.0f, 36.0f, distanceFactor));
+    int minSteps = int(lerp(24.0f, 20.0f, distanceFactor));
+    const float TARGET_STEP_LENGTH = lerp(60.0f, 120.0f, distanceFactor);
     float rayLength = tEnd - tStart;
     int baseSteps = clamp(int(ceil(rayLength / TARGET_STEP_LENGTH)), minSteps, maxSteps);
     const bool denseViewSampling = cloud.ViewRaySampleMultiplier > 1;
@@ -413,11 +438,15 @@ float4 RenderCloudLayer(
         stepSize = clamp(cloud.DebugViewStepMeters, 25.0f, 1000.0f);
         marchSteps = int(ceil(rayLength / stepSize));
     }
-    const float emptyStepSize = denseViewSampling || integrationDebug ? stepSize : stepSize * 1.5f;
-    // 한 스텝이 디테일 타일 크기에 가까워지면 미세한 밀도 변화를 해상할 수 없다.
+    const bool useEmptySpaceSkip = !denseViewSampling && !integrationDebug;
+    const float emptyStepSize = useEmptySpaceSkip ? stepSize * 1.5f : stepSize;
+    // 한 스텝이 디테일 타일 크기에 가까워지면 미세한 밀도 변화를 해상할 수 없으므로 중주파 에로전으로 전환한다.
     // Keep the detail filter comparable when changing the sample count.
-    float detailTileStep = (rayLength / float(baseSteps)) * cloud.DetailScale;
-    float stepDetailWeight = 1.0f - smoothstep(0.5f, 1.0f, detailTileStep);
+    const float baseStepLength = rayLength / float(baseSteps);
+    float detailTileStep = baseStepLength * cloud.DetailScale;
+    float stepDetailWeight = 1.0f - smoothstep(0.5f, 1.1f, detailTileStep);
+    float macroTileStep = baseStepLength * (cloud.ShapeScale * 1.25f);
+    float stepMacroWeight = 1.0f - smoothstep(0.65f, 1.25f, macroTileStep);
     float cosAngle = dot(rayDir, sunDir);
     float phase = lerp(HenyeyGreensteinPhase(cosAngle, 0.76f), HenyeyGreensteinPhase(cosAngle, -0.2f), 0.30f);
     float multiplePhase = lerp(HenyeyGreensteinPhase(cosAngle, 0.38f), HenyeyGreensteinPhase(cosAngle, -0.1f), 0.30f);
@@ -437,20 +466,47 @@ float4 RenderCloudLayer(
     const float lightStepMeters = referenceLight ? clamp(cloud.DebugLightStepMeters, 25.0f, 1000.0f) : 0.0f;
     // 3. Space-Skipping 레이마칭 루프
     float currentT = integrationDebug ? tStart : tStart + jitter * stepSize;
+    bool prevWasEmpty = false;
     [loop]
     for (int i = 0; i < marchSteps && currentT < tEnd; ++i)
     {
-        const float integrationLength = integrationDebug ? min(stepSize, tEnd - currentT) : stepSize;
-        const float sampleT = integrationDebug ? currentT + 0.5f * integrationLength : currentT;
+        float integrationLength = integrationDebug ? min(stepSize, tEnd - currentT) : stepSize;
+        float sampleT = integrationDebug ? currentT + 0.5f * integrationLength : currentT;
         float3 pos = rayOrigin + rayDir * sampleT;
+        const float distanceWeight = GetCloudDistanceWeight(sampleT);
         float detailWeight = stepDetailWeight * (1.0f - smoothstep(12000.0f, CLOUD_DISTANCE_FADE_START, sampleT));
-        float sampleDensity = SampleCloudDensity(
-            pos, layerBottom, layerTop, cloud, windOffset, time, baseShapeTex, weatherMapTex, smp, detailWeight);
-        sampleDensity *= GetCloudDistanceWeight(sampleT);
+        float macroDetailWeight = (1.0f - detailWeight) * stepMacroWeight * distanceWeight;
+        float sampleDensity = SampleCloudDensityLod(
+            pos, layerBottom, layerTop, cloud, windOffset, time, baseShapeTex, weatherMapTex, smp, detailWeight, macroDetailWeight);
+        sampleDensity *= distanceWeight;
         if (sampleDensity <= 0.001f)
         {
+            prevWasEmpty = useEmptySpaceSkip;
             currentT += emptyStepSize;
             continue;
+        }
+        if (prevWasEmpty)
+        {
+            // 빈 공간 큰 스텝 직후 구름에 진입했으면 중간 지점을 한 번 재확인해 앞면 슬라이싱을 완화한다.
+            const float refinedT = currentT - 0.5f * emptyStepSize;
+            const float3 refinedPos = rayOrigin + rayDir * refinedT;
+            const float refinedDistWeight = GetCloudDistanceWeight(refinedT);
+            const float refinedFineWeight = stepDetailWeight * (1.0f - smoothstep(12000.0f, CLOUD_DISTANCE_FADE_START, refinedT));
+            const float refinedMacroWeight = (1.0f - refinedFineWeight) * stepMacroWeight * refinedDistWeight;
+            const float refinedDensity = SampleCloudDensityLod(refinedPos, layerBottom, layerTop, cloud, windOffset, time,
+                baseShapeTex, weatherMapTex, smp, refinedFineWeight, refinedMacroWeight) * refinedDistWeight;
+            if (refinedDensity > 0.001f)
+            {
+                currentT = refinedT;
+                sampleT = refinedT;
+                pos = refinedPos;
+                sampleDensity = refinedDensity;
+            }
+            else
+            {
+                integrationLength = 0.5f * emptyStepSize;
+            }
+            prevWasEmpty = false;
         }
         const float stepTransmittance = exp(-sampleDensity * extinctionCoeff * integrationLength);
         const float stepOpacity = (1.0f - stepTransmittance) * transmittance;

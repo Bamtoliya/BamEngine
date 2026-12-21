@@ -174,13 +174,16 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 		length1 = min(historyLength + 1.0f, isStatic ? gParams.MaxHistory : gParams.MaxHistory * 0.375f);
 		result = lerp(history, current, 1.0f / length1);
 
-		// 반그림자 반지름은 가려진 표본에서만 나온다. 이번에 가려지지 않았으면 이전 값을 조금씩 줄여 쓰고, 급변 시 빠르게 리셋한다.
+		// 가려지지 않은 표본에는 차폐 거리 정보가 없다. 정지한 반그림자 안에서는 이전 폭을 유지한다.
+		// 주변이 모두 밝아지거나 면이 움직이면 이전 폭을 줄여 움직인 캐스터의 흔적을 지운다.
 		const float4 hasHistory = (float4)(historyPenumbra > 0.0f);
 		const float4 hasCurrent = (float4)(currentPenumbra > 0.0f);
 		const float4 penumbraJump = (float4)(abs(currentPenumbra - historyPenumbra) > max(historyPenumbra * 0.5f, 0.15f));
 		const float4 previousPenumbra = lerp(currentPenumbra, historyPenumbra, hasHistory);
 		const float4 blendFactor = lerp(max(1.0f / length1, 0.1f), 0.65f, penumbraJump * hasHistory);
-		penumbra = lerp(historyPenumbra * 0.9f, lerp(previousPenumbra, currentPenumbra, blendFactor), hasCurrent);
+		const float4 keepRadius = isStatic ? (float4)(deviation > 0.0f) : 0.0f;
+		const float4 missedRadius = historyPenumbra * lerp(0.9f, 1.0f, keepRadius);
+		penumbra = lerp(missedRadius, lerp(previousPenumbra, currentPenumbra, blendFactor), hasCurrent);
 	}
 
 	gAccumulated[pixel] = lerp(current, result, soft);

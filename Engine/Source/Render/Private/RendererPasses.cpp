@@ -236,6 +236,13 @@ EResult Renderer::RenderShadowJob(f32 dt, RenderPass* pass, RenderPassID pid, co
 	{
 		camera.time = GetActiveFrameTime();
 		camera.foliageWind = job.hasViewCamera ? job.viewCamera.foliageWind : FoliageWindData{};
+		if (job.hasViewCamera)
+		{
+			camera.weatherParams = job.viewCamera.weatherParams;
+			camera.weatherMapParams = job.viewCamera.weatherMapParams;
+			camera.weatherOcclusionBounds = job.viewCamera.weatherOcclusionBounds;
+			camera.weatherOcclusionTextureIndex = job.viewCamera.weatherOcclusionTextureIndex;
+		}
 	};
 	const auto renderShadowCasters = [&](const CameraBuffer& lightCamera, bool includeFoliage = true) -> EResult
 	{

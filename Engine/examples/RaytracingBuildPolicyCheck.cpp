@@ -18,6 +18,13 @@ namespace
 
 int main()
 {
+    InactiveLODCacheBudget cache;
+    Expect(!cache.TryRetain(InactiveLODCacheBudget::RefreshFrames, 1), "stale LOD must expire without consuming space");
+    Expect(!cache.TryRetain(0, InactiveLODCacheBudget::MaxBytes + 1), "oversized LOD must not consume space");
+    Expect(cache.TryRetain(InactiveLODCacheBudget::RefreshFrames - 1, InactiveLODCacheBudget::MaxBytes - 1),
+        "resident LOD must survive until the next refresh");
+    Expect(cache.TryRetain(0, 1) && !cache.TryRetain(0, 1), "resident LODs must share one bounded budget");
+
     RaytracingBuildBudget countLimited(2, 1000);
     Expect(countLimited.TryConsume(1) && countLimited.TryConsume(1), "builds within the count limit must pass");
     Expect(!countLimited.TryConsume(1), "the count limit must stop further builds");

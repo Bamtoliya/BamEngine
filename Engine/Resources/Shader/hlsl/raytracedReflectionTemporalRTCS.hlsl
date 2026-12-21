@@ -168,15 +168,13 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 			}
 			mean /= max(count, 1.0f);
 			const float4 deviation = sqrt(max(squared / max(count, 1.0f) - mean * mean, 0.0f));
-			const float4 range = deviation * 2.0f + 0.01f;
-			// 주변 픽셀도 표본이 하나뿐이라 범위 자체가 흔들린다. 카메라가 멈췄을 때 그대로 자르면 노이즈가 계속 다시 들어오므로
-			// 조금씩만 당긴다. 반사된 물체가 움직여 생긴 잔상은 이것으로 서서히 사라진다.
-			// 면이 움직이면 카메라가 멈춰도 반사가 바뀌므로 움직이는 카메라와 같이 짧게 쌓고 범위로 자른다.
+			// 주변 픽셀도 표본이 하나뿐이라 범위 자체가 흔들린다. 카메라 이동 시에도 1.0으로 즉시 잘라 버리면 거친 석재 바닥·기둥의 1-spp 반사 노이즈가 들끓으므로 완만히 제한한다.
 			const bool isStatic = gParams.HistoryState == REFLECTION_HISTORY_STATIC && !surfaceMoved;
-			history = lerp(history, clamp(history, mean - range, mean + range), isStatic ? 0.08f : 1.0f);
+			const float4 range = deviation * (isStatic ? 2.0f : 2.75f) + (isStatic ? 0.01f : 0.025f);
+			history = lerp(history, clamp(history, mean - range, mean + range), isStatic ? 0.08f : 0.32f);
 
 			const float roughAmount = saturate((roughness - gParams.MirrorRoughness) / max(0.4f - gParams.MirrorRoughness, 0.01f));
-			const float maxHistory = isStatic ? lerp(24.0f, gParams.MaxHistory, roughAmount) : lerp(6.0f, gParams.MaxHistory * 0.4f, roughAmount);
+			const float maxHistory = isStatic ? lerp(24.0f, gParams.MaxHistory, roughAmount) : lerp(12.0f, gParams.MaxHistory * 0.6f, roughAmount);
 			length1 = min(historyLength + 1.0f, maxHistory);
 			result = lerp(history, current, 1.0f / length1);
 		}

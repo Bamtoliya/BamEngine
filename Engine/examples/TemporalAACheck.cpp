@@ -77,6 +77,33 @@ namespace
                 const vec2 recovered = vec2(jitteredClip) / jitteredClip.w - TemporalJitterNDC(jitter, 1920, 1080);
                 Expect(glm::distance(recovered, vec2(clip) / clip.w) < 1e-5f, "the NDC jitter must undo the jittered projection");
                 Expect(std::abs(jitteredClip.z / jitteredClip.w - clip.z / clip.w) < 1e-6f, "jitter must not change depth");
+
+                const float linearDepth = std::abs((handView * vec4(point, 1.0f)).z);
+                const mat4 previous = projection * glm::translate(mat4(1.0f), vec3(0.3f, 0.0f, 1.0f)) * handView;
+                for (uint32 phase = 0; phase < TemporalJitterCount; ++phase)
+                {
+                    const vec2 sample = TemporalJitterPixels(phase);
+                    const vec2 ndcOffset = TemporalJitterNDC(sample, 1920, 1080);
+                    const auto scene = MakeJitteredCamera(camera, sample, 1920, 1080);
+                    const vec4 sceneClip = scene.viewProjMatrix * vec4(point, 1.0f);
+                    const vec4 world = scene.invViewProjMatrix * (sceneClip / sceneClip.w);
+                    const vec4 restored = world / world.w;
+                    const vec4 current = camera.viewProjMatrix * restored;
+                    const vec4 expected = previous * restored;
+                    Expect(glm::distance(vec3(restored), point) < 0.01f, "jittered depth must recover the sampled world point");
+                    Expect(std::abs(current.w - linearDepth) < 0.01f, "history alpha must be linear view depth");
+                    Expect(std::abs(expected.w - (previous * vec4(point, 1.0f)).w) < 0.01f,
+                        "camera translation must be included in the expected previous depth");
+
+                    const vec2 scenePixel = ToPixels(scene.viewProjMatrix, point, 1920, 1080);
+                    const mat4 stillVP = ApplyTemporalJitter(camera.viewProjMatrix, ndcOffset);
+                    const mat4 movedVP = ApplyTemporalJitter(previous, ndcOffset);
+                    Expect(glm::distance(ToPixels(stillVP, point, 1920, 1080), scenePixel) < 0.01f,
+                        "RT reprojection must not move a stationary pixel");
+                    const vec2 delta = ToPixels(previous, point, 1920, 1080) - ToPixels(camera.viewProjMatrix, point, 1920, 1080);
+                    Expect(glm::distance(ToPixels(movedVP, point, 1920, 1080) - scenePixel, delta) < 0.01f,
+                        "RT reprojection must preserve camera motion without adding jitter");
+                }
             }
             Expect(jittered.cameraPosition == camera.cameraPosition && jittered.viewMatrix == camera.viewMatrix && jittered.projMatrix[1][1] == camera.projMatrix[1][1], "jitter must not move or zoom the camera");
         }

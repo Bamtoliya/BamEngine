@@ -106,6 +106,6 @@ PS_OUTPUT main(PS_INPUT input)
 
     PS_OUTPUT output;
     output.Color = color;
-    output.Depth = clipPosition.z / clipPosition.w + 0.00001f;
+    output.Depth = saturate(clipPosition.z / clipPosition.w + 0.00005f);
     return output;
 }

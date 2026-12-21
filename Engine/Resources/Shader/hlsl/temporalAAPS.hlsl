@@ -6,7 +6,7 @@ struct TemporalAAParams
 {
 	float4x4 ViewProjection;         // 지터를 뺀 행렬
 	float4x4 PreviousViewProjection;
-	float4x4 InvViewProjection;
+	float4x4 InvViewProjection;      // 이번 G-Buffer의 지터가 포함된 역행렬
 	float3 CameraPosition;
 	uint HasHistory;
 	float2 JitterPixels;             // 이번 프레임이 옮겨진 거리(y는 아래 방향)
@@ -19,7 +19,7 @@ ConstantBuffer<TemporalAAParams> gParams : register(b1, space3);
 
 Texture2D gDiffuse : register(t0, space3);
 Texture2D gColor : register(t1, space3);     // 이번 프레임의 HDR 장면
-Texture2D gHistory : register(t2, space3);   // 이전 결과(밝기를 누른 값)
+Texture2D gHistory : register(t2, space3);   // RGB는 압축한 색, A는 선형 뷰 깊이(하늘은 0)
 Texture2D gMotion : register(t3, space3);    // 움직인 물체의 UV 이동량
 Texture2D<float> gDepth : register(t4, space3);
 Texture2D<float> gReactive : register(t5, space3); // 반투명·파티클·수면 반응도(R8_UNORM)
@@ -67,29 +67,25 @@ float2 ClipToUV(float4 clip)
 	return clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f;
 }
 
-// 이전 화면의 같은 점까지의 UV 이동량. 찾을 수 없으면 false.
-bool FindMotion(int2 pixel, float2 uv, bool hasSurface, out float2 motion)
+// 원근 투영의 clip.w는 양의 뷰 깊이다. 물체 모션이 있어도 다음 프레임이 읽을 깊이는 항상 계산한다.
+bool FindMotion(int2 pixel, float2 sampleUV, float depth, bool hasSurface,
+	out float2 motion, out float currentDepth, out float expectedDepth)
 {
 	motion = gMotion.Load(int3(pixel, 0)).xy;
-	// 하늘 픽셀도 움직인 반투명 메시가 덧그린 값이 있을 수 있다(없으면 NO_MOTION).
-	if (abs(motion.x) < NO_MOTION * 0.5f)
-		return true;
-
-	float3 position;
-	const float ndcDepth = gDepth.Load(int3(pixel, 0));
-	if (hasSurface && ndcDepth < 0.99999f)
+	const float2 ndc = sampleUV * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f);
+	const float4 world = mul(gParams.InvViewProjection, float4(ndc, hasSurface ? depth : 1.0f, 1.0f));
+	float3 position = world.xyz / max(world.w, 1e-7f);
+	if (!hasSurface)
 	{
-		const float4 world = mul(gParams.InvViewProjection, float4(uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), ndcDepth, 1.0f));
-		position = world.xyz / max(abs(world.w), 1e-6f);
-	}
-	else
-	{
-		// 하늘은 카메라를 따라 움직이므로 방향만 쓴다. 두 프레임의 카메라 위치 차이가 보이지 않을 만큼 멀리 둔다.
-		const float4 world = mul(gParams.InvViewProjection, float4(uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 1.0f, 1.0f));
-		position = gParams.CameraPosition + normalize(world.xyz / world.w - gParams.CameraPosition) * 1000000.0f;
+		position = gParams.CameraPosition + normalize(position - gParams.CameraPosition) * 1000000.0f;
 	}
 	const float4 current = mul(gParams.ViewProjection, float4(position, 1.0f));
 	const float4 previous = mul(gParams.PreviousViewProjection, float4(position, 1.0f));
+	currentDepth = hasSurface ? clamp(current.w, 0.0f, 65000.0f) : 0.0f;
+	expectedDepth = hasSurface ? clamp(previous.w, 0.0f, 65000.0f) : 0.0f;
+	if (all(abs(motion) < NO_MOTION * 0.5f))
+		return true;
+
 	motion = float2(0.0f, 0.0f);
 	if (current.w <= 0.0f || previous.w <= 0.0f)
 		return false;
@@ -140,7 +136,7 @@ PS_OUTPUT main(PS_INPUT input)
 	float filteredWeight = 0.0f;
 	// 움직이는 물체의 가장자리도 물체와 함께 움직이도록 가장 가까운 면의 이동량을 쓴다.
 	int2 nearestPixel = basePixel;
-	float nearestDistance = 1e30f;
+	float nearestDepth = 1.0f;
 	bool hasSurface = false;
 	for (int y = -1; y <= 1; ++y)
 	{
@@ -161,9 +157,9 @@ PS_OUTPUT main(PS_INPUT input)
 			if (gDiffuse.Load(int3(tap, 0)).a >= 0.01f)
 			{
 				const float tapDepth = gDepth.Load(int3(tap, 0));
-				if (tapDepth < nearestDistance)
+				if (tapDepth < nearestDepth)
 				{
-					nearestDistance = tapDepth;
+					nearestDepth = tapDepth;
 					nearestPixel = tap;
 					hasSurface = true;
 				}
@@ -178,8 +174,10 @@ PS_OUTPUT main(PS_INPUT input)
 	float3 result = filtered;
 	float motionSpeed = 0.0f;
 	float2 motion;
-	const float currentDistance = hasSurface ? min(nearestDistance, 65000.0f) : 65000.0f;
-	if (gParams.HasHistory != 0u && FindMotion(nearestPixel, uv, hasSurface, motion))
+	float currentDepth, expectedDepth;
+	const float2 sampleUV = (float2(nearestPixel) + 0.5f) / float2(renderSize);
+	const bool validMotion = FindMotion(nearestPixel, sampleUV, nearestDepth, hasSurface, motion, currentDepth, expectedDepth);
+	if (gParams.HasHistory != 0u && validMotion)
 	{
 		const float2 previousUV = uv + motion;
 		if (all(previousUV >= 0.0f) && all(previousUV <= 1.0f))
@@ -196,21 +194,14 @@ PS_OUTPUT main(PS_INPUT input)
 			if (outside > 1.0f)
 				history = boxCenter + direction / outside;
 
-			float disocclusion = 0.0f;
-			const float prevDistance = gHistory.SampleLevel(gSampler, previousUV, 0.0f).a;
-			if (prevDistance > 0.0f)
+			// 색과 달리 깊이는 보간하면 경계에 존재하지 않는 표면이 생긴다.
+			const int2 prevPixel = min(int2(previousUV * float2(displaySize)), int2(displaySize) - 1);
+			const float prevDepth = gHistory.Load(int3(prevPixel, 0)).a;
+			float disocclusion = hasSurface != (prevDepth > 0.0f) ? 1.0f : 0.0f;
+			if (hasSurface && prevDepth > 0.0f)
 			{
-				const bool curSky = currentDistance >= 64000.0f;
-				const bool prevSky = prevDistance >= 64000.0f;
-				if (curSky != prevSky)
-				{
-					disocclusion = 1.0f;
-				}
-				else if (!curSky)
-				{
-					const float depthTol = 0.25f + 0.08f * min(currentDistance, prevDistance);
-					disocclusion = saturate((abs(currentDistance - prevDistance) - depthTol) / max(depthTol, 0.01f));
-				}
+				const float depthTol = 0.25f + 0.08f * min(expectedDepth, prevDepth);
+				disocclusion = saturate((abs(expectedDepth - prevDepth) - depthTol) / depthTol);
 			}
 
 			motionSpeed = length(motion * float2(displaySize));
@@ -238,6 +229,6 @@ PS_OUTPUT main(PS_INPUT input)
 	}
 	PS_OUTPUT output;
 	output.Color = float4(Expand(displayCompressed), center.a);
-	output.History = float4(compressed, currentDistance);
+	output.History = float4(compressed, currentDepth);
 	return output;
 }
