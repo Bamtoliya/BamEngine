@@ -33,6 +33,42 @@ This document tracks implementation details, architectural decisions, and techni
   - **정적 확인 완료**: VS(`gbufferSpriteVS`, `gbufferGpuParticleVS`) ↔ PS(`gbufferSpritePS`, `gbufferSpriteLitPS`, `forwardSpritePS`, `forwardParticlePS`) 입출력 시그니처 일치, `DemoProjectModule` 공개 엔진 헤더 경계 및 리플렉션 매크로(`DEMO_PROJECT_HAS_REFLECTION`), `06_2DShowcase.bamscene.json` 스키마·리소스 참조 점검 완료.
   - **미검증 (사용자 실행 필요)**: 엔진·셰이더 빌드(`CompileShaders`, `Engine`, `Editor`, `Client`), `DemoProjectModule` DLL 빌드(에디터 툴바 모듈 컴파일 또는 CMake 빌드), `SpriteLighting2DCheck`·`PixelPerfectCameraCheck`·`PhysicsBox2DCheck` CTest 실행 및 `06_2DShowcase` PIE 캐릭터 조작·색감·외곽선·`PixelPerfectCamera` 토글 비교 확인.
 
+### [2026-12-21] U2-4.2 착수 확인 및 U2-4.3 GPU 접촉 전달
+
+- 사용자 재빌드 후 03_NatureAndWater에서 높이 갱신 로그 1회와 CoreSheet를 끈 실제 입자의 착수 및 바위 주위 분산을 확인했다. 카메라와 CoreSheet를 원복했고 씬은 저장하지 않았다. MCP 진단 0건, 환경 반사 대체 경고 1건이다.
+- ParticleFluidSimulationManager와 PBF 셰이더에서 해시 버퍼 뒤에 고체 접촉 정보를 전달한다. 같은 셀을 합산하고 누락 건수를 기록한다. ParticleFluidCheck 및 ShaderLayoutCheck를 변경했다. [구현·검증 범위](../Plans/Rendering/UnifiedWaterLiquidPipelinePlan.md) 참조.
+- 기존 빌드에서 HashClear 및 Finalize 셰이더 핫스왑만 확인했다. 새 C++ 상수와 GPU 버퍼 할당은 재빌드 후 활성화된다. CTest, GPU 내용과 300프레임 비용은 미검증이다.
+
+### [2026-12-21] U2-4.2 정지한 폭포의 지형·수면 캐시 갱신
+
+- 사용자 보고로 이전 빌드와 씬 저장 완료. MCP에서 03_NatureAndWater의 방출부와 분기 바위를 확인했다. CoreSheet를 끄면 낙하가 중단돼 있었고 지형 충돌을 끄자 입자가 내려왔다. 볼륨을 0.4m 이동 후 원복해 캐시를 갱신하자 지형 충돌을 켜도 입자가 착수부에 도달했다. 바위 충돌 유무에 따른 물길 차이도 캡처했다. 최초 베이크 당시의 높이 값은 미확인이다.
+- ParticleFluidSimulationManager에서 30 시뮬레이션 프레임마다 세 지점의 지형·수면 유무와 높이를 비교해 5cm 초과 변화 또는 표면 생성·제거 시 높이맵과 착수 예측을 갱신한다. 슬롯 재할당 시 이전 캐시를 무효화한다. ParticleFluidCheck에 비교 로직 검사를 추가했다.
+- 비교 설정과 카메라는 원복했으며 씬은 저장하지 않았다. 자동 갱신 변경은 정적 검토만 완료했다. 재빌드·CTest 및 [씬 재진입 검증](../Plans/Rendering/UnifiedWaterLiquidPipelinePlan.md)이 남았다.
+
+### [2026-12-21] 적설 경계·결정·지형 변위 및 U2-4.2 재확인
+
+- 공용 적설량과 스파클, 차폐 및 물가 필터를 수정하고 terrainSnow.hlsli를 지형·그림자·모션에 연결했다. 카메라 상수와 마스크 바인딩, 차폐 패스 순서, DX12 읽기 상태를 보완했다. [날씨 계획](../Plans/World/WeatherAndSurfaceAccumulationPlan.md) 참조.
+- MCP에서 셰이더 핫스왑과 물가 전후 화면을 확인했다. C++ 변경은 빌드·CTest 미검증이다.
+- 사용자 보고로 이전 빌드 완료, 씬 미저장. 03_NatureAndWater에 폭포 설정과 충돌체 7개를 다시 적용했다. CoreSheet를 끈 상태에서 충돌 유무에 따른 착수부 분기는 확인되지 않았다. PBF와 SSFR 패스 실행만 확인했다. 비교 옵션과 날씨는 원복했고 186개 엔티티, 씬 진단 0건이며 저장은 사용자 담당이다.
+
+### [2026-12-21] U2-4.2 폭포와 암반 충돌
+
+- 03_NatureAndWater의 폭포 방출부를 조정하고 Box 6개와 착수부 바위 1개 및 Sphere를 MCP로 적용했다. 에디터에만 반영했으며 씬은 저장하지 않았다.
+- PBF Solve와 Finalize에서 지형 법선 방향으로 침투 및 물보라를 처리하고 접선 마찰을 적용한다. ParticleFluidSimulationManager에서 공통 Enable을 검사하고 거리 동률을 엔티티 ID로 정렬한다. ParticleFluidCheck에 비활성화 및 16개 한도 초과 순서 검사를 추가했다.
+- MCP에서 두 셰이더 핫스왑과 폭포 낙하 화면을 확인했다. 씬 진단 0건, 누락 리소스 0건이다. C++ 빌드와 CTest, 바위 이동에 따른 유동 변화, 경사 배수와 반복 성능 측정은 미검증이다. [검증 절차](../Plans/Rendering/UnifiedWaterLiquidPipelinePlan.md) 참조.
+
+### [2026-12-21] U2-4.1 Lit ShaderGraph 눈·비 반응 통일
+
+- `ShaderGraphSurfaceDomains.cpp`의 G-Buffer 생성부에서 기존 젖음 처리 후 `ApplySurfaceAccumulation`을 호출한다. 퇴적 전 RT5를 초기화하고 퇴적 후 법선·색·PBR·발광·셰이딩 모델과 RT5 RGB를 출력한다. `ShaderGraphCheck`에 호출 순서와 식생 입력, RT5 보존 검사를 추가했다.
+- DemoProject의 NatureRockMossWetPS와 NatureTreeBarkPS는 MCP 핫스왑, NatureFoliageLeavesPS와 NatureBotanyPlantPS는 컴파일·등록 성공을 확인했다. 기존 프로젝트 HLSL을 직접 수정했으며 그래프 재생성과 C++ 빌드, CTest, 다른 RHI, 재시작 후 적용 및 실제 날씨 전환 비교는 미확인이다. [날씨 검증 항목](../Plans/World/WeatherAndSurfaceAccumulationPlan.md) 참조.
+
+### [2026-12-21] DemoProject 03_NatureAndWater 절벽 암반과 물가 낙석
+
+- MCP로 `RockFace_Outcrops_and_Talus` 아래 Ledges 13개, Rockfall 20개, Gravel 30개를 배치했다. 48도 이상 급경사에 기존 암석 메시를 묻고 수면 부근에 낙석과 자갈을 모았다. 자갈은 LOD2 고정, 개별 그림자 생성 제외다. 정적 배치이므로 지형 수정 후 접지를 다시 확인한다.
+- 512 해상도 지형으로 바뀐 뒤 지표면에서 떨어진 하단 돌 11개를 조정했다. 저장 파일의 기본 메시 정점을 월드로 변환하고 높이맵을 보간해 63개 모두 지면 위아래에 정점이 있음을 확인했다. 라이브 씬 185개 엔티티, 진단·미해결 리소스 0건. 카메라 복구 및 렌더러 활성화 후 저장했다.
+- RTX 4090, 2561×1467, TAA 및 RT 그림자·반사 활성. 카메라 고정, 추가 렌더러 63개 OFF/ON 각 300프레임. 전체 GPU 평균 20.64 → 20.97ms, Geometry 6.96 → 6.97ms, Shadow 6.58 → 6.60ms, 드로우 콜 356 → 393. DemoProject Saved/Screenshots/Cliff512_Without.png, Cliff512_With.png, Shore512After.png 및 Saved/PerfCaptures/cliff512_off_20261221_020450.csv, cliff512_on_20261221_020515.csv.
+- 미세 깜빡임은 원인 미확정. 이전 구도의 봉우리 변화는 TAA·RT 복구 후에도 일관되게 재현되지 않았다. 512 지형의 고정 캡처에서는 주로 나무·구름·폭포에서 차이가 보였다. 지형 중복 또는 그림자 오류를 입증하지 못해 관련 셰이더는 변경하지 않았다. 빌드와 CTest는 실행하지 않았다.
+
 ### [2026-12-21] DemoProject 3D/2D 씬 분리(`05_CharacterAndAudio`, `06_2DShowcase`) 및 2D 전용 카메라·정렬·반투명·충돌 파이프라인 점검 수정
 
 - **데모 씬 분리 및 PIE 정지 원인 해소 (`DemoProject/Assets/Scenes/05_CharacterAndAudio.bamscene.json`, `06_2DShowcase.bamscene.json`, `Assets/Sprites2D/*`, `Docs/DemoGuide.md`)**:
@@ -49,6 +85,56 @@ This document tracks implementation details, architectural decisions, and techni
 - **검증 상태**:
   - **정적 확인 완료**: 수정 파일 전체의 타입·열거형·셰이더 입출력 시그니처(`gbufferSpriteVS` ↔ `forwardSpritePS`), `02_Shaders.json` / `DeferredProfileShaders` 키 일치, 씬 JSON 참조 에셋 경로 일치 점검 완료.
   - **미검증 (사용자 실행 필요)**: `CompileShaders`·`Engine`·`Editor`·`Client` 빌드, `PixelPerfectCameraCheck`·`PhysicsBox2DCheck`·`Physics2DCheck`·`CameraBlendCheck`·`GameTemplateCheck` CTest 실행, 에디터에서 `05_CharacterAndAudio` 및 `06_2DShowcase` PIE 실화면·오디오·충돌 검증.
+
+### [2026-12-20] RockFace 암반 색 변화·돌출감·균열
+
+- [지형 셰이더](../Shader/BINDING_LAYOUT.md)의 TerrainSampleCliffSurface를 기본 PS, ColorBake와 그래프 절벽 샘플에 연결했다. 기존 ORMH와 노멀을 재사용하며 Triplanar·반복 완화·ORMH를 갖춘 자동 절벽에 적용한다. 실루엣, 그림자 깊이, 충돌은 바뀌지 않는다.
+- DemoProject 03_NatureAndWater, RTX 4090, 2747×1467, TAA. MCP Saved/Screenshots/RockRelief_Before.png 및 RockRelief_After.png에서 동일 구도의 암반 명암과 균열을 확인했다. Saved/PerfCaptures 각 300프레임, 259 draws. relief_before → relief_after 평균 GPU 16.16 → 20.31ms, Geometry 6.30 → 7.52ms. Shadow도 6.60 → 8.14ms로 변동했다. relief_recheck_off → relief_recheck_on 평균 GPU 20.77 → 20.13ms, Geometry 8.06 → 7.33ms. 차이의 방향이 바뀌어 순비용은 판정 보류다.
+- terrainPS와 terrainColorBakeCS 핫리로드 성공. 최종 효과를 켜 두었다. 이동 중 안정성, 다른 절벽, 베이크 결과와 그래프 재생성, 전체 빌드 및 CTest는 미확인이다.
+
+### [2026-12-20] RockFace 절벽의 반복 무늬 완화
+
+- 두 옵션이 켜진 레이어에서 축별 오프셋 보간을 [투영면별 삼각 격자 혼합](../Shader/BINDING_LAYOUT.md)으로 교체했다. `TerrainSampleTiledPlane`은 평면 반복 완화와 공유하며 절벽에서는 회전·배율을 다양화하고 혼합 가중치를 제곱해 결을 보존한다. 시차는 투영면별 타일에서 탐색한다.
+- MCP로 terrainPS와 terrainColorBakeCS 핫리로드를 확인했다. DemoProject Saved/Screenshots의 RockFace_Before_2134.png와 RockFace_Varied_2138.png에서 세로 띠와 어두운 홈의 규칙적인 배열이 줄었다. 동일 카메라, 각 300프레임(rock_baseline, rock_varied)에서 Geometry 중앙값 8.25 → 8.67ms, 전체 GPU 중앙값 22.90 → 23.02ms였다. 패스 시간에는 다른 물체도 포함된다.
+- 다른 각도와 이동 중 경계, 근접 POM 왜곡, 오프라인 빌드와 CTest는 확인하지 않았다.
+
+### [2026-12-20] Triplanar 반복 완화와 근거리 POM 비용
+
+- `terrainLayers.hlsli`에서 두 옵션을 동시에 켜면 월드 좌표에 연속적인 해시 오프셋을 주고, 기울기와 시차 방향도 변환한다. 평면 반복 완화는 가중치 6% 이하인 타일의 POM을 생략하고 16%까지 부드럽게 복원한다. 표시명은 Engine.csv에서 '타일 반복 완화'로 변경했다.
+- 3번 씬 카메라 (1.115, 11.221, -42.612), 265 draw calls, MCP 각 300프레임. DemoProject Saved/PerfCaptures의 close_off, close_restored, close_combined, combined_off 순서로 Geometry 평균은 11.05, 11.32, 11.16, 11.23ms, GPU 평균은 26.05, 26.27, 26.12, 26.45ms였다. OFF는 적용 거리를 임시로 1cm로 제한했다. 카메라가 이동한 캡처는 제외했다. 변경 후 ON/OFF 차이는 변동에 묻혀 절감량을 확정할 수 없다.
+- 32m 범위 복구와 terrainPS·terrainColorBakeCS 핫리로드를 확인했다. 절벽 반복 무늬와 왜곡, 전환부 화질, 로캘 생성, 빌드 및 CTest는 미확인이다.
+
+### [2026-12-20] 3번 씬 반복 완화 활성화 후 GPU 관찰
+
+- GrassRock·CoastSand·RockFace 에셋의 반복 완화 활성화와 MCP 리로드를 확인했다. RockFace는 Triplanar 우선이다. `TerrainParallaxDepth`에 반복 완화 경로에서 상수 false를 전달해 세 탐색 루프에서 Triplanar 코드를 제외했다. 핫리로드된 terrainPS는 241,816 → 217,164바이트다.
+- RTX 4090, 2747×1467, TAA, 카메라 (3.83, 35.89, -60.08), 변경 전후 각 300프레임. GPU 평균 24.65 → 24.53ms, Geometry 10.45 → 10.26ms, Shadow 8.42 → 8.42ms. Geometry p95는 11.04 → 11.14ms로 개선이 일관되지는 않았다. 반복 완화는 양쪽 모두 켰다. 지형 단독 GPU 시간과 근거리 POM 증분 비용은 분리되지 않았다.
+- DemoProject `Saved/PerfCaptures`의 `terrain_before_20261220_212640.csv`, `terrain_after_20261220_212712.csv`에서 RenderOk가 전부 1이었다. 빌드와 CTest는 실행하지 않았다.
+
+### [2026-12-20] 지형 반복 완화와 절벽 Triplanar POM
+
+- `terrainLayers.hlsli`의 `TerrainSampleLayerSurface`에서 회전한 평면 타일과 Triplanar에 [ORMH 높이 탐색](../Shader/BINDING_LAYOUT.md)을 적용했다. 두 옵션을 함께 켜면 Triplanar가 우선한다. `terrainPS`는 노멀 변환 기저를 통일하고 절벽 가중치가 1이면 페인트 레이어 평가를 생략한다.
+- MCP에서 `terrainColorBakeCS`와 `terrainPS` 핫리로드 성공을 확인했다. 저장된 3번 씬은 RockFace만 Triplanar를 사용하며 세 레이어의 반복 완화는 꺼져 있다. 반복 완화 경계, 절벽 전환, 16~32m 감쇠, 이동 중 떨림과 GPU 비용은 실화면 검증이 남았다.
+
+### [2026-12-20] TAA 깊이 복원과 이전 프레임 비교
+
+- 후속 확인. 사용자 빌드 완료 보고 후 MCP에서 03_NatureAndWater의 TAA 활성화(2747×1467 Native)와 RT 그림자·반사 활성화를 확인했다. 로그에 TAA 오류는 없었다. 씬 로딩 전 RT 반사 대체 오류가 1건 있었다. 정지·이동 시 떨림과 CTest 결과는 미확인이다.
+
+- `DeferredSceneLighting`에서 AO·RT에 G-Buffer 카메라를 바인딩한다. `DeferredSceneRaytracing`은 지터 없는 카메라로 정지 여부를 판정하고 RT 그림자·반사 재투영에서 이번 지터를 상쇄한다.
+- `DeferredScenePostProcess`가 TAA 및 FSR 카메라 모션 복원에 지터 역행렬을 전달한다. `temporalAAPS`는 선택한 깊이의 표본 좌표를 쓰고 이력 알파에 선형 뷰 깊이를 저장한다. 지터 주기·누적 비율·샤프닝은 유지했다.
+- `TemporalAACheck`에 좌·우수 원근 투영의 8단계 복원·정지·이동 검사를 추가했다. MCP에서 기존 에디터의 셰이더 핫리로드 성공만 확인했다. C++ 재빌드, CTest, 새 빌드로 [S7 화면 검증](../Plans/Rendering/RenderingDevelopmentPlan.md#s7-시간-누적-안티앨리어싱-taa)과 GPU 비용 확인은 남아 있다.
+
+### [2026-12-20] DemoProject 03_NatureAndWater 타일 조명 동기화와 LOD별 BLAS 재사용
+
+- 1차 셰이더 핫리로드 성공 후 사용자 보고로 화면 전체 밝기 변화와 그림자 깜빡임 지속을 확인했다. 수정 전 DX12 에디터의 MCP 로그에서 20시 22분·28분·36분에 정적 BLAS 신규 생성 총 10건이 기록됐다. 모두 48개 인스턴스, 대기·실패 0건이었다. 카메라 위치는 조회 사이에 바뀌었다. 점멸과 생성 시점의 일치는 확인되지 않았다.
+- `LightManager`에서 타일 광원 목록의 UAV 쓰기와 SRV 읽기 전환을 명시하고, `DirectX12RHI`에서 Storage 버퍼의 프레임 첫 명시 전환을 COMMON 기준으로 처리했다. `DeferredSceneLighting`은 타일 컬링·바인딩 실패 시 전체 광원을 순회한다.
+- `RaytracingSceneManager`에서 120프레임 간격으로 활성 그룹의 상주 LOD 캐시를 확인한다. 기존 3,600프레임 보존이 끝난 결과 버퍼에 추가로 최대 64 MiB를 허용한다. 초기 로딩 이후 첫 정적 빌드의 메시 키·기하 버전·삼각형 수를 기록한다.
+- `RaytracingBuildPolicyCheck`에 만료·한도 경계를, `RHIConformanceCheck`에 프레임과 뷰 사이 버퍼 재사용·읽기 복사를 추가했다. 빌드·CTest·GPU 검증은 미실행이다. [확인 절차](../Plans/Rendering/RenderingDevelopmentPlan.md#m3-dxr-그림자--반사)
+- 후속 확인에서 사용자가 빌드 완료와 전체 밝기·그림자 점멸 해소를 보고했다. 새 세션은 TAA와 RT 반사·그림자가 켜져 있어 기존 FXAA 조건과 다르다. MCP 로그상 825프레임에 나무 메시 1,939,380개 삼각형을 빌드하면서 대기 1건이 발생했고 다음 AS 로그에서 대기 0건으로 복귀했다. 약 82초 간격의 두 조회 사이에 추가 로그는 없었다. 해당 BLAS의 결과 크기 증가분은 약 129 MiB로 추가 캐시 64 MiB를 초과한다. 장시간 후 재방문과 CTest는 미확인이다.
+
+### [2026-12-20] DemoProject 03_NatureAndWater의 RT 필터 폭 변동 완화
+
+- `raytracedReflectionFilterRTCS.hlsl`에서 단일 광선의 명중·빗나감에 따른 필터 폭 변동을 제거했다. `raytracedShadowTemporalRTCS.hlsl`에서 정지한 반그림자 경계의 미검출 표본이 이전 폭을 매번 10%씩 줄이지 않게 했다. 셰이더 바인딩 변경은 없다.
+- 변경 전 MCP에서 FXAA, RT 반사·그림자 활성, 마지막 AS 로그의 인스턴스 48개와 신규 BLAS 0개를 확인했다. 빌드와 화면 검증은 미실행이다. 간헐적인 전체 화면 점멸과 AS 로그 반복의 연관성은 확인되지 않았다. [검증 조건](../Plans/Rendering/RenderingDevelopmentPlan.md#m3-dxr-그림자--반사)
 
 ### [2026-12-20] Vulkan 1.3 `DrawIndexedInstancedIndirect` 구현 및 DX12/Vulkan Release 실환경 Before/After MCP 계측 완료
 
