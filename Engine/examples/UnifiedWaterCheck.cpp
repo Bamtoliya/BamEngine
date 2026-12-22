@@ -467,7 +467,7 @@ namespace
         const bool hit = WaterQuery::SampleUnified(registry, 1.0f, 1.0f, 1.25f, &fft, &swe, unified, &jacobian, &foamHint);
         const OceanFFTSample expectedFft = fft.SampleAt(1.0f, 1.0f);
         ShallowWater2DSample expectedSwe{};
-        swe.SampleAt(1.0f, 1.0f, expectedSwe);
+        (void)swe.SampleAt(1.0f, 1.0f, expectedSwe);
         const f32 expectedHeight = 2.0f + expectedFft.Displacement.y + expectedSwe.HeightDelta;
 
         ok &= Expect(hit && unified.HasWater, "U4: WaterQuery::SampleUnified hits unified lake + FFT + SWE surface");

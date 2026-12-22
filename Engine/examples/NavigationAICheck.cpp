@@ -127,11 +127,11 @@ namespace
 		const auto wallEntity = scene->CreateEntity().GetEntityHandle();
 		auto& tr = world.get_or_emplace<TransformComponent>(wallEntity);
 		auto& wt = world.get_or_emplace<WorldTransformComponent>(wallEntity);
-		tr.SetLocalPosition(vec3(5.0f, 0.0f, 5.0f));
+		(void)tr.SetLocalPosition(vec3(5.0f, 0.0f, 5.0f));
 		TransformSystem::UpdateRootWorld(tr, wt);
 
 		auto& col = world.emplace<ColliderComponent>(wallEntity);
-		col.SetShape(BoxShape{ vec3(2.0f, 2.0f, 2.0f) });
+		(void)col.SetShape(BoxShape{ vec3(2.0f, 2.0f, 2.0f) });
 
 		NavGrid bakeGrid(15, 15, 1.0f, vec3(0.0f));
 		bakeGrid.BakeObstaclesFromScene(*scene, 0.4f);
@@ -169,7 +169,7 @@ namespace
 		const auto agentEntity = scene->CreateEntity().GetEntityHandle();
 		auto& tr = world.get_or_emplace<TransformComponent>(agentEntity);
 		auto& wt = world.get_or_emplace<WorldTransformComponent>(agentEntity);
-		tr.SetLocalPosition(vec3(1.0f, 0.0f, 1.0f));
+		(void)tr.SetLocalPosition(vec3(1.0f, 0.0f, 1.0f));
 		TransformSystem::UpdateRootWorld(tr, wt);
 
 		auto& agent = world.emplace<NavAgentComponent>(agentEntity);
@@ -237,8 +237,8 @@ namespace
 		const auto aiEntity = scene->CreateEntity().GetEntityHandle();
 		auto& aiTr = world.get_or_emplace<TransformComponent>(aiEntity);
 		auto& aiWt = world.get_or_emplace<WorldTransformComponent>(aiEntity);
-		aiTr.SetLocalPosition(vec3(0.0f, 0.0f, 0.0f));
-		aiTr.SetEulerRotation(vec3(0.0f, 0.0f, 0.0f));
+		(void)aiTr.SetLocalPosition(vec3(0.0f, 0.0f, 0.0f));
+		(void)aiTr.SetEulerRotation(vec3(0.0f, 0.0f, 0.0f));
 		TransformSystem::UpdateRootWorld(aiTr, aiWt);
 
 		auto& perception = world.emplace<AIPerceptionComponent>(aiEntity);
@@ -252,7 +252,7 @@ namespace
 		const auto playerEntity = scene->CreateEntity().GetEntityHandle();
 		auto& playerTr = world.get_or_emplace<TransformComponent>(playerEntity);
 		auto& playerWt = world.get_or_emplace<WorldTransformComponent>(playerEntity);
-		playerTr.SetLocalPosition(vec3(0.0f, 0.0f, 5.0f));
+		(void)playerTr.SetLocalPosition(vec3(0.0f, 0.0f, 5.0f));
 		TransformSystem::UpdateRootWorld(playerTr, playerWt);
 
 		auto& tagComp = world.emplace<TagComponent>(playerEntity);
@@ -272,7 +272,7 @@ namespace
 		}
 
 		// 3-2. 시야각 외부 (후방) 및 청각 범위 밖 (거리 6.0m)
-		playerTr.SetLocalPosition(vec3(0.0f, 0.0f, -6.0f));
+		(void)playerTr.SetLocalPosition(vec3(0.0f, 0.0f, -6.0f));
 		TransformSystem::UpdateRootWorld(playerTr, playerWt);
 		perception.ClearTarget();
 
@@ -284,7 +284,7 @@ namespace
 		}
 
 		// 3-3. 시야각 외부 (후방)이지만 청각 범위 내 (거리 2.0m)
-		playerTr.SetLocalPosition(vec3(0.0f, 0.0f, -2.0f));
+		(void)playerTr.SetLocalPosition(vec3(0.0f, 0.0f, -2.0f));
 		TransformSystem::UpdateRootWorld(playerTr, playerWt);
 		perception.ClearTarget();
 
@@ -296,7 +296,7 @@ namespace
 		}
 
 		// 3-4. 전방이지만 시야 범위 초과 (거리 20.0m)
-		playerTr.SetLocalPosition(vec3(0.0f, 0.0f, 20.0f));
+		(void)playerTr.SetLocalPosition(vec3(0.0f, 0.0f, 20.0f));
 		TransformSystem::UpdateRootWorld(playerTr, playerWt);
 		perception.ClearTarget();
 
@@ -308,18 +308,18 @@ namespace
 		}
 
 		// 3-5. 시야각 및 시야 범위 내이지만 벽에 의해 LOS 차폐 (거리 6.0m, 청각 범위 3.0m 초과)
-		playerTr.SetLocalPosition(vec3(0.0f, 0.0f, 6.0f));
+		(void)playerTr.SetLocalPosition(vec3(0.0f, 0.0f, 6.0f));
 		TransformSystem::UpdateRootWorld(playerTr, playerWt);
 
 		// AI(0,0,0)와 Player(0,0,6) 사이 z = 3.0에 벽 장애물 배치
 		const auto wallEntity = scene->CreateEntity().GetEntityHandle();
 		auto& wallTr = world.get_or_emplace<TransformComponent>(wallEntity);
 		auto& wallWt = world.get_or_emplace<WorldTransformComponent>(wallEntity);
-		wallTr.SetLocalPosition(vec3(0.0f, 0.0f, 3.0f));
+		(void)wallTr.SetLocalPosition(vec3(0.0f, 0.0f, 3.0f));
 		TransformSystem::UpdateRootWorld(wallTr, wallWt);
 
 		auto& wallCol = world.emplace<ColliderComponent>(wallEntity);
-		wallCol.SetShape(BoxShape{ vec3(6.0f, 6.0f, 1.0f) });
+		(void)wallCol.SetShape(BoxShape{ vec3(6.0f, 6.0f, 1.0f) });
 
 		perception.ClearTarget();
 		NavigationSystem::ProcessScene(*scene, 0.1f);
@@ -331,7 +331,7 @@ namespace
 		}
 
 		// 3-6. 벽 차폐 비활성화 후 정상 재감지 확인
-		wallCol.SetSettings(ColliderSettings{ .Enabled = false });
+		(void)wallCol.SetSettings(ColliderSettings{ .Enabled = false });
 		NavigationSystem::ProcessScene(*scene, 0.1f);
 
 		if (!perception.HasTarget() || perception.detectedTarget != playerEntity || !perception.hasLineOfSight)
@@ -356,7 +356,7 @@ namespace
 		const auto terrainEntity = scene->CreateEntity().GetEntityHandle();
 		auto& tr = world.get_or_emplace<TransformComponent>(terrainEntity);
 		auto& wt = world.get_or_emplace<WorldTransformComponent>(terrainEntity);
-		tr.SetLocalPosition(vec3(0.0f, 0.0f, 0.0f));
+		(void)tr.SetLocalPosition(vec3(0.0f, 0.0f, 0.0f));
 		TransformSystem::UpdateRootWorld(tr, wt);
 
 		auto& terrain = world.emplace<TerrainComponent>(terrainEntity);
@@ -590,7 +590,7 @@ namespace
 		const auto agentEntity = scene->CreateEntity().GetEntityHandle();
 		auto& tr = world.get_or_emplace<TransformComponent>(agentEntity);
 		auto& wt = world.get_or_emplace<WorldTransformComponent>(agentEntity);
-		tr.SetLocalPosition(startPos);
+		(void)tr.SetLocalPosition(startPos);
 		TransformSystem::UpdateRootWorld(tr, wt);
 
 		auto& agent = world.emplace<NavAgentComponent>(agentEntity);
@@ -942,19 +942,19 @@ bool TestNavBakeExclusionsAndSlope()
 	std::unique_ptr<Scene, ReleaseObject> scene(Scene::Create());
 	Entity floorEnt = scene->CreateEntity();
 	auto& floorCol = floorEnt.AddComponent<ColliderComponent>();
-	floorCol.SetShape(BoxShape{ vec3(20.0f, 1.0f, 20.0f) });
+	(void)floorCol.SetShape(BoxShape{ vec3(20.0f, 1.0f, 20.0f) });
 	floorEnt.AddComponent<TransformComponent>().position = vec3(0.0f, -0.5f, 0.0f);
 
 	Entity dynamicEnt = scene->CreateEntity();
 	auto& dynCol = dynamicEnt.AddComponent<ColliderComponent>();
-	dynCol.SetShape(BoxShape{ vec3(2.0f, 2.0f, 2.0f) });
+	(void)dynCol.SetShape(BoxShape{ vec3(2.0f, 2.0f, 2.0f) });
 	auto& dynRb = dynamicEnt.AddComponent<RigidBodyComponent>();
 	dynRb.BodyType = ERigidBodyType::Dynamic;
 	dynamicEnt.AddComponent<TransformComponent>().position = vec3(0.0f, 1.0f, 0.0f);
 
 	Entity staticSphere = scene->CreateEntity();
 	auto& sphereCol = staticSphere.AddComponent<ColliderComponent>();
-	sphereCol.SetShape(SphereShape{ 1.5f });
+	(void)sphereCol.SetShape(SphereShape{ 1.5f });
 	staticSphere.AddComponent<TransformComponent>().position = vec3(4.0f, 1.0f, 0.0f);
 
 	NavMeshBuildInput input;

@@ -732,42 +732,42 @@ namespace
         const auto e1 = scene->CreateEntity().GetEntityHandle();
         SetPosition(world, e1, vec3(0.0f, 0.0f, 5.0f));
         auto& col1 = world.emplace<ColliderComponent>(e1);
-        col1.SetShape(BoxShape{ vec3(2.0f, 2.0f, 2.0f) });
+        (void)col1.SetShape(BoxShape{ vec3(2.0f, 2.0f, 2.0f) });
         ColliderSettings s1{};
         s1.CollisionLayer = 1;
         s1.CollisionMask = 0xFFFFFFFF;
-        col1.SetSettings(s1);
+        (void)col1.SetSettings(s1);
 
         // 2. Entity 2: 다른 레이어 장애물 박스 (Layer 2, z=10.0)
         const auto e2 = scene->CreateEntity().GetEntityHandle();
         SetPosition(world, e2, vec3(0.0f, 0.0f, 10.0f));
         auto& col2 = world.emplace<ColliderComponent>(e2);
-        col2.SetShape(BoxShape{ vec3(2.0f, 2.0f, 2.0f) });
+        (void)col2.SetShape(BoxShape{ vec3(2.0f, 2.0f, 2.0f) });
         ColliderSettings s2{};
         s2.CollisionLayer = 2;
         s2.CollisionMask = 0xFFFFFFFF;
-        col2.SetSettings(s2);
+        (void)col2.SetSettings(s2);
 
         // 3. Entity 3: 트리거 박스 (Layer 1, z=3.0, IsTrigger=true)
         const auto e3 = scene->CreateEntity().GetEntityHandle();
         SetPosition(world, e3, vec3(0.0f, 0.0f, 3.0f));
         auto& col3 = world.emplace<ColliderComponent>(e3);
-        col3.SetShape(BoxShape{ vec3(2.0f, 2.0f, 2.0f) });
+        (void)col3.SetShape(BoxShape{ vec3(2.0f, 2.0f, 2.0f) });
         ColliderSettings s3{};
         s3.CollisionLayer = 1;
         s3.CollisionMask = 0xFFFFFFFF;
         s3.IsTrigger = true;
-        col3.SetSettings(s3);
+        (void)col3.SetSettings(s3);
 
         // 4. Entity 4: 무시 대상 장애물 박스 (Layer 1, z=1.5)
         const auto e4 = scene->CreateEntity().GetEntityHandle();
         SetPosition(world, e4, vec3(0.0f, 0.0f, 1.5f));
         auto& col4 = world.emplace<ColliderComponent>(e4);
-        col4.SetShape(BoxShape{ vec3(1.0f, 1.0f, 1.0f) });
+        (void)col4.SetShape(BoxShape{ vec3(1.0f, 1.0f, 1.0f) });
         ColliderSettings s4{};
         s4.CollisionLayer = 1;
         s4.CollisionMask = 0xFFFFFFFF;
-        col4.SetSettings(s4);
+        (void)col4.SetSettings(s4);
 
         // ── Sweep 테스트 1: 기본 구체 스윕 (트리거 제외, Layer 1) ──
         // e4를 ignoreEntity로 지정 -> e3은 트리거이므로 제외 -> e1(z=5.0)에 충돌

@@ -482,7 +482,7 @@ namespace
 
 		if (autoDestroy)
 		{
-			world.get_or_emplace<ActionVFXLifecycleComponent>(vfxEntity);
+			(void)world.get_or_emplace<ActionVFXLifecycleComponent>(vfxEntity);
 		}
 		return vfxEntity;
 	}
@@ -1040,10 +1040,10 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const std::vector<
 				}
 
 				const auto xform = ComputeSocketWorldTransform(world, attach.targetEntity, attach.boneName, attach.offsetPosition, attach.offsetRotation);
-				trans.SetLocalPosition(xform.position);
+				(void)trans.SetLocalPosition(xform.position);
 				trans.rotation = xform.rotation;
-				trans.SetEulerRotation(glm::degrees(glm::eulerAngles(xform.rotation)));
-				trans.SetLocalScale(attach.scale);
+				(void)trans.SetEulerRotation(glm::degrees(glm::eulerAngles(xform.rotation)));
+				(void)trans.SetLocalScale(attach.scale);
 			}
 
 			for (auto deadE : deadAttachments)

@@ -244,15 +244,54 @@ function(reflection_generate)
     set(_generated_header "${_generated_directory}/${arg_MODULE}.gen.h")
     set(_depfile "${_generated_directory}/${arg_MODULE}.gen.d")
     set(_metadata_json "${_generated_directory}/${arg_MODULE}.gen.metadata.json")
+    set(_log_file "${_generated_directory}/${arg_MODULE}.gen.log")
+    set(_runner_script "${_base_directory}/RunReflectionGenerator.cmake")
+
+    set(_runner_content [===[
+set(_cmd)
+set(_found_separator FALSE)
+math(EXPR _last_index "${CMAKE_ARGC} - 1")
+foreach(_i RANGE 0 ${_last_index})
+    set(_arg "${CMAKE_ARGV${_i}}")
+    if(_found_separator)
+        string(REPLACE ";" "\\;" _arg_escaped "${_arg}")
+        list(APPEND _cmd "${_arg_escaped}")
+    elseif(_arg STREQUAL "--")
+        set(_found_separator TRUE)
+    endif()
+endforeach()
+
+if(NOT _cmd)
+    message(FATAL_ERROR "[Reflection] No generator command provided for module '${MODULE_NAME}'.")
+endif()
+
+execute_process(
+    COMMAND ${_cmd}
+    RESULT_VARIABLE _exit_code
+    OUTPUT_FILE "${LOG_FILE}"
+    ERROR_FILE "${LOG_FILE}"
+)
+
+if(NOT _exit_code STREQUAL "0")
+    file(TO_NATIVE_PATH "${LOG_FILE}" _native_log_file)
+    message(FATAL_ERROR "[Reflection] Failed to generate '${MODULE_NAME}' (exit code: ${_exit_code}). See log: ${_native_log_file}")
+endif()
+]===])
 
     file(GENERATE OUTPUT "${_input_cpp}" CONTENT "${_input_content}")
+    file(GENERATE OUTPUT "${_runner_script}" CONTENT "${_runner_content}")
 
     add_custom_command(
         OUTPUT "${_generated_cpp}" "${_generated_header}" "${_metadata_json}"
 
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${_generated_directory}"
 
-        COMMAND "${_generator_command}"
+        COMMAND "${CMAKE_COMMAND}"
+            "-DLOG_FILE=${_log_file}"
+            "-DMODULE_NAME=${arg_MODULE}"
+            -P "${_runner_script}"
+            --
+            "${_generator_command}"
             --module "${arg_MODULE}"
             "--type-list-metadata=${arg_TYPE_LIST_METADATA}"
             ${_header_arguments}
@@ -272,6 +311,7 @@ function(reflection_generate)
         DEPENDS
             ${_generator_dependency}
             "${_input_cpp}"
+            "${_runner_script}"
             ${_header_paths}
             ${_registry_dependency}
 

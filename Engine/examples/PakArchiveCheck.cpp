@@ -212,18 +212,18 @@ static int TestDeterminism(const fs::path& tempDir)
     // 첫 번째 라이터: C, A, B 순으로 등록
     {
         PakWriter writer1;
-        writer1.AddEntry("Project://C.txt", dataC);
-        writer1.AddEntry("Project://A.txt", dataA);
-        writer1.AddEntry("Project://B.txt", dataB);
+        EXPECT_EQ(writer1.AddEntry("Project://C.txt", dataC), EResult::Success);
+        EXPECT_EQ(writer1.AddEntry("Project://A.txt", dataA), EResult::Success);
+        EXPECT_EQ(writer1.AddEntry("Project://B.txt", dataB), EResult::Success);
         EXPECT_EQ(writer1.WriteToFile(pakPath1), EResult::Success);
     }
 
     // 두 번째 라이터: B, C, A 순으로 등록
     {
         PakWriter writer2;
-        writer2.AddEntry("Project://B.txt", dataB);
-        writer2.AddEntry("Project://C.txt", dataC);
-        writer2.AddEntry("Project://A.txt", dataA);
+        EXPECT_EQ(writer2.AddEntry("Project://B.txt", dataB), EResult::Success);
+        EXPECT_EQ(writer2.AddEntry("Project://C.txt", dataC), EResult::Success);
+        EXPECT_EQ(writer2.AddEntry("Project://A.txt", dataA), EResult::Success);
         EXPECT_EQ(writer2.WriteToFile(pakPath2), EResult::Success);
     }
 
@@ -255,8 +255,8 @@ static int TestCorruptionDefense(const fs::path& tempDir)
 
     {
         PakWriter writer;
-        writer.AddEntry("Project://Data1.bin", data1);
-        writer.AddEntry("Project://Data2.bin", data2);
+        EXPECT_EQ(writer.AddEntry("Project://Data1.bin", data1), EResult::Success);
+        EXPECT_EQ(writer.AddEntry("Project://Data2.bin", data2), EResult::Success);
         EXPECT_EQ(writer.WriteToFile(basePakPath), EResult::Success);
     }
 

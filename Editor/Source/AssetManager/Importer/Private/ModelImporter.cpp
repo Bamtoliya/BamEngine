@@ -2577,31 +2577,34 @@ bool ModelImporter::SaveImportOptions(const std::filesystem::path& sidecarPath, 
 		std::filesystem::create_directories(sidecarPath.parent_path(), ec);
 
 		archive::JsonArchive ar;
-		ar.Write("DccPreset", static_cast<uint32>(desc.DccPreset));
-		ar.Write("PostProcessFlags", static_cast<uint32>(desc.PostProcessFlags));
-		ar.Write("ImportOptions", static_cast<uint32>(desc.ImportOptions));
-		ar.Write("UniformScale", desc.UniformScale);
-		ar.Write("RotationX", desc.RotationOffset[0]);
-		ar.Write("RotationY", desc.RotationOffset[1]);
-		ar.Write("RotationZ", desc.RotationOffset[2]);
-		ar.Write("SaveToFile", desc.SaveToFile);
-		ar.Write("Overwrite", desc.Overwrite);
-		ar.Write("OverwriteMaterials", desc.OverwriteMaterials);
-		ar.Write("BakeTexturesToDDS", desc.BakeTexturesToDDS);
-		ar.Write("TextureCompression", static_cast<uint32>(desc.TextureCompression));
-		ar.Write("FlipPitch", desc.FlipPitch);
-		ar.Write("FlipHeading", desc.FlipHeading);
-		ar.Write("GenerateLODs", desc.GenerateLODs);
-		ar.Write("LODCount", desc.LODCount);
-		ar.Write("LOD1Reduction", desc.LOD1Reduction);
-		ar.Write("LOD2Reduction", desc.LOD2Reduction);
-		ar.Write("TargetError", desc.TargetError);
-		ar.Write("CreateModelSubfolder", desc.CreateModelSubfolder);
-		ar.Write("CopySourceToSubfolder", desc.CopySourceToSubfolder);
-		ar.Write("UseMeshSubfolder", desc.UseMeshSubfolder);
-		ar.Write("UseMaterialSubfolder", desc.UseMaterialSubfolder);
-		ar.Write("UseTextureSubfolder", desc.UseTextureSubfolder);
-		ar.Write("UseAnimationSubfolder", desc.UseAnimationSubfolder);
+		const bool ok =
+			static_cast<bool>(ar.Write("DccPreset", static_cast<uint32>(desc.DccPreset))) &&
+			static_cast<bool>(ar.Write("PostProcessFlags", static_cast<uint32>(desc.PostProcessFlags))) &&
+			static_cast<bool>(ar.Write("ImportOptions", static_cast<uint32>(desc.ImportOptions))) &&
+			static_cast<bool>(ar.Write("UniformScale", desc.UniformScale)) &&
+			static_cast<bool>(ar.Write("RotationX", desc.RotationOffset[0])) &&
+			static_cast<bool>(ar.Write("RotationY", desc.RotationOffset[1])) &&
+			static_cast<bool>(ar.Write("RotationZ", desc.RotationOffset[2])) &&
+			static_cast<bool>(ar.Write("SaveToFile", desc.SaveToFile)) &&
+			static_cast<bool>(ar.Write("Overwrite", desc.Overwrite)) &&
+			static_cast<bool>(ar.Write("OverwriteMaterials", desc.OverwriteMaterials)) &&
+			static_cast<bool>(ar.Write("BakeTexturesToDDS", desc.BakeTexturesToDDS)) &&
+			static_cast<bool>(ar.Write("TextureCompression", static_cast<uint32>(desc.TextureCompression))) &&
+			static_cast<bool>(ar.Write("FlipPitch", desc.FlipPitch)) &&
+			static_cast<bool>(ar.Write("FlipHeading", desc.FlipHeading)) &&
+			static_cast<bool>(ar.Write("GenerateLODs", desc.GenerateLODs)) &&
+			static_cast<bool>(ar.Write("LODCount", desc.LODCount)) &&
+			static_cast<bool>(ar.Write("LOD1Reduction", desc.LOD1Reduction)) &&
+			static_cast<bool>(ar.Write("LOD2Reduction", desc.LOD2Reduction)) &&
+			static_cast<bool>(ar.Write("TargetError", desc.TargetError)) &&
+			static_cast<bool>(ar.Write("CreateModelSubfolder", desc.CreateModelSubfolder)) &&
+			static_cast<bool>(ar.Write("CopySourceToSubfolder", desc.CopySourceToSubfolder)) &&
+			static_cast<bool>(ar.Write("UseMeshSubfolder", desc.UseMeshSubfolder)) &&
+			static_cast<bool>(ar.Write("UseMaterialSubfolder", desc.UseMaterialSubfolder)) &&
+			static_cast<bool>(ar.Write("UseTextureSubfolder", desc.UseTextureSubfolder)) &&
+			static_cast<bool>(ar.Write("UseAnimationSubfolder", desc.UseAnimationSubfolder));
+		if (!ok)
+			return false;
 
 		std::string jsonStr;
 		if (!ar.ToJson(jsonStr))

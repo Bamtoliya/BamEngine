@@ -48,15 +48,15 @@ namespace
 		const auto entity = scene.CreateEntity().GetEntityHandle();
 		auto& tr = world.emplace<TransformComponent>(entity);
 		auto& wtr = world.emplace<WorldTransformComponent>(entity);
-		tr.SetLocalPosition(position);
+		(void)tr.SetLocalPosition(position);
 		TransformSystem::UpdateRootWorld(tr, wtr);
 
 		auto& col = world.emplace<ColliderComponent>(entity);
-		col.SetShape(BoxShape{ size });
+		(void)col.SetShape(BoxShape{ size });
 		ColliderSettings settings = col.GetSettings();
 		settings.Friction = friction;
 		settings.Restitution = restitution;
-		col.SetSettings(settings);
+		(void)col.SetSettings(settings);
 
 		auto& rb = world.emplace<RigidBodyComponent>(entity);
 		rb.BodyType = type;
@@ -170,14 +170,14 @@ namespace
 		const auto projectile = scene->CreateEntity().GetEntityHandle();
 		auto& tr = world.emplace<TransformComponent>(projectile);
 		auto& wtr = world.emplace<WorldTransformComponent>(projectile);
-		tr.SetLocalPosition(vec3(0.0f, 0.0f, 0.0f));
+		(void)tr.SetLocalPosition(vec3(0.0f, 0.0f, 0.0f));
 		TransformSystem::UpdateRootWorld(tr, wtr);
 
 		auto& col = world.emplace<ColliderComponent>(projectile);
-		col.SetShape(SphereShape{ 0.15f });
+		(void)col.SetShape(SphereShape{ 0.15f });
 		ColliderSettings settings = col.GetSettings();
 		settings.Restitution = 0.2f;
-		col.SetSettings(settings);
+		(void)col.SetSettings(settings);
 
 		auto& rb = world.emplace<RigidBodyComponent>(projectile);
 		rb.BodyType = ERigidBodyType::Dynamic;
@@ -243,9 +243,9 @@ namespace
 		{
 			auto& tr = world.emplace<TransformComponent>(ball);
 			auto& wtr = world.emplace<WorldTransformComponent>(ball);
-			tr.SetLocalPosition(vec3(-6.0f, 4.0f, -4.0f));
+			(void)tr.SetLocalPosition(vec3(-6.0f, 4.0f, -4.0f));
 			TransformSystem::UpdateRootWorld(tr, wtr);
-			world.emplace<ColliderComponent>(ball).SetShape(SphereShape{ 0.5f });
+			(void)world.emplace<ColliderComponent>(ball).SetShape(SphereShape{ 0.5f });
 			auto& rb = world.emplace<RigidBodyComponent>(ball);
 			rb.BodyType = ERigidBodyType::Dynamic;
 			rb.Mass = 1.0f;
@@ -295,14 +295,14 @@ namespace
 			auto& trigCol = world.get<ColliderComponent>(triggerBox);
 			ColliderSettings ts = trigCol.GetSettings();
 			ts.IsTrigger = true;
-			trigCol.SetSettings(ts);
+			(void)trigCol.SetSettings(ts);
 		}
 
 		const auto kccEntity = scene->CreateEntity().GetEntityHandle();
 		{
 			auto& tr = world.emplace<TransformComponent>(kccEntity);
 			auto& wtr = world.emplace<WorldTransformComponent>(kccEntity);
-			tr.SetLocalPosition(vec3(0.0f, 0.05f, -8.0f));
+			(void)tr.SetLocalPosition(vec3(0.0f, 0.05f, -8.0f));
 			TransformSystem::UpdateRootWorld(tr, wtr);
 			auto& kcc = world.emplace<CharacterControllerComponent>(kccEntity);
 			kcc.Height = 1.8f;

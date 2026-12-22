@@ -42,14 +42,14 @@ namespace
 		const auto entity = scene.CreateEntity().GetEntityHandle();
 		auto& tr = world.emplace<TransformComponent>(entity);
 		auto& wtr = world.emplace<WorldTransformComponent>(entity);
-		tr.SetLocalPosition(vec3(position, 0.0f));
+		(void)tr.SetLocalPosition(vec3(position, 0.0f));
 		TransformSystem::UpdateRootWorld(tr, wtr);
 
 		auto& col = world.emplace<Collider2DComponent>(entity);
-		col.SetShape(Box2DShape{ size });
+		(void)col.SetShape(Box2DShape{ size });
 		ColliderSettings settings = col.GetSettings();
 		settings.IsTrigger = isTrigger;
-		col.SetSettings(settings);
+		(void)col.SetSettings(settings);
 
 		auto& rb = world.emplace<RigidBody2DComponent>(entity);
 		rb.BodyType = type;
@@ -70,11 +70,11 @@ namespace
 		const auto entity = scene.CreateEntity().GetEntityHandle();
 		auto& tr = world.emplace<TransformComponent>(entity);
 		auto& wtr = world.emplace<WorldTransformComponent>(entity);
-		tr.SetLocalPosition(vec3(position, 0.0f));
+		(void)tr.SetLocalPosition(vec3(position, 0.0f));
 		TransformSystem::UpdateRootWorld(tr, wtr);
 
 		auto& col = world.emplace<Collider2DComponent>(entity);
-		col.SetShape(Circle2DShape{ radius });
+		(void)col.SetShape(Circle2DShape{ radius });
 
 		auto& rb = world.emplace<RigidBody2DComponent>(entity);
 		rb.BodyType = type;
@@ -305,7 +305,7 @@ namespace
 		}
 
 		// 위쪽으로 강제 분리 후 Exit 발생 확인
-		world.get<TransformComponent>(box).SetLocalPosition(vec3(0.0f, 5.0f, 0.0f));
+		(void)world.get<TransformComponent>(box).SetLocalPosition(vec3(0.0f, 5.0f, 0.0f));
 		TransformSystem::UpdateRootWorld(world.get<TransformComponent>(box), world.get<WorldTransformComponent>(box));
 		world.get<RigidBody2DComponent>(box).LinearVelocity = vec2(0.0f, 2.0f);
 		Step(system, *scene, dt);

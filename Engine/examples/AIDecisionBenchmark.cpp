@@ -147,7 +147,7 @@ namespace
 			const entt::entity entity = scene->CreateEntity().GetEntityHandle();
 			auto& transform = world.get_or_emplace<TransformComponent>(entity);
 			auto& worldTransform = world.get_or_emplace<WorldTransformComponent>(entity);
-			transform.SetLocalPosition(position);
+			(void)transform.SetLocalPosition(position);
 			TransformSystem::UpdateRootWorld(transform, worldTransform);
 			return entity;
 		}
@@ -209,7 +209,7 @@ namespace
 		{
 			const f32 angle = static_cast<f32>(frame) * FrameDelta * 0.5f;
 			auto& transform = world.get<TransformComponent>(player);
-			transform.SetLocalPosition(vec3(32.0f + 22.0f * std::cos(angle), 0.0f, 32.0f + 22.0f * std::sin(angle)));
+			(void)transform.SetLocalPosition(vec3(32.0f + 22.0f * std::cos(angle), 0.0f, 32.0f + 22.0f * std::sin(angle)));
 			TransformSystem::UpdateRootWorld(transform, world.get<WorldTransformComponent>(player));
 
 			const auto navigationStart = Clock::now();

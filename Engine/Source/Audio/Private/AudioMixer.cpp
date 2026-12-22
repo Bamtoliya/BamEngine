@@ -144,8 +144,8 @@ namespace Engine
 			const char* busName = GetBusName(bus);
 			const auto& state = m_Buses[i];
 			const auto res = writer.WriteObject(busName, state, [](archive::IArchive& ar, const AudioBusState& s) {
-				ar.Write("Volume", s.volume);
-				ar.Write("Muted", s.muted);
+				if (const auto r = ar.Write("Volume", s.volume); !r) return r;
+				if (const auto r = ar.Write("Muted", s.muted); !r) return r;
 				return archive::ArchiveResult{};
 			});
 			if (!res) return false;
@@ -166,13 +166,13 @@ namespace Engine
 			const auto bus = static_cast<EAudioBus>(i);
 			const char* busName = GetBusName(bus);
 			auto& state = m_Buses[i];
-			reader.ReadObject(busName, state, [](archive::IArchive& ar, AudioBusState& s) {
-				ar.Read("Volume", s.volume);
-				ar.Read("Muted", s.muted);
+			static_cast<void>(reader.ReadObject(busName, state, [](archive::IArchive& ar, AudioBusState& s) {
+				static_cast<void>(ar.Read("Volume", s.volume));
+				static_cast<void>(ar.Read("Muted", s.muted));
 				s.volume = std::clamp(s.volume, 0.0f, 1.0f);
 				s.isFading = false;
 				return archive::ArchiveResult{};
-			});
+			}));
 		}
 
 		return true;

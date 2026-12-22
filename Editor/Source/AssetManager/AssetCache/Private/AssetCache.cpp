@@ -31,6 +31,7 @@
 #include <vector>
 #include <chrono>
 #include <memory>
+#include <thread>
 
 namespace
 {
@@ -1332,10 +1333,10 @@ void AssetCache::ProcessPending3DThumbnail()
                     const auto diskCachePath = CalculateDiskCachePath(Engine::Utf8ToPath(m_CurrentCapturingKey));
                     if (!diskCachePath.empty())
                     {
-                        std::async(std::launch::async, [diskCachePath, pixelsCopy = pixels]()
+                        std::thread([diskCachePath, pixelsCopy = pixels]()
                             {
                                 AssetCache::SaveThumbnailToDiskCache(diskCachePath, MAX_THUMBNAIL_DIM, MAX_THUMBNAIL_DIM, pixelsCopy.data());
-                            });
+                            }).detach();
                     }
                     Safe_Release(newTexture);
                     m_PendingUploadQueue.push_back(ThumbnailUploadTask{
