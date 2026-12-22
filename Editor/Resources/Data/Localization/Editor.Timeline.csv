@@ -106,3 +106,20 @@ Timeline,AddLayerNotify,Add Animator Layer Notify,애니메이터 레이어 노�
 Timeline,AddMeshToParticlesNotify,Add Mesh To Particles Notify,메시→파티클 변환 노티파이 추가
 Timeline,AddHitstopNotify,Add Hitstop Notify,히트스톱 노티파이 추가
 Timeline,AddCameraShakeNotify,Add Camera Shake Notify,카메라 셰이크 노티파이 추가
+Timeline,AddCurveTrack,Add Curve Track,커브 트랙 추가
+Timeline,AddCurveKey,Add Key Here,여기에 키 추가
+Timeline,ResetClipTiming,Reset Clip Timing,클립 타이밍 초기화
+Timeline,TimingPinTooltip,Timeline: {:.2f}s -> Clip: {:.2f}s,타임라인: {:.2f}초 -> 클립: {:.2f}초
+Timeline,AddTimingPinHere,Add Timing Pin Here,여기에 타이밍 핀 추가
+Timeline,DeleteTimingPin,Delete Timing Pin,타이밍 핀 삭제
+Timeline,PoseTimingCurve,Pose Timing Curve,포즈 타이밍 커브
+Timeline,DoubleClickOpenEffect,Double-click to open in Effect Editor,더블클릭하여 이펙트 에디터에서 열기
+Timeline,OpenEffectEditor,Open in Effect Editor,이펙트 에디터에서 열기
+Timeline,LinkNotifiesOnRetime,Link Notifies When Moving Timing Pins,타이밍 핀 이동 시 노티파이 시각 연동
+Timeline,ClipTimingInspector,Clip Timing & Pin Properties,클립 타이밍 및 핀 속성
+Timeline,CurveTrackInspector,Curve Track Properties,커브 트랙 속성
+Timeline,TimingPinIndex,Selected Timing Pin #{},선택된 타이밍 핀 #{}
+Timeline,NoTimingPinsHint,Double-click the Pose track or press P to place timing pins.,포즈 트랙을 더블클릭하거나 P 키를 눌러 타이밍 핀을 추가하세요.
+Timeline,TargetNameHint,(Layer / Morph / Material Param),(레이어 / 모프 / 머티리얼 파라미터)
+Timeline,CurvePresetConstant1,1.0 Constant,1.0 상수
+Timeline,CurvePresetSlowMoDip,Hitstop Dip,히트스톱 감속

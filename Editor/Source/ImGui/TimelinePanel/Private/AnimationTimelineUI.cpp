@@ -519,6 +519,9 @@ void AnimationTimelinePanel::DrawTransportBar()
 
 	EditorUI::DrawTimelineAction(toolbar, "Timeline", "ZoomReset", ICON_FA_MAXIMIZE, "Action.Timeline.ZoomReset");
 	EditorUI::DrawTimelineSnapToggle(toolbar, "Timeline");
+	EditorUI::DrawTimelineAction(toolbar, "Timeline", "ToggleCurveView", ICON_FA_BEZIER_CURVE, "Action.Timeline.ToggleCurveView", m_ShowPoseCurveInline);
+	if (toolbar.Icon("LinkNotifies", ICON_FA_LINK, "Timeline.LinkNotifiesOnRetime", { .Active = m_LinkNotifiesOnRetime }))
+		m_LinkNotifiesOnRetime = !m_LinkNotifiesOnRetime;
 
 	if (m_SelectedClipIndex < 0)
 	{
@@ -547,7 +550,11 @@ void AnimationTimelinePanel::DrawTransportBar()
 
 void AnimationTimelinePanel::DrawInspector()
 {
-	ImGui::TextColored(ImVec4(0.9f, 0.75f, 0.3f, 1.0f), ICON_FA_SLIDERS " %s", LOCAL_CSTR("Timeline.NotifyInspector"));
+	const char* headerKey = "Timeline.NotifyInspector";
+	if (m_Selection.Type == ETimelineSelectionType::ClipTiming) headerKey = "Timeline.ClipTimingInspector";
+	else if (m_Selection.Type == ETimelineSelectionType::CurveTrack) headerKey = "Timeline.CurveTrackInspector";
+
+	ImGui::TextColored(ImVec4(0.9f, 0.75f, 0.3f, 1.0f), ICON_FA_SLIDERS " %s", LOCAL_CSTR(headerKey));
 	ImGui::Separator();
 
 	if (m_Selection.Type == ETimelineSelectionType::None)
@@ -589,6 +596,17 @@ void AnimationTimelinePanel::DrawInspector()
 		if (m_Selection.TrackIndex >= 0 && m_Selection.TrackIndex < static_cast<int>(m_CameraSplineTracks.size()))
 		{
 			DrawCameraSplineInspector(m_CameraSplineTracks[m_Selection.TrackIndex]);
+		}
+	}
+	else if (m_Selection.Type == ETimelineSelectionType::ClipTiming)
+	{
+		DrawClipTimingInspector();
+	}
+	else if (m_Selection.Type == ETimelineSelectionType::CurveTrack)
+	{
+		if (m_Selection.TrackIndex >= 0 && m_Selection.TrackIndex < static_cast<int>(m_CurveTracks.size()))
+		{
+			DrawCurveTrackInspector(m_Selection.TrackIndex, m_CurveTracks[m_Selection.TrackIndex]);
 		}
 	}
 }
@@ -718,6 +736,14 @@ void AnimationTimelinePanel::DrawNotifyInspector(Engine::AnimNotifyData& notify)
 	ImGui::Spacing();
 	EditorUI::ToolbarLayout actions;
 	if (actions.Button("TriggerTest", ICON_FA_PLAY, "Timeline.TriggerTest")) TriggerNotify(notify, true);
+	if (notify.Type == Engine::EAnimNotifyType::SpawnCompositeVFX || notify.Type == Engine::EAnimNotifyType::Particle ||
+		notify.Type == Engine::EAnimNotifyType::MeshToParticles)
+	{
+		ImGui::BeginDisabled(!CanOpenNotifyEffectAsset(notify));
+		if (actions.Button("OpenEffectEditor", ICON_FA_ARROW_UP_RIGHT_FROM_SQUARE, "Timeline.OpenEffectEditor"))
+			(void)TryOpenNotifyEffectEditor(notify);
+		ImGui::EndDisabled();
+	}
 	ImGui::BeginDisabled(!CanDeleteSelected());
 	if (actions.Button("DeleteNotify", ICON_FA_TRASH, "Timeline.DeleteNotify")) DeleteSelected();
 	ImGui::EndDisabled();
@@ -1015,6 +1041,264 @@ void AnimationTimelinePanel::DrawCameraSplineInspector(Engine::TimelineCameraSpl
 	ImGui::BeginDisabled(!CanDeleteSelected());
 	if (actions.Button("DeleteCameraSpline", ICON_FA_TRASH, "EditorCommon.Delete")) DeleteSelected();
 	ImGui::EndDisabled();
+
+	ImGui::PopID();
+}
+
+void AnimationTimelinePanel::DrawClipTimingInspector()
+{
+	ImGui::PushID("ClipTimingInspector");
+	bool changed = false;
+
+	if (EditorUI::BeginPropertyTable("ClipTimingWarpProps", EditorUI::InspectorPropertyTableStyle()))
+	{
+		EditorUI::PropertyRow("PROP_WARP_MODE");
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		constexpr struct { Engine::ETimelineWarpMode Mode; const char* Key; } warpModes[] = {
+			{ Engine::ETimelineWarpMode::None, "Engine::ETimelineWarpMode.None" },
+			{ Engine::ETimelineWarpMode::Sections, "Engine::ETimelineWarpMode.Sections" },
+			{ Engine::ETimelineWarpMode::CustomCurve, "Engine::ETimelineWarpMode.CustomCurve" }
+		};
+		const char* currentModeKey = warpModes[0].Key;
+		for (const auto& entry : warpModes) if (entry.Mode == m_ClipTimingWarp.Mode) { currentModeKey = entry.Key; break; }
+		if (ImGui::BeginCombo("##WarpModeCombo", LOCAL_CSTR(currentModeKey)))
+		{
+			for (const auto& entry : warpModes)
+			{
+				const bool isSel = (entry.Mode == m_ClipTimingWarp.Mode);
+				if (ImGui::Selectable(LOCAL_CSTR(entry.Key), isSel) && !isSel)
+				{
+					m_ClipTimingWarp.Mode = entry.Mode;
+					if (entry.Mode == Engine::ETimelineWarpMode::CustomCurve)
+					{
+						if (m_ClipTimingWarp.CustomCurve.IsEmpty())
+							m_ClipTimingWarp.CustomCurve = Engine::FloatCurve::CreateLinear(0.0f, 1.0f);
+						m_ShowPoseCurveInline = true;
+					}
+					changed = true;
+				}
+				if (isSel) ImGui::SetItemDefaultFocus();
+			}
+			ImGui::EndCombo();
+		}
+
+		EditorUI::PropertyRow("PROP_ALLOW_REVERSE");
+		if (ImGui::Checkbox("##WarpAllowReverse", &m_ClipTimingWarp.AllowReverse))
+		{
+			Engine::NormalizeClipTimingWarp(m_ClipTimingWarp, GetPlaybackDuration(), GetSelectedClipLength());
+			changed = true;
+		}
+
+		EditorUI::PropertyRow("Timeline.LinkNotifiesOnRetime");
+		ImGui::Checkbox("##LinkNotifiesToggle", &m_LinkNotifiesOnRetime);
+
+		EditorUI::EndPropertyTable();
+	}
+
+	ImGui::Spacing();
+	EditorUI::ToolbarLayout pinToolbar;
+	if (pinToolbar.Button("AddPinBtn", ICON_FA_PLUS, "Action.Timeline.AddTimingPin"))
+		AddTimingPinOrKeyAtPlayhead();
+	ImGui::BeginDisabled(m_ClipTimingWarp.Mode != Engine::ETimelineWarpMode::Sections || m_ClipTimingWarp.Pins.empty());
+	if (pinToolbar.Button("BakeCurveBtn", ICON_FA_BEZIER_CURVE, "Action.Timeline.BakeTimingToCurve"))
+		BakeClipTimingToCurve();
+	ImGui::EndDisabled();
+	ImGui::BeginDisabled(m_ClipTimingWarp.Mode == Engine::ETimelineWarpMode::None && m_ClipTimingWarp.Pins.empty());
+	if (pinToolbar.Button("ResetTimingBtn", ICON_FA_ROTATE_LEFT, "Timeline.ResetClipTiming"))
+	{
+		m_ClipTimingWarp = {};
+		m_ShowPoseCurveInline = false;
+		m_SelectedPoseCurveKeyIndex = -1;
+		m_Selection = { ETimelineSelectionType::ClipTiming, 0, -1 };
+		changed = true;
+	}
+	ImGui::EndDisabled();
+
+	ImGui::Spacing();
+	ImGui::Separator();
+	ImGui::Spacing();
+
+	if (m_ClipTimingWarp.Mode == Engine::ETimelineWarpMode::Sections)
+	{
+		if (m_ClipTimingWarp.Pins.empty())
+		{
+			EditorUI::TextWrappedDisabled(LOCAL_CSTR("Timeline.NoTimingPinsHint"));
+		}
+		else if (m_Selection.ItemIndex >= 0 && m_Selection.ItemIndex < static_cast<int>(m_ClipTimingWarp.Pins.size()))
+		{
+			const int pinIdx = m_Selection.ItemIndex;
+			auto& pin = m_ClipTimingWarp.Pins[pinIdx];
+			const float maxT = std::max(m_Duration, GetPlaybackDuration());
+			const float rawClip = GetSelectedClipLength();
+			const float maxC = rawClip > 0.0f ? rawClip : maxT;
+			const float minPinC = (!m_ClipTimingWarp.AllowReverse && pinIdx > 0) ? m_ClipTimingWarp.Pins[pinIdx - 1].ClipTime : 0.0f;
+			const float maxPinC = (!m_ClipTimingWarp.AllowReverse && pinIdx + 1 < static_cast<int>(m_ClipTimingWarp.Pins.size()))
+				? m_ClipTimingWarp.Pins[pinIdx + 1].ClipTime : maxC;
+
+			ImGui::TextUnformatted(LOCAL_FMT("Timeline.TimingPinIndex", pinIdx + 1).c_str());
+			if (EditorUI::BeginPropertyTable("SelectedPinProps", EditorUI::InspectorPropertyTableStyle()))
+			{
+				EditorUI::PropertyRow("PROP_TIMELINE_TIME");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				float editedPinT = pin.TimelineTime;
+				if (ImGui::DragFloat("##PinTimelineT", &editedPinT, 0.005f, 0.0f, maxT, "%.3fs"))
+				{
+					MoveTimingPinWithRipple(pinIdx, editedPinT);
+					changed = true;
+				}
+
+				EditorUI::PropertyRow("PROP_CLIP_TIME");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::DragFloat("##PinClipT", &pin.ClipTime, 0.005f, minPinC, std::max(minPinC, maxPinC), "%.3fs", ImGuiSliderFlags_AlwaysClamp))
+				{
+					changed = true;
+				}
+
+				EditorUI::PropertyRow("PROP_EASING_TYPE");
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (EditorUI::DrawEasingTypeCombo("##PinEaseCombo", pin.EaseToNext))
+				{
+					changed = true;
+				}
+
+				EditorUI::EndPropertyTable();
+			}
+
+			ImGui::Spacing();
+			EditorUI::ToolbarLayout delBar;
+			if (delBar.Button("DeleteSelectedPin", ICON_FA_TRASH, "Timeline.DeleteTimingPin"))
+				DeleteSelected();
+		}
+		else
+		{
+			EditorUI::TextWrappedDisabled(LOCAL_CSTR("Timeline.NoTimingPinsHint"));
+		}
+	}
+	else if (m_ClipTimingWarp.Mode == Engine::ETimelineWarpMode::CustomCurve)
+	{
+		if (EditorUI::DrawCurveKeyDetailEditor("##PoseCustomCurveKeyDetail", m_ClipTimingWarp.CustomCurve, m_SelectedPoseCurveKeyIndex, 0.0f, 1.0f))
+		{
+			Engine::NormalizeClipTimingWarp(m_ClipTimingWarp, GetPlaybackDuration(), GetSelectedClipLength());
+			changed = true;
+		}
+	}
+
+	if (changed) m_IsDirty = true;
+	ImGui::PopID();
+}
+
+void AnimationTimelinePanel::DrawCurveTrackInspector(int curveIdx, Engine::TimelineFloatCurveTrack& curveTrack)
+{
+	ImGui::PushID(curveIdx);
+	bool changed = false;
+
+	if (EditorUI::BeginPropertyTable("CurveTrackProps", EditorUI::InspectorPropertyTableStyle()))
+	{
+		EditorUI::PropertyRow("PROP_NAME");
+		char nameBuf[128];
+		strncpy_s(nameBuf, curveTrack.TrackName.c_str(), sizeof(nameBuf) - 1);
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (ImGui::InputText("##CurveTrackName", nameBuf, sizeof(nameBuf)))
+		{
+			curveTrack.TrackName = nameBuf;
+			changed = true;
+		}
+
+		EditorUI::PropertyRow("PROP_IS_MUTED");
+		if (ImGui::Checkbox("##CurveTrackMuted", &curveTrack.IsMuted)) changed = true;
+
+		EditorUI::PropertyRow("PROP_CURVE_TARGET");
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		constexpr struct { Engine::ETimelineCurveTarget Target; const char* Key; } targets[] = {
+			{ Engine::ETimelineCurveTarget::PlaybackRate, "Engine::ETimelineCurveTarget.PlaybackRate" },
+			{ Engine::ETimelineCurveTarget::AnimatorLayerWeight, "Engine::ETimelineCurveTarget.AnimatorLayerWeight" },
+			{ Engine::ETimelineCurveTarget::MorphTargetWeight, "Engine::ETimelineCurveTarget.MorphTargetWeight" },
+			{ Engine::ETimelineCurveTarget::CameraFOVOffset, "Engine::ETimelineCurveTarget.CameraFOVOffset" },
+			{ Engine::ETimelineCurveTarget::CameraShakeScale, "Engine::ETimelineCurveTarget.CameraShakeScale" },
+			{ Engine::ETimelineCurveTarget::MaterialScalar, "Engine::ETimelineCurveTarget.MaterialScalar" }
+		};
+		const char* currentTargetKey = targets[0].Key;
+		for (const auto& entry : targets) if (entry.Target == curveTrack.Target) { currentTargetKey = entry.Key; break; }
+		if (ImGui::BeginCombo("##CurveTargetCombo", LOCAL_CSTR(currentTargetKey)))
+		{
+			for (const auto& entry : targets)
+			{
+				const bool isSel = (entry.Target == curveTrack.Target);
+				if (ImGui::Selectable(LOCAL_CSTR(entry.Key), isSel) && !isSel)
+				{
+					curveTrack.Target = entry.Target;
+					changed = true;
+				}
+				if (isSel) ImGui::SetItemDefaultFocus();
+			}
+			ImGui::EndCombo();
+		}
+
+		const bool needsTargetName = (curveTrack.Target == Engine::ETimelineCurveTarget::AnimatorLayerWeight ||
+			curveTrack.Target == Engine::ETimelineCurveTarget::MorphTargetWeight ||
+			curveTrack.Target == Engine::ETimelineCurveTarget::MaterialScalar);
+		if (needsTargetName)
+		{
+			EditorUI::PropertyRow("PROP_TARGET_NAME");
+			char targetBuf[128];
+			strncpy_s(targetBuf, curveTrack.TargetName.c_str(), sizeof(targetBuf) - 1);
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			if (ImGui::InputTextWithHint("##CurveTargetName", LOCAL_CSTR("Timeline.TargetNameHint"), targetBuf, sizeof(targetBuf)))
+			{
+				curveTrack.TargetName = targetBuf;
+				changed = true;
+			}
+		}
+
+		EditorUI::EndPropertyTable();
+	}
+
+	ImGui::Spacing();
+	EditorUI::ToolbarLayout presetBar;
+	if (presetBar.Button("CurvePresetConst1", ICON_FA_BEZIER_CURVE, "Timeline.CurvePresetConstant1"))
+	{
+		curveTrack.Curve = Engine::FloatCurve::CreateConstant(1.0f);
+		if (m_Duration > 0.01f) curveTrack.Curve.AddKey(m_Duration, 1.0f);
+		m_Selection.ItemIndex = 0;
+		changed = true;
+	}
+	if (presetBar.Button("CurvePresetSlowDip", ICON_FA_HOURGLASS_HALF, "Timeline.CurvePresetSlowMoDip"))
+	{
+		const float mid = std::max(0.1f, m_Duration * 0.45f);
+		curveTrack.Curve = Engine::FloatCurve();
+		curveTrack.Curve.AddKey(0.0f, 1.0f);
+		curveTrack.Curve.AddKey(std::max(0.02f, mid - 0.08f), 1.0f);
+		curveTrack.Curve.AddKey(mid, 0.15f);
+		curveTrack.Curve.AddKey(std::min(m_Duration, mid + 0.14f), 1.25f);
+		curveTrack.Curve.AddKey(m_Duration, 1.0f);
+		m_Selection.ItemIndex = 2;
+		SetCurveTrackExpanded(curveIdx, true);
+		changed = true;
+	}
+
+	ImGui::Spacing();
+	ImGui::Separator();
+	ImGui::Spacing();
+
+	int selectedKey = m_Selection.ItemIndex;
+	if (EditorUI::DrawCurveKeyDetailEditor("##CurveTrackKeyDetail", curveTrack.Curve, selectedKey, 0.0f, std::max(m_Duration, 0.05f)))
+	{
+		m_Selection.ItemIndex = selectedKey;
+		changed = true;
+	}
+
+	if (changed) m_IsDirty = true;
+
+	ImGui::Spacing();
+	EditorUI::ToolbarLayout actions;
+	if (actions.Button("DeleteCurveTrackBtn", ICON_FA_TRASH, "EditorCommon.Delete"))
+	{
+		if (curveIdx < static_cast<int>(m_CurveTrackExpanded.size()))
+			m_CurveTrackExpanded.erase(m_CurveTrackExpanded.begin() + curveIdx);
+		m_CurveTracks.erase(m_CurveTracks.begin() + curveIdx);
+		m_Selection = {};
+		m_IsDirty = true;
+	}
 
 	ImGui::PopID();
 }

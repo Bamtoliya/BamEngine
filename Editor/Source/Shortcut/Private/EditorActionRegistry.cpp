@@ -1444,6 +1444,62 @@ void EditorActionRegistry::RegisterAll()
         return panel && panel->CanDeleteSelected();
     }
         });
+    sm.RegisterAction({
+        .Id = "Timeline.ToggleCurveView",
+        .DisplayNameKey = "Action.Timeline.ToggleCurveView",
+        .CategoryKey = "Shortcuts.CategoryTimeline",
+        .Context = EShortcutContext::AnimationTimeline,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::C),
+        .ExecuteHandler = []() {
+            if (auto* panel = AnimationTimelinePanel::GetActivePanel()) panel->ToggleInlineCurveView();
+        },
+        .CanExecute = []() {
+            const auto* panel = AnimationTimelinePanel::GetActivePanel();
+            return panel && panel->IsOpen();
+        }
+        });
+    sm.RegisterAction({
+        .Id = "Timeline.AddTimingPin",
+        .DisplayNameKey = "Action.Timeline.AddTimingPin",
+        .CategoryKey = "Shortcuts.CategoryTimeline",
+        .Context = EShortcutContext::AnimationTimeline,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::P),
+        .ExecuteHandler = []() {
+            if (auto* panel = AnimationTimelinePanel::GetActivePanel()) panel->AddTimingPinOrKeyAtPlayhead();
+        },
+        .CanExecute = []() {
+            const auto* panel = AnimationTimelinePanel::GetActivePanel();
+            return panel && panel->IsOpen();
+        }
+        });
+    sm.RegisterAction({
+        .Id = "Timeline.BakeTimingToCurve",
+        .DisplayNameKey = "Action.Timeline.BakeTimingToCurve",
+        .CategoryKey = "Shortcuts.CategoryTimeline",
+        .Context = EShortcutContext::AnimationTimeline,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::B, EModifierKey::Ctrl),
+        .ExecuteHandler = []() {
+            if (auto* panel = AnimationTimelinePanel::GetActivePanel()) panel->BakeClipTimingToCurve();
+        },
+        .CanExecute = []() {
+            const auto* panel = AnimationTimelinePanel::GetActivePanel();
+            return panel && panel->IsOpen();
+        }
+        });
+    sm.RegisterAction({
+        .Id = "Timeline.CycleTangentMode",
+        .DisplayNameKey = "Action.Timeline.CycleTangentMode",
+        .CategoryKey = "Shortcuts.CategoryTimeline",
+        .Context = EShortcutContext::AnimationTimeline,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::T),
+        .ExecuteHandler = []() {
+            if (auto* panel = AnimationTimelinePanel::GetActivePanel()) panel->CycleSelectedKeyTangentMode();
+        },
+        .CanExecute = []() {
+            const auto* panel = AnimationTimelinePanel::GetActivePanel();
+            return panel && panel->CanCycleSelectedKeyTangentMode();
+        }
+        });
 #endif
 
     const auto registerEffectTimeline = [&sm](EShortcutContext context, auto findPanel)

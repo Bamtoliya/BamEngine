@@ -2,6 +2,7 @@
 #include "AnimationTimelinePanel.h"
 #include "ComponentEnable.h"
 #include "EditorUI.h"
+#include "CurveCanvasWidget.h"
 #include "AssetPathRelocation.h"
 #include "TimelineView.h"
 #include "LocalizationManager.h"

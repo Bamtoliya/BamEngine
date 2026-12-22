@@ -30,7 +30,9 @@ enum class ETimelineSelectionType : uint8
 	NotifyMarker,
 	CameraShot,
 	CameraCut,
-	CameraSpline
+	CameraSpline,
+	ClipTiming,
+	CurveTrack
 };
 
 // 트랙 항목 드래그 방식: 전체 이동 또는 지속형 노티파이/카메라 구간의 시작/끝점 조절
@@ -89,6 +91,13 @@ public:
 	void ResetZoom() { m_TimelineZoom = 1.0f; m_ViewStartTime = 0.0f; }
 	bool CanDeleteSelected() const;
 	void DeleteSelected();
+
+	// 타이밍 핀·인라인 커브 단축키 액션
+	void ToggleInlineCurveView();
+	void AddTimingPinOrKeyAtPlayhead();
+	void BakeClipTimingToCurve();
+	bool CanCycleSelectedKeyTangentMode() const;
+	void CycleSelectedKeyTangentMode();
 
 	// 재생 헤드 이동: 선택한 트랙(선택이 없으면 모든 트랙)의 이전/다음 항목 경계로, 또는 선택한 항목의 시작으로.
 	void JumpToMarker(int direction);
@@ -158,12 +167,23 @@ private:
 	void DrawCameraShotInspector(Engine::TimelineCameraTrack& camShot);
 	void DrawCameraCutInspector(Engine::TimelineCameraCutSection& cutSection);
 	void DrawCameraSplineInspector(Engine::TimelineCameraSplineSection& splineSection);
+	void DrawClipTimingInspector();
+	void DrawCurveTrackInspector(int curveIdx, Engine::TimelineFloatCurveTrack& curveTrack);
 
 	void DrawAnimPoseTrack(struct ImDrawList* drawList, const struct ImVec2& trackMin, const struct ImVec2& trackMax, float timelineWidth);
+	float DrawAnimPoseInlineCurveRow(struct ImDrawList* drawList, const struct ImVec2& trackMin, float timelineWidth);
 	void DrawNotifyTrackRow(struct ImDrawList* drawList, int trackIdx, Engine::TimelineNotifyTrack& track, const struct ImVec2& trackMin, const struct ImVec2& trackMax, float timelineWidth);
+	float DrawCurveTrackRow(struct ImDrawList* drawList, int curveIdx, Engine::TimelineFloatCurveTrack& curveTrack, const struct ImVec2& trackMin, float timelineWidth);
 	void DrawCameraTrackRow(struct ImDrawList* drawList, int camIdx, Engine::TimelineCameraTrack& camTrack, const struct ImVec2& trackMin, const struct ImVec2& trackMax, float timelineWidth);
 	void DrawCameraCutTrackRow(struct ImDrawList* drawList, int cutIdx, Engine::TimelineCameraCutSection& cutSection, const struct ImVec2& trackMin, const struct ImVec2& trackMax, float timelineWidth);
 	void DrawCameraSplineTrackRow(struct ImDrawList* drawList, int splineIdx, Engine::TimelineCameraSplineSection& splineSection, const struct ImVec2& trackMin, const struct ImVec2& trackMax, float timelineWidth);
+
+	void AddTimingPinAt(float timelineTime);
+	void MoveTimingPinWithRipple(int pinIdx, float newTimelineTime);
+	bool IsCurveTrackExpanded(int curveIdx) const;
+	void SetCurveTrackExpanded(int curveIdx, bool expanded);
+	bool CanOpenNotifyEffectAsset(const Engine::AnimNotifyData& notify) const;
+	bool TryOpenNotifyEffectEditor(const Engine::AnimNotifyData& notify) const;
 
 	float TimeToScreenX(float time, float timelineMinX, float timelineWidth) const;
 	float ScreenXToTime(float screenX, float timelineMinX, float timelineWidth) const;
@@ -242,7 +262,12 @@ private:
 	float m_DragItemDuration = 0.0f;
 	ETimelineItemDrag m_ItemDragMode = ETimelineItemDrag::Move;
 	int m_RenamingTrackIndex = -1;
+	int m_RenamingCurveTrackIndex = -1;
 	char m_RenameBuf[64] = {};
+	bool m_LinkNotifiesOnRetime = true;
+	bool m_ShowPoseCurveInline = false;
+	int m_SelectedPoseCurveKeyIndex = -1;
+	std::vector<uint8> m_CurveTrackExpanded;
 
 	// 엔진 표준 뷰포트 위젯
 	PreviewViewportWidget m_PreviewWidget;

@@ -101,15 +101,23 @@ void AnimationTimelinePanel::DrawTimelineTrackArea()
 
 		float currentY = ImGui::GetCursorScreenPos().y; // 스크롤만큼 위로 밀린 첫 행의 y
 
-		// 1. 베이스 애니메이션 클립 트랙
+		// 1. 베이스 애니메이션 클립 트랙 및 인라인 타이밍 커브
 		DrawAnimPoseTrack(rowsDraw, ImVec2(timelineMin.x, currentY), ImVec2(timelineMax.x, currentY + m_TrackHeight), timelineWidth);
 		currentY += m_TrackHeight;
+		if (m_ShowPoseCurveInline)
+			currentY += DrawAnimPoseInlineCurveRow(rowsDraw, ImVec2(timelineMin.x, currentY), timelineWidth);
 
 		// 2. 다중 노티파이 트랙 목록
 		for (size_t i = 0; i < m_NotifyTracks.size(); ++i)
 		{
 			DrawNotifyTrackRow(rowsDraw, static_cast<int>(i), m_NotifyTracks[i], ImVec2(timelineMin.x, currentY), ImVec2(timelineMax.x, currentY + m_TrackHeight), timelineWidth);
 			currentY += m_TrackHeight;
+		}
+
+		// 2-B. 실수 커브 트랙 목록 (1:1 타임라인 눈금자 동기화)
+		for (size_t i = 0; i < m_CurveTracks.size(); ++i)
+		{
+			currentY += DrawCurveTrackRow(rowsDraw, static_cast<int>(i), m_CurveTracks[i], ImVec2(timelineMin.x, currentY), timelineWidth);
 		}
 
 		// 3. 다중 카메라 연출 트랙 목록
@@ -220,6 +228,19 @@ void AnimationTimelinePanel::DrawTimelineTrackArea()
 			m_CameraSplineTracks.push_back(newSpline);
 			m_IsDirty = true;
 		}
+		if (ImGui::MenuItem((ICON_FA_BEZIER_CURVE " " + LOCAL_LABEL("Timeline.AddCurveTrack")).c_str()))
+		{
+			Engine::TimelineFloatCurveTrack newCurve{};
+			newCurve.TrackName = "Curve_Track_" + std::to_string(m_CurveTracks.size() + 1);
+			newCurve.Target = Engine::ETimelineCurveTarget::PlaybackRate;
+			newCurve.Curve = Engine::FloatCurve::CreateConstant(1.0f);
+			if (m_Duration > 0.01f) newCurve.Curve.AddKey(m_Duration, 1.0f);
+			m_CurveTracks.push_back(std::move(newCurve));
+			const int addedIdx = static_cast<int>(m_CurveTracks.size()) - 1;
+			SetCurveTrackExpanded(addedIdx, true);
+			m_Selection = { ETimelineSelectionType::CurveTrack, addedIdx, -1 };
+			m_IsDirty = true;
+		}
 
 		ImGui::Separator();
 		ACTION_MENU_ITEM((ICON_FA_MAXIMIZE " " + LOCAL_LABEL("Action.Timeline.ZoomReset")).c_str(), "Timeline.ZoomReset");
@@ -232,26 +253,272 @@ void AnimationTimelinePanel::DrawTimelineTrackArea()
 void AnimationTimelinePanel::DrawAnimPoseTrack(ImDrawList* drawList, const ImVec2& trackMin, const ImVec2& trackMax, float timelineWidth)
 {
 	const ImVec2 headerMin(m_TrackAreaLeft, trackMin.y);
+	const ImVec2 headerMax(trackMin.x, trackMax.y);
 	const auto scale = EditorUI::MakeTimelineScale(trackMin.x, timelineWidth, m_Duration, m_TimelineZoom, m_ViewStartTime);
-	EditorUI::DrawTimelineRowBackground(*drawList, headerMin.x, scale, trackMin.y, trackMax.y, 0, false);
-	EditorUI::DrawTimelineRowLabel(*drawList, headerMin.x, trackMin.x, trackMin.y, trackMax.y,
-		ICON_FA_PERSON_RUNNING, IM_COL32(200, 210, 225, 255), LOCAL("Timeline.Pose"), EditorUI::TimelineLabelState::Normal);
+	const bool rowSelected = (m_Selection.Type == ETimelineSelectionType::ClipTiming);
+	EditorUI::DrawTimelineRowBackground(*drawList, headerMin.x, scale, trackMin.y, trackMax.y, 0, rowSelected);
+
+	std::string poseHeaderLabel = LOCAL("Timeline.Pose");
+	if (m_ClipTimingWarp.Mode == Engine::ETimelineWarpMode::Sections)
+		poseHeaderLabel += " [" + LOCAL("Engine::ETimelineWarpMode.Sections") + "]";
+	else if (m_ClipTimingWarp.Mode == Engine::ETimelineWarpMode::CustomCurve)
+		poseHeaderLabel += " [" + LOCAL("Engine::ETimelineWarpMode.CustomCurve") + "]";
+
+	EditorUI::DrawTimelineRowLabel(*drawList, headerMin.x, headerMax.x, trackMin.y, trackMax.y,
+		ICON_FA_PERSON_RUNNING, IM_COL32(200, 210, 225, 255), poseHeaderLabel,
+		rowSelected ? EditorUI::TimelineLabelState::Selected : EditorUI::TimelineLabelState::Normal);
+
+	auto& input = Engine::InputManager::Get();
+	const auto mousePos = input.GetScreenMousePosition();
+	const bool isMouseDown = input.IsMouseButtonPressed(Engine::EMouseButton::Left);
+	const bool windowHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_None);
+	const bool isMouseClicked = windowHovered && input.IsMouseButtonDown(Engine::EMouseButton::Left);
+
+	const bool isHeaderHovered = (mousePos.x >= headerMin.x && mousePos.x <= headerMax.x &&
+		mousePos.y >= headerMin.y && mousePos.y <= headerMax.y && windowHovered);
+	if (isHeaderHovered && isMouseClicked)
+		m_Selection = { ETimelineSelectionType::ClipTiming, 0, -1 };
+	if (isHeaderHovered && input.IsMouseButtonDoubleClicked(Engine::EMouseButton::Left))
+		ToggleInlineCurveView();
+	if (isHeaderHovered && input.IsMouseButtonDown(Engine::EMouseButton::Right))
+		ImGui::OpenPopup("##PoseHeaderContextMenu");
+
+	if (ImGui::BeginPopup("##PoseHeaderContextMenu"))
+	{
+		if (ImGui::MenuItem((ICON_FA_PLUS " " + LOCAL_LABEL("Action.Timeline.AddTimingPin")).c_str()))
+			AddTimingPinAt(m_CurrentTime);
+		if (ImGui::MenuItem((ICON_FA_BEZIER_CURVE " " + LOCAL_LABEL("Action.Timeline.ToggleCurveView")).c_str(), nullptr, m_ShowPoseCurveInline))
+			ToggleInlineCurveView();
+		if (ImGui::MenuItem((ICON_FA_BEZIER_CURVE " " + LOCAL_LABEL("Action.Timeline.BakeTimingToCurve")).c_str(), nullptr, false,
+			m_ClipTimingWarp.Mode == Engine::ETimelineWarpMode::Sections && !m_ClipTimingWarp.Pins.empty()))
+			BakeClipTimingToCurve();
+		ImGui::Separator();
+		if (ImGui::MenuItem((ICON_FA_ROTATE_LEFT " " + LOCAL_LABEL("Timeline.ResetClipTiming")).c_str(), nullptr, false,
+			m_ClipTimingWarp.Mode != Engine::ETimelineWarpMode::None || !m_ClipTimingWarp.Pins.empty()))
+		{
+			m_ClipTimingWarp = {};
+			m_ShowPoseCurveInline = false;
+			m_SelectedPoseCurveKeyIndex = -1;
+			m_Selection = { ETimelineSelectionType::ClipTiming, 0, -1 };
+			m_IsDirty = true;
+		}
+		ImGui::EndPopup();
+	}
 
 	ImGui::SetCursorScreenPos(trackMin);
-	ImGui::InvisibleButton("##AnimPoseTrackHitbox", ImVec2(timelineWidth, m_TrackHeight));
+	ImGui::InvisibleButton("##AnimPoseTrackHitbox", ImVec2(timelineWidth, m_TrackHeight), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+	const bool isTrackHovered = ImGui::IsItemHovered();
 
 	drawList->PushClipRect(trackMin, trackMax, true);
 	EditorUI::DrawTimelineGrid(*drawList, scale, trackMin.y, trackMax.y, m_FPS);
 	const float inset = EditorUI::GetTimelineBarInset();
+	const float playbackDur = std::max(GetPlaybackDuration(), 0.05f);
+	const float rawClipLen = GetSelectedClipLength();
+	const float clipLen = rawClipLen > 0.0f ? rawClipLen : playbackDur;
+	const float barEndT = std::min(m_Duration, std::max(m_Duration, playbackDur));
 	const ImVec2 clipMin(scale.ToX(0.0f), trackMin.y + inset);
-	const ImVec2 clipMax(std::max(clipMin.x + 1.0f, scale.ToX(m_Duration)), trackMax.y - inset);
-	EditorUI::DrawTimelineBar(*drawList, clipMin, clipMax, IM_COL32(45, 95, 160, 220), false, false);
+	const ImVec2 clipMax(std::max(clipMin.x + 1.0f, scale.ToX(barEndT)), trackMax.y - inset);
+	EditorUI::DrawTimelineBar(*drawList, clipMin, clipMax, IM_COL32(45, 95, 160, 220), rowSelected && m_Selection.ItemIndex < 0, false);
+
+	// 속도 비율 히트맵 오버레이 (감속=청록, 가속=주황)
+	const auto speedColor = [](float speedRatio) -> ImU32
+	{
+		if (speedRatio < 0.92f) return IM_COL32(35, 130, 215, 145);
+		if (speedRatio > 1.08f) return IM_COL32(225, 110, 35, 155);
+		return IM_COL32(45, 95, 160, 0);
+	};
+
+	if (m_ClipTimingWarp.Mode == Engine::ETimelineWarpMode::Sections && !m_ClipTimingWarp.Pins.empty())
+	{
+		std::vector<std::pair<float, float>> anchors;
+		anchors.reserve(m_ClipTimingWarp.Pins.size() + 2);
+		anchors.emplace_back(0.0f, 0.0f);
+		for (const auto& pin : m_ClipTimingWarp.Pins)
+		{
+			if (pin.TimelineTime > anchors.back().first + 1e-4f)
+				anchors.emplace_back(pin.TimelineTime, pin.ClipTime);
+		}
+		if (playbackDur > anchors.back().first + 1e-4f)
+			anchors.emplace_back(playbackDur, clipLen);
+
+		for (size_t seg = 0; seg + 1 < anchors.size(); ++seg)
+		{
+			const float t0 = anchors[seg].first;
+			const float t1 = anchors[seg + 1].first;
+			const float c0 = anchors[seg].second;
+			const float c1 = anchors[seg + 1].second;
+			const float dtSeg = std::max(t1 - t0, 1e-4f);
+			const float normRate = ((c1 - c0) / std::max(clipLen, 1e-4f)) / (dtSeg / playbackDur);
+			const ImU32 tint = speedColor(std::abs(normRate));
+			const float sx0 = scale.ToX(t0);
+			const float sx1 = scale.ToX(t1);
+			if ((tint & IM_COL32_A_MASK) != 0 && sx1 > sx0 + 1.0f)
+				drawList->AddRectFilled(ImVec2(sx0, clipMin.y + 1.0f), ImVec2(sx1, clipMax.y - 1.0f), tint, 2.0f);
+			if (sx1 - sx0 > 46.0f && std::abs(normRate - 1.0f) > 0.06f)
+			{
+				char rateBuf[24];
+				snprintf(rateBuf, sizeof(rateBuf), "%.2fx", normRate);
+				const ImVec2 badgeSize = ImGui::CalcTextSize(rateBuf);
+				drawList->AddText(ImVec2(0.5f * (sx0 + sx1 - badgeSize.x), clipMin.y + (clipMax.y - clipMin.y - badgeSize.y) * 0.5f),
+					IM_COL32(255, 245, 210, 225), rateBuf);
+			}
+		}
+	}
+	else if (m_ClipTimingWarp.Mode == Engine::ETimelineWarpMode::CustomCurve && !m_ClipTimingWarp.CustomCurve.IsEmpty())
+	{
+		constexpr int kHeatSlices = 24;
+		for (int s = 0; s < kHeatSlices; ++s)
+		{
+			const float t0 = playbackDur * (static_cast<float>(s) / static_cast<float>(kHeatSlices));
+			const float t1 = playbackDur * (static_cast<float>(s + 1) / static_cast<float>(kHeatSlices));
+			const float c0 = Engine::EvaluateClipSampleTime(m_ClipTimingWarp, t0, playbackDur, clipLen);
+			const float c1 = Engine::EvaluateClipSampleTime(m_ClipTimingWarp, t1, playbackDur, clipLen);
+			const float normRate = ((c1 - c0) / std::max(clipLen, 1e-4f)) / (std::max(t1 - t0, 1e-4f) / playbackDur);
+			const ImU32 tint = speedColor(std::abs(normRate));
+			if ((tint & IM_COL32_A_MASK) != 0)
+				drawList->AddRectFilled(ImVec2(scale.ToX(t0), clipMin.y + 1.0f), ImVec2(scale.ToX(t1), clipMax.y - 1.0f), tint);
+		}
+	}
+
 	const float textY = trackMin.y + (m_TrackHeight - ImGui::GetFontSize()) * 0.5f;
-	// 클립 이름은 저장값이고, 비어 있으면 상황에 맞는 안내 문구를 표시만 한다.
 	const std::string clipLabel = !m_CurrentClipName.empty() ? m_CurrentClipName
 		: LOCAL(m_TargetModel.Get() ? "Timeline.NoEmbeddedAnimation" : "Timeline.NoModel");
 	drawList->AddText(ImVec2(std::max(trackMin.x + 8.0f, clipMin.x + 12.0f), textY), IM_COL32(255, 255, 255, 255), clipLabel.c_str());
+
+	// 구간 타이밍 핀 렌더링 및 드래그 (노티파이 리플 연동 지원)
+	int hoveredPinIdx = -1;
+	if (m_ClipTimingWarp.Mode == Engine::ETimelineWarpMode::Sections)
+	{
+		const float pinHalf = EditorUI::GetTimelineMarkerHalfSize();
+		const float centerY = (trackMin.y + trackMax.y) * 0.5f;
+		for (int pIdx = 0; pIdx < static_cast<int>(m_ClipTimingWarp.Pins.size()); ++pIdx)
+		{
+			const auto& pin = m_ClipTimingWarp.Pins[pIdx];
+			const float pinX = scale.ToX(pin.TimelineTime);
+			if (pinX < trackMin.x - 12.0f || pinX > trackMax.x + 12.0f) continue;
+
+			const bool isPinHovered = isTrackHovered && std::abs(mousePos.x - pinX) <= pinHalf + 3.0f &&
+				mousePos.y >= trackMin.y && mousePos.y <= trackMax.y;
+			if (isPinHovered) hoveredPinIdx = pIdx;
+			const bool isPinSelected = (m_Selection.Type == ETimelineSelectionType::ClipTiming && m_Selection.ItemIndex == pIdx);
+
+			if (isPinHovered && isMouseClicked)
+			{
+				m_Selection = { ETimelineSelectionType::ClipTiming, 0, pIdx };
+				m_IsDraggingItem = true;
+				m_ItemDragMode = ETimelineItemDrag::Move;
+				m_DragTimeOffset = ScreenXToTime(mousePos.x, trackMin.x, timelineWidth) - pin.TimelineTime;
+			}
+			if (m_IsDraggingItem && isPinSelected && isMouseDown)
+			{
+				const float rawTarget = ScreenXToTime(mousePos.x, trackMin.x, timelineWidth) - m_DragTimeOffset;
+				MoveTimingPinWithRipple(pIdx, SnapItemTime(rawTarget));
+			}
+
+			drawList->AddLine(ImVec2(pinX, clipMin.y), ImVec2(pinX, clipMax.y),
+				isPinSelected ? IM_COL32(255, 240, 120, 255) : IM_COL32(140, 225, 255, 215), isPinSelected ? 2.2f : 1.5f);
+			EditorUI::DrawTimelineMarker(*drawList, ImVec2(pinX, centerY),
+				isPinSelected ? IM_COL32(255, 220, 75, 255) : IM_COL32(85, 205, 255, 245), isPinSelected);
+
+			if (isPinHovered)
+			{
+				ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+				ImGui::BeginTooltip();
+				ImGui::TextUnformatted(LOCAL_FMT("Timeline.TimingPinTooltip", pin.TimelineTime, pin.ClipTime).c_str());
+				ImGui::EndTooltip();
+			}
+		}
+	}
+
 	drawList->PopClipRect();
+
+	if (!isMouseDown && m_Selection.Type == ETimelineSelectionType::ClipTiming && m_IsDraggingItem)
+	{
+		m_IsDraggingItem = false;
+		m_DragTimeOffset = 0.0f;
+	}
+
+	if (isTrackHovered && hoveredPinIdx < 0 && isMouseClicked)
+	{
+		m_Selection = { ETimelineSelectionType::ClipTiming, 0, -1 };
+		m_IsDraggingItem = false;
+	}
+	if (isTrackHovered && hoveredPinIdx < 0 && input.IsMouseButtonDoubleClicked(Engine::EMouseButton::Left))
+	{
+		AddTimingPinAt(SnapItemTime(ScreenXToTime(mousePos.x, trackMin.x, timelineWidth)));
+	}
+	if (isTrackHovered && input.IsMouseButtonDown(Engine::EMouseButton::Right))
+	{
+		m_AddTrackTime = std::clamp(ScreenXToTime(mousePos.x, trackMin.x, timelineWidth), 0.0f, m_Duration);
+		if (hoveredPinIdx >= 0) m_Selection = { ETimelineSelectionType::ClipTiming, 0, hoveredPinIdx };
+		ImGui::OpenPopup("##PoseBodyContextMenu");
+	}
+	if (ImGui::BeginPopup("##PoseBodyContextMenu"))
+	{
+		if (ImGui::MenuItem((ICON_FA_PLUS " " + LOCAL_LABEL("Timeline.AddTimingPinHere")).c_str()))
+			AddTimingPinAt(m_AddTrackTime);
+		if (ImGui::MenuItem((ICON_FA_BEZIER_CURVE " " + LOCAL_LABEL("Action.Timeline.ToggleCurveView")).c_str(), nullptr, m_ShowPoseCurveInline))
+			ToggleInlineCurveView();
+		if (ImGui::MenuItem((ICON_FA_BEZIER_CURVE " " + LOCAL_LABEL("Action.Timeline.BakeTimingToCurve")).c_str(), nullptr, false,
+			m_ClipTimingWarp.Mode == Engine::ETimelineWarpMode::Sections && !m_ClipTimingWarp.Pins.empty()))
+			BakeClipTimingToCurve();
+		if (m_Selection.Type == ETimelineSelectionType::ClipTiming && m_Selection.ItemIndex >= 0 &&
+			m_Selection.ItemIndex < static_cast<int>(m_ClipTimingWarp.Pins.size()))
+		{
+			ImGui::Separator();
+			if (ImGui::MenuItem((ICON_FA_TRASH " " + LOCAL_LABEL("Timeline.DeleteTimingPin")).c_str()))
+				DeleteSelected();
+		}
+		ImGui::EndPopup();
+	}
+}
+
+float AnimationTimelinePanel::DrawAnimPoseInlineCurveRow(ImDrawList* drawList, const ImVec2& trackMin, float timelineWidth)
+{
+	constexpr float kInlineCurveHeight = 124.0f;
+	const ImVec2 trackMax(trackMin.x + timelineWidth, trackMin.y + kInlineCurveHeight);
+	const ImVec2 headerMin(m_TrackAreaLeft, trackMin.y);
+	const ImVec2 headerMax(trackMin.x, trackMax.y);
+	const auto scale = EditorUI::MakeTimelineScale(trackMin.x, timelineWidth, m_Duration, m_TimelineZoom, m_ViewStartTime);
+
+	drawList->AddRectFilled(headerMin, headerMax, EditorUI::TimelineHeaderBackground);
+	drawList->AddLine(ImVec2(headerMin.x, trackMax.y), ImVec2(trackMax.x, trackMax.y), EditorUI::TimelineRowSeparator);
+	EditorUI::DrawTimelineRowLabel(*drawList, headerMin.x, headerMax.x, trackMin.y, trackMin.y + m_TrackHeight,
+		ICON_FA_BEZIER_CURVE, IM_COL32(95, 205, 255, 255), LOCAL("Timeline.PoseTimingCurve"),
+		m_Selection.Type == ETimelineSelectionType::ClipTiming ? EditorUI::TimelineLabelState::Selected : EditorUI::TimelineLabelState::Normal);
+
+	if (m_ClipTimingWarp.CustomCurve.IsEmpty())
+		m_ClipTimingWarp.CustomCurve = Engine::FloatCurve::CreateLinear(0.0f, 1.0f);
+
+	EditorUI::CurveCanvasOptions opts{};
+	opts.ExternalTimelineScale = scale;
+	opts.KeyTimeScale = std::max(GetPlaybackDuration(), 0.05f);
+	opts.TimelineFps = m_FPS;
+	opts.PlayheadTimelineTime = m_CurrentTime;
+	opts.ClampKeyTimeToDomain = true;
+	opts.DomainTimeMin = 0.0f;
+	opts.DomainTimeMax = 1.0f;
+	opts.ClampKeyValue = !m_ClipTimingWarp.AllowReverse;
+	opts.ClampValueMin = 0.0f;
+	opts.ClampValueMax = 1.0f;
+	opts.FixedRange = EditorUI::CurveCanvasAxisRange{
+		0.0f, 1.0f,
+		m_ClipTimingWarp.AllowReverse ? -0.25f : 0.0f,
+		m_ClipTimingWarp.AllowReverse ? 1.25f : 1.0f
+	};
+	opts.LineColor = IM_COL32(95, 205, 255, 255);
+	opts.FillColor = IM_COL32(75, 175, 235, 32);
+
+	ImGui::SetCursorScreenPos(trackMin);
+	if (EditorUI::DrawCurveCanvas("##PoseTimingInlineCurve", m_ClipTimingWarp.CustomCurve, m_SelectedPoseCurveKeyIndex,
+		ImVec2(timelineWidth, kInlineCurveHeight), opts))
+	{
+		m_ClipTimingWarp.Mode = Engine::ETimelineWarpMode::CustomCurve;
+		Engine::NormalizeClipTimingWarp(m_ClipTimingWarp, GetPlaybackDuration(), GetSelectedClipLength());
+		m_Selection = { ETimelineSelectionType::ClipTiming, 0, -1 };
+		m_IsDirty = true;
+	}
+	return kInlineCurveHeight;
 }
 
 void AnimationTimelinePanel::AddNotifyAt(int trackIdx, Engine::EAnimNotifyType type, float time)
@@ -392,7 +659,13 @@ void AnimationTimelinePanel::DrawNotifyTrackRow(ImDrawList* drawList, int trackI
 		if (isMarkerHovered) { anyMarkerHovered = true; hoveredNotifyIndex = static_cast<int>(nIdx); }
 		const bool isSelected = (m_Selection.Type == ETimelineSelectionType::NotifyMarker && m_Selection.TrackIndex == trackIdx && m_Selection.ItemIndex == static_cast<int>(nIdx));
 
-		if (isMarkerHovered && isMouseClicked)
+		if (isMarkerHovered && input.IsMouseButtonDoubleClicked(Engine::EMouseButton::Left) && CanOpenNotifyEffectAsset(notify))
+		{
+			m_Selection = { ETimelineSelectionType::NotifyMarker, trackIdx, static_cast<int>(nIdx) };
+			m_IsDraggingItem = false;
+			(void)TryOpenNotifyEffectEditor(notify);
+		}
+		else if (isMarkerHovered && isMouseClicked)
 		{
 			m_Selection = { ETimelineSelectionType::NotifyMarker, trackIdx, static_cast<int>(nIdx) };
 			m_IsDraggingItem = true;
@@ -458,6 +731,15 @@ void AnimationTimelinePanel::DrawNotifyTrackRow(ImDrawList* drawList, int trackI
 				const auto vfxName = Engine::Unicode::WideToUtf8(vfxPath.filename().wstring());
 				ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.7f, 1.0f), "%s", LOCAL_FMT("Timeline.VFXFile", vfxName).c_str());
 			}
+			else if ((notify.Type == Engine::EAnimNotifyType::Particle && !notify.ParticleEffectPath.empty()) ||
+				(notify.Type == Engine::EAnimNotifyType::MeshToParticles && !notify.MeshParticleEffectPath.empty()))
+			{
+				const auto& fxRaw = notify.Type == Engine::EAnimNotifyType::Particle ? notify.ParticleEffectPath : notify.MeshParticleEffectPath;
+				const auto fxName = Engine::Unicode::WideToUtf8(Engine::Utf8ToPath(fxRaw).filename().wstring());
+				ImGui::TextColored(ImVec4(0.55f, 0.9f, 0.55f, 1.0f), "%s", fxName.c_str());
+			}
+			if (CanOpenNotifyEffectAsset(notify))
+				ImGui::TextDisabled("%s", LOCAL_CSTR("Timeline.DoubleClickOpenEffect"));
 			ImGui::EndTooltip();
 		}
 	}
@@ -498,11 +780,199 @@ void AnimationTimelinePanel::DrawNotifyTrackRow(ImDrawList* drawList, int trackI
 		{
 			auto* selected = GetSelectedNotify();
 			ImGui::Separator();
+			if (selected && (selected->Type == Engine::EAnimNotifyType::SpawnCompositeVFX ||
+				selected->Type == Engine::EAnimNotifyType::Particle || selected->Type == Engine::EAnimNotifyType::MeshToParticles))
+			{
+				if (ImGui::MenuItem((ICON_FA_ARROW_UP_RIGHT_FROM_SQUARE " " + LOCAL_LABEL("Timeline.OpenEffectEditor")).c_str(),
+					nullptr, false, CanOpenNotifyEffectAsset(*selected)))
+					(void)TryOpenNotifyEffectEditor(*selected);
+			}
 			if (ImGui::MenuItem((ICON_FA_PLAY " " + LOCAL_LABEL("Timeline.TriggerTest")).c_str(), nullptr, false, selected != nullptr) && selected) TriggerNotify(*selected, true);
 			if (ImGui::MenuItem((ICON_FA_TRASH " " + LOCAL_LABEL("Timeline.DeleteNotify")).c_str(), nullptr, false, CanDeleteSelected())) DeleteSelected();
 		}
 		ImGui::EndPopup();
 	}
+}
+
+float AnimationTimelinePanel::DrawCurveTrackRow(ImDrawList* drawList, int curveIdx, Engine::TimelineFloatCurveTrack& curveTrack, const ImVec2& trackMin, float timelineWidth)
+{
+	const bool expanded = IsCurveTrackExpanded(curveIdx);
+	const ImVec2 stripMax(trackMin.x + timelineWidth, trackMin.y + m_TrackHeight);
+	const ImVec2 headerMin(m_TrackAreaLeft, trackMin.y);
+	const ImVec2 headerMax(trackMin.x, stripMax.y);
+	const auto scale = EditorUI::MakeTimelineScale(trackMin.x, timelineWidth, m_Duration, m_TimelineZoom, m_ViewStartTime);
+	const bool rowSelected = (m_Selection.Type == ETimelineSelectionType::CurveTrack && m_Selection.TrackIndex == curveIdx);
+	const std::size_t rowOrder = m_NotifyTracks.size() + static_cast<std::size_t>(curveIdx) + 1;
+	EditorUI::DrawTimelineRowBackground(*drawList, headerMin.x, scale, trackMin.y, stripMax.y, rowOrder, rowSelected);
+
+	const auto labelState = rowSelected ? EditorUI::TimelineLabelState::Selected
+		: (curveTrack.IsMuted ? EditorUI::TimelineLabelState::Disabled : EditorUI::TimelineLabelState::Normal);
+	EditorUI::DrawTimelineRowLabel(*drawList, headerMin.x, headerMax.x, headerMin.y, headerMax.y,
+		ICON_FA_BEZIER_CURVE, IM_COL32(255, 200, 85, 255), curveTrack.TrackName, labelState);
+
+	auto& input = Engine::InputManager::Get();
+	const auto mousePos = input.GetScreenMousePosition();
+	const bool windowHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_None);
+	const bool isMouseClicked = windowHovered && input.IsMouseButtonDown(Engine::EMouseButton::Left);
+	const float headerCenterY = (headerMin.y + headerMax.y) * 0.5f;
+
+	if (m_RenamingCurveTrackIndex == curveIdx)
+	{
+		const float nameX = headerMin.x + EditorUI::GetTimelineLabelTextOffset() - ImGui::GetStyle().FramePadding.x;
+		ImGui::SetCursorScreenPos(ImVec2(nameX, headerCenterY - ImGui::GetFrameHeight() * 0.5f));
+		ImGui::SetNextItemWidth(std::max(40.0f, headerMax.x - nameX - 4.0f));
+		if (ImGui::InputText(("##RenameCurveTrack_" + std::to_string(curveIdx)).c_str(), m_RenameBuf, sizeof(m_RenameBuf),
+			ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll))
+		{
+			curveTrack.TrackName = m_RenameBuf;
+			m_RenamingCurveTrackIndex = -1;
+			m_IsDirty = true;
+		}
+		if (!ImGui::IsItemActive() && isMouseClicked) m_RenamingCurveTrackIndex = -1;
+	}
+
+	const bool isHeaderHovered = (mousePos.x >= headerMin.x && mousePos.x <= headerMax.x &&
+		mousePos.y >= headerMin.y && mousePos.y <= headerMax.y && windowHovered);
+	if (isHeaderHovered && isMouseClicked && m_RenamingCurveTrackIndex != curveIdx)
+		m_Selection = { ETimelineSelectionType::CurveTrack, curveIdx, -1 };
+	if (isHeaderHovered && input.IsMouseButtonDoubleClicked(Engine::EMouseButton::Left))
+		SetCurveTrackExpanded(curveIdx, !expanded);
+	if (isHeaderHovered && input.IsMouseButtonDown(Engine::EMouseButton::Right))
+		ImGui::OpenPopup(("##CurveHeaderPopup_" + std::to_string(curveIdx)).c_str());
+
+	if (ImGui::BeginPopup(("##CurveHeaderPopup_" + std::to_string(curveIdx)).c_str()))
+	{
+		if (ImGui::MenuItem((ICON_FA_BEZIER_CURVE " " + LOCAL_LABEL("Action.Timeline.ToggleCurveView")).c_str(), nullptr, expanded))
+			SetCurveTrackExpanded(curveIdx, !expanded);
+		if (ImGui::MenuItem((ICON_FA_PEN " " + LOCAL_LABEL("EditorCommon.Rename")).c_str()))
+		{
+			m_RenamingCurveTrackIndex = curveIdx;
+			snprintf(m_RenameBuf, sizeof(m_RenameBuf), "%s", curveTrack.TrackName.c_str());
+		}
+		const char* muteKey = curveTrack.IsMuted ? "Timeline.UnmuteTrack" : "Timeline.MuteTrack";
+		const char* muteIcon = curveTrack.IsMuted ? ICON_FA_VOLUME_HIGH : ICON_FA_VOLUME_XMARK;
+		if (ImGui::MenuItem((std::string(muteIcon) + " " + LOCAL(muteKey) + "###ToggleCurveMute").c_str()))
+		{
+			curveTrack.IsMuted = !curveTrack.IsMuted;
+			m_IsDirty = true;
+		}
+		if (ImGui::MenuItem((ICON_FA_COPY " " + LOCAL_LABEL("Timeline.DuplicateTrack")).c_str()))
+		{
+			Engine::TimelineFloatCurveTrack copyTrack = curveTrack;
+			copyTrack.TrackName += "_Copy";
+			m_CurveTracks.push_back(std::move(copyTrack));
+			SetCurveTrackExpanded(static_cast<int>(m_CurveTracks.size()) - 1, expanded);
+			m_IsDirty = true;
+			ImGui::EndPopup();
+			return m_TrackHeight;
+		}
+		ImGui::Separator();
+		if (ImGui::MenuItem((ICON_FA_TRASH " " + LOCAL_LABEL("EditorCommon.Delete")).c_str()))
+		{
+			if (curveIdx < static_cast<int>(m_CurveTrackExpanded.size()))
+				m_CurveTrackExpanded.erase(m_CurveTrackExpanded.begin() + curveIdx);
+			m_CurveTracks.erase(m_CurveTracks.begin() + curveIdx);
+			m_Selection = {};
+			m_IsDirty = true;
+			ImGui::EndPopup();
+			return m_TrackHeight;
+		}
+		ImGui::EndPopup();
+	}
+
+	// 상단 요약 스트립: 축소 상태에서는 미니 커브 프리뷰와 키 점을 표시하고, 더블클릭 시 확장+키 추가
+	ImGui::SetCursorScreenPos(trackMin);
+	ImGui::InvisibleButton(("##CurveStripHitbox_" + std::to_string(curveIdx)).c_str(), ImVec2(timelineWidth, m_TrackHeight),
+		ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+	const bool isStripHovered = ImGui::IsItemHovered();
+
+	drawList->PushClipRect(trackMin, stripMax, true);
+	EditorUI::DrawTimelineGrid(*drawList, scale, trackMin.y, stripMax.y, m_FPS);
+	const auto autoRange = EditorUI::ComputeAutoCurveAxisRange(curveTrack.Curve, 0.2f);
+	const float vSpan = std::max(autoRange.ValueMax - autoRange.ValueMin, 1e-4f);
+	const float stripTop = trackMin.y + 4.0f;
+	const float stripH = std::max(m_TrackHeight - 8.0f, 6.0f);
+	constexpr int kStripSamples = 48;
+	ImVec2 stripPts[kStripSamples + 1];
+	const float defVal = curveTrack.Curve.IsEmpty() ? 0.0f : curveTrack.Curve.keys.front().value;
+	for (int s = 0; s <= kStripSamples; ++s)
+	{
+		const float t = m_Duration * (static_cast<float>(s) / static_cast<float>(kStripSamples));
+		const float v = curveTrack.Curve.Evaluate(t, defVal);
+		stripPts[s] = ImVec2(scale.ToX(t), stripTop + stripH * (1.0f - std::clamp((v - autoRange.ValueMin) / vSpan, 0.0f, 1.0f)));
+	}
+	drawList->AddPolyline(stripPts, kStripSamples + 1,
+		curveTrack.IsMuted ? IM_COL32(130, 135, 145, 150) : IM_COL32(255, 195, 65, 220), ImDrawFlags_None, 1.5f);
+	for (int k = 0; k < static_cast<int>(curveTrack.Curve.keys.size()); ++k)
+	{
+		const auto& key = curveTrack.Curve.keys[k];
+		const float kx = scale.ToX(key.time);
+		const float ky = stripTop + stripH * (1.0f - std::clamp((key.value - autoRange.ValueMin) / vSpan, 0.0f, 1.0f));
+		const bool keySel = rowSelected && m_Selection.ItemIndex == k;
+		drawList->AddCircleFilled(ImVec2(kx, ky), keySel ? 4.2f : 3.0f,
+			keySel ? IM_COL32(255, 235, 95, 255) : IM_COL32(225, 220, 195, 220));
+	}
+	drawList->PopClipRect();
+
+	if (isStripHovered && ImGui::IsItemClicked(ImGuiMouseButton_Left))
+		m_Selection = { ETimelineSelectionType::CurveTrack, curveIdx, -1 };
+	if (isStripHovered && input.IsMouseButtonDoubleClicked(Engine::EMouseButton::Left))
+	{
+		SetCurveTrackExpanded(curveIdx, true);
+		const float addT = ScreenXToTime(mousePos.x, trackMin.x, timelineWidth);
+		const int newKey = curveTrack.Curve.AddKey(addT, curveTrack.Curve.Evaluate(addT, 1.0f),
+			Engine::ECurveInterpMode::CubicBezier, Engine::ETangentMode::AutoClamped);
+		m_Selection = { ETimelineSelectionType::CurveTrack, curveIdx, newKey };
+		m_IsDirty = true;
+	}
+
+	if (!expanded) return m_TrackHeight;
+
+	// 확장 인라인 캔버스: 눈금자 및 플레이헤드와 1:1 X축 픽셀 정렬
+	constexpr float kExpandedCanvasHeight = 124.0f;
+	const ImVec2 canvasMin(trackMin.x, stripMax.y);
+	const ImVec2 subHeaderMin(m_TrackAreaLeft, stripMax.y);
+	const ImVec2 subHeaderMax(trackMin.x, stripMax.y + kExpandedCanvasHeight);
+	drawList->AddRectFilled(subHeaderMin, subHeaderMax, EditorUI::TimelineHeaderBackground);
+	drawList->AddLine(ImVec2(subHeaderMin.x, subHeaderMax.y), ImVec2(trackMin.x + timelineWidth, subHeaderMax.y), EditorUI::TimelineRowSeparator);
+
+	int selectedKey = rowSelected ? m_Selection.ItemIndex : -1;
+	EditorUI::CurveCanvasOptions opts{};
+	opts.ExternalTimelineScale = scale;
+	opts.KeyTimeScale = 1.0f;
+	opts.TimelineFps = m_FPS;
+	opts.PlayheadTimelineTime = m_CurrentTime;
+	opts.ClampKeyTimeToDomain = true;
+	opts.DomainTimeMin = 0.0f;
+	opts.DomainTimeMax = std::max(m_Duration, 0.05f);
+	if (curveTrack.Target == Engine::ETimelineCurveTarget::PlaybackRate)
+	{
+		opts.ClampKeyValue = true;
+		opts.ClampValueMin = Engine::MinTimelinePlaybackRate;
+		opts.ClampValueMax = Engine::MaxTimelinePlaybackRate;
+	}
+	else if (curveTrack.Target == Engine::ETimelineCurveTarget::AnimatorLayerWeight ||
+		curveTrack.Target == Engine::ETimelineCurveTarget::MorphTargetWeight)
+	{
+		opts.ClampKeyValue = true;
+		opts.ClampValueMin = 0.0f;
+		opts.ClampValueMax = 1.0f;
+	}
+
+	ImGui::SetCursorScreenPos(canvasMin);
+	const std::string canvasId = "##InlineCurveTrack_" + std::to_string(curveIdx);
+	const int prevSelectedKey = selectedKey;
+	if (EditorUI::DrawCurveCanvas(canvasId.c_str(), curveTrack.Curve, selectedKey, ImVec2(timelineWidth, kExpandedCanvasHeight), opts))
+	{
+		m_Selection = { ETimelineSelectionType::CurveTrack, curveIdx, selectedKey };
+		m_IsDirty = true;
+	}
+	else if (selectedKey != prevSelectedKey)
+	{
+		m_Selection = { ETimelineSelectionType::CurveTrack, curveIdx, selectedKey };
+	}
+
+	return m_TrackHeight + kExpandedCanvasHeight;
 }
 
 void AnimationTimelinePanel::DrawCameraTrackRow(ImDrawList* drawList, int camIdx, Engine::TimelineCameraTrack& camTrack, const ImVec2& trackMin, const ImVec2& trackMax, float timelineWidth)

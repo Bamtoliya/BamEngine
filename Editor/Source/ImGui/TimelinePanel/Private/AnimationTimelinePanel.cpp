@@ -84,19 +84,36 @@ std::vector<float> AnimationTimelinePanel::CollectMarkTimes(bool laneOnly, bool 
 	const auto add = [&](float start, float end) { times.push_back(start); if (end > start) times.push_back(end); };
 	const auto wants = [&](ETimelineSelectionType type, int track)
 	{
-		return !laneOnly || !valid || (m_Selection.Type == type && (type != ETimelineSelectionType::NotifyMarker || m_Selection.TrackIndex == track));
+		if (!laneOnly || !valid) return true;
+		if (m_Selection.Type != type) return false;
+		if (type == ETimelineSelectionType::NotifyMarker || type == ETimelineSelectionType::CurveTrack) return m_Selection.TrackIndex == track;
+		return true;
 	};
 	const auto skips = [&](ETimelineSelectionType type, int track, int item)
 	{
-		return excludeSelected && valid && m_Selection.Type == type && m_Selection.TrackIndex == track &&
-			(type != ETimelineSelectionType::NotifyMarker || m_Selection.ItemIndex == item);
+		if (!excludeSelected || !valid || m_Selection.Type != type || m_Selection.TrackIndex != track) return false;
+		if (type == ETimelineSelectionType::NotifyMarker || type == ETimelineSelectionType::ClipTiming || type == ETimelineSelectionType::CurveTrack)
+			return m_Selection.ItemIndex == item;
+		return true;
 	};
+	if (m_ClipTimingWarp.Mode == Engine::ETimelineWarpMode::Sections && wants(ETimelineSelectionType::ClipTiming, 0))
+	{
+		for (int i = 0; i < static_cast<int>(m_ClipTimingWarp.Pins.size()); ++i)
+			if (!skips(ETimelineSelectionType::ClipTiming, 0, i)) times.push_back(m_ClipTimingWarp.Pins[i].TimelineTime);
+	}
 	for (int t = 0; t < static_cast<int>(m_NotifyTracks.size()); ++t)
 	{
 		if (!wants(ETimelineSelectionType::NotifyMarker, t)) continue;
 		const auto& notifies = m_NotifyTracks[t].Notifies;
 		for (int i = 0; i < static_cast<int>(notifies.size()); ++i)
 			if (!skips(ETimelineSelectionType::NotifyMarker, t, i)) add(notifies[i].TriggerTime, notifies[i].Duration > 0.0f ? notifies[i].TriggerTime + notifies[i].Duration : 0.0f);
+	}
+	for (int c = 0; c < static_cast<int>(m_CurveTracks.size()); ++c)
+	{
+		if (!wants(ETimelineSelectionType::CurveTrack, c)) continue;
+		const auto& keys = m_CurveTracks[c].Curve.keys;
+		for (int k = 0; k < static_cast<int>(keys.size()); ++k)
+			if (!skips(ETimelineSelectionType::CurveTrack, c, k)) times.push_back(keys[k].time);
 	}
 	if (wants(ETimelineSelectionType::CameraShot, 0))
 		for (int i = 0; i < static_cast<int>(m_CameraTracks.size()); ++i)
@@ -119,6 +136,17 @@ std::optional<float> AnimationTimelinePanel::GetSelectedItemStart() const
 	case ETimelineSelectionType::CameraShot: return m_CameraTracks[m_Selection.TrackIndex].StartTime;
 	case ETimelineSelectionType::CameraCut: return m_CameraCutTracks[m_Selection.TrackIndex].StartTime;
 	case ETimelineSelectionType::CameraSpline: return m_CameraSplineTracks[m_Selection.TrackIndex].StartTime;
+	case ETimelineSelectionType::ClipTiming:
+		if (m_Selection.ItemIndex >= 0 && m_Selection.ItemIndex < static_cast<int>(m_ClipTimingWarp.Pins.size()))
+			return m_ClipTimingWarp.Pins[m_Selection.ItemIndex].TimelineTime;
+		return 0.0f;
+	case ETimelineSelectionType::CurveTrack:
+	{
+		const auto& keys = m_CurveTracks[m_Selection.TrackIndex].Curve.keys;
+		if (m_Selection.ItemIndex >= 0 && m_Selection.ItemIndex < static_cast<int>(keys.size()))
+			return keys[m_Selection.ItemIndex].time;
+		return 0.0f;
+	}
 	default: return std::nullopt;
 	}
 }
@@ -181,12 +209,22 @@ bool AnimationTimelinePanel::IsSelectionValid() const
 		return m_Selection.TrackIndex >= 0 && m_Selection.TrackIndex < static_cast<int>(m_CameraCutTracks.size());
 	if (m_Selection.Type == ETimelineSelectionType::CameraSpline)
 		return m_Selection.TrackIndex >= 0 && m_Selection.TrackIndex < static_cast<int>(m_CameraSplineTracks.size());
+	if (m_Selection.Type == ETimelineSelectionType::ClipTiming)
+		return m_Selection.ItemIndex < 0 || m_Selection.ItemIndex < static_cast<int>(m_ClipTimingWarp.Pins.size());
+	if (m_Selection.Type == ETimelineSelectionType::CurveTrack)
+	{
+		if (m_Selection.TrackIndex < 0 || m_Selection.TrackIndex >= static_cast<int>(m_CurveTracks.size())) return false;
+		return m_Selection.ItemIndex < 0 || m_Selection.ItemIndex < static_cast<int>(m_CurveTracks[m_Selection.TrackIndex].Curve.keys.size());
+	}
 	return false;
 }
 
 bool AnimationTimelinePanel::CanDeleteSelected() const
 {
-	return m_Open && !m_IsDraggingItem && !m_IsScrubbing && IsSelectionValid();
+	if (!m_Open || m_IsDraggingItem || m_IsScrubbing || !IsSelectionValid()) return false;
+	if (m_Selection.Type == ETimelineSelectionType::ClipTiming)
+		return m_Selection.ItemIndex >= 0 && m_Selection.ItemIndex < static_cast<int>(m_ClipTimingWarp.Pins.size());
+	return true;
 }
 
 void AnimationTimelinePanel::DeleteSelected()
@@ -197,21 +235,46 @@ void AnimationTimelinePanel::DeleteSelected()
 	{
 		auto& notifies = m_NotifyTracks[m_Selection.TrackIndex].Notifies;
 		notifies.erase(notifies.begin() + m_Selection.ItemIndex);
+		m_Selection = {};
 	}
 	else if (m_Selection.Type == ETimelineSelectionType::CameraShot)
 	{
 		m_CameraTracks.erase(m_CameraTracks.begin() + m_Selection.TrackIndex);
+		m_Selection = {};
 	}
 	else if (m_Selection.Type == ETimelineSelectionType::CameraCut)
 	{
 		m_CameraCutTracks.erase(m_CameraCutTracks.begin() + m_Selection.TrackIndex);
+		m_Selection = {};
 	}
 	else if (m_Selection.Type == ETimelineSelectionType::CameraSpline)
 	{
 		m_CameraSplineTracks.erase(m_CameraSplineTracks.begin() + m_Selection.TrackIndex);
+		m_Selection = {};
+	}
+	else if (m_Selection.Type == ETimelineSelectionType::ClipTiming && m_Selection.ItemIndex >= 0)
+	{
+		m_ClipTimingWarp.Pins.erase(m_ClipTimingWarp.Pins.begin() + m_Selection.ItemIndex);
+		if (m_ClipTimingWarp.Pins.empty() && m_ClipTimingWarp.Mode == Engine::ETimelineWarpMode::Sections)
+			m_ClipTimingWarp.Mode = Engine::ETimelineWarpMode::None;
+		m_Selection = { ETimelineSelectionType::ClipTiming, 0, -1 };
+	}
+	else if (m_Selection.Type == ETimelineSelectionType::CurveTrack)
+	{
+		auto& curveTrack = m_CurveTracks[m_Selection.TrackIndex];
+		if (m_Selection.ItemIndex >= 0 && curveTrack.Curve.RemoveKey(static_cast<std::size_t>(m_Selection.ItemIndex)))
+		{
+			m_Selection.ItemIndex = -1;
+		}
+		else
+		{
+			if (m_Selection.TrackIndex < static_cast<int>(m_CurveTrackExpanded.size()))
+				m_CurveTrackExpanded.erase(m_CurveTrackExpanded.begin() + m_Selection.TrackIndex);
+			m_CurveTracks.erase(m_CurveTracks.begin() + m_Selection.TrackIndex);
+			m_Selection = {};
+		}
 	}
 
-	m_Selection = {};
 	m_IsDirty = true;
 }
 
@@ -284,6 +347,7 @@ void AnimationTimelinePanel::ApplyDocumentSnapshot(const DocumentSnapshot& snaps
 	// 되돌린 상태에 없는 항목을 가리키지 않도록 선택·이름 변경을 정리하고, 이전 상태로 만든 프리뷰 VFX를 지운다.
 	if (!IsSelectionValid()) m_Selection = {};
 	m_RenamingTrackIndex = -1;
+	m_RenamingCurveTrackIndex = -1;
 	m_IsDraggingItem = false;
 	ClearPreviewVFX();
 	m_IsDirty = !(snapshot == m_SavedDocument);
@@ -343,6 +407,10 @@ void AnimationTimelinePanel::ReleaseResourceDocument()
 	m_CameraSplineTracks.clear();
 	m_ClipTimingWarp = {};
 	m_CurveTracks.clear();
+	m_CurveTrackExpanded.clear();
+	m_ShowPoseCurveInline = false;
+	m_SelectedPoseCurveKeyIndex = -1;
+	m_RenamingCurveTrackIndex = -1;
 	m_CurrentClipName.clear();
 	m_CurrentAssetPath.clear();
 	m_Selection = {};
@@ -808,12 +876,16 @@ bool AnimationTimelinePanel::LoadFromFile(const std::string& filePath)
 	m_CameraSplineTracks = asset->GetCameraSplineTracks();
 	m_ClipTimingWarp = asset->GetClipTimingWarp();
 	m_CurveTracks = asset->GetCurveTracks();
+	m_CurveTrackExpanded.assign(m_CurveTracks.size(), 0);
+	m_ShowPoseCurveInline = (m_ClipTimingWarp.Mode == Engine::ETimelineWarpMode::CustomCurve);
+	m_SelectedPoseCurveKeyIndex = -1;
 
 	Engine::ResourceManager::DestroyUnregisteredResource(asset);
 	m_CurrentAssetPath = filePath;
 	m_TargetResourcePath = Engine::Utf8ToPath(filePath);
 	m_Selection = {};
 	m_RenamingTrackIndex = -1;
+	m_RenamingCurveTrackIndex = -1;
 	m_CurrentTime = 0.0f;
 	m_IsPlaying = false;
 	m_NotifyStartPending = true;
@@ -1025,5 +1097,229 @@ void AnimationTimelinePanel::TriggerNotify(const Engine::AnimNotifyData& notify,
 			}
 		}
 	}
+}
+
+bool AnimationTimelinePanel::IsCurveTrackExpanded(int curveIdx) const
+{
+	return curveIdx >= 0 && curveIdx < static_cast<int>(m_CurveTrackExpanded.size()) && m_CurveTrackExpanded[curveIdx] != 0;
+}
+
+void AnimationTimelinePanel::SetCurveTrackExpanded(int curveIdx, bool expanded)
+{
+	if (curveIdx < 0 || curveIdx >= static_cast<int>(m_CurveTracks.size())) return;
+	if (m_CurveTrackExpanded.size() < m_CurveTracks.size())
+		m_CurveTrackExpanded.resize(m_CurveTracks.size(), 0);
+	m_CurveTrackExpanded[curveIdx] = expanded ? 1 : 0;
+}
+
+void AnimationTimelinePanel::AddTimingPinAt(float timelineTime)
+{
+	const float maxT = std::max(m_Duration, GetPlaybackDuration());
+	const float clampedT = std::clamp(timelineTime, 0.0f, maxT);
+	const float rawClipLen = GetSelectedClipLength();
+	const float clipLen = rawClipLen > 0.0f ? rawClipLen : maxT;
+	const float sampledClipTime = Engine::EvaluateClipSampleTime(m_ClipTimingWarp, clampedT, std::max(maxT, 0.05f), clipLen);
+
+	if (m_ClipTimingWarp.Mode == Engine::ETimelineWarpMode::None)
+		m_ClipTimingWarp.Mode = Engine::ETimelineWarpMode::Sections;
+
+	for (int i = 0; i < static_cast<int>(m_ClipTimingWarp.Pins.size()); ++i)
+	{
+		if (std::abs(m_ClipTimingWarp.Pins[i].TimelineTime - clampedT) <= 0.005f)
+		{
+			m_Selection = { ETimelineSelectionType::ClipTiming, 0, i };
+			return;
+		}
+	}
+
+	Engine::TimelineTimingPin pin{};
+	pin.TimelineTime = clampedT;
+	pin.ClipTime = std::clamp(sampledClipTime, 0.0f, clipLen);
+	pin.EaseToNext = Engine::EEasingType::Linear;
+	m_ClipTimingWarp.Pins.push_back(pin);
+	Engine::NormalizeClipTimingWarp(m_ClipTimingWarp, maxT, clipLen);
+
+	int selectedIdx = static_cast<int>(m_ClipTimingWarp.Pins.size()) - 1;
+	float bestDiff = 1.0e9f;
+	for (int i = 0; i < static_cast<int>(m_ClipTimingWarp.Pins.size()); ++i)
+	{
+		const float diff = std::abs(m_ClipTimingWarp.Pins[i].TimelineTime - clampedT);
+		if (diff < bestDiff) { bestDiff = diff; selectedIdx = i; }
+	}
+	m_Selection = { ETimelineSelectionType::ClipTiming, 0, selectedIdx };
+	m_IsDirty = true;
+}
+
+void AnimationTimelinePanel::MoveTimingPinWithRipple(int pinIdx, float newTimelineTime)
+{
+	if (pinIdx < 0 || pinIdx >= static_cast<int>(m_ClipTimingWarp.Pins.size())) return;
+	const float maxT = std::max(m_Duration, GetPlaybackDuration());
+	const float leftBound = (pinIdx > 0) ? m_ClipTimingWarp.Pins[pinIdx - 1].TimelineTime : 0.0f;
+	const float rightBound = (pinIdx + 1 < static_cast<int>(m_ClipTimingWarp.Pins.size()))
+		? m_ClipTimingWarp.Pins[pinIdx + 1].TimelineTime : maxT;
+	const float minPinT = (pinIdx > 0) ? std::min(rightBound, leftBound + 0.01f) : 0.0f;
+	const float maxPinT = (pinIdx + 1 < static_cast<int>(m_ClipTimingWarp.Pins.size())) ? std::max(minPinT, rightBound - 0.01f) : maxT;
+	const float clampedNew = std::clamp(newTimelineTime, minPinT, maxPinT);
+	const float oldPinTime = m_ClipTimingWarp.Pins[pinIdx].TimelineTime;
+	if (std::abs(clampedNew - oldPinTime) <= 1.0e-5f) return;
+
+	m_ClipTimingWarp.Pins[pinIdx].TimelineTime = clampedNew;
+	if (m_LinkNotifiesOnRetime)
+	{
+		for (auto& track : m_NotifyTracks)
+		{
+			if (track.IsMuted) continue;
+			for (auto& notify : track.Notifies)
+			{
+				const float remapped = Engine::RemapNotifyTimeForTimingPinMove(notify.TriggerTime, oldPinTime, clampedNew, leftBound, rightBound);
+				notify.TriggerTime = std::clamp(remapped, 0.0f, m_Duration);
+			}
+		}
+	}
+	m_IsDirty = true;
+}
+
+void AnimationTimelinePanel::ToggleInlineCurveView()
+{
+	if (m_Selection.Type == ETimelineSelectionType::CurveTrack &&
+		m_Selection.TrackIndex >= 0 && m_Selection.TrackIndex < static_cast<int>(m_CurveTracks.size()))
+	{
+		SetCurveTrackExpanded(m_Selection.TrackIndex, !IsCurveTrackExpanded(m_Selection.TrackIndex));
+		return;
+	}
+	m_ShowPoseCurveInline = !m_ShowPoseCurveInline;
+	if (m_ShowPoseCurveInline && m_ClipTimingWarp.Mode == Engine::ETimelineWarpMode::None)
+	{
+		m_ClipTimingWarp.Mode = Engine::ETimelineWarpMode::CustomCurve;
+		if (m_ClipTimingWarp.CustomCurve.IsEmpty())
+			m_ClipTimingWarp.CustomCurve = Engine::FloatCurve::CreateLinear(0.0f, 1.0f);
+		m_IsDirty = true;
+	}
+}
+
+void AnimationTimelinePanel::AddTimingPinOrKeyAtPlayhead()
+{
+	if (m_Selection.Type == ETimelineSelectionType::CurveTrack &&
+		m_Selection.TrackIndex >= 0 && m_Selection.TrackIndex < static_cast<int>(m_CurveTracks.size()))
+	{
+		auto& curve = m_CurveTracks[m_Selection.TrackIndex].Curve;
+		const float val = curve.Evaluate(m_CurrentTime, 1.0f);
+		m_Selection.ItemIndex = curve.AddKey(m_CurrentTime, val, Engine::ECurveInterpMode::CubicBezier, Engine::ETangentMode::AutoClamped);
+		SetCurveTrackExpanded(m_Selection.TrackIndex, true);
+		m_IsDirty = true;
+		return;
+	}
+	if (m_ClipTimingWarp.Mode == Engine::ETimelineWarpMode::CustomCurve)
+	{
+		const float dur = std::max(GetPlaybackDuration(), 0.05f);
+		const float normT = std::clamp(m_CurrentTime / dur, 0.0f, 1.0f);
+		const float normV = m_ClipTimingWarp.CustomCurve.Evaluate(normT, normT);
+		m_SelectedPoseCurveKeyIndex = m_ClipTimingWarp.CustomCurve.AddKey(normT, normV,
+			Engine::ECurveInterpMode::CubicBezier, Engine::ETangentMode::AutoClamped);
+		m_ShowPoseCurveInline = true;
+		m_Selection = { ETimelineSelectionType::ClipTiming, 0, -1 };
+		m_IsDirty = true;
+		return;
+	}
+	AddTimingPinAt(m_CurrentTime);
+}
+
+void AnimationTimelinePanel::BakeClipTimingToCurve()
+{
+	const float dur = std::max(GetPlaybackDuration(), 0.05f);
+	const float clipLen = GetSelectedClipLength() > 0.0f ? GetSelectedClipLength() : dur;
+	m_ClipTimingWarp.CustomCurve = Engine::BakeSectionsToCustomCurve(m_ClipTimingWarp, dur, clipLen, 7);
+	m_ClipTimingWarp.Mode = Engine::ETimelineWarpMode::CustomCurve;
+	m_ShowPoseCurveInline = true;
+	m_SelectedPoseCurveKeyIndex = m_ClipTimingWarp.CustomCurve.IsEmpty() ? -1 : 0;
+	m_Selection = { ETimelineSelectionType::ClipTiming, 0, -1 };
+	m_IsDirty = true;
+}
+
+bool AnimationTimelinePanel::CanCycleSelectedKeyTangentMode() const
+{
+	if (!m_Open) return false;
+	if (m_Selection.Type == ETimelineSelectionType::CurveTrack &&
+		m_Selection.TrackIndex >= 0 && m_Selection.TrackIndex < static_cast<int>(m_CurveTracks.size()))
+	{
+		const auto& keys = m_CurveTracks[m_Selection.TrackIndex].Curve.keys;
+		return m_Selection.ItemIndex >= 0 && m_Selection.ItemIndex < static_cast<int>(keys.size());
+	}
+	if (m_ClipTimingWarp.Mode == Engine::ETimelineWarpMode::CustomCurve && m_ShowPoseCurveInline)
+	{
+		return m_SelectedPoseCurveKeyIndex >= 0 && m_SelectedPoseCurveKeyIndex < static_cast<int>(m_ClipTimingWarp.CustomCurve.keys.size());
+	}
+	return false;
+}
+
+void AnimationTimelinePanel::CycleSelectedKeyTangentMode()
+{
+	if (!CanCycleSelectedKeyTangentMode()) return;
+	Engine::FloatCurve* targetCurve = nullptr;
+	int keyIndex = -1;
+	if (m_Selection.Type == ETimelineSelectionType::CurveTrack)
+	{
+		targetCurve = &m_CurveTracks[m_Selection.TrackIndex].Curve;
+		keyIndex = m_Selection.ItemIndex;
+	}
+	else
+	{
+		targetCurve = &m_ClipTimingWarp.CustomCurve;
+		keyIndex = m_SelectedPoseCurveKeyIndex;
+	}
+	if (!targetCurve || keyIndex < 0 || keyIndex >= static_cast<int>(targetCurve->keys.size())) return;
+
+	auto& key = targetCurve->keys[keyIndex];
+	key.interpMode = Engine::ECurveInterpMode::CubicBezier;
+	switch (key.tangentMode)
+	{
+	case Engine::ETangentMode::AutoClamped:
+		key.tangentMode = Engine::ETangentMode::Aligned;
+		key.outTangent = key.inTangent;
+		break;
+	case Engine::ETangentMode::Aligned:
+		key.tangentMode = Engine::ETangentMode::Broken;
+		break;
+	case Engine::ETangentMode::Broken:
+		key.tangentMode = Engine::ETangentMode::Free;
+		break;
+	default:
+		key.tangentMode = Engine::ETangentMode::AutoClamped;
+		break;
+	}
+	targetCurve->RecomputeAutoTangents();
+	m_IsDirty = true;
+}
+
+bool AnimationTimelinePanel::CanOpenNotifyEffectAsset(const Engine::AnimNotifyData& notify) const
+{
+	std::string rawPath;
+	if (notify.Type == Engine::EAnimNotifyType::SpawnCompositeVFX) rawPath = notify.VFXPath;
+	else if (notify.Type == Engine::EAnimNotifyType::Particle) rawPath = notify.ParticleEffectPath;
+	else if (notify.Type == Engine::EAnimNotifyType::MeshToParticles) rawPath = notify.MeshParticleEffectPath;
+	if (rawPath.empty()) return false;
+
+	std::filesystem::path resolved = Engine::PlatformPath::ResolveUri(Engine::Utf8ToPath(rawPath));
+	std::error_code ec;
+	if (!std::filesystem::exists(resolved, ec) || ec)
+		resolved = Engine::PlatformPath::ResolveProjectRelative(Engine::Utf8ToPath(rawPath));
+	if (!std::filesystem::exists(resolved, ec) || ec) return false;
+	return ImGuiManager::Get().CanOpenResourceEditor(resolved);
+}
+
+bool AnimationTimelinePanel::TryOpenNotifyEffectEditor(const Engine::AnimNotifyData& notify) const
+{
+	std::string rawPath;
+	if (notify.Type == Engine::EAnimNotifyType::SpawnCompositeVFX) rawPath = notify.VFXPath;
+	else if (notify.Type == Engine::EAnimNotifyType::Particle) rawPath = notify.ParticleEffectPath;
+	else if (notify.Type == Engine::EAnimNotifyType::MeshToParticles) rawPath = notify.MeshParticleEffectPath;
+	if (rawPath.empty()) return false;
+
+	std::filesystem::path resolved = Engine::PlatformPath::ResolveUri(Engine::Utf8ToPath(rawPath));
+	std::error_code ec;
+	if (!std::filesystem::exists(resolved, ec) || ec)
+		resolved = Engine::PlatformPath::ResolveProjectRelative(Engine::Utf8ToPath(rawPath));
+	if (!std::filesystem::exists(resolved, ec) || ec) return false;
+	return ImGuiManager::Get().RequestOpenResourceEditor(resolved);
 }
 
