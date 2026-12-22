@@ -246,6 +246,7 @@ void ContentBrowserGridItem::ContextMenu_Sprite(const std::filesystem::path& pat
 		if (auto* spriteEditor = dynamic_cast<SpriteEditor*>(ImGuiManager::Get().GetImGuiPanel(L"Sprite Editor")))
 			spriteEditor->OpenInSpriteMode(path);
 	}
+#if BAM_WITH_TILEMAP_MODULE
 	if (ImGui::MenuItem((ICON_FA_BORDER_ALL " " + LOCAL_LABEL("ContentBrowser.AddToTilePalette")).c_str()))
 	{
 		if (auto* tilePalette = dynamic_cast<TilePalettePanel*>(ImGuiManager::Get().GetImGuiPanel(L"Tile Palette")))
@@ -255,6 +256,7 @@ void ContentBrowserGridItem::ContextMenu_Sprite(const std::filesystem::path& pat
 			tilePalette->AddAssetToPalette(path);
 		}
 	}
+#endif
 }
 
 void ContentBrowserGridItem::ContextMenu_Texture(ContentBrowserPanel& browser, const std::filesystem::path& path)
@@ -265,6 +267,7 @@ void ContentBrowserGridItem::ContextMenu_Texture(ContentBrowserPanel& browser, c
 		if (auto* spriteEditor = dynamic_cast<SpriteEditor*>(ImGuiManager::Get().GetImGuiPanel(L"Sprite Editor")))
 			spriteEditor->OpenInSpriteMode(path);
 	}
+#if BAM_WITH_TILEMAP_MODULE
 	if (ImGui::MenuItem((ICON_FA_BORDER_ALL " " + LOCAL_LABEL("ContentBrowser.AddToTilePalette")).c_str()))
 	{
 		if (auto* tilePalette = dynamic_cast<TilePalettePanel*>(ImGuiManager::Get().GetImGuiPanel(L"Tile Palette")))
@@ -274,6 +277,7 @@ void ContentBrowserGridItem::ContextMenu_Texture(ContentBrowserPanel& browser, c
 			tilePalette->AddAssetToPalette(path);
 		}
 	}
+#endif
 	if (ImGui::MenuItem((ICON_FA_ROTATE " " + LOCAL_LABEL("ContentBrowser.ReloadTexture")).c_str()))
 	{
 		Engine::ResourceManager& rm = Engine::ResourceManager::Get();

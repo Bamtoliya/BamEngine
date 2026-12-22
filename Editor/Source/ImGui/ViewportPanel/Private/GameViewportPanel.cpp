@@ -1,6 +1,8 @@
 #include "GameViewportPanel.h"
+#if BAM_WITH_NAVIGATION_MODULE
 #include "NavigationSystem.h"
 #include "NavAgentComponent.h"
+#endif
 #include "PickingManager.h"
 #include "SceneManager.h"
 #include "Scene.h"
@@ -16,13 +18,17 @@
 #include "Logger.h"
 #include "Renderer.h"
 #include "RenderPassManager.h"
+#include "RenderTargetManager.h"
+#include "TimeManager.h"
 #include "SceneViewportPanel.h"
 #include "PixelPerfectCameraComponent.h"
 #include "EditorSettingsService.h"
 #include "PlatformPath.h"
 #include "SceneTransitionManager.h"
 #include <SDL3/SDL.h>
+#include <fmt/format.h>
 #include <algorithm>
+#include <cstring>
 
 EResult GameViewportPanel::OnInitialize(void* arg)
 {
@@ -77,6 +83,14 @@ EResult GameViewportPanel::OnInitialize(void* arg)
 
 void GameViewportPanel::Free()
 {
+#if BAM_WITH_AVATAR_MODULE
+	if (m_BroadcastOutput)
+	{
+		m_BroadcastOutput->Shutdown();
+		m_BroadcastOutput.reset();
+	}
+	m_BroadcastEnabled = false;
+#endif
 	m_RuntimeUIInput.Clear();
 	if (RenderPassManager::IsCreated())
 		RenderPassManager::Get().RemoveRenderPass(m_UIOverlayPassID);
@@ -106,11 +120,17 @@ void GameViewportPanel::Update(f32 dt)
 
 void GameViewportPanel::SubmitFrame(f32 dt)
 {
-	// 1. 창이 닫혔거나 다른 탭 뒤에 숨겨진 경우 렌더링 100% 차단 (0 FPS)
-	if (!m_Open || !m_IsVisibleOnScreen)
+#if BAM_WITH_AVATAR_MODULE
+	m_RenderedThisFrame = false;
+	const bool broadcastActive = m_BroadcastEnabled;
+#else
+	constexpr bool broadcastActive = false;
+#endif
+	// 1. 창이 닫혔거나 다른 탭 뒤에 숨겨진 경우 렌더링 차단 (단, Spout2 실시간 송출 활성 시에는 백그라운드에서도 유지)
+	if (!m_Open || (!m_IsVisibleOnScreen && !broadcastActive))
 		return;
-	// 2. 적응형 프레임 쓰로틀링 판정
-	const bool isHighPriority = m_Focused || m_Hovered || PIEManager::Get().IsPlaying();
+	// 2. 적응형 프레임 쓰로틀링 판정 (Spout2 실시간 송출 중에는 60+ FPS 고정 우선순위 유지)
+	const bool isHighPriority = m_Focused || m_Hovered || PIEManager::Get().IsPlaying() || broadcastActive;
 	const float targetInterval = isHighPriority ? 0.0f : (1.0f / 15.0f); // 비포커스 시 15 FPS
 	m_TimeSinceLastRender += dt;
 	if (m_TimeSinceLastRender < targetInterval)
@@ -186,6 +206,26 @@ void GameViewportPanel::SubmitFrame(f32 dt)
 	m_DisplayRTName = currentRT;
 
 	m_ChannelFilter.SubmitChannelPreviewPass(m_DisplayRTName, m_DisplayRTName);
+#if BAM_WITH_AVATAR_MODULE
+	m_RenderedThisFrame = true;
+#endif
+}
+
+void GameViewportPanel::PublishBroadcastFrame()
+{
+#if BAM_WITH_AVATAR_MODULE
+	if (!m_BroadcastEnabled || !m_BroadcastOutput || !m_RenderedThisFrame || m_DisplayRTName.empty())
+		return;
+	m_RenderedThisFrame = false;
+	if (!Engine::RenderTargetManager::IsCreated())
+		return;
+	auto* rt = Engine::RenderTargetManager::Get().GetRenderTarget(m_DisplayRTName);
+	auto* tex = rt ? rt->GetTexture() : nullptr;
+	if (!tex)
+		return;
+	const f64 nowSec = Engine::TimeManager::IsCreated() ? Engine::TimeManager::Get().GetTotalTime() : 0.0;
+	(void)m_BroadcastOutput->SubmitFrame(tex, ++m_BroadcastFrameCounter, nowSec);
+#endif
 }
 
 void GameViewportPanel::Draw()
@@ -240,6 +280,7 @@ void GameViewportPanel::HandleClickToMove(Engine::InputManager& input, bool allo
 		return;
 	}
 
+#if BAM_WITH_NAVIGATION_MODULE
 	auto* scene = Engine::SceneManager::Get().GetCurrentScene();
 	if (const auto down = input.GetMouseButtonDownScreenPosition(Engine::EMouseButton::Left);
 		down && scene && HitTestGameplayImage(*down, true))
@@ -299,6 +340,11 @@ void GameViewportPanel::HandleClickToMove(Engine::InputManager& input, bool allo
 			m_ClickMoveDragTrace->destinations += destinationSet;
 		}
 	}
+#else
+	(void)input;
+	(void)allowGameplay;
+	(void)pointerBlockedByUI;
+#endif
 }
 
 uint32 GameViewportPanel::UpdateGameplayMouseButtons(Engine::InputManager& input, bool enabled)
@@ -409,6 +455,72 @@ void GameViewportPanel::DrawCustomOptions()
 	DrawResolutionMenu();
 	DrawRenderTargetMenu();
 
+#if BAM_WITH_AVATAR_MODULE
+	ImGui::SameLine();
+	if (ImGui::BeginMenu(LOCAL_CSTR("Viewport.BroadcastMenu")))
+	{
+		const bool spoutAvail = Engine::Avatar::Spout2BroadcastOutput::IsBackendAvailable();
+		if (!spoutAvail)
+		{
+			ImGui::TextDisabled("%s", LOCAL_CSTR("Viewport.BroadcastUnavailable"));
+		}
+		else
+		{
+			char nameBuf[256] = {};
+			std::strncpy(nameBuf, m_BroadcastSenderName.c_str(), sizeof(nameBuf) - 1u);
+			ImGui::BeginDisabled(m_BroadcastEnabled);
+			if (ImGui::InputText(LOCAL_CSTR("Viewport.BroadcastSenderName"), nameBuf, sizeof(nameBuf)))
+			{
+				if (nameBuf[0] != '\0')
+					m_BroadcastSenderName = nameBuf;
+			}
+			ImGui::EndDisabled();
+
+			bool wantEnable = m_BroadcastEnabled;
+			if (ImGui::Checkbox(LOCAL_CSTR("Viewport.BroadcastEnable"), &wantEnable))
+			{
+				if (wantEnable)
+				{
+					Engine::Avatar::BroadcastOutputDesc bDesc{};
+					bDesc.backend = Engine::Avatar::EBroadcastBackend::Spout2DX12;
+					bDesc.senderName = m_BroadcastSenderName.empty() ? "BamEngineAvatar" : m_BroadcastSenderName;
+					bDesc.width = std::max(1u, m_RenderWidth);
+					bDesc.height = std::max(1u, m_RenderHeight);
+					bDesc.transparentAlpha = true;
+					m_BroadcastLastError.clear();
+					m_BroadcastOutput = Engine::Avatar::CreateBroadcastOutput(bDesc, m_BroadcastLastError);
+					m_BroadcastEnabled = (m_BroadcastOutput != nullptr);
+				}
+				else
+				{
+					if (m_BroadcastOutput)
+					{
+						m_BroadcastOutput->Shutdown();
+						m_BroadcastOutput.reset();
+					}
+					m_BroadcastEnabled = false;
+				}
+			}
+
+			if (m_BroadcastEnabled && m_BroadcastOutput)
+			{
+				const auto stats = m_BroadcastOutput->GetStats();
+				const std::string statusText = fmt::format(fmt::runtime(LOCAL("Viewport.BroadcastStatusActive")),
+					stats.width, stats.height, stats.framesSubmitted);
+				ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "%s", statusText.c_str());
+			}
+			else if (!m_BroadcastLastError.empty())
+			{
+				ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.45f, 1.0f), "%s", m_BroadcastLastError.c_str());
+			}
+			else
+			{
+				ImGui::TextDisabled("%s", LOCAL_CSTR("Viewport.BroadcastStatusInactive"));
+			}
+		}
+		ImGui::EndMenu();
+	}
+#endif
 }
 
 std::optional<CameraBuffer> GameViewportPanel::FindActiveGameCameraBuffer()

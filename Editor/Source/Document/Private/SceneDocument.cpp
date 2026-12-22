@@ -3,7 +3,9 @@
 #include "SceneManager.h"
 #include "AssetPathRelocation.h"
 #include "TerrainDataFile.h"
+#if BAM_WITH_NAVIGATION_MODULE
 #include "NavigationSystem.h"
+#endif
 #include "PlatformPath.h"
 #include "Functions.h"
 #include "ResourceReference.h"
@@ -28,6 +30,7 @@ namespace
         if (!Engine::TerrainDataFile::SaveSceneTerrains(scene.GetRegistry(), target))
             return false;
 
+#if BAM_WITH_NAVIGATION_MODULE
         if (auto navGrid = Engine::NavigationSystem::GetSceneNavGrid(&scene))
         {
             std::string navUri = scene.GetNavGridPath();
@@ -47,6 +50,7 @@ namespace
                 return false;
             scene.SetNavMeshPath(navMeshUri);
         }
+#endif
         return true;
     }
 }

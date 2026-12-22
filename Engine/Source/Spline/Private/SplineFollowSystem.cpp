@@ -13,10 +13,29 @@
 #include "RigidBody2DComponent.h"
 #include "CharacterControllerComponent.h"
 #include "SplineFrameTable.h"
+#include "SystemManager.h"
+#include "RuntimeSystemRegistry.h"
 
 namespace
 {
 	using namespace Engine;
+
+	// 코어 RuntimeSystemManifest에 직접 결합하지 않고 PostAll 슬롯에 자가 등록한다.
+	// 기본 PostAll 확장(Priority 0)보다 먼저 실행되도록 Priority -10을 사용한다.
+	const ScopedRuntimeSystemRegistrar s_SplineFollowSystemRegistrar([]()
+	{
+		RuntimeSystemRegistration reg;
+		reg.Name = "SplineFollowSystem";
+		reg.Slot = ERuntimeSystemSlot::PostAll;
+		reg.Priority = -10;
+		reg.TargetMask = static_cast<uint8>(ERuntimeSystemTarget::All);
+		reg.TypeIndex = std::type_index(typeid(SplineFollowSystem));
+		reg.Factory = [](SystemManager& manager) -> bool
+		{
+			return manager.AddSystem<SplineFollowSystem>();
+		};
+		return reg;
+	}());
 
 	struct SplinePathCache
 	{

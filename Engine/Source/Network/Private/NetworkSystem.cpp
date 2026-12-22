@@ -1,6 +1,7 @@
 ﻿#include "NetworkSystem.h"
 #include "ComponentEnable.h"
 #include "TransformComponent.h"
+#include "RuntimeSystemRegistry.h"
 #include <algorithm>
 #include <cmath>
 
@@ -8,6 +9,22 @@ BEGIN(Engine)
 
 namespace
 {
+    // 코어 RuntimeSystemManifest에 직접 결합하지 않고 Network 슬롯에 자가 등록한다.
+    const ScopedRuntimeSystemRegistrar s_NetworkSystemRegistrar([]()
+    {
+        RuntimeSystemRegistration reg;
+        reg.Name = "NetworkSystem";
+        reg.Slot = ERuntimeSystemSlot::Network;
+        reg.Priority = 0;
+        reg.TargetMask = static_cast<uint8>(ERuntimeSystemTarget::All);
+        reg.TypeIndex = std::type_index(typeid(NetworkSystem));
+        reg.Factory = [](SystemManager& manager) -> bool
+        {
+            return manager.AddSystem<NetworkSystem>();
+        };
+        return reg;
+    }());
+
     std::unordered_map<const NetworkSystem*, const entt::registry*> s_RegisteredRegistries;
 }
 

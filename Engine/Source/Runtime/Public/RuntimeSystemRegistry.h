@@ -23,6 +23,7 @@ enum class ERuntimeSystemSlot : uint8
 	PostTransform = 0,
 	Rendering,
 	Effects,
+	Network,
 	Navigation,
 	World,
 	PostAll
@@ -41,6 +42,7 @@ enum class ERuntimeSystemTarget : uint8
 struct RuntimeSystemRegistration
 {
 	std::string Name;
+	std::string Owner;
 	ERuntimeSystemSlot Slot = ERuntimeSystemSlot::PostAll;
 	int32 Priority = 0;
 	uint8 TargetMask = static_cast<uint8>(ERuntimeSystemTarget::All);
@@ -76,6 +78,7 @@ public:
 	}
 
 	static bool Unregister(RuntimeSystemHandle handle);
+	static std::size_t UnregisterByOwner(std::string_view owner);
 	static bool ApplySlot(SystemManager& manager, ERuntimeSystemSlot slot, ERuntimeSystemTarget target);
 	static bool VisitSlot(
 		ERuntimeSystemSlot slot,

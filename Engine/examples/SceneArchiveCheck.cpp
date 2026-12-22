@@ -40,8 +40,10 @@
 #include "Collision.h"
 #include <cmath>
 #include "SplineComponent.h"
+#if BAM_WITH_SPLINE_MODULE
 #include "SplineFollowerComponent.h"
 #include "SplineMeshComponent.h"
+#endif
 #include "Vertex.h"
 #include "PlatformPath.h"
 #include "ActionTimelineComponent.h"
@@ -222,6 +224,7 @@ namespace
         spline.Points[1].RollDegrees = 450.0f;
 
         sourceWorld.emplace<Engine::StaticMeshRendererComponent>(sourceRoot);
+#if BAM_WITH_SPLINE_MODULE
         auto& mesh = sourceWorld.emplace<Engine::SplineMeshComponent>(sourceRoot);
         mesh.DeformToPath = true;
         mesh.UVRepeatDistance = 2.5;
@@ -234,6 +237,7 @@ namespace
         follower.Loop = true;
         follower.AlignToMovement = true;
         follower.CurrentDistance = 4.0;
+#endif
         Archive writer;
         if (!original->WriteArchive(writer) || !writer.SaveToFile(path))
             return Fail("Scene file write failed.");
@@ -252,6 +256,7 @@ namespace
         if (!restoredSpline || !restoredSpline->Closed || restoredSpline->Points != spline.Points)
             return Fail("Spline points, roll, or closed state changed after loading.");
 
+#if BAM_WITH_SPLINE_MODULE
         const auto* restoredMesh = restoredWorld.try_get<Engine::SplineMeshComponent>(restoredRoot);
         if (!restoredMesh || !restoredMesh->DeformToPath || restoredMesh->UVRepeatDistance != 2.5 ||
             restoredMesh->GeneratedCount != 0 || restoredMesh->HasBuildError)
@@ -262,6 +267,9 @@ namespace
             restoredFollower->Speed != -3.0f || restoredFollower->StartDistance != 1.25 ||
             restoredFollower->CurrentDistance != 0.0)
             return Fail("Spline follower settings or transient state changed after loading.");
+#else
+        (void)restoredChild;
+#endif
         Engine::Scene* occupied = original.get();
         if (Engine::Scene::CreateFromArchive(reader, occupied).Code != archive::ArchiveErrorCode::InvalidOperation ||
             occupied != original.get())
@@ -484,8 +492,8 @@ namespace
             { SceneJson(R"({"Components":[]})"), archive::ArchiveErrorCode::MissingField },
             { SceneJson(EntityJson(0)), archive::ArchiveErrorCode::InvalidValue },
             { SceneJson(EntityJson(1) + "," + EntityJson(1)), archive::ArchiveErrorCode::InvalidValue },
-            { SceneJson(EntityJson(1, R"({"Type":"Unknown","Data":{}})")),
-                archive::ArchiveErrorCode::UnsupportedType },
+            { SceneJson(EntityJson(1, R"({"Type":"","Data":{}})")),
+                archive::ArchiveErrorCode::InvalidValue },
             { SceneJson(EntityJson(1, R"({"Type":"Engine::NameComponent","Data":{}})")),
                 archive::ArchiveErrorCode::MissingField },
             { SceneJson(EntityJson(1, R"({"Type":"Engine::NameComponent","Data":{"name":3}})")),
@@ -3240,10 +3248,10 @@ namespace
 
         archive::JsonArchive badPrefab;
         if (!badPrefab.Decode(R"({"Prefab":{"Version":1,"RootId":1,"Entities":[)"
-            R"({"Id":1,"Components":[{"Type":"UnknownComponent","Data":{}}]}]}})"))
+            R"({"Id":1,"Components":[{"Type":"Engine::NameComponent","Data":{"name":3}}]}]}})"))
             return Fail("Failed to decode malformed prefab test JSON.");
         Engine::Entity failedRoot{};
-        if (scene->InstantiatePrefabArchive(badPrefab, failedRoot).Code != archive::ArchiveErrorCode::UnsupportedType ||
+        if (scene->InstantiatePrefabArchive(badPrefab, failedRoot).Code != archive::ArchiveErrorCode::InvalidValue ||
             !failedRoot.IsNull() || world.storage<Engine::IDComponent>().size() != countBefore)
             return Fail("Failed prefab instantiation did not roll back created entities.");
 

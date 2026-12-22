@@ -4,7 +4,9 @@
 #include "GraphReflection.h"
 #include "ReflectionRegistry.h"
 #include "GraphBindingComponent.h"
+#if BAM_WITH_AI_MODULE
 #include "GraphAITask.h"
+#endif
 #include "EventBindingSystem.h"
 #include "PhysicsSystem.h"
 #include "Scene.h"
@@ -407,7 +409,9 @@ void GraphSystem::Free()
 		EventBindingSystem::SetGraphEventBridge({});
 		PhysicsSystem::SetExternalTriggerDispatcher(nullptr);
 		SceneManager::UnregisterScenePreparedCallback(this);
+#if BAM_WITH_AI_MODULE
 		GraphAITask::Unregister();
+#endif
 	}
 	m_Initialized = false;
 }
@@ -436,7 +440,9 @@ void GraphSystem::OnInitialize()
 		{
 			if (IsActive()) QueueTimelineEnd(event);
 		});
+#if BAM_WITH_AI_MODULE
 	GraphAITask::Register();
+#endif
 	EventBindingSystem::SetGraphEventBridge({
 		[](Scene& scene, entt::entity target, std::string_view tag) {
 			GraphSystem::DispatchCustomEvent(&scene, target, tag);

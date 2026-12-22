@@ -16,7 +16,9 @@
 #include "Ray.h"
 #include "SceneManager.h"
 #include "TerrainComponent.h"
+#if BAM_WITH_TERRAIN_MODULE
 #include "TerrainEditor.h"
+#endif
 #include "TerrainUtility.h"
 #include "TimeManager.h"
 #include "WaterQuery.h"
@@ -148,6 +150,7 @@ namespace
 
 void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 {
+#if BAM_WITH_TERRAIN_MODULE
 	auto* terrainEditor = TerrainEditor::Get();
 	const bool canSculpt = terrainEditor && terrainEditor->IsSculptingActive() && imageHovered;
 
@@ -630,4 +633,7 @@ void SceneViewportPanel::HandleTerrainSculpting(bool imageHovered)
 			}
 		}
 	}
+#else
+	(void)imageHovered;
+#endif
 }

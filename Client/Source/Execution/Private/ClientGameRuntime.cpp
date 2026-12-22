@@ -35,7 +35,9 @@
 #include "StartupResourceLoader.h"
 #include "SystemManager.h"
 #include "RuntimeSystemManifest.h"
+#if BAM_WITH_NAVIGATION_MODULE
 #include "NavigationSystem.h"
+#endif
 #include "TimeManager.h"
 #include "PhysicsSystem.h"
 
@@ -287,6 +289,7 @@ Engine::EResult Client::ClientGameRuntime::RunFrame(Engine::uint32 width, Engine
     mouseInput.ScrollDeltaY = wheelConsumed ? 0.0f : pointer.wheelDelta;
     input.EvaluateActionMap("Gameplay", inputFocused && !m_RuntimeUIInput.HasFocusedTextInput(), mouseInput);
     if (pointer.focused && !pointerBlockedByUI)
+#if BAM_WITH_NAVIGATION_MODULE
     {
         const auto button = input.GetActionMouseButtonDown("Gameplay", "NavClickMove");
         const bool held = !button && pointerInWindow && input.GetActionMouseButtonHeld("Gameplay", "NavClickMove").has_value();
@@ -302,6 +305,7 @@ Engine::EResult Client::ClientGameRuntime::RunFrame(Engine::uint32 width, Engine
             }
         }
     }
+#endif
 
     const int limit = Engine::PhysicsSystem::GetSettings().PhysicsMaxSubSteps;
     int steps = 0;

@@ -10,10 +10,29 @@
 #include "Scene.h"
 #include "PickingManager.h"
 #include "ResourceManager.h"
+#include "RuntimeSystemRegistry.h"
 #include <algorithm>
 
 namespace Engine
 {
+namespace
+{
+	// 코어 RuntimeSystemManifest에 직접 결합하지 않고 Rendering 슬롯에 자가 등록한다.
+	const ScopedRuntimeSystemRegistrar s_TilemapRenderSystemRegistrar([]()
+	{
+		RuntimeSystemRegistration reg;
+		reg.Name = "TilemapRenderSystem";
+		reg.Slot = ERuntimeSystemSlot::Rendering;
+		reg.Priority = -10;
+		reg.TargetMask = static_cast<uint8>(ERuntimeSystemTarget::All);
+		reg.TypeIndex = std::type_index(typeid(TilemapRenderSystem));
+		reg.Factory = [](SystemManager& manager) -> bool
+		{
+			return static_cast<bool>(manager.AddSystem<TilemapRenderSystem>());
+		};
+		return reg;
+	}());
+}
 
 EResult TilemapRenderSystem::Initialize(void* arg)
 {

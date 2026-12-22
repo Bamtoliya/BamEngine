@@ -7,7 +7,9 @@
 #include "ThirdPersonControllerComponent.h"
 #include "SpringArmComponent.h"
 #include "InputManager.h"
+#if BAM_WITH_NAVIGATION_MODULE
 #include "NavigationSystem.h"
+#endif
 #include "HealthComponent.h"
 #include "ActionCombatHelpers.h"
 #include "CameraComponent.h"
@@ -51,6 +53,7 @@ void ThirdPersonControllerSystem::OnUpdate(entt::registry& globalRegistry, const
 
 namespace
 {
+#if BAM_WITH_NAVIGATION_MODULE
     struct ThirdPersonNavHookRegistrar
     {
         ThirdPersonNavHookRegistrar()
@@ -61,6 +64,7 @@ namespace
             });
         }
     } s_ThirdPersonNavHookRegistrar;
+#endif
 
     struct ThirdPersonMoveInput
     {

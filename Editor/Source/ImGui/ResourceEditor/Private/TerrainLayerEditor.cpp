@@ -7,7 +7,21 @@
 #include "ReflectionPropertyDrawer.h"
 #include "ReflectionRegistry.h"
 #include "ResourceManager.h"
+#include "EditorPanelRegistry.h"
 #include "Functions.h"
+
+namespace
+{
+	const Editor::ScopedEditorPanelRegistrar s_TerrainLayerEditorRegistrar([]()
+	{
+		Editor::EditorPanelRegistration reg;
+		reg.Id = L"Terrain Layer Editor";
+		reg.Category = Editor::EPanelMenuCategory::Assets;
+		reg.DefaultOpen = false;
+		reg.Factory = []() -> Editor::IImGui* { return new TerrainLayerEditor(); };
+		return reg;
+	}());
+}
 
 bool TerrainLayerEditor::IsSupported(const std::filesystem::path& assetPath) const
 {

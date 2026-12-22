@@ -11,13 +11,17 @@
 #include "EditorCameraController.h"
 #include "EditorSettingsService.h"
 #include "ImViewGuizmoCompat.h"
+#if BAM_WITH_NAVIGATION_MODULE
 #include "NavMeshLinkComponent.h"
+#endif
 #include "PIEManager.h"
 #include "PrefabModeManager.h"
 #include "SelectionManager.h"
 #include "SkinnedMeshRendererComponent.h"
 #include "StaticMeshRendererComponent.h"
+#if BAM_WITH_TERRAIN_MODULE
 #include "TerrainEditor.h"
+#endif
 #include "TerrainUtility.h"
 #include "TransformComponent.h"
 #include "TransformPropertyEditor.h"
@@ -331,11 +335,15 @@ bool SceneViewportPanel::ApplySurfaceOrVertexSnap(Engine::Scene& scene, entt::en
 bool SceneViewportPanel::DrawNavMeshLandingGizmo(Engine::Scene& scene, entt::entity entity, const mat4& ownerWorld,
 	const CameraBuffer& camera, bool imageHovered, const float* snap)
 {
+#if BAM_WITH_NAVIGATION_MODULE
 	auto& history = Application::Get().GetEditHistory();
 	auto& world = scene.GetRegistry();
 	auto* link = TryGetEnabledComponent<Engine::NavMeshLinkComponent>(world, entity);
-	if (!link || !PIEManager::Get().IsEditing() || !history.Enabled() ||
-		(TerrainEditor::Get() && TerrainEditor::Get()->IsSculptingActive()))
+	if (!link || !PIEManager::Get().IsEditing() || !history.Enabled()
+#if BAM_WITH_TERRAIN_MODULE
+		|| (TerrainEditor::Get() && TerrainEditor::Get()->IsSculptingActive())
+#endif
+		)
 		return false;
 
 	const glm::dmat4 owner(ownerWorld);
@@ -391,6 +399,15 @@ bool SceneViewportPanel::DrawNavMeshLandingGizmo(Engine::Scene& scene, entt::ent
 	}
 
 	return changed || overLanding || ImGuizmo::IsUsing();
+#else
+	(void)scene;
+	(void)entity;
+	(void)ownerWorld;
+	(void)camera;
+	(void)imageHovered;
+	(void)snap;
+	return false;
+#endif
 }
 
 void SceneViewportPanel::DrawImViewGuizmo()

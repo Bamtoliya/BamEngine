@@ -35,6 +35,7 @@
 #include "ActionTimelineEvents.h"
 #include "ActionTimelinePlayback.h"
 #include "SystemManager.h"
+#include "RuntimeSystemRegistry.h"
 #include "GameplayFeedbackService.h"
 #include <algorithm>
 #include <chrono>
@@ -44,6 +45,22 @@
 
 namespace
 {
+	// 코어 RuntimeSystemManifest에 직접 결합하지 않고 Effects 슬롯에 자가 등록한다.
+	const Engine::ScopedRuntimeSystemRegistrar s_ActionTimelineSystemRegistrar([]()
+	{
+		Engine::RuntimeSystemRegistration reg;
+		reg.Name = "ActionTimelineSystem";
+		reg.Slot = Engine::ERuntimeSystemSlot::Effects;
+		reg.Priority = 0;
+		reg.TargetMask = static_cast<uint8>(Engine::ERuntimeSystemTarget::All);
+		reg.TypeIndex = std::type_index(typeid(Engine::ActionTimelineSystem));
+		reg.Factory = [](Engine::SystemManager& manager) -> bool
+		{
+			return manager.AddSystem<Engine::ActionTimelineSystem>();
+		};
+		return reg;
+	}());
+
 	ActionTimelineSystem::HitboxWindowHandlerFn s_HitboxWindowHandler = nullptr;
 	enum class TimelineResourceLoadStage { ScenePreparation, Playback };
 	using TimelineClock = std::chrono::steady_clock;

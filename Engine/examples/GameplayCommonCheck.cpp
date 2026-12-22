@@ -11,7 +11,9 @@
 #include "ActionCombatHelpers.h"
 #include "HierarchyComponent.h"
 #include "Platformer2DHelpers.h"
+#if BAM_WITH_NAVIGATION_MODULE
 #include "NavGrid.h"
+#endif
 #include "DataTable.h"
 #include "GraphGameplayApi.h"
 #include "StrategyRpgHelpers.h"
@@ -447,6 +449,7 @@ namespace
 		return true;
 	}
 
+#if BAM_WITH_NAVIGATION_MODULE
 	bool CheckNavGridDynamicObstacles()
 	{
 		NavGrid grid;
@@ -486,6 +489,7 @@ namespace
 
 		return true;
 	}
+#endif
 
 	bool CheckDataTable()
 	{
@@ -652,7 +656,9 @@ int main()
 	if (!CheckSceneTransitionStateMachine()) return 5;
 	if (!CheckActionCombatHelpers()) return 6;
 	if (!CheckPlatformer2DHelpers()) return 7;
+#if BAM_WITH_NAVIGATION_MODULE
 	if (!CheckNavGridDynamicObstacles()) return 8;
+#endif
 	if (!CheckDataTable()) return 9;
 	if (!CheckStrategyRpgHelpers()) return 10;
 	if (!CheckGameplaySession()) return 11;

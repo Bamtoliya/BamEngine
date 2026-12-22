@@ -11,7 +11,9 @@
 #include "TransformSystem.h"
 #include "ColliderComponent.h"
 #include "Collider2DComponent.h"
+#if BAM_WITH_TILEMAP_MODULE
 #include "TilemapComponent.h"
+#endif
 #include "RigidBody2DComponent.h"
 #include "KinematicCharacterSystem.h"
 #include "TerrainComponent.h"
@@ -1559,6 +1561,7 @@ bool TestNavigation2DXY()
 		(void)boxCol.SetOffset(vec2(2.0f, 0.0f));
 		(void)boxCol.SetShape(Box2DShape{ vec2(1.0f, 1.0f) });
 
+#if BAM_WITH_TILEMAP_MODULE
 		// 음수 좌표 Tilemap 벽 (x=-3, y=-2..2)
 		const auto tileEnt = scene->CreateEntity().GetEntityHandle();
 		auto& tileTr = world.get_or_emplace<TransformComponent>(tileEnt);
@@ -1573,6 +1576,7 @@ bool TestNavigation2DXY()
 			st.isAutotile = true;
 			tilemap.savedTiles.push_back(st);
 		}
+#endif
 
 		NavGridBakeSettings bake2D;
 		bake2D.plane = ENavGridPlane::XY;
@@ -1600,6 +1604,7 @@ bool TestNavigation2DXY()
 			std::cerr << "[NavigationAICheck] NAV-2D02: Offset Box2DCollider did not block expected cell.\n";
 			return false;
 		}
+#if BAM_WITH_TILEMAP_MODULE
 		if (!grid2D.WorldToCell(vec3(-2.5f, 0.5f, 0.0f), cx, cy) || grid2D.IsWalkable(cx, cy))
 		{
 			std::cerr << "[NavigationAICheck] NAV-2D03: Negative-chunk Tilemap tile (-3, 0) did not block cell.\n";
@@ -1613,6 +1618,7 @@ bool TestNavigation2DXY()
 			std::cerr << "[NavigationAICheck] NAV-2D03: UpdateTilemapCell2D failed to reopen tile.\n";
 			return false;
 		}
+#endif
 	}
 
 	// 3. NAV-2D04 & NAV-A06: 2D/3D 혼용 방지, RigidBody2D 어댑터, NavAgent XY 이동

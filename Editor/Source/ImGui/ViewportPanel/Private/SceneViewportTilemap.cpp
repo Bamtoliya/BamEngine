@@ -9,8 +9,10 @@
 #include "SceneEditHistory.h"
 #include "InputManager.h"
 #include "ImGuiManager.h"
+#if BAM_WITH_TILEMAP_MODULE
 #include "TilePalettePanel.h"
 #include "TilemapComponent.h"
+#endif
 #include "FlagComponent.h"
 #include "WorldTransformComponent.h"
 #include "Ray.h"
@@ -19,6 +21,7 @@
 #include <cmath>
 #include <utility>
 
+#if BAM_WITH_TILEMAP_MODULE
 static void DrawTilemapCellGrid(const Engine::TilemapComponent& tilemap, const mat4& localToClip,
 	const ImVec2& imagePos, const ImVec2& imageSize)
 {
@@ -78,8 +81,16 @@ static void DrawTilemapCellGrid(const Engine::TilemapComponent& tilemap, const m
 	drawList->PopClipRect();
 }
 
+#endif
+
 bool SceneViewportPanel::HandleTilemapPainting(bool imageHovered)
 {
+#if !BAM_WITH_TILEMAP_MODULE
+	(void)imageHovered;
+	m_IsTilemapPaintingActive = false;
+	m_IsTileBoxFillDragging = false;
+	return false;
+#else
 	auto* palette = dynamic_cast<TilePalettePanel*>(ImGuiManager::Get().GetImGuiPanel(L"Tile Palette"));
 	if (!palette || !palette->IsOpen())
 	{
@@ -338,4 +349,5 @@ bool SceneViewportPanel::HandleTilemapPainting(bool imageHovered)
 	}
 
 	return imageHovered && (canUseBrush || m_IsTilemapPaintingActive);
+#endif
 }

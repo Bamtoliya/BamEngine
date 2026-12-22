@@ -1,4 +1,5 @@
 ﻿#include "TilePalettePanel.h"
+#include "EditorPanelRegistry.h"
 #include "EditorUI.h"
 #include "ImGuiManager.h"
 #include "ResourceManager.h"
@@ -17,6 +18,16 @@
 
 namespace Editor
 {
+namespace
+{
+	const ScopedEditorPanelRegistrar s_TilePalettePanelRegistrar({
+		L"Tile Palette",
+		EPanelMenuCategory::Assets,
+		0,
+		true,
+		[]() -> IImGui* { return new TilePalettePanel(); }
+	});
+}
 
 TilePalettePanel::TilePalettePanel()
 {

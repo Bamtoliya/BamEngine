@@ -1,6 +1,8 @@
 #include "AIDecisionSystem.h"
 #include "AIControllerComponent.h"
+#if BAM_WITH_NAVIGATION_MODULE
 #include "AIPerceptionComponent.h"
+#endif
 #include "AIStateMachineAsset.h"
 #include "AIBehaviorTreeAsset.h"
 #include "ComponentEnable.h"
@@ -8,11 +10,28 @@
 #include "Logger.h"
 #include "Scene.h"
 #include "SystemManager.h"
+#include "RuntimeSystemRegistry.h"
 
 BEGIN(Engine)
 
 namespace
 {
+	// 코어 RuntimeSystemManifest에 직접 결합하지 않고 Navigation 슬롯에 자가 등록한다.
+	const ScopedRuntimeSystemRegistrar s_AIDecisionSystemRegistrar([]()
+	{
+		RuntimeSystemRegistration reg;
+		reg.Name = "AIDecisionSystem";
+		reg.Slot = ERuntimeSystemSlot::Navigation;
+		reg.Priority = 0;
+		reg.TargetMask = static_cast<uint8>(ERuntimeSystemTarget::All);
+		reg.TypeIndex = std::type_index(typeid(AIDecisionSystem));
+		reg.Factory = [](SystemManager& manager) -> bool
+		{
+			return manager.AddSystem<AIDecisionSystem>();
+		};
+		return reg;
+	}());
+
 	// 컴포넌트 제거 시 실행 중 Task를 정리하는 신호를 레지스트리당 한 번만 연결하기 위한 표식.
 	struct AIControllerSignalsConnected {};
 
@@ -93,6 +112,7 @@ namespace
 	// 컴포넌트가 없으면 다른 코드가 키를 관리한다고 보고 건드리지 않는다. 비활성 인지는 "감지 없음"으로 쓴다.
 	void SyncPerception(const entt::registry& world, entt::entity entity, AIBlackboard& blackboard)
 	{
+#if BAM_WITH_NAVIGATION_MODULE
 		const auto* perception = world.try_get<AIPerceptionComponent>(entity);
 		if (!perception)
 		{
@@ -104,6 +124,11 @@ namespace
 		blackboard.Set(AIBlackboardKeys::TargetLastKnownPos, sensing ? perception->lastKnownTargetPos : vec3(0.0f));
 		blackboard.Set(AIBlackboardKeys::HasLineOfSight, sensing && perception->hasLineOfSight);
 		blackboard.Set(AIBlackboardKeys::TimeSinceLastSeen, sensing ? perception->timeSinceLastSeen : 0.0f);
+#else
+		(void)world;
+		(void)entity;
+		(void)blackboard;
+#endif
 	}
 }
 

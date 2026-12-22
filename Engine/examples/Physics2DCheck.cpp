@@ -7,7 +7,9 @@
 #include "SystemManager.h"
 #include "TransformSystem.h"
 #include "WorldTransformComponent.h"
+#if BAM_WITH_TILEMAP_MODULE
 #include "TilemapComponent.h"
+#endif
 #include "TerrainComponent.h"
 #include "ResourceManager.h"
 #include <cmath>
@@ -52,6 +54,7 @@ namespace
         system.OnFixedUpdate(scene.GetRegistry(), { &scene }, dt);
     }
 
+#if BAM_WITH_TILEMAP_MODULE
     int CheckOneWayTilemap(PhysicsSystem& system)
     {
         const bool createdHere = !ResourceManager::IsCreated();
@@ -112,6 +115,7 @@ namespace
             return Fail("A disabled tilemap should not block movement.");
         return 0;
     }
+#endif
 
     bool QueryOverlap2D(const Entity& first, const Entity& second, HitResult& hit)
     {
@@ -992,8 +996,10 @@ int main()
     if (const int result = CheckCircleContacts(); result != 0)
         return result;
 
+#if BAM_WITH_TILEMAP_MODULE
     if (const int result = CheckOneWayTilemap(*system); result != 0)
         return result;
+#endif
 
     if (const int result = CheckShapeSimulation(*system); result != 0)
         return result;

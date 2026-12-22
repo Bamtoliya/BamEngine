@@ -7,10 +7,21 @@
 #include "ReflectionPropertyDrawer.h"
 #include "ReflectionRegistry.h"
 #include "ResourceManager.h"
+#include "EditorPanelRegistry.h"
 #include "Functions.h"
 
 namespace
 {
+	const Editor::ScopedEditorPanelRegistrar s_FoliageTypeEditorRegistrar([]()
+	{
+		Editor::EditorPanelRegistration reg;
+		reg.Id = L"Foliage Type Editor";
+		reg.Category = Editor::EPanelMenuCategory::Assets;
+		reg.DefaultOpen = false;
+		reg.Factory = []() -> Editor::IImGui* { return new FoliageTypeEditor(); };
+		return reg;
+	}());
+
 	// 편집용 사본은 경로 없이 만든다. 경로를 주면 Initialize가 파일을 바로 읽는다.
 	Engine::FoliageTypeAsset* CreateUnregisteredFoliageType()
 	{

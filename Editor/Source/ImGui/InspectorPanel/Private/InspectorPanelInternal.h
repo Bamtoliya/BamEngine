@@ -32,7 +32,9 @@
 #include "ActionTimelineComponent.h"
 #include "BoneNamePicker.h"
 #include "AnimationSceneQuery.h"
+#if BAM_WITH_TIMELINE_MODULE
 #include "AnimationTimelinePanel.h"
+#endif
 #include "PIEManager.h"
 #include "SplineComponent.h"
 #include "SceneViewportPanel.h"
@@ -41,9 +43,11 @@
 #include "GraphBindingComponent.h"
 #include "TerrainComponent.h"
 #include "TerrainUtility.h"
+#if BAM_WITH_AI_MODULE
 #include "AIControllerComponent.h"
 #include "AIStateMachineAsset.h"
 #include "AIBehaviorTreeAsset.h"
+#endif
 #include "EventBindingSystem.h"
 #include <algorithm>
 #include <cctype>
@@ -128,6 +132,7 @@ namespace Editor::InspectorPanelDetail
 		return isLogic;
 	}
 
+#if BAM_WITH_AI_MODULE
 	inline bool IsAIDecisionFile(const std::filesystem::path& path)
 	{
 		const std::string name = Engine::ToLowerStr(Engine::Unicode::WideToUtf8(path.filename().wstring()));
@@ -215,24 +220,29 @@ namespace Editor::InspectorPanelDetail
 			EditorUI::EndPropertyTable();
 		}
 	}
+#endif
 
 	// 아이콘과 색은 콘텐츠 브라우저의 Animator·Timeline 표시와 맞춘다.
 	inline const Editor::AssetPathPickerDesc AnimatorControllerPicker{ { ICON_FA_DIAGRAM_PROJECT, ImVec4(0.95f, 0.50f, 0.85f, 1.0f), "ANIMATOR" }, IsAnimatorControllerFile };
 	inline const Editor::AssetPathPickerDesc ActionTimelinePicker{ { ICON_FA_STOPWATCH, ImVec4(1.00f, 0.82f, 0.25f, 1.0f), "TIMELINE" }, IsActionTimelineFile };
 	inline const Editor::AssetPathPickerDesc LogicGraphPicker{ { ICON_FA_CIRCLE_NODES, ImVec4(0.60f, 0.55f, 1.00f, 1.0f), "GRAPH" }, IsLogicGraphFile };
+#if BAM_WITH_AI_MODULE
 	inline const Editor::AssetPathPickerDesc AIDecisionPicker{ { ICON_FA_BRAIN, ImVec4(0.45f, 0.85f, 0.95f, 1.0f), "AI" }, IsAIDecisionFile };
+#endif
 }
 using Editor::InspectorPanelDetail::IsAnimatorControllerFile;
 using Editor::InspectorPanelDetail::FindEntitySkeleton;
 using Editor::InspectorPanelDetail::IsActionTimelineFile;
 using Editor::InspectorPanelDetail::IsLogicGraphFile;
+using Editor::InspectorPanelDetail::AnimatorControllerPicker;
+using Editor::InspectorPanelDetail::ActionTimelinePicker;
+using Editor::InspectorPanelDetail::LogicGraphPicker;
+#if BAM_WITH_AI_MODULE
 using Editor::InspectorPanelDetail::IsAIDecisionFile;
 using Editor::InspectorPanelDetail::CanInstantiateAIDecisionAsset;
 using Editor::InspectorPanelDetail::FormatAIBehaviorTreePath;
 using Editor::InspectorPanelDetail::FormatAIBlackboardValue;
 using Editor::InspectorPanelDetail::DrawAIControllerRuntime;
-using Editor::InspectorPanelDetail::AnimatorControllerPicker;
-using Editor::InspectorPanelDetail::ActionTimelinePicker;
-using Editor::InspectorPanelDetail::LogicGraphPicker;
 using Editor::InspectorPanelDetail::AIDecisionPicker;
+#endif
 

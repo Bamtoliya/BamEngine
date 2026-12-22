@@ -1,12 +1,18 @@
 ﻿#include "NetworkMetricsWidget.h"
+#if BAM_WITH_NETWORK_MODULE
 #include "NetworkSystem.h"
 #include "SystemManager.h"
+#endif
 #include "MetricsCardUI.h"
 
 bool NetworkMetricsWidget::DrawCard(f32 cardWidth, bool isSelected) const
 {
+#if BAM_WITH_NETWORK_MODULE
     auto* netSystem = Engine::SystemManager::Get().GetSystem<Engine::NetworkSystem>();
     const bool online = netSystem && netSystem->GetDriver().GetNetworkMode() != Engine::Network::ENetworkMode::Standalone;
+#else
+    const bool online = false;
+#endif
     const char* status = online ? "Metrics.Online" : "Metrics.Offline";
     const auto color = online ? ImVec4(0.2f, 0.9f, 0.2f, 1.0f) : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
     return MetricsCardUI::Draw("Card_Network", cardWidth, isSelected, LOCAL_CSTR("Metrics.Network"),
@@ -18,16 +24,19 @@ bool NetworkMetricsWidget::DrawCard(f32 cardWidth, bool isSelected) const
                 ImGui::TextDisabled("%s", LOCAL_CSTR("Metrics.TrafficKbS"));
                 return;
             }
+#if BAM_WITH_NETWORK_MODULE
             if (netSystem->GetDriver().IsClient())
                 ImGui::Text(LOCAL_CSTR("Metrics.PingMs"), netSystem->GetDriver().GetSmoothedRTT());
             else
                 ImGui::Text(LOCAL_CSTR("Metrics.ServerPort"), netSystem->GetDriver().GetConfig().ServerPort);
             ImGui::TextDisabled("%s", LOCAL_CSTR("Metrics.StatusConnected"));
+#endif
         });
 }
 
 void NetworkMetricsWidget::DrawDetails() const
 {
+#if BAM_WITH_NETWORK_MODULE
     auto* sysMgr = &Engine::SystemManager::Get();
     auto* netSystem = sysMgr ? sysMgr->GetSystem<Engine::NetworkSystem>() : nullptr;
     if (!netSystem)
@@ -46,4 +55,7 @@ void NetworkMetricsWidget::DrawDetails() const
     {
         MetricsCardUI::Bullet(LOCAL_CSTR("Metrics.HostingOnPort"), driver.GetConfig().ServerPort);
     }
+#else
+    ImGui::TextDisabled(LOCAL_CSTR("Metrics.NetworkSystemUnavailable"));
+#endif
 }

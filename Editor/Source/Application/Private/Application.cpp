@@ -21,7 +21,6 @@
 #include "AssetManager.h"
 
 #include "RuntimeSystemManifest.h"
-#include "NavigationSystem.h"
 #include "PIEManager.h"
 
 #include "ImGuiManager.h"
@@ -81,6 +80,7 @@ EResult Application::Initialize(void* arg)
     if (!initialEngineRoot.empty())
         Engine::PlatformPath::SetEngineRoot(initialEngineRoot);
     Engine::PlatformPath::RegisterVirtualScheme({ L"Editor", Engine::PlatformPath::GetEngineRoot() / "Editor/Resources", true, true });
+    Engine::PlatformPath::RegisterVirtualScheme({ L"Plugins", Engine::PlatformPath::GetEngineRoot() / "Plugins", false, false });
     // 허브와 스플래시도 로캘 키를 쓰므로 엔진·에디터 카탈로그를 먼저 로드하고 저장된 언어를 적용한다. 프로젝트 카탈로그는 프로젝트 확정 뒤에 로드한다.
     struct StartupLocalizationScope
     {
@@ -330,7 +330,9 @@ void Application::Free()
 
 void Application::ShutdownEditorServices()
 {
+#if BAM_WITH_EDITOR_AUTOMATION
     m_BridgeService.Stop();
+#endif
 
     if (m_InitializationCompleted)
     {
@@ -838,12 +840,17 @@ void Application::Run(int argc, char* argv[])
     if (m_ExitBeforeLaunch)
         return;
 
+#if BAM_WITH_EDITOR_AUTOMATION
     m_ForceEnableAIBridge = false;
     for (int i = 1; i < argc; ++i)
     {
         if (argv[i] && std::string_view(argv[i]) == "--enable-bridge")
             m_ForceEnableAIBridge = true;
     }
+#else
+    (void)argc;
+    (void)argv;
+#endif
 
     bool bIsRunning = true;
     m_QuitApproved = false;
@@ -957,11 +964,13 @@ void Application::Run(int argc, char* argv[])
         NotificationManager::Get().Update(dt);
         if (RecoveryManager::IsCreated())
             RecoveryManager::Get().Update(dt);
+#if BAM_WITH_EDITOR_AUTOMATION
         {
             const bool desiredBridgeEnabled = m_ForceEnableAIBridge || settings.GetPreferences().EnableAIBridge;
             m_BridgeService.SyncEnabledState(desiredBridgeEnabled, settings.GetProjectRoot());
             m_BridgeService.UpdateMainThread();
         }
+#endif
 
         auto& input = InputManager::Get();
         auto& imgui = ImGuiManager::Get();
@@ -1129,6 +1138,7 @@ void Application::Run(int argc, char* argv[])
         const auto renderStart = measurePIE ? Clock::now() : Clock::time_point{};
         imgui.SubmitSceneAndGameViews(dt);
         m_Runtime->Render(dt);
+        imgui.PublishBroadcastViews();
         imgui.RenderPlatformWindows();
         if (measurePIE)
         {
@@ -1146,7 +1156,9 @@ void Application::Run(int argc, char* argv[])
             bIsRunning = false;
     }
 
+#if BAM_WITH_EDITOR_AUTOMATION
     m_BridgeService.Stop();
+#endif
 }
 void Application::UpdateTitle(f32 dt)
 {

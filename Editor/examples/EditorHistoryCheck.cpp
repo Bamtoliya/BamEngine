@@ -3,7 +3,9 @@
 #include "SceneLoadCompletion.h"
 #include "ImGui/Private/ResourceEditorTarget.h"
 #include "EditorSceneSnapshot.h"
+#if BAM_WITH_NAVIGATION_MODULE
 #include "NavigationSystem.h"
+#endif
 #include "Recovery/Private/RecoveryFiles.h"
 #include "EditorSceneRetirement.h"
 #include "TerrainComponent.h"
@@ -44,7 +46,9 @@
 #include "SceneManager.h"
 #include "EditorDocumentController.h"
 #include "SplineComponent.h"
+#if BAM_WITH_SPLINE_MODULE
 #include "SplineMeshComponent.h"
+#endif
 
 namespace
 {
@@ -406,7 +410,9 @@ namespace
             Engine::SplinePoint{ glm::vec3(0.0f, 0.0f, 4.0f) }
         };
         world.emplace<Engine::StaticMeshRendererComponent>(handle);
+#if BAM_WITH_SPLINE_MODULE
         world.emplace<Engine::SplineMeshComponent>(handle);
+#endif
 
         Editor::SceneEditHistory history;
         history.ResetDocument(scene.get(), true);
@@ -414,9 +420,11 @@ namespace
         const auto buildMatrices = [&]()
             {
                 std::vector<glm::mat4> matrices;
+#if BAM_WITH_SPLINE_MODULE
                 const auto& path = world.get<Engine::SplineComponent>(handle);
                 const auto& settings = world.get<Engine::SplineMeshComponent>(handle);
                 Check(settings.BuildMatrices(path, glm::mat4(1.0f), matrices), "spline placement failed");
+#endif
                 return matrices;
             };
 
@@ -434,7 +442,9 @@ namespace
 
         const auto movedPoints = spline.Points;
         const auto movedMatrices = buildMatrices();
+#if BAM_WITH_SPLINE_MODULE
         Check(movedMatrices.size() > originalMatrices.size(), "spline move did not extend placement");
+#endif
 
         auto beforeRoll = Editor::SceneEditSnapshot::Capture(*scene, targets);
         spline.Points.front().RollDegrees = 90.0f;
@@ -442,7 +452,9 @@ namespace
             "History.Command.RotateSplinePoint");
         const auto rolledPoints = spline.Points;
         const auto rolledMatrices = buildMatrices();
+#if BAM_WITH_SPLINE_MODULE
         Check(rolledMatrices != movedMatrices, "spline roll did not change placement");
+#endif
 
         const auto checkState = [&](const auto& points, const auto& matrices, const char* message)
             {
@@ -776,6 +788,7 @@ namespace
         terrain.HeightData.assign(4, 0.75f);
         terrain.SplatData.assign(16, 7);
         terrain.IsDataDirty = true;
+#if BAM_WITH_NAVIGATION_MODULE
         // 저장하지 않은 NavGrid·NavMesh도 복원되어야 한다.
         const auto makeNavMesh = [](int triangles)
         {
@@ -788,9 +801,12 @@ namespace
         };
         Engine::NavigationSystem::SetSceneNavGrid(source.get(), std::make_shared<Engine::NavGrid>(4, 4, 1.f));
         Engine::NavigationSystem::SetSceneNavMesh(source.get(), makeNavMesh(1));
+#endif
         Check(snapshot.Capture(*source) == EResult::Success, "capture editor snapshot");
+#if BAM_WITH_NAVIGATION_MODULE
         // 플레이 중 완료된 편집 베이크가 캡처 사본을 대체한다.
         snapshot.SetNavMesh(*makeNavMesh(2));
+#endif
         source.reset();
 
         ScenePtr invalid(Engine::Scene::Create());
@@ -806,10 +822,12 @@ namespace
         Check(edited.IsDataDirty && edited.HeightData.size() == 4 && edited.HeightData.front() == 0.75f,
             "unsaved terrain data lost");
         Check(edited.SplatData.size() == 16 && edited.SplatData.front() == 7, "unsaved splat data lost");
+#if BAM_WITH_NAVIGATION_MODULE
         const auto restoredGrid = Engine::NavigationSystem::GetSceneNavGrid(restored);
         const auto restoredMesh = Engine::NavigationSystem::GetSceneNavMesh(restored);
         Check(restoredGrid && restoredGrid->GetWidth() == 4, "unsaved navgrid lost");
         Check(restoredMesh && restoredMesh->GetPolygonCount() == 2, "late navmesh bake lost");
+#endif
         Check(snapshot.Restore(scenes) == EResult::Fail && scenes.GetCurrentScene() == restored, "snapshot replay");
     }
 

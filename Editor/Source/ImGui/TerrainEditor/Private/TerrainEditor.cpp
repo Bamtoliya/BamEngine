@@ -3,6 +3,7 @@
 #include "ParticleFluidVolumeComponent.h"
 #include "EntityFactory.h"
 #include "EditorUI.h"
+#include "EditorPanelRegistry.h"
 #include "ImGuiManager.h"
 #include "Application.h"
 #include "SceneManager.h"
@@ -36,6 +37,19 @@
 #include <string>
 #include <filesystem>
 #include <unordered_set>
+
+namespace
+{
+	const Editor::ScopedEditorPanelRegistrar s_TerrainEditorPanelRegistrar([]()
+	{
+		Editor::EditorPanelRegistration reg;
+		reg.Id = L"Terrain Editor";
+		reg.Category = Editor::EPanelMenuCategory::SceneEditing;
+		reg.DefaultOpen = true;
+		reg.Factory = []() -> Editor::IImGui* { return new TerrainEditor(); };
+		return reg;
+	}());
+}
 
 TerrainEditor* TerrainEditor::s_Instance = nullptr;
 

@@ -1,4 +1,16 @@
 #include "AnimationTimelineInternal.h"
+#include "EditorPanelRegistry.h"
+
+namespace
+{
+	const Editor::ScopedEditorPanelRegistrar s_AnimationTimelinePanelRegistrar({
+		L"AnimationTimelinePanel",
+		Editor::EPanelMenuCategory::GraphAnimation,
+		0,
+		false,
+		[]() -> IImGui* { return new AnimationTimelinePanel(); }
+	});
+}
 
 AnimationTimelinePanel::AnimationTimelinePanel()
 {

@@ -26,7 +26,9 @@
 #include "ContentBrowserPanel.h"
 #include "Editor_Macros.h"
 #include "SpriteEditor.h"
+#if BAM_WITH_TILEMAP_MODULE
 #include "TilePalettePanel.h"
+#endif
 #include "InputManager.h"
 #include <algorithm>
 

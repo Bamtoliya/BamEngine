@@ -46,39 +46,35 @@ namespace RuntimeSystemManifest
     template<typename Manager>
     bool RegisterRendering(Manager& manager, ERuntimeSystemTarget target = ERuntimeSystemTarget::All)
     {
-        return Add<MeshRenderSystem, SpriteRenderSystem, SpriteAnimationSystem, TilemapRenderSystem, AnimationSystem>(manager) &&
+        return Add<MeshRenderSystem, SpriteRenderSystem, SpriteAnimationSystem, AnimationSystem>(manager) &&
             RegisterSlot(manager, ERuntimeSystemSlot::Rendering, target);
     }
 
     template<typename Manager>
     bool RegisterEffects(Manager& manager, ERuntimeSystemTarget target = ERuntimeSystemTarget::All)
     {
-        return Add<ParticleSystem, ActionTimelineSystem, CompositeVFXSystem>(manager) &&
+        return Add<ParticleSystem, CompositeVFXSystem>(manager) &&
             RegisterSlot(manager, ERuntimeSystemSlot::Effects, target);
     }
 
     template<typename Manager>
     bool RegisterNavigation(Manager& manager, ERuntimeSystemTarget target = ERuntimeSystemTarget::All)
     {
-        return Add<NavigationSystem, AIDecisionSystem>(manager) &&
-            RegisterSlot(manager, ERuntimeSystemSlot::Navigation, target);
+        return RegisterSlot(manager, ERuntimeSystemSlot::Navigation, target);
     }
 
     template<typename Manager>
     bool RegisterWorld(Manager& manager, ERuntimeSystemTarget target = ERuntimeSystemTarget::All)
     {
-        return Add<AudioSystem, TerrainSystem, PhysicsSystem>(manager) &&
-            RegisterSlot(manager, ERuntimeSystemSlot::World, target);
+        return Add<AudioSystem>(manager) &&
+            RegisterSlot(manager, ERuntimeSystemSlot::World, target) &&
+            Add<PhysicsSystem>(manager);
     }
 
     template<typename Manager>
-    bool RegisterNetwork(Manager& manager)
+    bool RegisterNetwork(Manager& manager, ERuntimeSystemTarget target = ERuntimeSystemTarget::All)
     {
-#if defined(__EMSCRIPTEN__)
-        return true;
-#else
-        return Add<NetworkSystem>(manager);
-#endif
+        return RegisterSlot(manager, ERuntimeSystemSlot::Network, target);
     }
 
     template<typename Manager>
@@ -114,12 +110,12 @@ namespace RuntimeSystemManifest
             RegisterThirdPersonController(manager) &&
             Add<RagdollSystem, BuoyancySystem>(manager) &&
             RegisterEffects(manager, target) &&
-            RegisterNetwork(manager) &&
+            RegisterNetwork(manager, target) &&
             RegisterNavigation(manager, target) &&
             Add<KinematicCharacterSystem, SpringArmSystem, CameraSystem, LightSystem, UIRenderSystem, UISettingsMenuSystem, UITweenSystem>(manager) &&
             RegisterWorld(manager, target) &&
             RegisterGameplayCombat(manager) &&
-            Add<NativeScriptSystem, GraphSystem, SplineFollowSystem>(manager) &&
+            Add<NativeScriptSystem, GraphSystem>(manager) &&
             RegisterSlot(manager, ERuntimeSystemSlot::PostAll, target);
     }
 #endif
@@ -142,11 +138,11 @@ namespace RuntimeSystemManifest
             RegisterThirdPersonController(manager) &&
             RegisterNavigation(manager, target) &&
             Add<KinematicCharacterSystem, RagdollSystem, BuoyancySystem>(manager) &&
-            RegisterNetwork(manager) &&
+            RegisterNetwork(manager, target) &&
             Add<UIRenderSystem, UISettingsMenuSystem, UITweenSystem>(manager) &&
             RegisterWorld(manager, target) &&
             RegisterGameplayCombat(manager) &&
-            Add<NativeScriptSystem, GraphSystem, SplineFollowSystem>(manager) &&
+            Add<NativeScriptSystem, GraphSystem>(manager) &&
             RegisterSlot(manager, ERuntimeSystemSlot::PostAll, target);
     }
 
@@ -161,12 +157,12 @@ namespace RuntimeSystemManifest
             RegisterEffects(manager, target) &&
             RegisterThirdPersonController(manager) &&
             Add<KinematicCharacterSystem, RagdollSystem, BuoyancySystem>(manager) &&
-            RegisterNetwork(manager) &&
+            RegisterNetwork(manager, target) &&
             Add<UIRenderSystem, UISettingsMenuSystem>(manager) &&
             RegisterWorld(manager, target) &&
             RegisterGameplayCombat(manager) &&
             RegisterNavigation(manager, target) &&
-            Add<GraphSystem, SplineFollowSystem>(manager) &&
+            Add<GraphSystem>(manager) &&
             RegisterSlot(manager, ERuntimeSystemSlot::PostAll, target);
     }
 }

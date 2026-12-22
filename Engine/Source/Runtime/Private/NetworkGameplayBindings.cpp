@@ -1,4 +1,4 @@
-#if !defined(__EMSCRIPTEN__)
+#if BAM_WITH_NETWORK_MODULE
 #include "NetworkSystem.h"
 #ifndef BAM_WITH_GAMEPLAY_PACK
 #define BAM_WITH_GAMEPLAY_PACK 1

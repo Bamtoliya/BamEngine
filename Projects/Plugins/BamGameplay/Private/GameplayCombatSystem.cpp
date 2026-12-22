@@ -1,6 +1,8 @@
 ﻿#include "Engine_Includes.h"
 #include "GameplayCombatSystem.h"
+#if BAM_WITH_TIMELINE_MODULE
 #include "ActionTimelineSystem.h"
+#endif
 #include "SaveGameManager.h"
 #include "ComponentEnable.h"
 #include "HitboxComponent.h"
@@ -35,6 +37,7 @@ namespace
 	{
 		GameplayCoreHooksRegistrar()
 		{
+#if BAM_WITH_TIMELINE_MODULE
 			ActionTimelineSystem::SetHitboxWindowHandler(
 				[](entt::registry& world, entt::entity entity, bool active, bool includeChildren)
 				{
@@ -53,6 +56,7 @@ namespace
 							childHitbox->SetActive(active);
 					}
 				});
+#endif
 
 			SaveGameManager::SetCheckpointEntityHooks(
 				[](const Scene& scene, entt::entity playerEntity, SaveGameData& outData)

@@ -3,13 +3,17 @@
 set(ENGINE_NETWORK_CORE_SOURCES
     "${ENGINE_SOURCE_DIR}/Network/Private/Transport/NetworkAddress.cpp"
     "${ENGINE_SOURCE_DIR}/Network/Private/Transport/SocketTransport.cpp"
-    "${ENGINE_SOURCE_DIR}/Network/Private/Protocol/PacketStream.cpp"
-    "${ENGINE_SOURCE_DIR}/Network/Private/Protocol/PacketDispatcher.cpp"
-    "${ENGINE_SOURCE_DIR}/Network/Private/Session/NetworkConnection.cpp"
-    "${ENGINE_SOURCE_DIR}/Network/Private/Session/NetworkDriver.cpp"
-    "${ENGINE_SOURCE_DIR}/Network/Private/NetworkRpc.cpp"
-    "${ENGINE_SOURCE_DIR}/Network/Private/NetworkPrediction.cpp"
 )
+if(BAMENGINE_WITH_NETWORK_MODULE)
+    list(APPEND ENGINE_NETWORK_CORE_SOURCES
+        "${ENGINE_SOURCE_DIR}/Network/Private/Protocol/PacketStream.cpp"
+        "${ENGINE_SOURCE_DIR}/Network/Private/Protocol/PacketDispatcher.cpp"
+        "${ENGINE_SOURCE_DIR}/Network/Private/Session/NetworkConnection.cpp"
+        "${ENGINE_SOURCE_DIR}/Network/Private/Session/NetworkDriver.cpp"
+        "${ENGINE_SOURCE_DIR}/Network/Private/NetworkRpc.cpp"
+        "${ENGINE_SOURCE_DIR}/Network/Private/NetworkPrediction.cpp"
+    )
+endif()
 
 add_library(EngineNetworkCore OBJECT ${ENGINE_NETWORK_CORE_SOURCES})
 target_include_directories(EngineNetworkCore PRIVATE

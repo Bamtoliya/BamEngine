@@ -17,24 +17,34 @@
 #include "ImGuiManager.h"
 #include <SDL3/SDL_events.h>
 #include "AnimatorGraphPanel.h"
+#if BAM_WITH_TIMELINE_MODULE
 #include "AnimationTimelinePanel.h"
+#endif
 #include "ParticleEditorPanel.h"
 #include "VFXEditorPanel.h"
 #include "UnifiedSettingsPanel.h"
 #include "PrefabEditorPanel.h"
 #include "SpriteEditor.h"
+#if BAM_WITH_TERRAIN_MODULE
 #include "TerrainLayerEditor.h"
 #include "FoliageTypeEditor.h"
+#endif
 #include "PhysicsMaterialEditor.h"
+#if BAM_WITH_AI_MODULE
 #include "AIGraphEditor.h"
+#endif
 #include "PluginResourceEditor.h"
 #include "ContentBrowserPanel.h"
 #include "PreviewViewportWidget.h"
 #include "UIViewportPanel.h"
 #include "ModelEditor.h"
 #include "MaterialEditor.h"
+#if BAM_WITH_TILEMAP_MODULE
 #include "TilePalettePanel.h"
+#endif
+#if BAM_WITH_TERRAIN_MODULE
 #include "TerrainEditor.h"
+#endif
 #include "TerminalPanel.h"
 #include "EditorCameraController.h"
 #include "NotificationManager.h"
@@ -99,18 +109,22 @@ void EditorActionRegistry::RegisterAll()
     RegisterDocumentHistory("SpriteEditor", "ResourceEditor.SpriteTitle", EShortcutContext::SpriteEditor, [] {
         return dynamic_cast<SpriteEditor*>(ImGuiManager::Get().GetImGuiPanel(L"Sprite Editor"));
     });
+#if BAM_WITH_TERRAIN_MODULE
     RegisterDocumentHistory("TerrainLayerEditor", "ResourceEditor.TerrainLayerTitle", EShortcutContext::TerrainLayerEditor, [] {
         return dynamic_cast<TerrainLayerEditor*>(ImGuiManager::Get().GetImGuiPanel(L"Terrain Layer Editor"));
     });
     RegisterDocumentHistory("FoliageTypeEditor", "ResourceEditor.FoliageTypeTitle", EShortcutContext::FoliageTypeEditor, [] {
         return dynamic_cast<FoliageTypeEditor*>(ImGuiManager::Get().GetImGuiPanel(L"Foliage Type Editor"));
     });
+#endif
     RegisterDocumentHistory("PhysicsMaterialEditor", "ResourceEditor.PhysicsMaterialTitle", EShortcutContext::PhysicsMaterialEditor, [] {
         return dynamic_cast<PhysicsMaterialEditor*>(ImGuiManager::Get().GetImGuiPanel(L"Physics Material Editor"));
     });
+#if BAM_WITH_AI_MODULE
     RegisterDocumentHistory("AIGraph", "ResourceEditor.AIGraphTitle", EShortcutContext::AIGraphEditor, [] {
         return dynamic_cast<AIGraphEditor*>(ImGuiManager::Get().GetImGuiPanel(L"AI Graph Editor"));
     });
+#endif
     RegisterDocumentHistory("Prefab", "ResourceEditor.PrefabTitle", EShortcutContext::PrefabEditor, [] {
         return dynamic_cast<PrefabEditorPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Prefab Editor"));
     });
@@ -233,9 +247,11 @@ void EditorActionRegistry::RegisterAll()
             if (animatorPanel && animatorPanel->IsOpen() && animatorPanel->IsFocused())
                 return false;
 
+#if BAM_WITH_TIMELINE_MODULE
             const auto* timelinePanel = AnimationTimelinePanel::GetActivePanel();
             if (timelinePanel && timelinePanel->IsOpen() && timelinePanel->IsFocused())
                 return false;
+#endif
 
             auto& history = Application::Get().GetEditHistory();
             auto& selection = SelectionManager::Get();
@@ -347,18 +363,22 @@ void EditorActionRegistry::RegisterAll()
     registerResourceSave("MaterialEditor.Save", EShortcutContext::MaterialEditor, [] {
         return dynamic_cast<MaterialEditor*>(ImGuiManager::Get().GetImGuiPanel(L"Material Editor"));
     });
+#if BAM_WITH_TERRAIN_MODULE
     registerResourceSave("TerrainLayerEditor.Save", EShortcutContext::TerrainLayerEditor, [] {
         return dynamic_cast<TerrainLayerEditor*>(ImGuiManager::Get().GetImGuiPanel(L"Terrain Layer Editor"));
     });
     registerResourceSave("FoliageTypeEditor.Save", EShortcutContext::FoliageTypeEditor, [] {
         return dynamic_cast<FoliageTypeEditor*>(ImGuiManager::Get().GetImGuiPanel(L"Foliage Type Editor"));
     });
+#endif
     registerResourceSave("PhysicsMaterialEditor.Save", EShortcutContext::PhysicsMaterialEditor, [] {
         return dynamic_cast<PhysicsMaterialEditor*>(ImGuiManager::Get().GetImGuiPanel(L"Physics Material Editor"));
     });
+#if BAM_WITH_AI_MODULE
     registerResourceSave("AIGraph.Save", EShortcutContext::AIGraphEditor, [] {
         return dynamic_cast<AIGraphEditor*>(ImGuiManager::Get().GetImGuiPanel(L"AI Graph Editor"));
     });
+#endif
 
     auto findMaterialEditor = []() -> MaterialEditor* {
         return dynamic_cast<MaterialEditor*>(ImGuiManager::Get().GetImGuiPanel(L"Material Editor"));
@@ -398,6 +418,7 @@ void EditorActionRegistry::RegisterAll()
         return dynamic_cast<SpriteEditor*>(ImGuiManager::Get().GetImGuiPanel(L"Sprite Editor"));
     });
 
+#if BAM_WITH_TIMELINE_MODULE
     sm.RegisterAction({
         .Id = "AnimationTimeline.Save",
         .DisplayNameKey = "EditorCommon.Save",
@@ -445,7 +466,9 @@ void EditorActionRegistry::RegisterAll()
         },
         .AllowRepeat = true
         });
+#endif
 
+#if BAM_WITH_TERRAIN_MODULE
     // ── [Terrain Brush Actions] ──
     // 레이어 선택(1~8)은 지형 브러시가 켜져 있고 페인트 도구일 때만, 반경 조절([ / ])은 브러시가 켜져 있을 때만 실행된다.
     static constexpr Engine::EKeyCode layerKeys[] = { Engine::EKeyCode::Num1, Engine::EKeyCode::Num2, Engine::EKeyCode::Num3, Engine::EKeyCode::Num4,
@@ -586,7 +609,9 @@ void EditorActionRegistry::RegisterAll()
         .ExecuteHandler = []() { if (auto* editor = TerrainEditor::Get()) { editor->SetActiveTab(ETerrainEditorTab::Sculpt); editor->SetTool(ETerrainTool::CopyPaste); } },
         .CanExecute = []() { const auto* editor = TerrainEditor::Get(); return editor && editor->HasTargetTerrain(); }
         });
+#endif
 
+#if BAM_WITH_TILEMAP_MODULE
     // ── [Tile Palette Brush Actions] ──
     sm.RegisterAction({
         .Id = "TilePalette.Paint",
@@ -651,6 +676,7 @@ void EditorActionRegistry::RegisterAll()
             return p && p->IsOpen();
         }
         });
+#endif
 
     sm.RegisterAction({
         .Id = "File.LoadScene",
@@ -1274,6 +1300,7 @@ void EditorActionRegistry::RegisterAll()
     }
         });
 
+#if BAM_WITH_TIMELINE_MODULE
     // =========================================================================================
     // [Animation Timeline Actions] (타임라인 패널 활성 시 동작)
     // =========================================================================================
@@ -1417,6 +1444,7 @@ void EditorActionRegistry::RegisterAll()
         return panel && panel->CanDeleteSelected();
     }
         });
+#endif
 
     const auto registerEffectTimeline = [&sm](EShortcutContext context, auto findPanel)
         {

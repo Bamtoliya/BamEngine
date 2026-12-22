@@ -1,9 +1,14 @@
 #include "InspectorPanelInternal.h"
+#if BAM_WITH_SIMULATION_MODULE
 #include "ArticulatedPolicyPlayerComponent.h"
+#endif
+#if BAM_WITH_AVATAR_MODULE
 #include "Avatar2DComponent.h"
 #include "Avatar2DDeformer.h"
 #include "AvatarControllerComponent.h"
 #include "BlendshapePresetMap.h"
+#include "MicrophoneAudioCapture.h"
+#endif
 #include <cstdio>
 
 static bool DrawMorphTargetSlidersForTargets(
@@ -147,6 +152,97 @@ static bool DrawSubtreeMorphTargetsUI(entt::registry& world, entt::entity root)
 		submeshes.size());
 	return DrawMorphTargetSlidersForTargets(submeshes, header, "UnifiedSubtreeMorphTargetSliders");
 }
+
+#if BAM_WITH_AVATAR_MODULE
+static bool DrawAvatarMicrophoneInspectorUI(
+	const char* widgetId,
+	bool enableMic,
+	Engine::int32& inOutDeviceId,
+	bool runtimeCapturing,
+	const std::string& runtimeDeviceName,
+	Engine::f32 runtimeRms,
+	Engine::f32 runtimeJawOpen,
+	const Engine::f32* vowels5)
+{
+	if (!enableMic) return false;
+
+	bool modified = false;
+	static std::vector<Engine::Avatar::MicDeviceInfo> s_CachedMicDevices;
+	static bool s_MicDevicesQueried = false;
+	if (!s_MicDevicesQueried)
+	{
+		s_CachedMicDevices = Engine::Avatar::MicrophoneAudioCapture::EnumerateDevices();
+		s_MicDevicesQueried = true;
+	}
+
+	std::string currentLabel = LOCAL("Inspector.AvatarMicSystemDefault");
+	if (inOutDeviceId >= 0)
+	{
+		currentLabel = fmt::format("[{}] {}", inOutDeviceId, runtimeDeviceName.empty() ? "Microphone" : runtimeDeviceName);
+		for (const auto& dev : s_CachedMicDevices)
+		{
+			if (dev.deviceId == inOutDeviceId)
+			{
+				currentLabel = fmt::format("[{}] {}", dev.deviceId, dev.name);
+				break;
+			}
+		}
+	}
+
+	ImGui::PushID(widgetId);
+	if (EditorUI::BeginPropertyTable("AvatarMicDeviceTable", EditorUI::InspectorPropertyTableStyle()))
+	{
+		EditorUI::PropertyLabel(LOCAL_CSTR("Inspector.AvatarMicDeviceLabel"));
+		EditorUI::PropertyValue();
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (ImGui::BeginCombo("##MicDeviceCombo", currentLabel.c_str()))
+		{
+			if (ImGui::IsWindowAppearing())
+				s_CachedMicDevices = Engine::Avatar::MicrophoneAudioCapture::EnumerateDevices();
+
+			if (ImGui::Selectable(LOCAL_CSTR("Inspector.AvatarMicSystemDefault"), inOutDeviceId < 0))
+			{
+				inOutDeviceId = -1;
+				modified = true;
+			}
+			for (const auto& dev : s_CachedMicDevices)
+			{
+				const std::string itemLabel = fmt::format("[{}] {}{}", dev.deviceId, dev.name, dev.isDefault ? " *" : "");
+				if (ImGui::Selectable(itemLabel.c_str(), inOutDeviceId == dev.deviceId))
+				{
+					inOutDeviceId = dev.deviceId;
+					modified = true;
+				}
+			}
+			ImGui::EndCombo();
+		}
+		EditorUI::EndPropertyTable();
+	}
+
+	if (runtimeCapturing)
+	{
+		const std::string capStr = fmt::format(fmt::runtime(LOCAL("Inspector.AvatarMicStatusCapturing")),
+			runtimeDeviceName.empty() ? LOCAL("Inspector.AvatarMicSystemDefault") : runtimeDeviceName);
+		ImGui::TextColored(ImVec4(0.35f, 0.95f, 0.55f, 1.0f), "%s", capStr.c_str());
+	}
+	else
+	{
+		ImGui::TextDisabled("%s", LOCAL_CSTR("Inspector.AvatarMicStatusIdle"));
+	}
+
+	const std::string meterOverlay = fmt::format(fmt::runtime(LOCAL("Inspector.AvatarMicVolumeMeter")), runtimeRms, runtimeJawOpen);
+	ImGui::ProgressBar(std::clamp(runtimeJawOpen, 0.0f, 1.0f), ImVec2(-FLT_MIN, 0.0f), meterOverlay.c_str());
+
+	if (vowels5)
+	{
+		const std::string vowelStr = fmt::format(fmt::runtime(LOCAL("Inspector.AvatarMicVowels")),
+			vowels5[0], vowels5[1], vowels5[2], vowels5[3], vowels5[4]);
+		ImGui::TextDisabled("%s", vowelStr.c_str());
+	}
+	ImGui::PopID();
+	return modified;
+}
+#endif
 
 static bool IsInvalidSplineClose(const Engine::SplineComponent& spline, bool wasClosed)
 {
@@ -787,7 +883,11 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 				}
 			}
 			// AvatarController가 없을 때 루트 Animator에서도 하위 모든 서브메시(Face-0..6 등)의 모프를 한 번에 조작
+#if BAM_WITH_AVATAR_MODULE
 			if (!world.all_of<Engine::AvatarControllerComponent>(handle) && DrawSubtreeMorphTargetsUI(world, handle))
+#else
+			if (DrawSubtreeMorphTargetsUI(world, handle))
+#endif
 				changed = true;
 			}
 		}
@@ -854,6 +954,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 			const bool isEditing = !PIEManager::IsCreated() || PIEManager::Get().IsEditing();
 			if (isEditing)
 			{
+#if BAM_WITH_TIMELINE_MODULE
 				const bool canPreview = !timeline.timelinePath.empty() && AnimationTimelinePanel::GetActivePanel() != nullptr;
 				ImGui::BeginDisabled(!canPreview);
 				if (playbackToolbar.Button("Timeline.PreviewPlay", ICON_FA_PLAY, "Timeline.PreviewPlay"))
@@ -864,6 +965,9 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 				ImGui::EndDisabled();
 				if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 					ImGui::SetTooltip("%s", LOCAL_CSTR(canPreview ? "Timeline.PreviewPlayTooltip" : "Timeline.PreviewNoAssetTooltip"));
+#else
+				(void)playbackToolbar;
+#endif
 			}
 			else
 			{
@@ -917,6 +1021,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 				}
 			}
 		}
+#if BAM_WITH_AI_MODULE
 		else if (object.Is<Engine::AIControllerComponent>())
 		{
 			// 경로 문자열 대신 상태 머신·Behavior Tree 에셋만 보여주는 피커를 쓴다. 인스턴스를 만들 수 없는 에셋은 받지 않는다.
@@ -943,6 +1048,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 				DrawAIControllerRuntime(controller.runtime);
 			}
 		}
+#endif
 		else if (object.Is<Engine::SplineComponent>())
 		{
 			auto& spline = world.get<Engine::SplineComponent>(handle);
@@ -1063,13 +1169,16 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 			if (isOpen && DrawSkinnedMeshMorphTargetsUI(skinned))
 				changed = true;
 		}
+#if BAM_WITH_AVATAR_MODULE
 		else if (object.Is<Engine::AvatarControllerComponent>())
 		{
+			auto avatarSettings = componentSettings;
+			avatarSettings.HiddenProperties.insert("micDeviceId");
 			bool isOpen = false;
-			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &componentSettings, &headerActions, &isOpen);
+			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &avatarSettings, &headerActions, &isOpen);
 			if (isOpen)
 			{
-				const auto& avatar = world.get<Engine::AvatarControllerComponent>(handle);
+				auto& avatar = world.get<Engine::AvatarControllerComponent>(handle);
 				ImGui::Spacing();
 				ImGui::Separator();
 				if (avatar.runtimeVmcListening)
@@ -1094,6 +1203,28 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 					fmt::format(fmt::runtime(LOCAL("Inspector.AvatarMappedBlendshapes")), avatar.runtimeMappedBlendshapes),
 					fmt::format(fmt::runtime(LOCAL("Inspector.AvatarPacketsReceived")), avatar.runtimePacketsReceived));
 				ImGui::TextDisabled("%s", statsStr.c_str());
+
+				if (avatar.enableSpringBone)
+				{
+					const char* srcLabel = avatar.runtimeSpringBoneFromVrm
+						? LOCAL_CSTR("Inspector.AvatarSpringSourceVrm")
+						: LOCAL_CSTR("Inspector.AvatarSpringSourceAuto");
+					const std::string springStr = fmt::format(fmt::runtime(LOCAL("Inspector.AvatarSpringBones")),
+						avatar.runtimeSpringBoneJoints, avatar.runtimeSpringBoneColliders, srcLabel);
+					if (avatar.runtimeSpringBoneJoints > 0u)
+						ImGui::TextColored(ImVec4(0.55f, 0.85f, 0.95f, 1.0f), "%s", springStr.c_str());
+					else
+						ImGui::TextDisabled("%s", springStr.c_str());
+				}
+
+				const Engine::f32 vowels5[5] = {
+					avatar.runtimeMicAa, avatar.runtimeMicIh, avatar.runtimeMicOu, avatar.runtimeMicEe, avatar.runtimeMicOh
+				};
+				if (DrawAvatarMicrophoneInspectorUI("Avatar3DMic", avatar.enableMicLipSync, avatar.micDeviceId,
+					avatar.runtimeMicCapturing, avatar.runtimeMicDeviceName, avatar.runtimeMicRms, avatar.runtimeMicJawOpen, vowels5))
+				{
+					changed = true;
+				}
 
 				if (ImGui::SmallButton(LOCAL_CSTR("Inspector.AvatarAutoMapBlendshapes")))
 				{
@@ -1121,6 +1252,8 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 					changed = true;
 			}
 		}
+#endif
+#if BAM_WITH_SIMULATION_MODULE
 		else if (object.Is<Engine::ArticulatedPolicyPlayerComponent>())
 		{
 			bool isOpen = false;
@@ -1145,10 +1278,13 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 				}
 			}
 		}
+#endif
+#if BAM_WITH_AVATAR_MODULE
 		else if (object.Is<Engine::Avatar2DComponent>())
 		{
 			auto& av2d = world.get<Engine::Avatar2DComponent>(handle);
 			auto settings = componentSettings;
+			settings.HiddenProperties.insert("micDeviceId");
 			if (av2d.runtimeLoaded)
 				settings.HiddenProperties.insert("parameterOverrides");
 
@@ -1174,6 +1310,12 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 					ImGui::SameLine();
 					const std::string listenStr = fmt::format(fmt::runtime(LOCAL("Inspector.AvatarStatusListening")), av2d.runtimeBoundPort);
 					ImGui::TextColored(ImVec4(0.40f, 0.80f, 1.0f, 1.0f), "%s", listenStr.c_str());
+				}
+
+				if (DrawAvatarMicrophoneInspectorUI("Avatar2DMic", av2d.enableMicLipSync, av2d.micDeviceId,
+					av2d.runtimeMicCapturing, av2d.runtimeMicDeviceName, av2d.runtimeMicRms, av2d.runtimeMicJawOpen, nullptr))
+				{
+					changed = true;
 				}
 
 				// 캐시된 .bamavatar2d.json 파라미터 메타데이터 기반 실시간 슬라이더 UI
@@ -1227,6 +1369,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 				}
 			}
 		}
+#endif
 		else if (auto* source = world.try_get<Engine::ModelSourceComponent>(handle);
 			source && source->isMeshAttachment &&
 			(object.Is<Engine::SkinnedMeshRendererComponent>() || object.Is<Engine::StaticMeshRendererComponent>()))

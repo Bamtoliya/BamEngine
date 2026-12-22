@@ -17,6 +17,7 @@
 #include "RigidBody2DComponent.h"
 #include "PickingManager.h"
 #include "SystemManager.h"
+#include "RuntimeSystemRegistry.h"
 #include "Functions.h"
 #include "Logger.h"
 #include "Unicode.h"
@@ -31,6 +32,23 @@ BEGIN(Engine)
 
 namespace
 {
+	// 코어 RuntimeSystemManifest에 직접 결합하지 않고 Navigation 슬롯에 자가 등록한다.
+	// AIDecisionSystem(Priority 0)보다 먼저 실행되도록 Priority -10을 사용한다.
+	const ScopedRuntimeSystemRegistrar s_NavigationSystemRegistrar([]()
+	{
+		RuntimeSystemRegistration reg;
+		reg.Name = "NavigationSystem";
+		reg.Slot = ERuntimeSystemSlot::Navigation;
+		reg.Priority = -10;
+		reg.TargetMask = static_cast<uint8>(ERuntimeSystemTarget::All);
+		reg.TypeIndex = std::type_index(typeid(NavigationSystem));
+		reg.Factory = [](SystemManager& manager) -> bool
+		{
+			return manager.AddSystem<NavigationSystem>();
+		};
+		return reg;
+	}());
+
 	std::mutex s_SceneNavMutex;
 	NavigationSystem::ExternalControllerCheckFn s_ExternalControllerCheck = nullptr;
 

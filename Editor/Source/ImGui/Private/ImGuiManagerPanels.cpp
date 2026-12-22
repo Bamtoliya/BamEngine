@@ -8,9 +8,6 @@
 #include "EditorPanelRegistry.h"
 #include "ResourceEditors.h"
 #include "PluginResourceEditor.h"
-#include "TerrainEditor.h"
-#include "WorldLandscapeMapPanel.h"
-#include "TilePalettePanel.h"
 #include "PluginManagerPanel.h"
 #include "PluginDiscovery.h"
 #include "imgui_internal.h"
@@ -186,19 +183,13 @@ EResult ImGuiManager::CreateDefaultPanels()
 		!InitializePanel(new ContentBrowserPanel()) ||
 		!InitializePanel(new GraphPanel()) ||
 		!InitializePanel(new ResourceManagerInspector()) ||
-		!InitializePanel(new TerrainEditor()) ||
-		!InitializePanel(new WorldLandscapeMapPanel()) ||
 		!InitializePanel(new PostProcessPanel()) ||
 		!InitializePanel(new CameraManagerPanel()) ||
 		!InitializePanel(new AnimatorGraphPanel()) ||
 		!InitializePanel(new HistoryPanel()) ||
 		!InitializePanel(new UnifiedSettingsPanel()) ||
 		!InitializePanel(new BuildProfilePanel()) ||
-		!InitializePanel(new RenderGraphViewerPanel()) ||
 		!InitializePanel(new TimelineProfilerPanel()) ||
-		!InitializePanel(new SizeMapPanel()) ||
-		!InitializePanel(new AnimationTimelinePanel()) ||
-		!InitializePanel(new TilePalettePanel()) ||
 		!InitializePanel(new TerminalPanel()) ||
 		!InitializePanel(new ModelImportModal()))
 		return EResult::Fail;
@@ -247,10 +238,7 @@ EResult ImGuiManager::CreateResourceEditors()
 		!initializeClosed(new PrefabEditorPanel()) ||
 		!initializeClosed(new ParticleEditorPanel()) ||
 		!initializeClosed(new VFXEditorPanel()) ||
-		!initializeClosed(new TerrainLayerEditor()) ||
-		!initializeClosed(new FoliageTypeEditor()) ||
 		!initializeClosed(new PhysicsMaterialEditor()) ||
-		!initializeClosed(new AIGraphEditor()) ||
 		!initializeClosed(new DataTableEditor()))
 		return EResult::Fail;
 

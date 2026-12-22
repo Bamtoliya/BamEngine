@@ -8,7 +8,9 @@
 #include "PhysicsComponent.h"
 #include "Physics/Private/ColliderShapeCodecs.h"
 #include "TransformSystem.h"
+#if BAM_WITH_NAVIGATION_MODULE
 #include "NavMeshLinkComponent.h"
+#endif
 #include "UIComponents.h"
 #include "Adapters/GlmArchiveAdapter.h"
 #include "ResourceHandleArchiveAdapter.h"
@@ -232,7 +234,7 @@ bool ReflectionRegistry::PopulateEngineReflection()
                 archive_resource::DiscoveredHandleRegistration<Value>::Register(m_Codecs);
         });
 
-    return RegisterGeneratedTypes(m_Registry, m_RegistrationResult) &&
+    const bool coreOk = RegisterGeneratedTypes(m_Registry, m_RegistrationResult) &&
         RegisterComponentOperations() &&
         registeredHandles &&
         archive_graph::RegisterValueCodec(m_Codecs) &&
@@ -244,6 +246,7 @@ bool ReflectionRegistry::PopulateEngineReflection()
         m_Codecs.Register<glm::mat4>(archive_glm::WriteMat4, archive_glm::ReadMat4) &&
         RegisterEntityReferenceCodecs(m_Codecs) &&
         RegisterColliderShapeCodecs(m_Registry, m_Codecs);
+    return coreOk && InvokeModuleInitializers();
 }
 
 bool ReflectionRegistry::RegisterComponentOperations()
@@ -262,8 +265,10 @@ bool ReflectionRegistry::RegisterComponentOperations()
         &AddSpatialComponent<TransformComponent>);
     append.template operator()<LargeWorldPositionComponent>("STRUCT_LARGE_WORLD_POSITION", "CATEGORY_CORE",
         &AddSpatialComponent<LargeWorldPositionComponent>);
+#if BAM_WITH_NAVIGATION_MODULE
     append.template operator()<NavMeshLinkComponent>("STRUCT_NAV_MESH_LINK", "CATEGORY_NAVIGATION",
         &AddSpatialComponent<NavMeshLinkComponent>);
+#endif
     append.template operator()<CameraComponent>("STRUCT_CAMERA", "CATEGORY_RENDER",
         &AddSpatialComponent<CameraComponent>);
     append.template operator()<PixelPerfectCameraComponent>("STRUCT_PIXEL_PERFECT_CAMERA", "CATEGORY_RENDER",
@@ -277,8 +282,10 @@ bool ReflectionRegistry::RegisterComponentOperations()
         &AddSpatialComponent<LODGroupComponent>);
     append.template operator()<SpriteRendererComponent>("STRUCT_SPRITE_RENDERER", "CATEGORY_RENDER",
         &AddSpatialComponent<SpriteRendererComponent>);
+#if BAM_WITH_TILEMAP_MODULE
     append.template operator()<TilemapComponent>("STRUCT_TILEMAP", "CATEGORY_RENDER",
         &AddSpatialComponent<TilemapComponent>);
+#endif
     append.template operator()<SkinnedMeshRendererComponent>("STRUCT_SKINNED_MESH_RENDERER", "CATEGORY_RENDER",
         &AddSpatialComponent<SkinnedMeshRendererComponent>);
     append.template operator()<AnimatorComponent>("STRUCT_ANIMATOR", "CATEGORY_RENDER",

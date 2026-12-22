@@ -3,7 +3,9 @@
 #include "Scene.h"
 #include "ColliderComponent.h"
 #include "Collider2DComponent.h"
+#if BAM_WITH_TILEMAP_MODULE
 #include "TilemapComponent.h"
+#endif
 #include "TerrainComponent.h"
 #include "TerrainUtility.h"
 #include "TerrainLayerAsset.h"
@@ -518,6 +520,7 @@ bool NavGrid::CalculateSceneBounds2D(const Scene& scene, BoundingBox& outBounds,
 		}
 	}
 
+#if BAM_WITH_TILEMAP_MODULE
 	if (includeTilemaps)
 	{
 		auto tilemapView = world.view<TilemapComponent>();
@@ -606,6 +609,9 @@ bool NavGrid::CalculateSceneBounds2D(const Scene& scene, BoundingBox& outBounds,
 			}
 		}
 	}
+#else
+	(void)includeTilemaps;
+#endif
 
 	if (found)
 	{
@@ -695,6 +701,15 @@ bool NavGrid::BakeFromScene(const Scene& scene, const NavGridBakeSettings& setti
 
 int32 NavGrid::UpdateTilemapCell2D(const TilemapComponent& tilemap, const mat4& worldMatrix, int32 tileX, int32 tileY, bool blocked, f32 agentRadius)
 {
+#if !BAM_WITH_TILEMAP_MODULE
+	(void)tilemap;
+	(void)worldMatrix;
+	(void)tileX;
+	(void)tileY;
+	(void)blocked;
+	(void)agentRadius;
+	return 0;
+#else
 	if (!Is2DXY() || m_Width <= 0 || m_Height <= 0 || !(m_CellSize > 0.0f) ||
 		!(tilemap.cellSize.x > 0.0f) || !(tilemap.cellSize.y > 0.0f))
 	{
@@ -748,6 +763,7 @@ int32 NavGrid::UpdateTilemapCell2D(const TilemapComponent& tilemap, const mat4& 
 		}
 	}
 	return updated;
+#endif
 }
 
 void NavGrid::BakeObstaclesFromScene2D(const Scene& scene, f32 agentRadius, uint32 collisionLayerMask, bool bakeTilemapObstacles, bool includeOneWayTilemaps)
@@ -836,6 +852,7 @@ void NavGrid::BakeObstaclesFromScene2D(const Scene& scene, f32 agentRadius, uint
 		}
 	}
 
+#if BAM_WITH_TILEMAP_MODULE
 	// 2. TilemapComponent 장애물 베이크 (실제 충돌 소스 또는 명시적 bakeTilemapObstacles 허용 시)
 	auto tilemapView = world.view<TilemapComponent>();
 	for (auto entity : tilemapView)
@@ -922,6 +939,10 @@ void NavGrid::BakeObstaclesFromScene2D(const Scene& scene, f32 agentRadius, uint
 			}
 		}
 	}
+#else
+	(void)bakeTilemapObstacles;
+	(void)includeOneWayTilemaps;
+#endif
 }
 
 void NavGrid::BakeObstaclesFromScene(const Scene& scene, f32 agentRadius, f32 maxSlopeDegrees, f32 maxStepHeight, f32 agentHeight, bool blockCellsWithoutTerrain, bool enforceAgentMaxSlopeOnTerrain)

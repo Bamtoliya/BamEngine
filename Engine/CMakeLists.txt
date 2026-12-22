@@ -30,12 +30,16 @@ include(ShaderReflection)
 include(CoreLeaf)
 include(SplineCore)
 include(TimeModule)
-include(AICore)
+if(BAMENGINE_WITH_AI_MODULE)
+    include(AICore)
+endif()
 include(InputCore)
 include(AudioCore)
 include(AnimationCore)
 include(RLBenchmarks)
-if(NOT EMSCRIPTEN)
+set(_bamengine_need_network_core FALSE)
+if(NOT EMSCRIPTEN AND (BAMENGINE_WITH_NETWORK_MODULE OR BAMENGINE_WITH_AVATAR_MODULE))
+    set(_bamengine_need_network_core TRUE)
     include(NetworkCore)
 endif()
 set(ENGINE_DATA_TABLE_SOURCE "${ENGINE_SOURCE_DIR}/Gameplay/Private/DataTable.cpp")
@@ -44,7 +48,6 @@ list(REMOVE_ITEM ENGINE_SOURCES
     ${ENGINE_CORE_LEAF_SOURCES}
     ${ENGINE_SPLINE_CORE_SOURCES}
     ${ENGINE_TIME_SOURCES}
-    ${ENGINE_AI_CORE_SOURCES}
     ${ENGINE_INPUT_CORE_SOURCES}
     ${ENGINE_AUDIO_CORE_SOURCES}
     ${ENGINE_ANIMATION_CORE_SOURCES}
@@ -53,7 +56,10 @@ list(REMOVE_ITEM ENGINE_SOURCES
     "${ENGINE_SHADER_REFLECTION_SOURCE}"
     "${ENGINE_DATA_TABLE_SOURCE}"
 )
-if(NOT EMSCRIPTEN)
+if(BAMENGINE_WITH_AI_MODULE)
+    list(REMOVE_ITEM ENGINE_SOURCES ${ENGINE_AI_CORE_SOURCES})
+endif()
+if(_bamengine_need_network_core)
     list(REMOVE_ITEM ENGINE_SOURCES ${ENGINE_NETWORK_CORE_SOURCES})
 endif()
 
@@ -76,7 +82,6 @@ set(_engine_object_targets
     EngineCoreLeaf
     EngineSplineCore
     EngineTime
-    EngineAICore
     EngineInputCore
     EngineAudioCore
     EngineAnimationCore
@@ -84,10 +89,13 @@ set(_engine_object_targets
     EngineDataTable
     EngineResourceDependencies
 )
-if(NOT BAMENGINE_SHIPPING)
+if(BAMENGINE_WITH_AI_MODULE)
+    list(APPEND _engine_object_targets EngineAICore)
+endif()
+if(BAMENGINE_WITH_SIMULATION_MODULE AND NOT BAMENGINE_SHIPPING)
     list(APPEND _engine_object_targets EngineRLBenchmarks)
 endif()
-if(NOT EMSCRIPTEN)
+if(_bamengine_need_network_core)
     list(APPEND _engine_object_targets EngineNetworkCore)
 endif()
 
@@ -121,14 +129,72 @@ else()
     list(FILTER ENGINE_INLINE EXCLUDE REGEX "/Render/RHI/Platform/WebGPU/")
 endif()
 
+if(NOT BAMENGINE_WITH_TILEMAP_MODULE)
+    list(FILTER ENGINE_HEADERS EXCLUDE REGEX "/Tilemap/")
+    list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/Tilemap/")
+    list(FILTER ENGINE_INLINE EXCLUDE REGEX "/Tilemap/")
+endif()
+
+if(NOT BAMENGINE_WITH_TIMELINE_MODULE)
+    list(FILTER ENGINE_HEADERS EXCLUDE REGEX "/Source/Timeline/")
+    list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/Source/Timeline/")
+    list(FILTER ENGINE_INLINE EXCLUDE REGEX "/Source/Timeline/")
+endif()
+
+if(NOT BAMENGINE_WITH_AI_MODULE)
+    list(FILTER ENGINE_HEADERS EXCLUDE REGEX "/Source/AI/|/Graph/Public/GraphAITask\\.h$|/Graph/Libraries/Public/GraphAINodes\\.h$")
+    list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/Source/AI/|/Graph/Private/GraphAITask\\.cpp$")
+    list(FILTER ENGINE_INLINE EXCLUDE REGEX "/Source/AI/")
+endif()
+
+if(NOT BAMENGINE_WITH_NETWORK_MODULE OR EMSCRIPTEN)
+    list(FILTER ENGINE_HEADERS EXCLUDE REGEX "/Graph/Libraries/Public/GraphNetworkNodes\\.h$")
+    list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/Source/Network/")
+    list(FILTER ENGINE_INLINE EXCLUDE REGEX "/Source/Network/")
+    if(_bamengine_need_network_core)
+        # BamAvatar UDP 트래킹(VMC/iFacialMocap)용 Transport 헤더만 유지하고 멀티플레이 세션/컴포넌트 헤더는 제외한다.
+        list(FILTER ENGINE_HEADERS EXCLUDE REGEX "/Source/Network/Public/(Protocol|Session)/|/Source/Network/Public/[^/]+\\.h$")
+    else()
+        list(FILTER ENGINE_HEADERS EXCLUDE REGEX "/Source/Network/")
+    endif()
+endif()
+
+if(NOT BAMENGINE_WITH_NAVIGATION_MODULE)
+    list(FILTER ENGINE_HEADERS EXCLUDE REGEX "/Source/Navigation/|/Graph/Libraries/Public/GraphNavigationNodes\\.h$")
+    list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/Source/Navigation/")
+    list(FILTER ENGINE_INLINE EXCLUDE REGEX "/Source/Navigation/")
+endif()
+
+if(NOT BAMENGINE_WITH_SPLINE_MODULE)
+    # SplineComponent/SplineCurve/SplineDistanceTable은 Core(VFX·Timeline·Terrain) 공용 계약으로 유지한다.
+    list(FILTER ENGINE_HEADERS EXCLUDE REGEX "/Source/Spline/Public/(SplineFollowSystem|SplineFollowerComponent|SplineFrameTable|SplinePlacement|SplineMeshComponent|SplineMeshDeformer|SplineMeshDeformCache)\\.h$")
+    list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/Source/Spline/Private/(SplineFollowSystem|SplineFrameTable|SplinePlacement|SplineMeshComponent|SplineMeshDeformer|SplineMeshDeformCache)\\.cpp$")
+endif()
+
+if(NOT BAMENGINE_WITH_TERRAIN_MODULE)
+    # TerrainComponent/Landscape/Water/TerrainUtility 데이터·에셋 계약은 Core 직렬화·상호운용용으로 유지하고 런타임 시스템과 물리 충돌만 제외한다.
+    list(FILTER ENGINE_HEADERS EXCLUDE REGEX "/Source/Terrain/Public/TerrainSystem\\.h$")
+    list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/Source/Terrain/Private/(TerrainSystem|TerrainPhysicsCollision)\\.cpp$")
+endif()
+
+if(NOT BAMENGINE_WITH_SIMULATION_MODULE)
+    list(FILTER ENGINE_HEADERS EXCLUDE REGEX "/Simulation/")
+    list(FILTER ENGINE_SOURCES EXCLUDE REGEX "/Simulation/")
+    list(FILTER ENGINE_INLINE EXCLUDE REGEX "/Simulation/")
+endif()
+
 # 소스 목록 취합 및 필터 폴더(Tree) 구조 생성
 list(APPEND ENGINE_SOURCES ${ENGINE_INLINE})
 source_group(TREE "${ENGINE_SOURCE_DIR}" FILES ${ENGINE_HEADERS} ${ENGINE_SOURCES})
 
 include(EnginePublicIncludes)
 bamengine_collect_public_includes(ENGINE_PUBLIC_INCLUDE_DIRS ENGINE_HEADERS ENGINE_INLINE)
+if(_bamengine_need_network_core AND NOT BAMENGINE_WITH_NETWORK_MODULE)
+    list(APPEND ENGINE_PUBLIC_INCLUDE_DIRS "${ENGINE_SOURCE_DIR}/Network/Public")
+endif()
 include(GameplayCombat)
 list(REMOVE_ITEM ENGINE_SOURCES ${ENGINE_GAMEPLAY_COMBAT_SOURCES})
+include(AvatarModule)
 
 # ==============================================================================
 # 3. Main Target Creation (엔진 라이브러리 타겟 생성)
@@ -143,7 +209,6 @@ target_sources(Engine PRIVATE
     $<TARGET_OBJECTS:EngineCoreLeaf>
     $<TARGET_OBJECTS:EngineSplineCore>
     $<TARGET_OBJECTS:EngineTime>
-    $<TARGET_OBJECTS:EngineAICore>
     $<TARGET_OBJECTS:EngineInputCore>
     $<TARGET_OBJECTS:EngineAudioCore>
     $<TARGET_OBJECTS:EngineAnimationCore>
@@ -151,13 +216,19 @@ target_sources(Engine PRIVATE
     $<TARGET_OBJECTS:EngineDataTable>
     $<TARGET_OBJECTS:EngineResourceDependencies>
 )
-if(NOT BAMENGINE_SHIPPING)
+if(BAMENGINE_WITH_AI_MODULE)
+    target_sources(Engine PRIVATE $<TARGET_OBJECTS:EngineAICore>)
+endif()
+if(BAMENGINE_WITH_SIMULATION_MODULE AND NOT BAMENGINE_SHIPPING)
     target_sources(Engine PRIVATE $<TARGET_OBJECTS:EngineRLBenchmarks>)
 endif()
 if(BAMENGINE_WITH_GAMEPLAY_PACK)
     target_sources(Engine PRIVATE $<TARGET_OBJECTS:EngineGameplayCombat>)
 endif()
-if(NOT EMSCRIPTEN)
+if(BAMENGINE_WITH_AVATAR_MODULE)
+    target_sources(Engine PRIVATE $<TARGET_OBJECTS:EngineAvatarModule>)
+endif()
+if(_bamengine_need_network_core)
     target_sources(Engine PRIVATE $<TARGET_OBJECTS:EngineNetworkCore>)
 endif()
 
@@ -199,7 +270,61 @@ else()
     target_compile_definitions(Engine PUBLIC BAM_WITH_GAMEPLAY_PACK=0)
 endif()
 
-if(BAMENGINE_ENABLE_ONNX)
+if(BAMENGINE_WITH_TILEMAP_MODULE)
+    target_compile_definitions(Engine PUBLIC BAM_WITH_TILEMAP_MODULE=1)
+else()
+    target_compile_definitions(Engine PUBLIC BAM_WITH_TILEMAP_MODULE=0)
+endif()
+
+if(BAMENGINE_WITH_TIMELINE_MODULE)
+    target_compile_definitions(Engine PUBLIC BAM_WITH_TIMELINE_MODULE=1)
+else()
+    target_compile_definitions(Engine PUBLIC BAM_WITH_TIMELINE_MODULE=0)
+endif()
+
+if(BAMENGINE_WITH_AI_MODULE)
+    target_compile_definitions(Engine PUBLIC BAM_WITH_AI_MODULE=1)
+else()
+    target_compile_definitions(Engine PUBLIC BAM_WITH_AI_MODULE=0)
+endif()
+
+if(BAMENGINE_WITH_NETWORK_MODULE AND NOT EMSCRIPTEN)
+    target_compile_definitions(Engine PUBLIC BAM_WITH_NETWORK_MODULE=1)
+else()
+    target_compile_definitions(Engine PUBLIC BAM_WITH_NETWORK_MODULE=0)
+endif()
+
+if(BAMENGINE_WITH_NAVIGATION_MODULE)
+    target_compile_definitions(Engine PUBLIC BAM_WITH_NAVIGATION_MODULE=1)
+else()
+    target_compile_definitions(Engine PUBLIC BAM_WITH_NAVIGATION_MODULE=0)
+endif()
+
+if(BAMENGINE_WITH_SPLINE_MODULE)
+    target_compile_definitions(Engine PUBLIC BAM_WITH_SPLINE_MODULE=1)
+else()
+    target_compile_definitions(Engine PUBLIC BAM_WITH_SPLINE_MODULE=0)
+endif()
+
+if(BAMENGINE_WITH_TERRAIN_MODULE)
+    target_compile_definitions(Engine PUBLIC BAM_WITH_TERRAIN_MODULE=1)
+else()
+    target_compile_definitions(Engine PUBLIC BAM_WITH_TERRAIN_MODULE=0)
+endif()
+
+if(BAMENGINE_WITH_AVATAR_MODULE)
+    target_compile_definitions(Engine PUBLIC BAM_WITH_AVATAR_MODULE=1)
+else()
+    target_compile_definitions(Engine PUBLIC BAM_WITH_AVATAR_MODULE=0)
+endif()
+
+if(BAMENGINE_WITH_SIMULATION_MODULE)
+    target_compile_definitions(Engine PUBLIC BAM_WITH_SIMULATION_MODULE=1)
+else()
+    target_compile_definitions(Engine PUBLIC BAM_WITH_SIMULATION_MODULE=0)
+endif()
+
+if(BAMENGINE_WITH_SIMULATION_MODULE AND BAMENGINE_ENABLE_ONNX)
     find_package(onnxruntime CONFIG REQUIRED)
     target_link_libraries(Engine PRIVATE onnxruntime::onnxruntime)
     target_compile_definitions(Engine PUBLIC BAM_ENABLE_ONNX=1)
@@ -207,7 +332,16 @@ else()
     target_compile_definitions(Engine PUBLIC BAM_ENABLE_ONNX=0)
 endif()
 
-if(BAMENGINE_ENABLE_SPOUT2 AND WIN32)
+if(BAMENGINE_WITH_AVATAR_MODULE AND BAMENGINE_ENABLE_SPOUT2 AND WIN32)
+    find_package(Spout2 CONFIG QUIET)
+    if(TARGET Spout2::SpoutDX)
+        target_link_libraries(Engine PRIVATE Spout2::SpoutDX)
+        target_compile_definitions(Engine PRIVATE BAM_HAS_EXTERNAL_SPOUTDX=1)
+    elseif(TARGET Spout2::SpoutDX_static)
+        target_link_libraries(Engine PRIVATE Spout2::SpoutDX_static)
+        target_compile_definitions(Engine PRIVATE BAM_HAS_EXTERNAL_SPOUTDX=1)
+    endif()
+    target_link_libraries(Engine PRIVATE d3d11 dxgi d3d12)
     target_compile_definitions(Engine PUBLIC BAM_ENABLE_SPOUT2=1)
 else()
     target_compile_definitions(Engine PUBLIC BAM_ENABLE_SPOUT2=0)
@@ -223,12 +357,14 @@ target_compile_definitions(Engine PUBLIC ${_engine_glm_definitions})
 target_compile_definitions(EngineCoreLeaf PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineSplineCore PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineTime PRIVATE ${_engine_glm_definitions})
-target_compile_definitions(EngineAICore PRIVATE ${_engine_glm_definitions})
+if(BAMENGINE_WITH_AI_MODULE)
+    target_compile_definitions(EngineAICore PRIVATE ${_engine_glm_definitions})
+endif()
 target_compile_definitions(EngineInputCore PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineAudioCore PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineAnimationCore PRIVATE ${_engine_glm_definitions})
 target_compile_definitions(EngineResourceDependencies PRIVATE ${_engine_glm_definitions})
-if(NOT EMSCRIPTEN)
+if(_bamengine_need_network_core)
     target_compile_definitions(EngineNetworkCore PRIVATE ${_engine_glm_definitions})
 endif()
 
@@ -259,6 +395,7 @@ target_include_directories(Engine
         ${ENGINE_PUBLIC_INCLUDE_DIRS}
         ${CPPCODEC_INCLUDE_DIRS}
         $<$<BOOL:${BAMENGINE_WITH_GAMEPLAY_PACK}>:${CMAKE_SOURCE_DIR}/Projects/Plugins/BamGameplay/Public>
+        $<$<BOOL:${BAMENGINE_WITH_AVATAR_MODULE}>:${CMAKE_SOURCE_DIR}/Plugins/BamAvatar/Runtime/Public>
     PRIVATE
         ${ENGINE_SOURCE_DIR}
         "${CMAKE_SOURCE_DIR}/ThirdParty/FMOD/inc"
@@ -387,6 +524,10 @@ include(ReflectionBuild)
 if(NOT EMSCRIPTEN)
     include(LocalizationExport)
     add_dependencies(Engine CompileShaders)
+endif()
+
+if(NOT EMSCRIPTEN)
+    include(BuiltinRuntimePlugins)
 endif()
 
 if(BAMENGINE_BUILD_REFLECTION_CHECK)

@@ -30,6 +30,8 @@
 #include "MotionHistory.h"
 #include "FrustumCuller.h"
 #include "PlatformPath.h"
+#include "SystemManager.h"
+#include "RuntimeSystemRegistry.h"
 #include "Functions.h"
 #include <atomic>
 #include <chrono>
@@ -40,6 +42,22 @@
 
 namespace
 {
+	// 코어 RuntimeSystemManifest에 직접 결합하지 않고 World 슬롯(Audio와 Physics 사이)에 자가 등록한다.
+	const Engine::ScopedRuntimeSystemRegistrar s_TerrainSystemRegistrar([]()
+	{
+		Engine::RuntimeSystemRegistration reg;
+		reg.Name = "TerrainSystem";
+		reg.Slot = Engine::ERuntimeSystemSlot::World;
+		reg.Priority = 0;
+		reg.TargetMask = static_cast<uint8>(Engine::ERuntimeSystemTarget::All);
+		reg.TypeIndex = std::type_index(typeid(TerrainSystem));
+		reg.Factory = [](Engine::SystemManager& manager) -> bool
+		{
+			return manager.AddSystem<TerrainSystem>();
+		};
+		return reg;
+	}());
+
 	uint64 NextFoliageGeneration()
 	{
 		static std::atomic<uint64> next{ 1u };

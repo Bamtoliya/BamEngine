@@ -60,13 +60,15 @@
         endif()
     endfunction()
 
-    bam_add_editor_plugin(EditorPanelLifecycleProbe "${CMAKE_CURRENT_SOURCE_DIR}/PanelLifecycleProbe" Plugins
-        PanelLifecycleProbe/PanelLifecycleProbe.cpp
-    )
-    target_include_directories(EditorPanelLifecycleProbe PRIVATE
-        "${EDITOR_SOURCE_DIR}/HotReload/Public"
-        "${CMAKE_SOURCE_DIR}/Engine/Source/Core/Module/Public"
-    )
+    if(BAMENGINE_WITH_DEV_DIAGNOSTICS)
+        bam_add_editor_plugin(EditorPanelLifecycleProbe "${CMAKE_CURRENT_SOURCE_DIR}/PanelLifecycleProbe" Plugins
+            PanelLifecycleProbe/PanelLifecycleProbe.cpp
+        )
+        target_include_directories(EditorPanelLifecycleProbe PRIVATE
+            "${EDITOR_SOURCE_DIR}/HotReload/Public"
+            "${CMAKE_SOURCE_DIR}/Engine/Source/Core/Module/Public"
+        )
+    endif()
 
     bam_add_resource_panel_plugin(EditorSpriteAnimationTools "${CMAKE_CURRENT_SOURCE_DIR}/SpriteAnimationTools"
         SpriteAnimationTools/Private/SpriteAnimationTools.cpp
@@ -98,11 +100,13 @@
         "${EDITOR_SOURCE_DIR}/ImGui/Private/EditorUI.cpp"
     )
     target_include_directories(EditorAssetReferencePanel PRIVATE "${EDITOR_SOURCE_DIR}/AssetManager/Public")
-    bam_add_editor_panel_plugin(EditorNetworkProfilerPanel "${EDITOR_SOURCE_DIR}/ImGui/NetworkProfilerPanel"
-        "${EDITOR_SOURCE_DIR}/ImGui/NetworkProfilerPanel/Private/NetworkProfilerPanel.cpp"
-        "${EDITOR_SOURCE_DIR}/ImGui/NetworkProfilerPanel/Private/NetworkProfilerPanelPlugin.cpp"
-        "${EDITOR_SOURCE_DIR}/ImGui/Private/EditorUI.cpp"
-    )
+    if(BAMENGINE_WITH_NETWORK_MODULE AND NOT EMSCRIPTEN)
+        bam_add_editor_panel_plugin(EditorNetworkProfilerPanel "${EDITOR_SOURCE_DIR}/ImGui/NetworkProfilerPanel"
+            "${EDITOR_SOURCE_DIR}/ImGui/NetworkProfilerPanel/Private/NetworkProfilerPanel.cpp"
+            "${EDITOR_SOURCE_DIR}/ImGui/NetworkProfilerPanel/Private/NetworkProfilerPanelPlugin.cpp"
+            "${EDITOR_SOURCE_DIR}/ImGui/Private/EditorUI.cpp"
+        )
+    endif()
 
     set(plugin_catalog_dir "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
     if(CMAKE_CONFIGURATION_TYPES)

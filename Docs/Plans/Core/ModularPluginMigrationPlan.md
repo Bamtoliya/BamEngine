@@ -56,7 +56,7 @@ BamEngine은 2D/3D 게임, 강화학습(RL), 3D/2D 아바타(VTuber), 방송 출
 | **`BamTilemap`** | `Engine/Source/Tilemap` + `Editor/Source/ImGui/TilemapEditor` | `BAMENGINE_WITH_TILEMAP_MODULE` | 2D 타일맵 게임 전용 |
 | **`BamSpline`** | `Engine/Source/Spline` | `BAMENGINE_WITH_SPLINE_MODULE` | 도로·카메라 레일·경로 생성 전용 |
 | **`BamNetwork`** | `Engine/Source/Network` + `NetworkProfilerPanel` | `BAMENGINE_WITH_NETWORK_MODULE` | 싱글플레이 프로젝트에서 소켓·복제 계층 제외 가능 (단, `BamAvatar`의 UDP 전송은 경량 소켓 유틸 의존성 정리 필요) |
-| **`BamAI` / `BamNavigation`** | `Engine/Source/AI`, `Engine/Source/Navigation` | `BAMENGINE_WITH_AI_MODULE` | NavMesh·BehaviorTree가 불필요한 단순 앱·퍼즐·아바타 프로젝트에서 제외 가능 |
+| **`BamAI` / `BamNavigation`** | `Engine/Source/AI`, `Engine/Source/Navigation` | `BAMENGINE_WITH_AI_MODULE` / `BAMENGINE_WITH_NAVIGATION_MODULE` | NavMesh·BehaviorTree가 불필요한 단순 앱·퍼즐·아바타 프로젝트에서 제외 가능 |
 | **`BamTimeline`** | `Engine/Source/Timeline` + `TimelinePanel` | `BAMENGINE_WITH_TIMELINE_MODULE` | 컷신·시퀀서 연출 프로젝트 전용 |
 
 ### 3.3 Engine / Editor Core에 유지할 모듈 (분리 제외)
@@ -117,3 +117,24 @@ BamEngine은 2D/3D 게임, 강화학습(RL), 3D/2D 아바타(VTuber), 방송 출
 1. **기존 씬·프리팹 직렬화 호환성 유지**: 컴포넌트 리플렉션 이름(`Engine::AvatarControllerComponent`, `Engine::Avatar2DComponent` 등)과 필드명은 모듈 이동 시에도 변경하지 않는다.
 2. **점진적 전환 (Big-Bang 금지)**: 한 번에 여러 모듈을 뜯어내지 않고, `P0(훅) → P1(BamAvatar) → P2(Simulation/Automation)` 순으로 매 단계 Release 빌드와 CTest를 통과시킨다.
 3. **신규 기능 선제 적용**: 앞으로 구현할 `BamAvatar` 후속 기능(Spring 충돌체 기즈모, 포즈 프리셋/단축키, 2D 실시간 프리뷰)은 P0의 등록 훅 위에 바로 올려 재작업을 방지한다.
+
+---
+
+## 6. 진행 현황 (2026-12-22)
+
+- **Phase P0 완료 (`4fd7e1d4`)**: 5대 코어 등록 훅(`RuntimeSystemRegistry`, `DebugOverlayRegistry`, `EditorPanelRegistry`, `AssetPickerRegistry`, `LocalizationCatalogRegistry`) 표준화, 코어 내 `Avatar` 직접 참조 제거, Release 빌드 및 CTest 검증 완료.
+- **Phase P1 구현 완료 (`BamAvatar`, `BAMENGINE_WITH_AVATAR_MODULE`)**:
+  - **파일 격리**: `HumanoidBoneMap.{h,cpp}`는 코어 공용(`Engine/Source/Animation/{Public,Private}/`, `namespace Engine::Avatar` 유지)에 존치하고, 런타임 18헤더/16 `.cpp`를 `Plugins/BamAvatar/Runtime/{Public,Private}/`로, 에디터 `AvatarEditorPanel`/`AvatarEditorViewModel` 및 `Editor.AvatarEditor.csv`를 `Plugins/BamAvatar/Editor/`로 이관(`Engine/Source/Avatar/` 제거).
+  - **CMake·리플렉션·로캘 분리**: 루트 `BAMENGINE_WITH_AVATAR_MODULE`(기본 `ON`) 옵션과 `Engine/CMake/AvatarModule.cmake`(`EngineAvatarModule` OBJECT 타깃, `BamAvatar` 리플렉션 모듈 생성, Spout2/DirectX/FMOD 조건부 연동)을 신설. `ReflectionRegistry` 모듈 초기화 훅(`RegisterModuleInitializer`/`InvokeModuleInitializers`)과 `BamAvatarModuleRegistration.cpp`로 기존 컴포넌트 정규화 이름(`Engine::AvatarControllerComponent`, `Engine::Avatar2DComponent`)·직렬화 호환을 유지. `Plugins://` 가상 URI 스킴과 `ScopedLocalizationCatalogRegistrar`로 `Editor.AvatarEditor.csv`를 자동 등록하며, `LocalizationExport.cmake`·`Checks.cmake`·`Editor/CMakeLists.txt`를 연동.
+  - **외부 참조 가드 및 컴파일 정합성**: `#if BAM_WITH_AVATAR_MODULE` 가드를 6개 외부 파일(`AssetPathRelocation.cpp`, `InspectorPanelProperties.cpp`, `GameViewportPanel.{h,cpp}`, `Client/Source/Main.cpp`, `RuntimeSystemManifestCheck.cpp`)에 적용했고, `Plugins/BamAvatar/Runtime/Public/MicrophoneAudioCapture.h`의 PCH 비의존 전방 선언(`namespace FMOD { class Sound; }`)을 정리.
+  - **정적 감사 검증 완료**: `audit_layer_boundaries.py`에 **`LAY-07`**(엔진→플러그인 역참조·미가드 `#include` 검출) 규칙 추가 및 **0건** 확인, `audit_localization.py --root . --strict`에 `Plugins/*` 스캔 확장 후 **1,449파일 / 6,339키 전체 8종 검사 통과(exit 0)**.
+  - **남은 Exit Gate 확인**: `BAMENGINE_WITH_AVATAR_MODULE=ON` / `OFF` 양쪽 Release 빌드 및 CTest 최종 통과 확인 대기.
+- **Phase P4 구현 완료 (P4-1 ~ P4-7, 2순위 장르 선택형 모듈 7종 분리)**:
+  - **P4-1 `BamTilemap` (`BAMENGINE_WITH_TILEMAP_MODULE`, ON/OFF 검증 완료)**: `TilemapRenderSystem`·`TilePalettePanel` 자가 등록 전환, `SceneViewportTilemap`·`ContentBrowser`·`EditorActionRegistry`·`NavGrid`·`Physics2DCheck`/`NavigationAICheck`/`RuntimeSystemManifestCheck` 가드 완료 및 사용자 ON/OFF 빌드·검증 완료.
+  - **P4-2 `BamTimeline` (`BAMENGINE_WITH_TIMELINE_MODULE`)**: `Engine/Source/Animation/Timeline/` 공용 계약은 Core 유지, `Engine/Source/Timeline/` + `AnimationTimelinePanel`/`AnimationTimelineViewModel` 분리. `ActionTimelineSystem`(`Effects`, priority `0`)·`AnimationTimelinePanel`(`GraphAnimation`) 자가 등록 및 `EngineGameplayCombat` 전파 가드.
+  - **P4-3 `BamAI` (`BAMENGINE_WITH_AI_MODULE`)**: `EngineAICore`·`Engine/Source/AI/`·`GraphAITask`/`GraphAINodes`·`AIGraphEditor`·`AIDecisionCheck`/`AIDecisionBenchmark` 조건부 분리. `AIDecisionSystem`(`Navigation`, priority `0`)·`AIGraphEditor`(`Assets`) 자가 등록 및 `GraphSystem`/`InspectorPanelProperties`/`EditorActionRegistry` 가드.
+  - **P4-4 `BamNetwork` (`BAMENGINE_WITH_NETWORK_MODULE`)**: `ERuntimeSystemSlot::Network` 신설 및 `NetworkSystem` 자가 등록. `NETWORK=OFF`·`AVATAR=ON` 조합을 위해 `EngineNetworkCore`에 최소 UDP 전송(`NetworkAddress`, `SocketTransport`, `Network/Public/Transport/`) 유지. `NetworkGameplayBindings`·`GraphNetworkNodes`·`EditorNetworkProfilerPanel`·`NetworkMetricsWidget`·`NetworkRpcCheck` 가드.
+  - **P4-5 `BamNavigation` (`BAMENGINE_WITH_NAVIGATION_MODULE`)**: `Engine/Source/Navigation/`·`GraphNavigationNodes` 분리. `NavigationSystem`(`Navigation`, priority `-10`, `AIDecisionSystem` 선행) 자가 등록 및 `AIBuiltinTasks`/`AIDecisionSystem`/`ThirdPersonControllerSystem`/`ClientGameRuntime`/에디터 뷰포트·스냅샷·PIE·기즈모·`DebugRenderer`·관련 Check 15여 파일 가드.
+  - **P4-6 `BamSpline` (`BAMENGINE_WITH_SPLINE_MODULE`)**: `SplineComponent`·`SplineCurve`·`SplineDistanceTable`은 VFX/Timeline/Terrain/에디터 공용 계약으로 Core 유지, `SplineFollowSystem`·`SplineFollowerComponent`·`SplineFrameTable`·`SplinePlacement`·`SplineMesh*` 분리. `SplineFollowSystem`(`PostAll`, priority `-10`) 자가 등록 및 `SplineCore.cmake`·`Checks.cmake`·`SceneArchiveCheck`/`EditorHistoryCheck` 가드.
+  - **P4-7 `BamTerrain` (`BAMENGINE_WITH_TERRAIN_MODULE`)**: `TerrainComponent`/`LandscapeComponent`/`WaterBodyComponent`·에셋/직렬화/유틸/워터 솔버는 Core 유지, `TerrainSystem`·`TerrainPhysicsCollision` 및 에디터 패널 4종(`TerrainEditor`, `WorldLandscapeMapPanel`, `TerrainLayerEditor`, `FoliageTypeEditor`) 분리·자가 등록(`TerrainSystem`은 `World` 슬롯 priority `0`, `AudioSystem -> World -> PhysicsSystem` 순). 뷰포트·기즈모·액션·`RuntimeSystemManifestCheck` 가드.
+  - **검증 현황**: P4-1은 사용자 ON/OFF 빌드·검증 완료; P4-2 ~ P4-7은 정적 분석(CMake 가드·자가 등록·전방 선언·직렬화 호환) 완료, 각 옵션 ON/OFF Release 빌드 및 CTest 검증 대기.

@@ -2,9 +2,11 @@
 #include "SceneManager.h"
 #include "Scene.h"
 #include "NotificationManager.h"
+#if BAM_WITH_NAVIGATION_MODULE
 #include "NavGrid.h"
 #include "NavMesh.h"
 #include "NavigationSystem.h"
+#endif
 #include "PIEManager.h"
 #include "BoundingBox.h"
 #include <algorithm>
@@ -14,6 +16,7 @@
 
 bool SceneViewportPanel::HasActiveNavGrid() const
 {
+#if BAM_WITH_NAVIGATION_MODULE
 	Engine::Scene* scene = SceneManager::Get().GetCurrentScene();
 	if (!scene) return false;
 
@@ -22,12 +25,13 @@ bool SceneViewportPanel::HasActiveNavGrid() const
 
 	if (const auto* ctxGrid = scene->GetRegistry().ctx().find<std::shared_ptr<Engine::NavGrid>>())
 		return ctxGrid->operator bool();
-
+#endif
 	return false;
 }
 
 void SceneViewportPanel::BakeSceneNavGrid()
 {
+#if BAM_WITH_NAVIGATION_MODULE
 	Engine::Scene* scene = SceneManager::Get().GetCurrentScene();
 	if (!scene)
 	{
@@ -71,10 +75,12 @@ void SceneViewportPanel::BakeSceneNavGrid()
 
 	NotificationManager::Get().AddNotification(
 		LOCAL("Viewport.NavGridBakeTitle"), msg, ELogLevel::Info, 4.0f);
+#endif
 }
 
 bool SceneViewportPanel::HasActiveNavMesh() const
 {
+#if BAM_WITH_NAVIGATION_MODULE
 	Engine::Scene* scene = SceneManager::Get().GetCurrentScene();
 	if (!scene) return false;
 
@@ -83,12 +89,13 @@ bool SceneViewportPanel::HasActiveNavMesh() const
 
 	if (const auto* ctxNavMesh = scene->GetRegistry().ctx().find<std::shared_ptr<Engine::NavMesh>>())
 		return ctxNavMesh->operator bool();
-
+#endif
 	return false;
 }
 
 void SceneViewportPanel::BakeSceneNavMesh()
 {
+#if BAM_WITH_NAVIGATION_MODULE
 	if (m_NavMeshBake.Active || s_NavMeshBakeInProgress.load(std::memory_order_relaxed))
 		return;
 
@@ -124,10 +131,12 @@ void SceneViewportPanel::BakeSceneNavMesh()
 		}
 		return result;
 	});
+#endif
 }
 
 void SceneViewportPanel::PollNavMeshBake()
 {
+#if BAM_WITH_NAVIGATION_MODULE
 	if (!m_NavMeshBake.Active)
 		return;
 
@@ -196,10 +205,12 @@ void SceneViewportPanel::PollNavMeshBake()
 		result.NavMesh->GetVertexCount(), stats.slopeRejected, static_cast<int64>(stats.collectMs + buildMs));
 	NotificationManager::Get().AddNotification(
 		LOCAL("Viewport.NavMeshBakeTitle"), msg, ELogLevel::Info, 4.0f);
+#endif
 }
 
 void SceneViewportPanel::CancelNavMeshBake()
 {
+#if BAM_WITH_NAVIGATION_MODULE
 	if (m_NavMeshBake.Future.valid())
 		m_NavMeshBake.Future.wait();
 	if (m_NavMeshBake.Active)
@@ -208,4 +219,5 @@ void SceneViewportPanel::CancelNavMeshBake()
 	m_NavMeshBake.TargetScene = nullptr;
 	m_NavMeshBake.SawPlay = false;
 	m_NavMeshBake.Future = {};
+#endif
 }

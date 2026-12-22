@@ -1,6 +1,29 @@
 #include "RuntimeSystemManifest.h"
 #include "RuntimeSystemRegistry.h"
+#if BAM_WITH_AVATAR_MODULE
 #include "AvatarSystem.h"
+#endif
+#if BAM_WITH_TILEMAP_MODULE
+#include "TilemapRenderSystem.h"
+#endif
+#if BAM_WITH_TIMELINE_MODULE
+#include "ActionTimelineSystem.h"
+#endif
+#if BAM_WITH_AI_MODULE
+#include "AIDecisionSystem.h"
+#endif
+#if BAM_WITH_NETWORK_MODULE
+#include "NetworkSystem.h"
+#endif
+#if BAM_WITH_NAVIGATION_MODULE
+#include "NavigationSystem.h"
+#endif
+#if BAM_WITH_SPLINE_MODULE
+#include "SplineFollowSystem.h"
+#endif
+#if BAM_WITH_TERRAIN_MODULE
+#include "TerrainSystem.h"
+#endif
 #include "EngineContext.h"
 #include "RuntimeLifecycleHooks.h"
 #include "LocalizationCatalogRegistry.h"
@@ -247,6 +270,7 @@ namespace
 
     bool CheckRuntimeSystemRegistry()
     {
+#if BAM_WITH_AVATAR_MODULE
         if (!RuntimeSystemRegistry::IsRegistered("AvatarSystem"))
         {
             std::cerr << "[FAIL] AvatarSystem must be self-registered in RuntimeSystemRegistry.\n";
@@ -263,6 +287,13 @@ namespace
             std::cerr << "[FAIL] Duplicate RuntimeSystemRegistry name must be rejected.\n";
             return false;
         }
+#else
+        if (RuntimeSystemRegistry::IsRegistered("AvatarSystem"))
+        {
+            std::cerr << "[FAIL] AvatarSystem must not be registered when BAM_WITH_AVATAR_MODULE=0.\n";
+            return false;
+        }
+#endif
 
         std::vector<std::string> visitedOrder;
         RuntimeSystemRegistration regB;
@@ -367,20 +398,44 @@ int main()
 
 #if !defined(__EMSCRIPTEN__)
     const auto editorOrder = SystemOrder<
-        TransformSystem, MeshRenderSystem, SpriteRenderSystem, SpriteAnimationSystem, TilemapRenderSystem,
-        AnimationSystem, AvatarSystem,
+        TransformSystem, MeshRenderSystem, SpriteRenderSystem, SpriteAnimationSystem, AnimationSystem,
+#if BAM_WITH_TILEMAP_MODULE
+        TilemapRenderSystem,
+#endif
+#if BAM_WITH_AVATAR_MODULE
+        AvatarSystem,
+#endif
 #if BAM_WITH_GAMEPLAY_PACK
         ThirdPersonControllerSystem,
 #endif
-        RagdollSystem, BuoyancySystem, ParticleSystem,
-        ActionTimelineSystem, CompositeVFXSystem, NetworkSystem, NavigationSystem, AIDecisionSystem,
+        RagdollSystem, BuoyancySystem, ParticleSystem, CompositeVFXSystem,
+#if BAM_WITH_TIMELINE_MODULE
+        ActionTimelineSystem,
+#endif
+#if BAM_WITH_NETWORK_MODULE
+        NetworkSystem,
+#endif
+#if BAM_WITH_NAVIGATION_MODULE
+        NavigationSystem,
+#endif
+#if BAM_WITH_AI_MODULE
+        AIDecisionSystem,
+#endif
         KinematicCharacterSystem, SpringArmSystem, CameraSystem, LightSystem,
         UIRenderSystem, UISettingsMenuSystem, UITweenSystem,
-        AudioSystem, TerrainSystem, PhysicsSystem,
+        AudioSystem,
+#if BAM_WITH_TERRAIN_MODULE
+        TerrainSystem,
+#endif
+        PhysicsSystem,
 #if BAM_WITH_GAMEPLAY_PACK
         GameplayCombatSystem,
 #endif
-        NativeScriptSystem, GraphSystem, SplineFollowSystem>();
+        NativeScriptSystem, GraphSystem
+#if BAM_WITH_SPLINE_MODULE
+        , SplineFollowSystem
+#endif
+        >();
 
     if (!CheckRegistration("Editor",
             [](auto& manager) { return RuntimeSystemManifest::RegisterEditor(manager); }, editorOrder))
@@ -389,21 +444,43 @@ int main()
 
     auto clientOrder = SystemOrder<
         TransformSystem, SpringArmSystem, CameraSystem, LightSystem, MeshRenderSystem, SpriteRenderSystem,
-        SpriteAnimationSystem, TilemapRenderSystem, AnimationSystem, AvatarSystem, ParticleSystem, ActionTimelineSystem,
-        CompositeVFXSystem,
+        SpriteAnimationSystem, AnimationSystem,
+#if BAM_WITH_TILEMAP_MODULE
+        TilemapRenderSystem,
+#endif
+#if BAM_WITH_AVATAR_MODULE
+        AvatarSystem,
+#endif
+        ParticleSystem, CompositeVFXSystem,
+#if BAM_WITH_TIMELINE_MODULE
+        ActionTimelineSystem,
+#endif
 #if BAM_WITH_GAMEPLAY_PACK
         ThirdPersonControllerSystem,
 #endif
-        NavigationSystem, AIDecisionSystem,
+#if BAM_WITH_NAVIGATION_MODULE
+        NavigationSystem,
+#endif
+#if BAM_WITH_AI_MODULE
+        AIDecisionSystem,
+#endif
         KinematicCharacterSystem, RagdollSystem, BuoyancySystem,
-#if !defined(__EMSCRIPTEN__)
+#if BAM_WITH_NETWORK_MODULE
         NetworkSystem,
 #endif
-        UIRenderSystem, UISettingsMenuSystem, UITweenSystem, AudioSystem, TerrainSystem, PhysicsSystem,
+        UIRenderSystem, UISettingsMenuSystem, UITweenSystem, AudioSystem,
+#if BAM_WITH_TERRAIN_MODULE
+        TerrainSystem,
+#endif
+        PhysicsSystem,
 #if BAM_WITH_GAMEPLAY_PACK
         GameplayCombatSystem,
 #endif
-        NativeScriptSystem, GraphSystem, SplineFollowSystem>();
+        NativeScriptSystem, GraphSystem
+#if BAM_WITH_SPLINE_MODULE
+        , SplineFollowSystem
+#endif
+        >();
 
     if (!CheckRegistration("Client with light",
             [](auto& manager) { return RuntimeSystemManifest::RegisterClient(manager, true); }, clientOrder))
@@ -415,20 +492,43 @@ int main()
 
     auto commonOrder = SystemOrder<
         TransformSystem, SpringArmSystem, CameraSystem, LightSystem, MeshRenderSystem, SpriteRenderSystem,
-        SpriteAnimationSystem, TilemapRenderSystem, AnimationSystem, AvatarSystem, ParticleSystem, ActionTimelineSystem,
-        CompositeVFXSystem,
+        SpriteAnimationSystem, AnimationSystem,
+#if BAM_WITH_TILEMAP_MODULE
+        TilemapRenderSystem,
+#endif
+#if BAM_WITH_AVATAR_MODULE
+        AvatarSystem,
+#endif
+        ParticleSystem, CompositeVFXSystem,
+#if BAM_WITH_TIMELINE_MODULE
+        ActionTimelineSystem,
+#endif
 #if BAM_WITH_GAMEPLAY_PACK
         ThirdPersonControllerSystem,
 #endif
         KinematicCharacterSystem, RagdollSystem, BuoyancySystem,
-#if !defined(__EMSCRIPTEN__)
+#if BAM_WITH_NETWORK_MODULE
         NetworkSystem,
 #endif
-        UIRenderSystem, UISettingsMenuSystem, AudioSystem, TerrainSystem, PhysicsSystem,
+        UIRenderSystem, UISettingsMenuSystem, AudioSystem,
+#if BAM_WITH_TERRAIN_MODULE
+        TerrainSystem,
+#endif
+        PhysicsSystem,
 #if BAM_WITH_GAMEPLAY_PACK
         GameplayCombatSystem,
 #endif
-        NavigationSystem, AIDecisionSystem, GraphSystem, SplineFollowSystem>();
+#if BAM_WITH_NAVIGATION_MODULE
+        NavigationSystem,
+#endif
+#if BAM_WITH_AI_MODULE
+        AIDecisionSystem,
+#endif
+        GraphSystem
+#if BAM_WITH_SPLINE_MODULE
+        , SplineFollowSystem
+#endif
+        >();
 
     if (!CheckRegistration("Common with light",
             [](auto& manager) { return RuntimeSystemManifest::RegisterCommon(manager, true); }, commonOrder))

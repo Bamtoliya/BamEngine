@@ -15,7 +15,9 @@
 #include "ImViewGuizmoCompat.h"
 #include "PIEManager.h"
 #include "PrefabModeManager.h"
+#if BAM_WITH_TERRAIN_MODULE
 #include "TerrainEditor.h"
+#endif
 #include "TerrainUtility.h"
 #include "WaterBodyComponent.h"
 #include <algorithm>
@@ -239,8 +241,11 @@ bool SceneViewportPanel::DrawSplinePointEditor(bool imageHovered)
 	const auto selected = SelectionManager::Get().GetPrimarySelectedEntity();
 
 	if (!PIEManager::Get().IsEditing() || !history.Enabled() ||
-		!scene || !selected || selected.GetScene() != scene ||
-		(TerrainEditor::Get() && TerrainEditor::Get()->IsSculptingActive()))
+		!scene || !selected || selected.GetScene() != scene
+#if BAM_WITH_TERRAIN_MODULE
+		|| (TerrainEditor::Get() && TerrainEditor::Get()->IsSculptingActive())
+#endif
+		)
 	{
 		ResetSplinePointSelection();
 		return m_SplinePointBlockUntilRelease;
@@ -451,8 +456,11 @@ bool SceneViewportPanel::DrawSplinePointEditor(bool imageHovered)
 					else
 					{
 						vec3 newWorldPos(pointWorld[3]);
-						const bool autoTerrainSnap = m_SurfaceSnapEnabled ||
-							(TerrainEditor::Get() && TerrainEditor::Get()->IsSplineSnapToTerrain() && !input.IsAltPressed());
+						const bool autoTerrainSnap = m_SurfaceSnapEnabled
+#if BAM_WITH_TERRAIN_MODULE
+							|| (TerrainEditor::Get() && TerrainEditor::Get()->IsSplineSnapToTerrain() && !input.IsAltPressed())
+#endif
+							;
 						if (autoTerrainSnap)
 						{
 							Engine::TerrainSurfaceSample surf{};
@@ -464,10 +472,12 @@ bool SceneViewportPanel::DrawSplinePointEditor(bool imageHovered)
 								{
 									snapOffset = wb->TerrainSurfaceOffset;
 								}
+#if BAM_WITH_TERRAIN_MODULE
 								else if (TerrainEditor::Get())
 								{
 									snapOffset = TerrainEditor::Get()->GetRiverSurfaceOffset();
 								}
+#endif
 								newWorldPos.y = surf.WorldY + snapOffset;
 							}
 						}
@@ -582,10 +592,12 @@ bool SceneViewportPanel::DrawSplinePointEditor(bool imageHovered)
 					{
 						snapOffset = wb->TerrainSurfaceOffset;
 					}
+#if BAM_WITH_TERRAIN_MODULE
 					else if (TerrainEditor::Get())
 					{
 						snapOffset = TerrainEditor::Get()->GetRiverSurfaceOffset();
 					}
+#endif
 					placeWorld.y = surf.WorldY + snapOffset;
 				}
 

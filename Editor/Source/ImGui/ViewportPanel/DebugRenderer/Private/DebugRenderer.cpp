@@ -18,11 +18,13 @@
 #include "HitboxComponent.h"
 #include "InteractableComponent.h"
 #endif
+#if BAM_WITH_NAVIGATION_MODULE
 #include "NavAgentComponent.h"
 #include "AIPerceptionComponent.h"
 #include "NavGrid.h"
 #include "NavMesh.h"
 #include "NavigationSystem.h"
+#endif
 #include "SelectionManager.h"
 #include "TransformSystem.h"
 #include "Mesh.h"
@@ -533,6 +535,7 @@ void DebugRenderer::RegisterGameplayDebug(const CameraBuffer& cameraBuffer)
 			return std::find(selectedHandles.begin(), selectedHandles.end(), entity) != selectedHandles.end();
 		};
 
+#if BAM_WITH_NAVIGATION_MODULE
 	const auto navMesh = Engine::NavigationSystem::GetSceneNavMesh(scene);
 	for (auto [entity, link, transform] : registry.view<Engine::NavMeshLinkComponent, Engine::WorldTransformComponent>().each())
 	{
@@ -574,6 +577,7 @@ void DebugRenderer::RegisterGameplayDebug(const CameraBuffer& cameraBuffer)
 			DrawLine(reverseTip, reverseBase - side, color);
 		}
 	}
+#endif
 
 #if BAM_WITH_GAMEPLAY_PACK
 	// 1. HitboxComponent 영역 디버그 시각화
@@ -689,6 +693,7 @@ void DebugRenderer::RegisterGameplayDebug(const CameraBuffer& cameraBuffer)
 	}
 #endif
 
+#if BAM_WITH_NAVIGATION_MODULE
 	// 3. NavAgentComponent 디버그 시각화 (반경 링, 목적지, 경로 웨이포인트)
 	for (auto [entity, navAgent] : registry.view<NavAgentComponent>().each())
 	{
@@ -839,10 +844,12 @@ void DebugRenderer::RegisterGameplayDebug(const CameraBuffer& cameraBuffer)
 			DrawSphere(targetPos + vec3(0.0f, 0.3f, 0.0f), 0.12f, targetLineColor);
 		}
 	}
+#endif
 }
 
 void DebugRenderer::RegisterNavGridDebug(const CameraBuffer& cameraBuffer)
 {
+#if BAM_WITH_NAVIGATION_MODULE
 	Scene* scene = SceneManager::Get().GetCurrentScene();
 	if (!scene) return;
 
@@ -960,6 +967,9 @@ void DebugRenderer::RegisterNavGridDebug(const CameraBuffer& cameraBuffer)
 			}
 		}
 	}
+#else
+	(void)cameraBuffer;
+#endif
 }
 
 void DebugRenderer::ReleaseNavMeshBuffers()
@@ -975,6 +985,7 @@ void DebugRenderer::ReleaseNavMeshBuffers()
 
 void DebugRenderer::UpdateNavMeshBuffers()
 {
+#if BAM_WITH_NAVIGATION_MODULE
 	Scene* scene = SceneManager::Get().GetCurrentScene();
 	if (!scene)
 	{
@@ -1093,6 +1104,9 @@ void DebugRenderer::UpdateNavMeshBuffers()
 		if (m_NavMeshLineVB)
 			m_NavMeshLineVertexCount = static_cast<uint32>(lineVerts.size());
 	}
+#else
+	ReleaseNavMeshBuffers();
+#endif
 }
 
 #pragma region Draw Functions

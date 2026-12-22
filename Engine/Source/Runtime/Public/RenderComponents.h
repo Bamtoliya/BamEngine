@@ -29,4 +29,9 @@
 #include "ParticleEffectComponent.h"
 #include "CompositeVFXComponent.h"
 #include "TrailComponent.h"
+#ifndef BAM_WITH_TILEMAP_MODULE
+#define BAM_WITH_TILEMAP_MODULE 1
+#endif
+#if BAM_WITH_TILEMAP_MODULE
 #include "TilemapComponent.h"
+#endif

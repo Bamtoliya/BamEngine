@@ -11,10 +11,12 @@
 #include "ComponentEnable.h"
 #include "Scene.h"
 #include "SaveGameManager.h"
+#if BAM_WITH_NAVIGATION_MODULE
 #include "NavAgentComponent.h"
 #include "NavigationSystem.h"
 #include "NavGrid.h"
 #include "AIPerceptionComponent.h"
+#endif
 #include "AudioManager.h"
 #include "AudioClip.h"
 #include "AudioMixer.h"
@@ -32,7 +34,7 @@
 #include "UIProjection.h"
 #include "RectTransformComponent.h"
 #include "CameraComponent.h"
-#if !defined(__EMSCRIPTEN__)
+#if BAM_WITH_NETWORK_MODULE
 #include "NetworkSystem.h"
 #endif
 #include <cmath>
@@ -222,11 +224,17 @@ namespace Engine
 
 	void GraphGameplayLibrary::SetNavDestination(Scene& scene, entt::entity entity, const vec3& dest)
 	{
+#if BAM_WITH_NAVIGATION_MODULE
 		auto& reg = scene.GetRegistry();
 		if (entity == entt::null || !reg.valid(entity)) return;
 		auto* agent = TryGetEnabledComponent<NavAgentComponent>(reg, entity);
 		if (!agent) return;
 		agent->SetDestination(dest);
+#else
+		(void)scene;
+		(void)entity;
+		(void)dest;
+#endif
 	}
 
 	void GraphGameplayLibrary::StopNav(int64 entityId)
@@ -241,11 +249,16 @@ namespace Engine
 
 	void GraphGameplayLibrary::StopNav(Scene& scene, entt::entity entity)
 	{
+#if BAM_WITH_NAVIGATION_MODULE
 		auto& reg = scene.GetRegistry();
 		if (entity == entt::null || !reg.valid(entity)) return;
 		auto* agent = TryGetEnabledComponent<NavAgentComponent>(reg, entity);
 		if (!agent) return;
 		agent->Stop();
+#else
+		(void)scene;
+		(void)entity;
+#endif
 	}
 
 	bool GraphGameplayLibrary::HasReachedNavDestination(int64 entityId)
@@ -260,11 +273,17 @@ namespace Engine
 
 	bool GraphGameplayLibrary::HasReachedNavDestination(const Scene& scene, entt::entity entity)
 	{
+#if BAM_WITH_NAVIGATION_MODULE
 		const auto& reg = scene.GetRegistry();
 		if (entity == entt::null || !reg.valid(entity)) return false;
 		const auto* agent = TryGetEnabledComponent<NavAgentComponent>(reg, entity);
 		if (!agent) return false;
 		return agent->reachedDestination;
+#else
+		(void)scene;
+		(void)entity;
+		return false;
+#endif
 	}
 
 	int64 GraphGameplayLibrary::GetAIDetectedTarget(int64 entityId)
@@ -279,6 +298,7 @@ namespace Engine
 
 	int64 GraphGameplayLibrary::GetAIDetectedTarget(const Scene& scene, entt::entity entity)
 	{
+#if BAM_WITH_NAVIGATION_MODULE
 		const auto& reg = scene.GetRegistry();
 		if (entity == entt::null || !reg.valid(entity)) return -1;
 		const auto* perception = TryGetEnabledComponent<AIPerceptionComponent>(reg, entity);
@@ -287,6 +307,11 @@ namespace Engine
 			return -1;
 		}
 		return static_cast<int64>(static_cast<uint32>(perception->detectedTarget));
+#else
+		(void)scene;
+		(void)entity;
+		return -1;
+#endif
 	}
 
 	bool GraphGameplayLibrary::HasAILineOfSight(int64 entityId)
@@ -301,11 +326,17 @@ namespace Engine
 
 	bool GraphGameplayLibrary::HasAILineOfSight(const Scene& scene, entt::entity entity)
 	{
+#if BAM_WITH_NAVIGATION_MODULE
 		const auto& reg = scene.GetRegistry();
 		if (entity == entt::null || !reg.valid(entity)) return false;
 		const auto* perception = TryGetEnabledComponent<AIPerceptionComponent>(reg, entity);
 		if (!perception) return false;
 		return perception->hasLineOfSight;
+#else
+		(void)scene;
+		(void)entity;
+		return false;
+#endif
 	}
 
 	// ── AudioMixer ──
@@ -366,7 +397,7 @@ namespace Engine
 	}
 
 	// ── Network RPC & Diagnostics ──
-#if !defined(__EMSCRIPTEN__)
+#if BAM_WITH_NETWORK_MODULE
 	namespace
 	{
 		bool DispatchGraphRpc(int64 netId, const std::string& rpcName, const std::string& payloadText, Network::ERpcTarget target)
@@ -388,7 +419,7 @@ namespace Engine
 
 	bool GraphGameplayLibrary::SendServerRpc(int64 netId, const std::string& rpcName, const std::string& payloadText)
 	{
-#if !defined(__EMSCRIPTEN__)
+#if BAM_WITH_NETWORK_MODULE
 		return DispatchGraphRpc(netId, rpcName, payloadText, Network::ERpcTarget::Server);
 #else
 		(void)netId;
@@ -400,7 +431,7 @@ namespace Engine
 
 	bool GraphGameplayLibrary::SendMulticastRpc(int64 netId, const std::string& rpcName, const std::string& payloadText)
 	{
-#if !defined(__EMSCRIPTEN__)
+#if BAM_WITH_NETWORK_MODULE
 		return DispatchGraphRpc(netId, rpcName, payloadText, Network::ERpcTarget::Multicast);
 #else
 		(void)netId;
@@ -412,7 +443,7 @@ namespace Engine
 
 	bool GraphGameplayLibrary::IsNetworkServer()
 	{
-#if !defined(__EMSCRIPTEN__)
+#if BAM_WITH_NETWORK_MODULE
 		if (!SystemManager::IsCreated()) return false;
 		const auto* netSystem = SystemManager::Get().GetSystem<NetworkSystem>();
 		return netSystem && netSystem->GetDriver().IsServer();
@@ -423,7 +454,7 @@ namespace Engine
 
 	bool GraphGameplayLibrary::IsNetworkClient()
 	{
-#if !defined(__EMSCRIPTEN__)
+#if BAM_WITH_NETWORK_MODULE
 		if (!SystemManager::IsCreated()) return false;
 		const auto* netSystem = SystemManager::Get().GetSystem<NetworkSystem>();
 		return netSystem && netSystem->GetDriver().IsClient();
@@ -434,7 +465,7 @@ namespace Engine
 
 	float GraphGameplayLibrary::GetNetworkSimulatedLatencyMs()
 	{
-#if !defined(__EMSCRIPTEN__)
+#if BAM_WITH_NETWORK_MODULE
 		if (!SystemManager::IsCreated()) return 0.0f;
 		const auto* netSystem = SystemManager::Get().GetSystem<NetworkSystem>();
 		return netSystem ? netSystem->GetDriver().GetSimSettings().simulatedLatencyMs : 0.0f;

@@ -1,4 +1,5 @@
 #include "AIGraphEditor.h"
+#include "EditorPanelRegistry.h"
 #include "AIControllerComponent.h"
 #include "EditorUI.h"
 #include "EditorSettings.h"
@@ -32,6 +33,14 @@ namespace ed = ax::NodeEditor;
 
 namespace
 {
+	const Editor::ScopedEditorPanelRegistrar s_AIGraphEditorRegistrar({
+		L"AI Graph Editor",
+		Editor::EPanelMenuCategory::Assets,
+		0,
+		false,
+		[]() -> IImGui* { return new AIGraphEditor(); }
+	});
+
 	namespace AIGraphColors = Editor::NodeEditorUI::Colors;
 
 	// FSM: Any 노드 1(출력 핀 2), 상태 i는 노드 100+i·입력 핀 1000+2i·출력 핀 1001+2i, 전환 k는 링크 100+k.

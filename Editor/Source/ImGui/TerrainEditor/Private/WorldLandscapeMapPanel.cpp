@@ -1,5 +1,6 @@
 #include "WorldLandscapeMapPanel.h"
 #include "EditorUI.h"
+#include "EditorPanelRegistry.h"
 #include "ImGuiManager.h"
 #include "SceneViewportPanel.h"
 #include "SceneManager.h"
@@ -25,6 +26,16 @@ WorldLandscapeMapPanel* WorldLandscapeMapPanel::s_Instance = nullptr;
 
 namespace
 {
+	const Editor::ScopedEditorPanelRegistrar s_WorldLandscapeMapPanelRegistrar([]()
+	{
+		Editor::EditorPanelRegistration reg;
+		reg.Id = L"World Landscape Map";
+		reg.Category = Editor::EPanelMenuCategory::SceneEditing;
+		reg.DefaultOpen = false;
+		reg.Factory = []() -> Editor::IImGui* { return new WorldLandscapeMapPanel(); };
+		return reg;
+	}());
+
 	SceneViewportPanel* FindPrimarySceneViewport()
 	{
 		for (IImGui* panel : ImGuiManager::Get().GetImGuiPanels())

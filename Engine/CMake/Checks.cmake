@@ -6,9 +6,11 @@ add_executable(SceneArchiveCheck examples/SceneArchiveCheck.cpp)
 target_link_libraries(SceneArchiveCheck PRIVATE BamEngine)
 set_target_properties(SceneArchiveCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
 
-add_executable(ActionTimelinePlaybackCheck examples/ActionTimelinePlaybackCheck.cpp)
-target_link_libraries(ActionTimelinePlaybackCheck PRIVATE BamEngine)
-set_target_properties(ActionTimelinePlaybackCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+if(BAMENGINE_WITH_TIMELINE_MODULE)
+    add_executable(ActionTimelinePlaybackCheck examples/ActionTimelinePlaybackCheck.cpp)
+    target_link_libraries(ActionTimelinePlaybackCheck PRIVATE BamEngine)
+    set_target_properties(ActionTimelinePlaybackCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+endif()
 
 add_executable(UILayoutCheck examples/UILayoutCheck.cpp)
 target_link_libraries(UILayoutCheck PRIVATE BamEngine)
@@ -28,7 +30,9 @@ if(BUILD_TESTING)
     add_test(NAME UILayoutCheck COMMAND UILayoutCheck)
     add_test(NAME SceneReflectionCheck COMMAND SceneReflectionCheck)
     add_test(NAME SceneArchiveCheck COMMAND SceneArchiveCheck)
-    add_test(NAME ActionTimelinePlaybackCheck COMMAND ActionTimelinePlaybackCheck)
+    if(BAMENGINE_WITH_TIMELINE_MODULE)
+        add_test(NAME ActionTimelinePlaybackCheck COMMAND ActionTimelinePlaybackCheck)
+    endif()
     file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/scene-archive-check")
     set_tests_properties(SceneArchiveCheck PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/scene-archive-check")
@@ -39,7 +43,9 @@ if(MSVC)
     target_compile_options(UILayoutCheck PRIVATE /utf-8)
     target_compile_options(SceneReflectionCheck PRIVATE /utf-8)
     target_compile_options(SceneArchiveCheck PRIVATE /utf-8)
-    target_compile_options(ActionTimelinePlaybackCheck PRIVATE /utf-8)
+    if(BAMENGINE_WITH_TIMELINE_MODULE)
+        target_compile_options(ActionTimelinePlaybackCheck PRIVATE /utf-8)
+    endif()
 endif()
 
 foreach(check_target IN ITEMS
@@ -49,7 +55,6 @@ foreach(check_target IN ITEMS
     PhysicsBox2DCheck
     CollisionGeometryCheck
     KinematicCharacterCheck
-    SplineCurveCheck
     WaterSurfaceCheck
     BuiltInMeshWindingCheck
     RaytracedShadowSettingsCheck
@@ -201,16 +206,32 @@ if(BUILD_TESTING)
     add_test(NAME PixelPerfectCameraCheck COMMAND PixelPerfectCameraCheck)
 endif()
 
-add_executable(TilemapCheck examples/TilemapCheck.cpp)
-target_link_libraries(TilemapCheck PRIVATE BamEngine)
-set_target_properties(TilemapCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+if(BAMENGINE_WITH_TILEMAP_MODULE)
+    add_executable(TilemapCheck examples/TilemapCheck.cpp)
+    target_link_libraries(TilemapCheck PRIVATE BamEngine)
+    set_target_properties(TilemapCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
 
-if(MSVC)
-    target_compile_options(TilemapCheck PRIVATE /utf-8)
+    if(MSVC)
+        target_compile_options(TilemapCheck PRIVATE /utf-8)
+    endif()
+
+    if(BUILD_TESTING)
+        add_test(NAME TilemapCheck COMMAND TilemapCheck)
+    endif()
 endif()
 
-if(BUILD_TESTING)
-    add_test(NAME TilemapCheck COMMAND TilemapCheck)
+if(BAMENGINE_WITH_SPLINE_MODULE)
+    add_executable(SplineCurveCheck examples/SplineCurveCheck.cpp)
+    target_link_libraries(SplineCurveCheck PRIVATE BamEngine)
+    set_target_properties(SplineCurveCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+
+    if(MSVC)
+        target_compile_options(SplineCurveCheck PRIVATE /utf-8)
+    endif()
+
+    if(BUILD_TESTING)
+        add_test(NAME SplineCurveCheck COMMAND SplineCurveCheck)
+    endif()
 endif()
 
 add_executable(SpriteAtlasCheck examples/SpriteAtlasCheck.cpp)
@@ -274,36 +295,54 @@ if(BUILD_TESTING)
     add_test(NAME TiledLightingCheck COMMAND TiledLightingCheck)
 endif()
 
-foreach(sprint_c_check IN ITEMS
+set(_sprint_c_checks
     PakArchiveCheck
     SaveGameCheck
-    NavigationAICheck
-    AIDecisionCheck
     AudioMixerCheck
     FootIKCheck
     RagdollCheck
     ArticulatedRigCheck
-    ArticulatedMotionRLCheck
-    RLPolicyCheck
-    RigParameterOptimizerCheck
     MorphTargetCheck
-    AvatarTrackingCheck
-    AvatarSystemsCheck
-    AvatarRuntime2DCheck
-    AvatarSystemEcsCheck
-    Avatar2DRenderBroadcastCheck
-    ArticulatedPolicyPlayerCheck
-    BlendshapePresetCheck
-    SpringBoneAutoCheck
-    AvatarMicLipSyncCheck
-    AvatarPoseSolverCheck
-    IFacialMocapCheck
-    AvatarPresetOverrideCheck
-    NetworkRpcCheck
     SceneStreamingCheck
-    RLSimulationCheck
     RuntimeSettingsCheck
 )
+if(BAMENGINE_WITH_NAVIGATION_MODULE)
+    list(APPEND _sprint_c_checks NavigationAICheck)
+endif()
+if(BAMENGINE_WITH_AI_MODULE AND BAMENGINE_WITH_NAVIGATION_MODULE)
+    list(APPEND _sprint_c_checks AIDecisionCheck)
+endif()
+if(BAMENGINE_WITH_NETWORK_MODULE AND NOT EMSCRIPTEN)
+    list(APPEND _sprint_c_checks NetworkRpcCheck)
+endif()
+if(BAMENGINE_WITH_SIMULATION_MODULE)
+    list(APPEND _sprint_c_checks
+        ArticulatedMotionRLCheck
+        RLPolicyCheck
+        RigParameterOptimizerCheck
+        RLSimulationCheck
+    )
+endif()
+if(BAMENGINE_WITH_AVATAR_MODULE)
+    list(APPEND _sprint_c_checks
+        AvatarTrackingCheck
+        AvatarSystemsCheck
+        AvatarRuntime2DCheck
+        AvatarSystemEcsCheck
+        Avatar2DRenderBroadcastCheck
+        BlendshapePresetCheck
+        SpringBoneAutoCheck
+        AvatarMicLipSyncCheck
+        AvatarPoseSolverCheck
+        IFacialMocapCheck
+        AvatarPresetOverrideCheck
+    )
+    if(BAMENGINE_WITH_SIMULATION_MODULE)
+        list(APPEND _sprint_c_checks ArticulatedPolicyPlayerCheck)
+    endif()
+endif()
+
+foreach(sprint_c_check IN LISTS _sprint_c_checks)
     add_executable(${sprint_c_check} examples/${sprint_c_check}.cpp)
     target_link_libraries(${sprint_c_check} PRIVATE BamEngine)
     set_target_properties(${sprint_c_check} PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
@@ -321,12 +360,14 @@ if(WIN32 AND TARGET Avatar2DRenderBroadcastCheck)
     target_link_libraries(Avatar2DRenderBroadcastCheck PRIVATE d3d12 d3d11 dxgi)
 endif()
 
-# B3 FSM·BT 판단 비용 측정. 시간 측정이라 CTest에 넣지 않고 직접 실행한다.
-add_executable(AIDecisionBenchmark examples/AIDecisionBenchmark.cpp)
-target_link_libraries(AIDecisionBenchmark PRIVATE BamEngine)
-set_target_properties(AIDecisionBenchmark PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
-if(MSVC)
-    target_compile_options(AIDecisionBenchmark PRIVATE /utf-8 /Zc:preprocessor)
+if(BAMENGINE_WITH_AI_MODULE AND BAMENGINE_WITH_NAVIGATION_MODULE)
+    # B3 FSM·BT 판단 비용 측정. 시간 측정이라 CTest에 넣지 않고 직접 실행한다.
+    add_executable(AIDecisionBenchmark examples/AIDecisionBenchmark.cpp)
+    target_link_libraries(AIDecisionBenchmark PRIVATE BamEngine)
+    set_target_properties(AIDecisionBenchmark PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+    if(MSVC)
+        target_compile_options(AIDecisionBenchmark PRIVATE /utf-8 /Zc:preprocessor)
+    endif()
 endif()
 
 add_executable(EventBusCheck examples/EventBusCheck.cpp)
@@ -499,4 +540,44 @@ if(MSVC)
 endif()
 if(BUILD_TESTING)
     add_test(NAME LWCWorldPartitionCheck COMMAND LWCWorldPartitionCheck)
+endif()
+
+# RuntimePluginSdkCheck: Phase P3-A (plugin.json 다중 모듈, EnabledPlugins, 동적 DLL ABI/언로드 안전 정리, Unknown Component 무손실 왕복) 검사
+if(NOT EMSCRIPTEN)
+    add_library(RuntimePluginTestFixture SHARED examples/RuntimePluginTestFixture.cpp)
+    target_link_libraries(RuntimePluginTestFixture PRIVATE BamEngine)
+    set_target_properties(RuntimePluginTestFixture PROPERTIES UNITY_BUILD OFF DISABLE_PRECOMPILE_HEADERS ON FOLDER "Checks")
+    if(MSVC)
+        target_compile_options(RuntimePluginTestFixture PRIVATE /utf-8 /Zc:preprocessor)
+    endif()
+
+    add_executable(RuntimePluginSdkCheck examples/RuntimePluginSdkCheck.cpp)
+    target_link_libraries(RuntimePluginSdkCheck PRIVATE BamEngine)
+    add_dependencies(RuntimePluginSdkCheck RuntimePluginTestFixture)
+    set_target_properties(RuntimePluginSdkCheck PROPERTIES UNITY_BUILD OFF DISABLE_PRECOMPILE_HEADERS ON FOLDER "Checks")
+    if(MSVC)
+        target_compile_options(RuntimePluginSdkCheck PRIVATE /utf-8 /Zc:preprocessor)
+    endif()
+    if(BUILD_TESTING)
+        add_test(NAME RuntimePluginSdkCheck COMMAND RuntimePluginSdkCheck "$<TARGET_FILE:RuntimePluginTestFixture>")
+    endif()
+endif()
+
+# BuiltinRuntimePluginsCheck: Phase P3-B (공식 내장 런타임 플러그인 BamAvatar/BamGameplay DLL 탐색·동적 로드·언로드 정리) 검사
+if(BAMENGINE_BUILD_BUILTIN_RUNTIME_PLUGINS AND NOT EMSCRIPTEN)
+    add_executable(BuiltinRuntimePluginsCheck examples/BuiltinRuntimePluginsCheck.cpp)
+    target_link_libraries(BuiltinRuntimePluginsCheck PRIVATE BamEngine)
+    if(TARGET BamAvatarRuntimePlugin)
+        add_dependencies(BuiltinRuntimePluginsCheck BamAvatarRuntimePlugin)
+    endif()
+    if(TARGET BamGameplayRuntimePlugin)
+        add_dependencies(BuiltinRuntimePluginsCheck BamGameplayRuntimePlugin)
+    endif()
+    set_target_properties(BuiltinRuntimePluginsCheck PROPERTIES UNITY_BUILD OFF DISABLE_PRECOMPILE_HEADERS ON FOLDER "Checks")
+    if(MSVC)
+        target_compile_options(BuiltinRuntimePluginsCheck PRIVATE /utf-8 /Zc:preprocessor)
+    endif()
+    if(BUILD_TESTING)
+        add_test(NAME BuiltinRuntimePluginsCheck COMMAND BuiltinRuntimePluginsCheck "$<TARGET_FILE_DIR:Engine>/BuiltinPlugins")
+    endif()
 endif()

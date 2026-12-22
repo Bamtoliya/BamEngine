@@ -33,7 +33,9 @@
 
 #include <glm/gtc/type_ptr.hpp>
 
+#if BAM_WITH_TERRAIN_MODULE
 #include "TerrainEditor.h"
+#endif
 #include "TerrainComponent.h"
 #include "Collision.h"
 #include <algorithm>
@@ -1814,7 +1816,9 @@ void SceneViewportPanel::SubmitUIOverlayPass(const wstring& currentRT)
 #pragma region Inputs
 void SceneViewportPanel::CapturePickingRequest(bool imageHovered)
 {
+#if BAM_WITH_TERRAIN_MODULE
 	if (TerrainEditor::Get() && TerrainEditor::Get()->IsSculptingActive()) return;
+#endif
 	if (!imageHovered || !InputManager::Get().IsMouseButtonDown(EMouseButton::Left) || !ImGui::IsWindowHovered() ||
 		ImGui::IsAnyItemActive() || ImGuizmo::IsOver() || ImGuizmo::IsUsing() ||
 		ImViewGuizmo::IsOver() || ImViewGuizmo::IsUsing() ||
