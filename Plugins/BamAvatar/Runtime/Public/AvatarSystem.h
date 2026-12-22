@@ -1,7 +1,9 @@
 #pragma once
 
+#if BAM_WITH_SIMULATION_MODULE
 #include "ArticulatedPolicyPlayerComponent.h"
 #include "ArticulatedPolicyRunner.h"
+#endif
 #include "Avatar2DComponent.h"
 #include "Avatar2DDeformer.h"
 #include "AvatarControllerComponent.h"
@@ -106,6 +108,7 @@ namespace Engine
 			uint64 seenTick = 0u;
 		};
 
+#if BAM_WITH_SIMULATION_MODULE
 		struct PolicyRunnerEntry
 		{
 			std::unique_ptr<ArticulatedPolicyRunner> runner;
@@ -116,6 +119,7 @@ namespace Engine
 			bool rootIsStatic = true;
 			uint64 seenTick = 0u;
 		};
+#endif
 
 		struct SharedVmcPortKey
 		{
@@ -169,7 +173,9 @@ namespace Engine
 		std::unordered_map<RuntimeKey, RuntimeEntry, RuntimeKeyHash> m_Runtimes;
 		std::unordered_map<SharedVmcPortKey, SharedIFacialMocapPortEntry, SharedVmcPortKeyHash> m_SharedIFacialMocapPorts;
 		std::unordered_map<RuntimeKey, RuntimeEntry2D, RuntimeKeyHash> m_Runtimes2D;
+#if BAM_WITH_SIMULATION_MODULE
 		std::unordered_map<RuntimeKey, PolicyRunnerEntry, RuntimeKeyHash> m_PolicyRunners;
+#endif
 		std::unordered_map<SharedVmcPortKey, SharedVmcPortEntry, SharedVmcPortKeyHash> m_SharedVmcPorts;
 		std::unordered_map<int32, SharedMicCaptureEntry> m_SharedMicCaptures;
 		f64 m_ClockSeconds = 0.0;

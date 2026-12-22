@@ -37,6 +37,7 @@ namespace Engine::Avatar
 		f32 gravityPower = 0.5f;              // 중력 가중치
 		vec3 gravityDir = vec3(0.0f, -1.0f, 0.0f);
 		f32 hitRadius = 0.03f;                // 충돌 반지름
+		uint64 colliderMask = ~0ull;          // 관절별 활성 충돌체 비트마스크 (64개 이상 인덱스는 기본 허용)
 	};
 
 	// AF-20 Spring Bone: 고정 서브스텝 기반 머리카락·치마·장신구 보조 물리 솔버.
@@ -46,19 +47,19 @@ namespace Engine::Avatar
 	public:
 		SpringBoneSolver() = default;
 
-		void Initialize(
-			const Skeleton& skeleton,
-			const std::vector<SpringBoneJointDesc>& joints,
-			const std::vector<SpringBoneCollider>& colliders,
-			const mat4& worldMatrix,
-			const std::vector<BoneLocalPose>& initialPose);
+		void Initialize(const Skeleton& skeleton, const std::vector<SpringBoneJointDesc>& joints, const std::vector<SpringBoneCollider>& colliders, const mat4& worldMatrix, const std::vector<BoneLocalPose>& initialPose);
 
 		void Reset(const Skeleton& skeleton, const mat4& worldMatrix, const std::vector<BoneLocalPose>& pose);
+		void Clear();
+
+		// 런타임 배율(강성·감쇠·중력)을 솔버 재초기화 없이 즉시 갱신한다.
+		void SetParameterScales(f32 stiffnessScale, f32 dragScale, f32 gravityScale);
 
 		// 고정 서브스텝으로 보조 물리를 진행하고 결과를 inOutLocalPose에 반영한다.
 		void Step(f32 dt, const Skeleton& skeleton, const mat4& worldMatrix, std::vector<BoneLocalPose>& inOutLocalPose);
 
 		[[nodiscard]] std::size_t GetJointCount() const { return m_Joints.size(); }
+		[[nodiscard]] std::size_t GetColliderCount() const { return m_Colliders.size(); }
 		[[nodiscard]] vec3 GetJointTailWorldPosition(std::size_t jointIdx) const;
 
 	private:
@@ -73,11 +74,14 @@ namespace Engine::Avatar
 		};
 
 		void ComputeBoneWorlds(const Skeleton& skeleton, const mat4& worldMatrix, const std::vector<BoneLocalPose>& pose, std::vector<mat4>& outWorld) const;
-		void ResolveCollisions(vec3& tailPos, f32 hitRadius, const std::vector<mat4>& boneWorlds, const mat4& rootWorld) const;
+		void ResolveCollisions(vec3& tailPos, f32 hitRadius, uint64 colliderMask, const std::vector<mat4>& boneWorlds, const mat4& rootWorld) const;
 
 	private:
 		std::vector<RuntimeJoint> m_Joints;
 		std::vector<SpringBoneCollider> m_Colliders;
 		f32 m_FixedSubstep = 1.0f / 120.0f;
+		f32 m_StiffnessScale = 1.0f;
+		f32 m_DragScale = 1.0f;
+		f32 m_GravityScale = 1.0f;
 	};
 }

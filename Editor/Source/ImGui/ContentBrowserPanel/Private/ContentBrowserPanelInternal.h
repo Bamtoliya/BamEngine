@@ -85,10 +85,11 @@ inline bool PassesFilter(const filesystem::directory_entry& entry, uint32 filter
 		filename.ends_with(".bamspriteanim.json") || filename.ends_with(".spriteanim.json"));
 	const bool isModel = (ext == ".fbx" || ext == ".obj" || ext == ".gltf" || ext == ".glb" || ext == ".vrm" ||
 		ext == ".blend" || ext == ".bammodel" || ext == ".bammesh" || ext == ".bamanim" || ext == ".anim" ||
-		ext == ".bamskel" || ext == ".bamanimator" || ext == ".animator" ||
+		ext == ".bamskel" || ext == ".bamanimator" || ext == ".animator" || ext == ".bamavatar2d" ||
 		filename.ends_with(".bammodel.json") || filename.ends_with(".bammesh.json") ||
 		filename.ends_with(".bamanim.json") || filename.ends_with(".anim.json") ||
-		filename.ends_with(".bamskel.json") || filename.ends_with(".bamanimator.json") || filename.ends_with(".animator.json"));
+		filename.ends_with(".bamskel.json") || filename.ends_with(".bamanimator.json") || filename.ends_with(".animator.json") ||
+		filename.ends_with(".bamavatar2d.json") || filename.ends_with(".avatar2d.json"));
 	const bool isMaterial = (ext == ".mat" || ext == ".bammat" || ext == ".bammatinst" || ext == ".materialinstance" ||
 		filename.ends_with(".bammat.json") || filename.ends_with(".bammatinst.json"));
 	const bool isShader = (ext == ".hlsl" || ext == ".hlsli" || ext == ".glsl" ||
@@ -97,6 +98,7 @@ inline bool PassesFilter(const filesystem::directory_entry& entry, uint32 filter
 	const bool isData = (ext == ".csv" || ext == ".beve" || ext == ".ini" || ext == ".cfg" ||
 		ext == ".config" || ext == ".toml" || ext == ".yaml" || ext == ".yml" || ext == ".xml" ||
 		ext == ".bamscript" || ext == ".bamgraph" || ext == ".bamprefab" || ext == ".prefab" || ext == ".bamscene" ||
+		ext == ".onnx" || ext == ".bampolicy" || ext == ".bamrigopt" || ext == ".bamvrmspring" ||
 		(ext == ".json" && !isTexture && !isModel && !isMaterial && !isShader));
 	if ((filterMask & (1 << 0)) && isTexture)  return true; // Texture / Sprite / SpriteAnim
 	if ((filterMask & (1 << 1)) && isModel)    return true; // Model / Mesh / Anim / Animator

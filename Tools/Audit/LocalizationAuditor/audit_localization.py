@@ -306,8 +306,11 @@ def is_dynamic_prefix_matched(prefix: str, catalog: dict) -> bool:
 def audit_project(root_dir: Path, check_orphans: bool = False, strict: bool = False):
     engine_loc_dir = root_dir / "Engine" / "Resources" / "Data" / "Localization"
     editor_loc_dir = root_dir / "Editor" / "Resources" / "Data" / "Localization"
-    editor_catalog_paths = sorted(editor_loc_dir.glob('*.csv'))
-    catalog_paths = sorted(engine_loc_dir.glob('*.csv')) + editor_catalog_paths
+    plugins_dir = root_dir / "Plugins"
+    plugin_editor_catalogs = sorted(plugins_dir.glob('*/Editor/Resources/Data/Localization/*.csv')) if plugins_dir.exists() else []
+    plugin_runtime_catalogs = sorted(plugins_dir.glob('*/Runtime/Resources/Data/Localization/*.csv')) if plugins_dir.exists() else []
+    editor_catalog_paths = sorted(editor_loc_dir.glob('*.csv')) + plugin_editor_catalogs
+    catalog_paths = sorted(engine_loc_dir.glob('*.csv')) + plugin_runtime_catalogs + editor_catalog_paths
     if not catalog_paths:
         legacy_dir = root_dir / "Resources" / "Data" / "Localization"
         if legacy_dir.exists():
@@ -340,6 +343,12 @@ def audit_project(root_dir: Path, check_orphans: bool = False, strict: bool = Fa
         root_dir / "Engine" / "Source",
         root_dir / "Client" / "Source"
     ]
+    if plugins_dir.exists():
+        for plugin_dir in sorted(p for p in plugins_dir.iterdir() if p.is_dir()):
+            for sub in ("Runtime", "Editor"):
+                sub_dir = plugin_dir / sub
+                if sub_dir.exists():
+                    scan_dirs.append(sub_dir)
 
     scanned_file_count = 0
 

@@ -18,7 +18,7 @@ namespace Engine::Avatar
 	enum class EBroadcastBackend : uint8
 	{
 		WindowCapture = 0, // OBS 창/게임 캡처 + 선택적 투명 배경
-		Spout2DX12         // Windows Spout2 DX12 공유 텍스처 (선택적 BAMENGINE_ENABLE_SPOUT2=ON)
+		Spout2DX12         // Windows Spout2 DX12 -> D3D11On12 공유 텍스처 (BAMENGINE_ENABLE_SPOUT2=ON)
 	};
 
 	struct ENGINE_API BroadcastOutputDesc
@@ -28,6 +28,11 @@ namespace Engine::Avatar
 		uint32 width = 1280u;
 		uint32 height = 720u;
 		bool transparentAlpha = true;
+
+		// 선택적 네이티브 DX12 핸들 주입 (비워두면 실행 중인 Renderer::Get().GetRHI()에서 자동 획득).
+		// 헤드리스 CTest 및 독립 도구에서 전체 엔진 창 없이 Spout2 DX12 공유 텍스처 송출을 검증할 때 사용한다.
+		void* nativeD3D12Device = nullptr;
+		void* nativeD3D12CommandQueue = nullptr;
 	};
 
 	struct ENGINE_API BroadcastOutputStats
@@ -38,6 +43,8 @@ namespace Engine::Avatar
 		f64 lastTimestampSeconds = 0.0;
 		uint32 width = 0u;
 		uint32 height = 0u;
+		uint32 dxgiFormat = 0u;
+		uint32 sharedHandleValue = 0u;
 	};
 
 	// 16절 F 방송·영상 출력 추상 경계 (OBS 창 캡처 / Spout2 공유 텍스처).
@@ -70,7 +77,7 @@ namespace Engine::Avatar
 		BroadcastOutputStats m_Stats{};
 	};
 
-	// 선택적 Windows Spout2 DX12 공유 텍스처 출력기 (BAMENGINE_ENABLE_SPOUT2=ON 시 활성화).
+	// Windows Spout2 DX12 공유 텍스처 출력기 (D3D11On12 래핑 + Spout 2.007 호환 DXGI 공유 핸들 & 공유 메모리 IPC).
 	class ENGINE_API Spout2BroadcastOutput final : public IBroadcastOutput
 	{
 	public:
@@ -86,10 +93,16 @@ namespace Engine::Avatar
 		virtual bool SubmitFrame(RHITexture* sourceTexture, uint64 frameIndex, f64 timestampSeconds) override;
 		virtual void Shutdown() override;
 
+		// 네이티브 ID3D12Resource* 직접 송출 (resourceState는 D3D12_RESOURCE_STATES 값, 기본 0 = COMMON).
+		bool SubmitNativeD3D12Resource(void* d3d12Resource, uint32 resourceState, uint64 frameIndex, f64 timestampSeconds);
+
+		[[nodiscard]] void* GetSharedTextureHandle() const;
 		[[nodiscard]] virtual std::string_view GetBackendName() const override { return "Spout2DX12"; }
 		[[nodiscard]] virtual BroadcastOutputStats GetStats() const override { return m_Stats; }
 
 	private:
+		struct Impl;
+		std::unique_ptr<Impl> m_Impl;
 		BroadcastOutputDesc m_Desc{};
 		BroadcastOutputStats m_Stats{};
 	};

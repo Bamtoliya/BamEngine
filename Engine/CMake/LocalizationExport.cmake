@@ -6,6 +6,13 @@ if(NOT _engine_metadata_files)
     message(FATAL_ERROR "Engine reflection metadata outputs are not registered")
 endif()
 
+if(TARGET EngineAvatarModule)
+    get_target_property(_avatar_metadata_files EngineAvatarModule REFLECTION_METADATA_FILES)
+    if(_avatar_metadata_files)
+        list(APPEND _engine_metadata_files ${_avatar_metadata_files})
+    endif()
+endif()
+
 set(_reflection_localization_script
     "${CMAKE_SOURCE_DIR}/Tools/Codegen/ReflectionLocalization/export_localization.py"
 )

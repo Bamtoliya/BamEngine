@@ -1247,9 +1247,13 @@
 ,PROP_AVATAR_AUTO_MAP_HUMANOID,Auto Map Humanoid Bones,휴머노이드 본 자동 매핑
 ,PROP_AVATAR_BLENDSHAPE_ALIASES,Blendshape Aliases,블렌드쉐이프 별칭
 ,PROP_AVATAR_BONE_ALIASES,Bone Aliases,본 별칭
+,PROP_AVATAR_ENABLE_BODY_COLLISION,Arm Body Collision Avoidance,팔-몸통 충돌 회피
+,PROP_AVATAR_ENABLE_IFACIALMOCAP,Enable iFacialMocap (ARKit UDP),iFacialMocap(ARKit UDP) 사용
 ,PROP_AVATAR_ENABLE_MIC_LIPSYNC,Enable Microphone Lip Sync,실시간 마이크 립싱크 활성화
 ,PROP_AVATAR_ENABLE_SPRING_BONE,Enable SpringBone (Hair/Cloth),SpringBone 보조 물리 활성화 (머리카락/치마)
 ,PROP_AVATAR_ENABLE_VMC,Enable VMC Receiver (UDP),VMC 수신기 활성화 (UDP)
+,PROP_AVATAR_IFACIALMOCAP_BIND_IP,iFacialMocap Bind IP,iFacialMocap 바인드 IP
+,PROP_AVATAR_IFACIALMOCAP_PORT,iFacialMocap Port,iFacialMocap 포트
 ,PROP_AVATAR_LIPSYNC_BLEND_MODE,Lip Sync Blend Mode,립싱크 합성 방식
 ,PROP_AVATAR_MIC_DEVICE_ID,Microphone Device ID,마이크 장치 ID
 ,PROP_AVATAR_MIC_GAIN,Microphone Gain,마이크 증폭 게인
@@ -1259,10 +1263,6 @@
 ,PROP_AVATAR_SMOOTHING,Tracking Smoothing,추적 스무딩
 ,PROP_AVATAR_SPRING_DRAG,SpringBone Drag Scale,SpringBone 감쇠 배율
 ,PROP_AVATAR_SPRING_GRAVITY,SpringBone Gravity Scale,SpringBone 중력 배율
-,PROP_AVATAR_ENABLE_BODY_COLLISION,Arm Body Collision Avoidance,팔-몸통 충돌 회피
-,PROP_AVATAR_ENABLE_IFACIALMOCAP,Enable iFacialMocap (ARKit UDP),iFacialMocap(ARKit UDP) 사용
-,PROP_AVATAR_IFACIALMOCAP_BIND_IP,iFacialMocap Bind IP,iFacialMocap 바인드 IP
-,PROP_AVATAR_IFACIALMOCAP_PORT,iFacialMocap Port,iFacialMocap 포트
 ,PROP_AVATAR_SPRING_STIFFNESS,SpringBone Stiffness Scale,SpringBone 강성 배율
 ,PROP_AVATAR_TIMEOUT,Tracking Timeout (s),추적 끊김 타임아웃 (초)
 ,PROP_AVATAR_VMC_BIND_IP,VMC Bind IP,VMC 바인드 IP

@@ -119,11 +119,13 @@ namespace Engine
 			if (entry.vmcReceiver) entry.vmcReceiver->Stop();
 		}
 		m_Runtimes2D.clear();
+#if BAM_WITH_SIMULATION_MODULE
 		for (auto& [key, entry] : m_PolicyRunners)
 		{
 			if (entry.runner) entry.runner->Shutdown();
 		}
 		m_PolicyRunners.clear();
+#endif
 		for (auto& [key, entry] : m_SharedVmcPorts)
 		{
 			if (entry.receiver) entry.receiver->Stop();
@@ -879,6 +881,7 @@ namespace Engine
 				av2d.runtimeMicJawOpen = lipCur2D.jawOpen;
 			}
 
+#if BAM_WITH_SIMULATION_MODULE
 			// 3D RL 정책 실시간 시각화(ArticulatedPolicyPlayerComponent) 갱신
 			auto viewPolicy = world.view<ArticulatedPolicyPlayerComponent>();
 			for (auto [entity, player] : viewPolicy.each())
@@ -942,6 +945,7 @@ namespace Engine
 					}
 				}
 			}
+#endif
 		}
 
 		// 비활성화·삭제된 엔티티 또는 닫힌 씬의 런타임(UDP 소켓·마이크 핸들 포함) 즉시 회수
@@ -969,6 +973,7 @@ namespace Engine
 				++it;
 			}
 		}
+#if BAM_WITH_SIMULATION_MODULE
 		for (auto it = m_PolicyRunners.begin(); it != m_PolicyRunners.end(); )
 		{
 			if (it->second.seenTick != m_UpdateTick)
@@ -981,6 +986,7 @@ namespace Engine
 				++it;
 			}
 		}
+#endif
 		for (auto it = m_SharedVmcPorts.begin(); it != m_SharedVmcPorts.end(); )
 		{
 			if (it->second.seenTick != m_UpdateTick)

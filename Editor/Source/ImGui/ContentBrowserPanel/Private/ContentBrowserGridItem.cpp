@@ -164,6 +164,19 @@ ContentBrowserGridItem::AssetVisualDesc ContentBrowserGridItem::DescribeAssetVis
 			{ ".save.json",          ICON_FA_FLOPPY_DISK,         ImVec4(0.20f, 0.80f, 0.65f, 0.38f), ImVec4(0.35f, 0.95f, 0.78f, 1.0f), "SAVE" },
 			{ ".bamsave",            ICON_FA_FLOPPY_DISK,         ImVec4(0.20f, 0.80f, 0.65f, 0.38f), ImVec4(0.35f, 0.95f, 0.78f, 1.0f), "SAVE" },
 			{ ".save",               ICON_FA_FLOPPY_DISK,         ImVec4(0.20f, 0.80f, 0.65f, 0.38f), ImVec4(0.35f, 0.95f, 0.78f, 1.0f), "SAVE" },
+			// Avatar 2D / VRM Metadata / RL Policy & Rig Override
+			{ ".bamavatar2d.json",   ICON_FA_USER,                ImVec4(0.92f, 0.38f, 0.68f, 0.38f), ImVec4(1.00f, 0.58f, 0.82f, 1.0f), "AVATAR 2D" },
+			{ ".avatar2d.json",      ICON_FA_USER,                ImVec4(0.92f, 0.38f, 0.68f, 0.38f), ImVec4(1.00f, 0.58f, 0.82f, 1.0f), "AVATAR 2D" },
+			{ ".bamavatar2d",        ICON_FA_USER,                ImVec4(0.92f, 0.38f, 0.68f, 0.38f), ImVec4(1.00f, 0.58f, 0.82f, 1.0f), "AVATAR 2D" },
+			{ ".bamvrmspring.json",  ICON_FA_USER,                ImVec4(0.22f, 0.72f, 0.88f, 0.38f), ImVec4(0.38f, 0.88f, 1.00f, 1.0f), "VRM" },
+			{ ".vrmspring.json",     ICON_FA_USER,                ImVec4(0.22f, 0.72f, 0.88f, 0.38f), ImVec4(0.38f, 0.88f, 1.00f, 1.0f), "VRM" },
+			{ ".bamvrmspring",       ICON_FA_USER,                ImVec4(0.22f, 0.72f, 0.88f, 0.38f), ImVec4(0.38f, 0.88f, 1.00f, 1.0f), "VRM" },
+			{ ".bampolicy.json",     ICON_FA_BRAIN,               ImVec4(0.25f, 0.78f, 0.88f, 0.38f), ImVec4(0.40f, 0.92f, 1.00f, 1.0f), "RL POLICY" },
+			{ ".rlpolicy.json",      ICON_FA_BRAIN,               ImVec4(0.25f, 0.78f, 0.88f, 0.38f), ImVec4(0.40f, 0.92f, 1.00f, 1.0f), "RL POLICY" },
+			{ ".bampolicy",          ICON_FA_BRAIN,               ImVec4(0.25f, 0.78f, 0.88f, 0.38f), ImVec4(0.40f, 0.92f, 1.00f, 1.0f), "RL POLICY" },
+			{ ".bamrigopt.json",     ICON_FA_BONE,                ImVec4(0.92f, 0.62f, 0.22f, 0.38f), ImVec4(1.00f, 0.76f, 0.36f, 1.0f), "RIG OPT" },
+			{ ".rigopt.json",        ICON_FA_BONE,                ImVec4(0.92f, 0.62f, 0.22f, 0.38f), ImVec4(1.00f, 0.76f, 0.36f, 1.0f), "RIG OPT" },
+			{ ".bamrigopt",          ICON_FA_BONE,                ImVec4(0.92f, 0.62f, 0.22f, 0.38f), ImVec4(1.00f, 0.76f, 0.36f, 1.0f), "RIG OPT" },
 		};
 		for (const auto& rule : kRules)
 		{
@@ -190,7 +203,21 @@ ContentBrowserGridItem::AssetVisualDesc ContentBrowserGridItem::DescribeAssetVis
 			desc.BgColor = ImVec4(0.20f, 0.80f, 0.35f, 0.38f);
 			desc.AccentColor = ImVec4(0.35f, 0.92f, 0.50f, 1.0f);
 		}
-		else if (ext == ".fbx" || ext == ".obj" || ext == ".gltf" || ext == ".glb" || ext == ".vrm" || ext == ".blend")
+		else if (ext == ".vrm")
+		{
+			desc.Icon = ICON_FA_USER;
+			desc.BgColor = ImVec4(0.22f, 0.72f, 0.88f, 0.38f);
+			desc.AccentColor = ImVec4(0.38f, 0.88f, 1.00f, 1.0f);
+			desc.BadgeText = "VRM";
+		}
+		else if (ext == ".onnx")
+		{
+			desc.Icon = ICON_FA_BRAIN;
+			desc.BgColor = ImVec4(0.25f, 0.78f, 0.88f, 0.38f);
+			desc.AccentColor = ImVec4(0.40f, 0.92f, 1.00f, 1.0f);
+			desc.BadgeText = "ONNX";
+		}
+		else if (ext == ".fbx" || ext == ".obj" || ext == ".gltf" || ext == ".glb" || ext == ".blend")
 		{
 			desc.Icon = ICON_FA_CUBE;
 			desc.BgColor = ImVec4(0.20f, 0.40f, 0.90f, 0.38f);

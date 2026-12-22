@@ -194,3 +194,9 @@ Viewport,RTGrid3x3,3 x 3 Grid,3 x 3 그리드
 Viewport,RTGridReset,Reset Default Slots,기본 슬롯으로 초기화
 Viewport,RTGridExpandTooltip,Expand to single view (double-click image),단일 뷰로 확대 (이미지 더블클릭)
 Viewport,RTGridUnavailable,Unavailable,사용 불가
+Viewport,BroadcastMenu,Broadcast (Spout2),방송 출력 (Spout2)
+Viewport,BroadcastEnable,Enable Spout2 DX12 Stream,Spout2 DX12 실시간 송출
+Viewport,BroadcastSenderName,Sender Name,송신 이름
+Viewport,BroadcastStatusActive,Active: {0}x{1} ({2} frames),송출 중: {0}x{1} ({2} 프레임)
+Viewport,BroadcastStatusInactive,Inactive,대기 중
+Viewport,BroadcastUnavailable,Spout2 DX12 unavailable,Spout2 DX12 사용 불가

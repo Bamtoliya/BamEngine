@@ -3,9 +3,10 @@ BamEngine — 실행 가능한 샘플 2D 아바타(.bamavatar2d.json) 및 파츠
 - 외부 패키지(Pillow/NumPy) 없이 Python 표준 라이브러리(struct/zlib/json)만으로 동작한다.
 - 생성된 .bamavatar2d.json을 에디터 엔티티의 Avatar2DComponent::assetPath에 지정하면
   인스펙터 파라미터 슬라이더 및 mediapipe_vmc_bridge.py(VMC UDP)로 즉시 구동할 수 있다.
+- 눈 흰자(EyeWhiteL/R) 다각형에 클리핑되는 눈동자(IrisL/R) 파츠를 포함해 실시간 2D 클리핑 마스크를 즉시 검증할 수 있다.
 
 사용 예:
-  python Tools/Avatar/generate_sample_avatar2d.py --out Assets/Avatar2D/SampleSlimeGirl
+  python Tools/Avatar/generate_sample_avatar2d.py --out Assets/Avatar2D/SampleAvatar2D
 """
 
 import argparse
@@ -39,7 +40,7 @@ def _make_circle_rgba(size: int, r: int, g: int, b: int, border_rgb: tuple[int, 
     buf = bytearray(size * size * 4)
     cx = (size - 1) * 0.5
     cy = (size - 1) * 0.5
-    rad = size * 0.45
+    rad = size * 0.46
     for y in range(size):
         for x in range(size):
             dx = x - cx
@@ -48,7 +49,7 @@ def _make_circle_rgba(size: int, r: int, g: int, b: int, border_rgb: tuple[int, 
             idx = (y * size + x) * 4
             if d <= rad:
                 alpha = int(max(0.0, min(1.0, (rad - d) * 1.5)) * 255)
-                if border_rgb and d > rad - max(2.0, size * 0.04):
+                if border_rgb and d > rad - max(2.0, size * 0.05):
                     cr, cg, cb = border_rgb
                 else:
                     cr, cg, cb = r, g, b
@@ -73,30 +74,52 @@ def _quad_mesh(cx: float, cy: float, hw: float, hh: float):
     return verts, uvs, indices
 
 
+def _disc_mesh(cx: float, cy: float, rx: float, ry: float, segments: int = 20):
+    verts = [{"x": cx, "y": cy}]
+    uvs = [{"x": 0.5, "y": 0.5}]
+    indices = []
+    for i in range(segments):
+        ang = (2.0 * math.pi * i) / segments
+        cs, sn = math.cos(ang), math.sin(ang)
+        verts.append({"x": cx + cs * rx, "y": cy + sn * ry})
+        uvs.append({"x": 0.5 + cs * 0.46, "y": 0.5 - sn * 0.46})
+        nxt = 1 + ((i + 1) % segments)
+        indices.extend([0, 1 + i, nxt])
+    return verts, uvs, indices
+
+
 def generate_sample_avatar2d(out_dir: str, asset_name: str):
     os.makedirs(out_dir, exist_ok=True)
     face_tex = os.path.join(out_dir, "face.png")
+    sclera_tex = os.path.join(out_dir, "sclera.png")
     eye_tex = os.path.join(out_dir, "eye.png")
     mouth_tex = os.path.join(out_dir, "mouth.png")
 
     _write_png_rgba(face_tex, 128, 128, _make_circle_rgba(128, 255, 224, 198, (215, 170, 145)))
-    _write_png_rgba(eye_tex, 64, 64, _make_circle_rgba(64, 48, 72, 130, (20, 26, 48)))
+    _write_png_rgba(sclera_tex, 64, 64, _make_circle_rgba(64, 248, 250, 255, (185, 172, 180)))
+    _write_png_rgba(eye_tex, 64, 64, _make_circle_rgba(64, 52, 92, 180, (20, 28, 56)))
     _write_png_rgba(mouth_tex, 64, 64, _make_circle_rgba(64, 215, 92, 108, (150, 50, 68)))
 
-    face_v, face_uv, face_i = _quad_mesh(0.0, 0.0, 1.0, 1.0)
-    eye_l_v, eye_l_uv, eye_l_i = _quad_mesh(-0.35, 0.18, 0.16, 0.18)
-    eye_r_v, eye_r_uv, eye_r_i = _quad_mesh(0.35, 0.18, 0.16, 0.18)
+    face_v, face_uv, face_i = _disc_mesh(0.0, 0.0, 0.92, 0.92, 24)
+    sclera_l_v, sclera_l_uv, sclera_l_i = _quad_mesh(-0.35, 0.18, 0.19, 0.16)
+    sclera_r_v, sclera_r_uv, sclera_r_i = _quad_mesh(0.35, 0.18, 0.19, 0.16)
+    iris_l_v, iris_l_uv, iris_l_i = _quad_mesh(-0.35, 0.18, 0.13, 0.15)
+    iris_r_v, iris_r_uv, iris_r_i = _quad_mesh(0.35, 0.18, 0.13, 0.15)
     mouth_v, mouth_uv, mouth_i = _quad_mesh(0.0, -0.35, 0.22, 0.10)
 
-    def zero_offs():
-        return [{"x": 0.0, "y": 0.0} for _ in range(4)]
+    def zero_offs(n: int = 4):
+        return [{"x": 0.0, "y": 0.0} for _ in range(n)]
 
     blink_offs = [
-        {"x": 0.0, "y": 0.16},
-        {"x": 0.0, "y": 0.16},
-        {"x": 0.0, "y": -0.16},
-        {"x": 0.0, "y": -0.16},
+        {"x": 0.0, "y": 0.152},
+        {"x": 0.0, "y": 0.152},
+        {"x": 0.0, "y": -0.152},
+        {"x": 0.0, "y": -0.152},
     ]
+    gaze_left_offs = [{"x": -0.12, "y": 0.0} for _ in range(4)]
+    gaze_right_offs = [{"x": 0.12, "y": 0.0} for _ in range(4)]
+    gaze_down_offs = [{"x": 0.0, "y": -0.10} for _ in range(4)]
+    gaze_up_offs = [{"x": 0.0, "y": 0.10} for _ in range(4)]
     mouth_open_offs = [
         {"x": 0.0, "y": -0.18},
         {"x": 0.0, "y": -0.18},
@@ -115,6 +138,8 @@ def generate_sample_avatar2d(out_dir: str, asset_name: str):
         "name": asset_name,
         "parameters": [
             {"id": "ParamHeadRoll", "min_val": -1.0, "max_val": 1.0, "default_val": 0.0},
+            {"id": "ParamEyeX", "min_val": -1.0, "max_val": 1.0, "default_val": 0.0},
+            {"id": "ParamEyeY", "min_val": -1.0, "max_val": 1.0, "default_val": 0.0},
             {"id": "ParamCheekSquish", "min_val": 0.0, "max_val": 1.0, "default_val": 0.0},
             {"id": "ParamEyeBlinkL", "min_val": 0.0, "max_val": 1.0, "default_val": 0.0},
             {"id": "ParamEyeBlinkR", "min_val": 0.0, "max_val": 1.0, "default_val": 0.0},
@@ -149,7 +174,7 @@ def generate_sample_avatar2d(out_dir: str, asset_name: str):
         "parts": [
             {
                 "id": "FaceBase",
-                "texture_path": face_tex.replace("\\", "/"),
+                "texture_path": "face.png",
                 "parent_deformer_id": "WarpCheek",
                 "draw_order": 10,
                 "opacity": 1.0,
@@ -161,16 +186,16 @@ def generate_sample_avatar2d(out_dir: str, asset_name: str):
                 "param_keyforms": {},
             },
             {
-                "id": "EyeLeft",
-                "texture_path": eye_tex.replace("\\", "/"),
+                "id": "EyeWhiteL",
+                "texture_path": "sclera.png",
                 "parent_deformer_id": "RotHead",
-                "draw_order": 20,
+                "draw_order": 18,
                 "opacity": 1.0,
                 "clipping_mask_part_id": "FaceBase",
                 "visible": True,
-                "base_vertices": eye_l_v,
-                "uvs": eye_l_uv,
-                "indices": eye_l_i,
+                "base_vertices": sclera_l_v,
+                "uvs": sclera_l_uv,
+                "indices": sclera_l_i,
                 "param_keyforms": {
                     "ParamEyeBlinkL": [
                         {"param_value": 0.0, "vertex_offsets": zero_offs()},
@@ -179,16 +204,16 @@ def generate_sample_avatar2d(out_dir: str, asset_name: str):
                 },
             },
             {
-                "id": "EyeRight",
-                "texture_path": eye_tex.replace("\\", "/"),
+                "id": "EyeWhiteR",
+                "texture_path": "sclera.png",
                 "parent_deformer_id": "RotHead",
-                "draw_order": 21,
+                "draw_order": 19,
                 "opacity": 1.0,
                 "clipping_mask_part_id": "FaceBase",
                 "visible": True,
-                "base_vertices": eye_r_v,
-                "uvs": eye_r_uv,
-                "indices": eye_r_i,
+                "base_vertices": sclera_r_v,
+                "uvs": sclera_r_uv,
+                "indices": sclera_r_i,
                 "param_keyforms": {
                     "ParamEyeBlinkR": [
                         {"param_value": 0.0, "vertex_offsets": zero_offs()},
@@ -197,8 +222,56 @@ def generate_sample_avatar2d(out_dir: str, asset_name: str):
                 },
             },
             {
+                "id": "IrisL",
+                "texture_path": "eye.png",
+                "parent_deformer_id": "RotHead",
+                "draw_order": 20,
+                "opacity": 1.0,
+                "clipping_mask_part_id": "EyeWhiteL",
+                "visible": True,
+                "base_vertices": iris_l_v,
+                "uvs": iris_l_uv,
+                "indices": iris_l_i,
+                "param_keyforms": {
+                    "ParamEyeX": [
+                        {"param_value": -1.0, "vertex_offsets": gaze_left_offs},
+                        {"param_value": 0.0, "vertex_offsets": zero_offs()},
+                        {"param_value": 1.0, "vertex_offsets": gaze_right_offs},
+                    ],
+                    "ParamEyeY": [
+                        {"param_value": -1.0, "vertex_offsets": gaze_down_offs},
+                        {"param_value": 0.0, "vertex_offsets": zero_offs()},
+                        {"param_value": 1.0, "vertex_offsets": gaze_up_offs},
+                    ],
+                },
+            },
+            {
+                "id": "IrisR",
+                "texture_path": "eye.png",
+                "parent_deformer_id": "RotHead",
+                "draw_order": 21,
+                "opacity": 1.0,
+                "clipping_mask_part_id": "EyeWhiteR",
+                "visible": True,
+                "base_vertices": iris_r_v,
+                "uvs": iris_r_uv,
+                "indices": iris_r_i,
+                "param_keyforms": {
+                    "ParamEyeX": [
+                        {"param_value": -1.0, "vertex_offsets": gaze_left_offs},
+                        {"param_value": 0.0, "vertex_offsets": zero_offs()},
+                        {"param_value": 1.0, "vertex_offsets": gaze_right_offs},
+                    ],
+                    "ParamEyeY": [
+                        {"param_value": -1.0, "vertex_offsets": gaze_down_offs},
+                        {"param_value": 0.0, "vertex_offsets": zero_offs()},
+                        {"param_value": 1.0, "vertex_offsets": gaze_up_offs},
+                    ],
+                },
+            },
+            {
                 "id": "Mouth",
-                "texture_path": mouth_tex.replace("\\", "/"),
+                "texture_path": "mouth.png",
                 "parent_deformer_id": "WarpCheek",
                 "draw_order": 30,
                 "opacity": 1.0,
@@ -220,7 +293,9 @@ def generate_sample_avatar2d(out_dir: str, asset_name: str):
             },
         ],
         "tracking_bindings": [
-            {"source_key": "headYaw", "target_param_id": "ParamHeadRoll", "scale": 1.5, "offset": 0.0, "invert": False},
+            {"source_key": "headRoll", "target_param_id": "ParamHeadRoll", "scale": 1.4, "offset": 0.0, "invert": False},
+            {"source_key": "headYaw", "target_param_id": "ParamEyeX", "scale": 1.8, "offset": 0.0, "invert": False},
+            {"source_key": "headPitch", "target_param_id": "ParamEyeY", "scale": 1.8, "offset": 0.0, "invert": True},
             {"source_key": "eyeBlinkLeft", "target_param_id": "ParamEyeBlinkL", "scale": 1.0, "offset": 0.0, "invert": False},
             {"source_key": "eyeBlinkRight", "target_param_id": "ParamEyeBlinkR", "scale": 1.0, "offset": 0.0, "invert": False},
             {"source_key": "jawOpen", "target_param_id": "ParamMouthOpenY", "scale": 1.0, "offset": 0.0, "invert": False},
@@ -237,7 +312,7 @@ def generate_sample_avatar2d(out_dir: str, asset_name: str):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Generate a ready-to-run BamEngine .bamavatar2d.json sample")
-    parser.add_argument("--out", default="Saved/Avatar2D/SampleAvatar2D")
+    parser.add_argument("--out", default="Assets/Avatar2D/SampleAvatar2D")
     parser.add_argument("--name", default="SampleAvatar2D")
     args = parser.parse_args()
     generate_sample_avatar2d(args.out, args.name)

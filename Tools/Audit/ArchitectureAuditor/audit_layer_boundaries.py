@@ -9,6 +9,7 @@ responsibility leaks that include-only graphs cannot catch:
   - LAY-04: BAM_EDITOR preprocessor distribution across Engine modules
   - LAY-05: Client -> Editor reverse references
   - LAY-06: Headless-capable AssetTools (importers / bakers / validators) inside Editor
+  - LAY-07: Core -> Plugins reverse references & unguarded optional plugin includes
 
 Usage:
   python Tools/Audit/ArchitectureAuditor/audit_layer_boundaries.py
@@ -54,6 +55,10 @@ PREVIEW_STRING_PAT = re.compile(r"\b(MatPreview|Thumbnail)\b")
 PICKING_PAT = re.compile(r"\b(PickingManager|PickingId|PickingData)\b")
 PLAYSTATE_PAT = re.compile(r"\bPlayState\b")
 CLIENT_EDITOR_PAT = re.compile(r'(#\s*include\s*[<"].*Editor.*|BAM_EDITOR)', re.IGNORECASE)
+INCLUDE_HEADER_PAT = re.compile(r'^\s*#\s*include\s*"([^"]+)"')
+PLUGIN_GUARD_MAP = {
+    "BamAvatar": "BAM_WITH_AVATAR_MODULE",
+}
 
 
 def iter_files(root: Path, subdirs: list[str]) -> list[Path]:
@@ -165,6 +170,66 @@ def run_audit(repo_root: Path) -> dict:
     if validator.exists() and validator.stem not in asset_tools_stems:
         editor_asset_tools.append(rel_posix(validator, repo_root))
 
+    # LAY-07: Isolated Plugins/* reverse-reference & unguarded include check
+    plugin_headers: dict[str, str] = {}
+    plugins_root = repo_root / "Plugins"
+    if plugins_root.exists():
+        for plugin_dir in sorted(p for p in plugins_root.iterdir() if p.is_dir()):
+            for sub in ("Runtime/Public", "Editor/Public"):
+                pub = plugin_dir / sub
+                if pub.exists():
+                    for hdr in sorted(pub.rglob("*.h")):
+                        plugin_headers[hdr.name] = plugin_dir.name
+
+    engine_plugin_reverse_refs: list[dict] = []
+    unguarded_plugin_includes: list[dict] = []
+    if plugin_headers:
+        for path in engine_files:
+            if path.suffix.lower() not in {".h", ".hpp", ".cpp", ".inl"}:
+                continue
+            rel = rel_posix(path, repo_root)
+            for lineno, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                m = INCLUDE_HEADER_PAT.match(line)
+                if not m:
+                    continue
+                inc_name = Path(m.group(1)).name
+                if inc_name in plugin_headers:
+                    engine_plugin_reverse_refs.append({
+                        "file": rel, "line": lineno, "header": inc_name, "plugin": plugin_headers[inc_name]
+                    })
+
+        for path in iter_files(repo_root, ["Editor/Source", "Client/Source"]):
+            if path.suffix.lower() not in {".h", ".hpp", ".cpp", ".inl"}:
+                continue
+            rel = rel_posix(path, repo_root)
+            guard_stack: list[str | None] = []
+            for lineno, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+                stripped = line.strip()
+                if re.match(r"^#\s*if\b", stripped):
+                    matched_guard = next((g for g in PLUGIN_GUARD_MAP.values() if g in stripped), None)
+                    guard_stack.append(matched_guard)
+                elif re.match(r"^#\s*elif\b", stripped):
+                    if guard_stack:
+                        guard_stack[-1] = next((g for g in PLUGIN_GUARD_MAP.values() if g in stripped), None)
+                elif re.match(r"^#\s*else\b", stripped):
+                    if guard_stack:
+                        guard_stack[-1] = None
+                elif re.match(r"^#\s*endif\b", stripped):
+                    if guard_stack:
+                        guard_stack.pop()
+                else:
+                    m = INCLUDE_HEADER_PAT.match(line)
+                    if m:
+                        inc_name = Path(m.group(1)).name
+                        plugin_name = plugin_headers.get(inc_name)
+                        if plugin_name:
+                            req_guard = PLUGIN_GUARD_MAP.get(plugin_name)
+                            if req_guard and req_guard not in guard_stack:
+                                unguarded_plugin_includes.append({
+                                    "file": rel, "line": lineno, "header": inc_name,
+                                    "plugin": plugin_name, "required_guard": req_guard
+                                })
+
     picking_files.sort(key=lambda x: (-x["count"], x["file"]))
 
     return {
@@ -180,6 +245,8 @@ def run_audit(repo_root: Path) -> dict:
             "LAY-04_bam_editor_occurrences": sum(bam_editor_by_module.values()),
             "LAY-05_client_editor_leaks": len(client_editor_leaks),
             "LAY-06_editor_trapped_asset_tools": len(editor_asset_tools),
+            "LAY-07_engine_plugin_reverse_refs": len(engine_plugin_reverse_refs),
+            "LAY-07_unguarded_plugin_includes": len(unguarded_plugin_includes),
         },
         "details": {
             "LAY-01_sample_shader_leaks": sample_leaks,
@@ -193,6 +260,8 @@ def run_audit(repo_root: Path) -> dict:
             "LAY-04_bam_editor_by_module": dict(sorted(bam_editor_by_module.items(), key=lambda x: -x[1])),
             "LAY-05_client_editor_leaks": client_editor_leaks,
             "LAY-06_editor_trapped_asset_tools": editor_asset_tools,
+            "LAY-07_engine_plugin_reverse_refs": engine_plugin_reverse_refs,
+            "LAY-07_unguarded_plugin_includes": unguarded_plugin_includes,
         },
     }
 
@@ -241,6 +310,15 @@ def print_markdown(report: dict) -> None:
     print("\n## LAY-06: Headless-Capable Asset Tools Inside Editor")
     for f in d["LAY-06_editor_trapped_asset_tools"]:
         print(f"- `{f}`")
+
+    print("\n## LAY-07: Core -> Plugins Reverse References & Unguarded Includes")
+    if not d["LAY-07_engine_plugin_reverse_refs"] and not d["LAY-07_unguarded_plugin_includes"]:
+        print("- None (0)")
+    else:
+        for item in d["LAY-07_engine_plugin_reverse_refs"]:
+            print(f"- Engine reverse ref: `{item['file']}:{item['line']}` -> `{item['header']}` ({item['plugin']})")
+        for item in d["LAY-07_unguarded_plugin_includes"]:
+            print(f"- Unguarded include: `{item['file']}:{item['line']}` -> `{item['header']}` (requires `{item['required_guard']}`)")
 
 
 def main() -> int:

@@ -1,10 +1,15 @@
 ﻿#pragma once
 
 #include "BaseViewportPanel.h"
+#if BAM_WITH_AVATAR_MODULE
+#include "BroadcastOutput.h"
+#endif
 #include "ViewportDeferredPipeline.h"
 #include "PostProcess.h"
 #include "ScenePostProcessSettings.h"
 #include "RuntimeUIInput.h"
+#include <memory>
+#include <string>
 
 BEGIN(Engine)
 class InputManager;
@@ -30,6 +35,7 @@ public:
 public:
 	virtual void Update(f32 dt) override;
 	void SubmitFrame(f32 dt);
+	void PublishBroadcastFrame();
 	virtual void Draw() override;
 	void OnBeforeSceneUnload() override { m_RuntimeUIInput.Clear(); m_GameplayCameraScene = nullptr; }
 	virtual PostProcessChain* GetPostProcessChain() override { return m_UseScenePostProcess ? &m_PostProcessChain : nullptr; }
@@ -82,6 +88,14 @@ private:
 	bool m_UsePixelPerfectView = false;
 	// 찾은 카메라가 피사계 심도를 덮어쓸 때의 값(FindActiveGameCameraBuffer가 채운다)
 	std::optional<Engine::DepthOfFieldSettings> m_CameraDepthOfField;
+#if BAM_WITH_AVATAR_MODULE
+	std::unique_ptr<Engine::Avatar::IBroadcastOutput> m_BroadcastOutput;
+	bool m_BroadcastEnabled = false;
+	bool m_RenderedThisFrame = false;
+	std::string m_BroadcastSenderName = "BamEngineAvatar";
+	std::string m_BroadcastLastError;
+	uint64 m_BroadcastFrameCounter = 0u;
+#endif
 };
 
 END

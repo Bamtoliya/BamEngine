@@ -1,5 +1,6 @@
 #include "AnimationEvaluator.h"
 #include "AvatarTrackingTypes.h"
+#include "HumanoidBoneMap.h"
 #include "Mesh.h"
 #include "MorphTarget.h"
 #include "OscPacket.h"
@@ -9,6 +10,7 @@
 #include "Transport/SocketTransport.h"
 #include "VmcTrackingReceiver.h"
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <cmath>
 #include <cstring>
@@ -194,6 +196,79 @@ int main()
 		// 다중 아바타 격리 검증
 		AvatarTrackingApplier applier2(mapCfg);
 		ok &= Expect(applier2.GetSmoothedBlendshapes().empty(), "Second AvatarTrackingApplier maintains isolated state");
+
+		// 4. 상반신·팔·손·30손가락 VRoid 별칭 자동 매핑 + 좌우 반전(mirrorLeftRight) 본/표정 스왑 + 다중 번들(4096B 안전 분할) 수신 검증
+		{
+			SkeletonCreateDesc vroidDesc{};
+			vroidDesc.Bones.resize(6);
+			vroidDesc.Bones[0].Name = L"J_Bip_C_Hips"; vroidDesc.Bones[0].ParentIndex = -1;
+			vroidDesc.Bones[1].Name = L"J_Bip_C_Spine"; vroidDesc.Bones[1].ParentIndex = 0;
+			vroidDesc.Bones[2].Name = L"J_Bip_L_UpperArm"; vroidDesc.Bones[2].ParentIndex = 1;
+			vroidDesc.Bones[2].LocalTransform = glm::translate(mat4(1.0f), vec3(-0.15f, 0.2f, 0.0f));
+			vroidDesc.Bones[3].Name = L"J_Bip_R_UpperArm"; vroidDesc.Bones[3].ParentIndex = 1;
+			vroidDesc.Bones[3].LocalTransform = glm::translate(mat4(1.0f), vec3(0.15f, 0.2f, 0.0f));
+			vroidDesc.Bones[4].Name = L"J_Bip_L_Index1"; vroidDesc.Bones[4].ParentIndex = 2;
+			vroidDesc.Bones[5].Name = L"J_Bip_R_Index1"; vroidDesc.Bones[5].ParentIndex = 3;
+			Skeleton* vroidSkel = Skeleton::Create(&vroidDesc);
+
+			HumanoidBoneMap hMap;
+			(void)hMap.AutoMapFromSkeleton(*vroidSkel);
+			const auto boneAliases = hMap.BuildTrackingBoneAliases(*vroidSkel);
+			ok &= Expect(boneAliases.contains("LeftUpperArm") && boneAliases.at("LeftUpperArm") == "J_Bip_L_UpperArm" &&
+				boneAliases.contains("LeftIndexProximal") && boneAliases.at("LeftIndexProximal") == "J_Bip_L_Index1" &&
+				boneAliases.contains("RightIndexProximal") && boneAliases.at("RightIndexProximal") == "J_Bip_R_Index1",
+				"HumanoidBoneMap auto-maps VRoid upper-body arms and finger bones (J_Bip_L/R_Index1)");
+
+			// 다중 번들 송신 (번들 1: 상반신/팔/손가락 본, 번들 2: 표정 52개 + Blend/Apply) -> 단일 Poll에서 병합 수신 확인
+			const quat armDown = glm::angleAxis(1.0f, vec3(0.0f, 0.0f, 1.0f));
+			std::vector<uint8> dgramBones;
+			OscPacket::EncodeBundle({
+				{ "/VMC/Ext/OK", { 1 } },
+				{ "/VMC/Ext/Bone/Pos", { std::string("LeftUpperArm"), 0.f, 0.f, 0.f, armDown.x, armDown.y, armDown.z, armDown.w } },
+				{ "/VMC/Ext/Bone/Pos", { std::string("LeftIndexProximal"), 0.f, 0.f, 0.f, armDown.x, armDown.y, armDown.z, armDown.w } }
+			}, 100u, dgramBones);
+
+			std::vector<OscMessage> blendMsgs;
+			for (int bi = 0; bi < 52; ++bi)
+				blendMsgs.push_back({ "/VMC/Ext/Blend/Val", { "blend_" + std::to_string(bi), 0.25f } });
+			blendMsgs.push_back({ "/VMC/Ext/Blend/Val", { std::string("eyeBlinkLeft"), 0.9f } });
+			blendMsgs.push_back({ "/VMC/Ext/Blend/Apply", {} });
+			std::vector<uint8> dgramBlends;
+			OscPacket::EncodeBundle(blendMsgs, 100u, dgramBlends);
+
+			std::size_t s1 = 0u, s2 = 0u;
+			(void)sender.SendTo(dgramBones.data(), dgramBones.size(), dst, s1);
+			(void)sender.SendTo(dgramBlends.data(), dgramBlends.size(), dst, s2);
+
+			AvatarTrackingFrame multiFrame{};
+			bool gotMulti = false;
+			for (int attempt = 0; attempt < 20 && !gotMulti; ++attempt)
+				gotMulti = receiver.Poll(3.0, multiFrame);
+
+			ok &= Expect(gotMulti && multiFrame.bonePoses.contains("LeftUpperArm") &&
+				multiFrame.bonePoses.contains("LeftIndexProximal") && multiFrame.blendshapes.size() >= 53u,
+				"VmcTrackingReceiver merges split bone + 52-blendshape UDP bundles cleanly");
+
+			// mirrorLeftRight 활성화 시 LeftUpperArm 입력이 J_Bip_R_UpperArm을 구동하고 eyeBlinkLeft가 eyeBlinkRight로 반전되는지 확인
+			AvatarTrackingMappingConfig mirrorCfg{};
+			mirrorCfg.boneAliases = boneAliases;
+			mirrorCfg.mirrorLeftRight = true;
+			mirrorCfg.smoothingAlpha = 1.0f;
+			AvatarTrackingApplier mirrorApplier(mirrorCfg);
+			ok &= Expect(mirrorApplier.IngestFrame(multiFrame, 3.0), "Mirror applier ingests multi-bundle VMC frame");
+			mirrorApplier.Update(1.0f / 60.0f, 3.01);
+
+			std::vector<BoneLocalPose> vroidPose(6);
+			mirrorApplier.ApplyToLocalPose(*vroidSkel, vroidPose);
+			const quat identityQ(1.0f, 0.0f, 0.0f, 0.0f);
+			ok &= Expect(std::abs(glm::dot(vroidPose[2].Rotation, identityQ)) > 0.999f &&
+				std::abs(glm::dot(vroidPose[3].Rotation, identityQ)) < 0.95f &&
+				mirrorApplier.GetSmoothedBlendshapes().contains("eyeBlinkRight"),
+				"mirrorLeftRight swaps LeftUpperArm/eyeBlinkLeft onto RightUpperArm/eyeBlinkRight");
+
+			vroidSkel->Free();
+			delete static_cast<Resource*>(vroidSkel);
+		}
 
 		skeleton->Free();
 		delete static_cast<Resource*>(skeleton);

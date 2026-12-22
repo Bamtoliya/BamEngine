@@ -28,6 +28,7 @@ class ENGINE_API LocalizationCatalogRegistry
 public:
 	static LocalizationCatalogHandle RegisterCatalog(std::string moduleName, std::wstring pathOrUri, int32 priority = 0);
 	static bool UnregisterCatalog(LocalizationCatalogHandle handle);
+	static std::size_t UnregisterByModule(std::string_view moduleName);
 	static std::vector<LocalizationCatalogEntry> GetRegisteredCatalogs();
 	static std::size_t GetRegisteredCount();
 	static bool IsRegistered(std::wstring_view pathOrUri);

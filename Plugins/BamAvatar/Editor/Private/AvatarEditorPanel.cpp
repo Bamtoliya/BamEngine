@@ -5,6 +5,7 @@
 #include "EditorPanelRegistry.h"
 #include "EditorUI.h"
 #include "Entity.h"
+#include "LocalizationCatalogRegistry.h"
 #include "PlatformPath.h"
 #include "Scene.h"
 #include "SelectionManager.h"
@@ -19,6 +20,11 @@ using namespace Editor;
 
 namespace
 {
+    const Engine::ScopedLocalizationCatalogRegistrar s_AvatarEditorLocalizationRegistrar(
+        "BamAvatar.Editor",
+        L"Plugins://BamAvatar/Editor/Resources/Data/Localization/Editor.AvatarEditor.csv",
+        10);
+
     const ScopedEditorPanelRegistrar s_AvatarEditorPanelRegistrar({
         L"Avatar Editor",
         EPanelMenuCategory::GraphAnimation,

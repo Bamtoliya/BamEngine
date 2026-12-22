@@ -147,6 +147,69 @@ namespace Engine::Avatar
 			if (stdName.empty()) continue;
 			aliases[std::string(stdName)] = Unicode::WideToUtf8(bones[boneIdx].Name);
 		}
+
+		// VRoid(J_Bip_L_Index1..3) / Mixamo(LeftHandIndex1..3) / VRM 1.0(leftIndexProximal..Distal) 30개 손가락 본 별칭 자동 매핑
+		// (MSVC Release에서 static constexpr 구조체 멤버 std::initializer_list 임시 배열 수명 문제를 피하기 위해 고정 배열을 사용한다.)
+		struct FingerRule
+		{
+			const char* stdName;
+			std::array<std::string_view, 7> tokens;
+		};
+		static constexpr FingerRule kFingerRules[] = {
+			{ "LeftThumbProximal", { "leftthumbproximal", "leftthumb1", "lefthandthumb1", "thumb1l", "lthumb1" } },
+			{ "LeftThumbIntermediate", { "leftthumbintermediate", "leftthumbmetacarpal", "leftthumb2", "lefthandthumb2", "thumb2l", "lthumb2" } },
+			{ "LeftThumbDistal", { "leftthumbdistal", "leftthumb3", "lefthandthumb3", "thumb3l", "lthumb3" } },
+			{ "LeftIndexProximal", { "leftindexproximal", "leftindex1", "lefthandindex1", "index1l", "lindex1" } },
+			{ "LeftIndexIntermediate", { "leftindexintermediate", "leftindex2", "lefthandindex2", "index2l", "lindex2" } },
+			{ "LeftIndexDistal", { "leftindexdistal", "leftindex3", "lefthandindex3", "index3l", "lindex3" } },
+			{ "LeftMiddleProximal", { "leftmiddleproximal", "leftmiddle1", "lefthandmiddle1", "middle1l", "lmiddle1" } },
+			{ "LeftMiddleIntermediate", { "leftmiddleintermediate", "leftmiddle2", "lefthandmiddle2", "middle2l", "lmiddle2" } },
+			{ "LeftMiddleDistal", { "leftmiddledistal", "leftmiddle3", "lefthandmiddle3", "middle3l", "lmiddle3" } },
+			{ "LeftRingProximal", { "leftringproximal", "leftring1", "lefthandring1", "ring1l", "lring1" } },
+			{ "LeftRingIntermediate", { "leftringintermediate", "leftring2", "lefthandring2", "ring2l", "lring2" } },
+			{ "LeftRingDistal", { "leftringdistal", "leftring3", "lefthandring3", "ring3l", "lring3" } },
+			{ "LeftLittleProximal", { "leftlittleproximal", "leftlittle1", "leftpinky1", "lefthandpinky1", "lefthandlittle1", "little1l", "pinky1l" } },
+			{ "LeftLittleIntermediate", { "leftlittleintermediate", "leftlittle2", "leftpinky2", "lefthandpinky2", "lefthandlittle2", "little2l", "pinky2l" } },
+			{ "LeftLittleDistal", { "leftlittledistal", "leftlittle3", "leftpinky3", "lefthandpinky3", "lefthandlittle3", "little3l", "pinky3l" } },
+			{ "RightThumbProximal", { "rightthumbproximal", "rightthumb1", "righthandthumb1", "thumb1r", "rthumb1" } },
+			{ "RightThumbIntermediate", { "rightthumbintermediate", "rightthumbmetacarpal", "rightthumb2", "righthandthumb2", "thumb2r", "rthumb2" } },
+			{ "RightThumbDistal", { "rightthumbdistal", "rightthumb3", "righthandthumb3", "thumb3r", "rthumb3" } },
+			{ "RightIndexProximal", { "rightindexproximal", "rightindex1", "righthandindex1", "index1r", "rindex1" } },
+			{ "RightIndexIntermediate", { "rightindexintermediate", "rightindex2", "righthandindex2", "index2r", "rindex2" } },
+			{ "RightIndexDistal", { "rightindexdistal", "rightindex3", "righthandindex3", "index3r", "rindex3" } },
+			{ "RightMiddleProximal", { "rightmiddleproximal", "rightmiddle1", "righthandmiddle1", "middle1r", "rmiddle1" } },
+			{ "RightMiddleIntermediate", { "rightmiddleintermediate", "rightmiddle2", "righthandmiddle2", "middle2r", "rmiddle2" } },
+			{ "RightMiddleDistal", { "rightmiddledistal", "rightmiddle3", "righthandmiddle3", "middle3r", "rmiddle3" } },
+			{ "RightRingProximal", { "rightringproximal", "rightring1", "righthandring1", "ring1r", "rring1" } },
+			{ "RightRingIntermediate", { "rightringintermediate", "rightring2", "righthandring2", "ring2r", "rring2" } },
+			{ "RightRingDistal", { "rightringdistal", "rightring3", "righthandring3", "ring3r", "rring3" } },
+			{ "RightLittleProximal", { "rightlittleproximal", "rightlittle1", "rightpinky1", "righthandpinky1", "righthandlittle1", "little1r", "pinky1r" } },
+			{ "RightLittleIntermediate", { "rightlittleintermediate", "rightlittle2", "rightpinky2", "righthandpinky2", "righthandlittle2", "little2r", "pinky2r" } },
+			{ "RightLittleDistal", { "rightlittledistal", "rightlittle3", "rightpinky3", "righthandpinky3", "righthandlittle3", "little3r", "pinky3r" } },
+		};
+
+		std::unordered_map<std::string, std::string> normToBoneName;
+		normToBoneName.reserve(bones.size());
+		for (const auto& b : bones)
+		{
+			const std::string utf8 = Unicode::WideToUtf8(b.Name);
+			const std::string norm = NormalizeBoneToken(utf8);
+			if (!norm.empty() && !normToBoneName.contains(norm))
+				normToBoneName[norm] = utf8;
+		}
+		for (const auto& rule : kFingerRules)
+		{
+			if (aliases.contains(rule.stdName)) continue;
+			for (std::string_view tok : rule.tokens)
+			{
+				if (tok.empty()) continue;
+				if (const auto it = normToBoneName.find(std::string(tok)); it != normToBoneName.end())
+				{
+					aliases[rule.stdName] = it->second;
+					break;
+				}
+			}
+		}
 		return aliases;
 	}
 

@@ -1,4 +1,6 @@
 #include "Avatar2DDeformer.h"
+#include "PlatformPath.h"
+#include "Unicode.h"
 
 #include <glaze/glaze.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -340,7 +342,8 @@ namespace Engine::Avatar
 	{
 		std::string json;
 		if (!SaveToJsonString(json, outError)) return false;
-		const std::filesystem::path p(filePath);
+		const std::wstring wide = Unicode::Utf8ToWide(filePath);
+		const std::filesystem::path p = PlatformPath::IsVirtualUri(wide) ? PlatformPath::ResolveUri(wide) : std::filesystem::path(wide);
 		if (p.has_parent_path())
 		{
 			std::error_code ec;
@@ -358,7 +361,17 @@ namespace Engine::Avatar
 
 	bool Avatar2DModelAsset::LoadFromFile(std::string_view filePath, std::string& outError)
 	{
-		std::ifstream in(std::filesystem::path(filePath), std::ios::binary);
+		const std::wstring wide = Unicode::Utf8ToWide(filePath);
+		std::filesystem::path resolvedPath = PlatformPath::IsVirtualUri(wide) ? PlatformPath::ResolveUri(wide) : std::filesystem::path(wide);
+		std::error_code ec;
+		if (!PlatformPath::IsVirtualUri(wide) && !std::filesystem::is_regular_file(resolvedPath, ec))
+		{
+			const std::filesystem::path projCandidate = PlatformPath::ResolveProjectRelative(resolvedPath);
+			if (std::filesystem::is_regular_file(projCandidate, ec))
+				resolvedPath = projCandidate;
+		}
+
+		std::ifstream in(resolvedPath, std::ios::binary);
 		if (!in.is_open())
 		{
 			outError = "Failed to open 2D avatar file: " + std::string(filePath);
@@ -366,7 +379,33 @@ namespace Engine::Avatar
 		}
 		std::ostringstream ss;
 		ss << in.rdbuf();
-		return LoadFromJsonString(ss.str(), outError);
+		if (!LoadFromJsonString(ss.str(), outError))
+			return false;
+
+		// 에셋 폴더 기준 상대 파츠 텍스처 경로(예: "face.png")를 실제 위치(가상 URI 우선)로 자동 해석한다.
+		const std::filesystem::path assetDir = resolvedPath.parent_path();
+		if (!assetDir.empty())
+		{
+			for (auto& part : parts)
+			{
+				if (part.texturePath.empty()) continue;
+				const std::wstring texWide = Unicode::Utf8ToWide(part.texturePath);
+				if (PlatformPath::IsVirtualUri(texWide)) continue;
+				const std::filesystem::path texPath(texWide);
+				if (!texPath.is_absolute() && !std::filesystem::is_regular_file(texPath, ec))
+				{
+					const std::filesystem::path sibling = assetDir / texPath;
+					if (std::filesystem::is_regular_file(sibling, ec))
+					{
+						const std::wstring uri = PlatformPath::ToVirtualUri(sibling);
+						part.texturePath = PlatformPath::IsVirtualUri(uri)
+							? Unicode::WideToUtf8(uri)
+							: Unicode::WideToUtf8(sibling.wstring());
+					}
+				}
+			}
+		}
+		return true;
 	}
 
 	bool Avatar2DRuntime::LoadAsset(const Avatar2DModelAsset& asset, std::string& outError)

@@ -65,6 +65,18 @@ bool LocalizationCatalogRegistry::UnregisterCatalog(LocalizationCatalogHandle ha
 	return true;
 }
 
+std::size_t LocalizationCatalogRegistry::UnregisterByModule(std::string_view moduleName)
+{
+	if (moduleName.empty())
+		return 0;
+
+	auto& storage = GetLocalizationCatalogStorage();
+	std::lock_guard<std::mutex> lock(storage.Mutex);
+
+	return std::erase_if(storage.Records,
+		[moduleName](const LocalizationCatalogRecord& rec) { return rec.Entry.ModuleName == moduleName; });
+}
+
 std::vector<LocalizationCatalogEntry> LocalizationCatalogRegistry::GetRegisteredCatalogs()
 {
 	auto& storage = GetLocalizationCatalogStorage();
