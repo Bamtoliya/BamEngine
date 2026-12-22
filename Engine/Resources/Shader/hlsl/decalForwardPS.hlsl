@@ -53,7 +53,7 @@ float4 main(PS_INPUT input) : SV_TARGET0
 
 	float4 baseColor = gDecal.BaseColor;
 	float shape = 1.0f;
-	if (gDecal.TextureFlags & DECAL_HAS_BASE_COLOR_TEXTURE)
+	if ((gDecal.TextureFlags & DECAL_HAS_BASE_COLOR_TEXTURE) != 0u)
 	{
 		const float4 texel = gBaseColorMap.SampleGrad(gDecalSampler, uv, uvDx, uvDy);
 		baseColor.rgb *= texel.rgb;

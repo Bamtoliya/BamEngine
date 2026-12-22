@@ -20,7 +20,7 @@ struct VS_OUTPUT
 VS_OUTPUT main(uint vertexID : SV_VertexID)
 {
 	const uint corner = BoxIndices[vertexID % 36u];
-	const float3 local = float3((corner & 1u) ? 0.5f : -0.5f, (corner & 2u) ? 0.5f : -0.5f, (corner & 4u) ? 0.5f : -0.5f);
+	const float3 local = float3((corner & 1u) != 0u ? 0.5f : -0.5f, (corner & 2u) != 0u ? 0.5f : -0.5f, (corner & 4u) != 0u ? 0.5f : -0.5f);
 
 	VS_OUTPUT output;
 	const float4 worldPosition = mul(gDecal.BoxToWorld, float4(local, 1.0f));
