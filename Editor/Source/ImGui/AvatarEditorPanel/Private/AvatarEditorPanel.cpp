@@ -1,54 +1,102 @@
 #include "AvatarEditorPanel.h"
+#include "Avatar2DComponent.h"
 #include "AvatarControllerComponent.h"
+#include "Entity.h"
+#include "PlatformPath.h"
+#include "Scene.h"
+#include "SelectionManager.h"
 
 #include <imgui.h>
+#include <algorithm>
 #include <array>
 
 USING(Editor)
 
-void AvatarEditorPanel::Update(float dt)
+AvatarEditorPanel::AvatarEditorPanel()
+{
+    m_Name = L"Avatar Editor";
+    m_Open = false;
+}
+
+void AvatarEditorPanel::Update(f32 dt)
 {
     (void)dt;
 }
 
-void AvatarEditorPanel::Draw(Engine::AvatarControllerComponent* targetController)
+void AvatarEditorPanel::Draw()
+{
+    if (!m_Open)
+        return;
+
+    ImGui::SetNextWindowSize(ImVec2(760.0f, 520.0f), ImGuiCond_FirstUseEver);
+    const std::string title = GetDisplayName() + "###AvatarEditorPanel";
+    if (BeginPanelWindow(title.c_str(), m_Open))
+    {
+        Engine::AvatarControllerComponent* controller = nullptr;
+        Engine::Avatar2DComponent* avatar2D = nullptr;
+
+        const auto selected = SelectionManager::Get().GetPrimarySelectedEntity();
+        if (selected && selected.GetScene())
+        {
+            auto& reg = selected.GetScene()->GetRegistry();
+            controller = reg.try_get<Engine::AvatarControllerComponent>(selected.GetEntityHandle());
+            avatar2D = reg.try_get<Engine::Avatar2DComponent>(selected.GetEntityHandle());
+        }
+
+        DrawContents(controller, avatar2D);
+    }
+    ImGui::End();
+}
+
+void AvatarEditorPanel::DrawContents(Engine::AvatarControllerComponent* targetController, Engine::Avatar2DComponent* targetAvatar2D)
 {
     if (targetController)
     {
         m_ViewModel.SyncFromController(*targetController);
     }
 
-    if (!targetController)
+    if (!targetController && !targetAvatar2D)
     {
-        ImGui::TextDisabled("No AvatarControllerComponent selected.");
+        ImGui::TextDisabled("Select an entity with AvatarControllerComponent or Avatar2DComponent.");
         return;
     }
 
     if (ImGui::BeginTabBar("AvatarEditorTabs"))
     {
-        if (ImGui::BeginTabItem("Tracking"))
+        if (targetController)
         {
-            m_ViewModel.SetActiveTab(EAvatarEditorTab::Tracking);
-            DrawTrackingTab(targetController);
-            ImGui::EndTabItem();
+            if (ImGui::BeginTabItem("Tracking"))
+            {
+                m_ViewModel.SetActiveTab(EAvatarEditorTab::Tracking);
+                DrawTrackingTab(targetController);
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("Mapping"))
+            {
+                m_ViewModel.SetActiveTab(EAvatarEditorTab::Mapping);
+                DrawMappingTab(targetController);
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("Physics"))
+            {
+                m_ViewModel.SetActiveTab(EAvatarEditorTab::Physics);
+                DrawPhysicsTab(targetController);
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("Presets"))
+            {
+                m_ViewModel.SetActiveTab(EAvatarEditorTab::Presets);
+                DrawPresetsTab();
+                ImGui::EndTabItem();
+            }
         }
-        if (ImGui::BeginTabItem("Mapping"))
+        if (targetAvatar2D)
         {
-            m_ViewModel.SetActiveTab(EAvatarEditorTab::Mapping);
-            DrawMappingTab(targetController);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Physics"))
-        {
-            m_ViewModel.SetActiveTab(EAvatarEditorTab::Physics);
-            DrawPhysicsTab(targetController);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem("Presets"))
-        {
-            m_ViewModel.SetActiveTab(EAvatarEditorTab::Presets);
-            DrawPresetsTab();
-            ImGui::EndTabItem();
+            if (ImGui::BeginTabItem("Avatar 2D"))
+            {
+                DrawAvatar2DTab(targetAvatar2D);
+                ImGui::EndTabItem();
+            }
         }
         if (ImGui::BeginTabItem("Broadcast"))
         {
@@ -191,6 +239,157 @@ void AvatarEditorPanel::DrawPresetsTab()
     ImGui::Text("Active Expression: %s", activeExpr.empty() ? "(None)" : activeExpr.c_str());
     const std::string& activePose = m_ViewModel.GetActivePosePreset();
     ImGui::Text("Active Pose: %s", activePose.empty() ? "(None)" : activePose.c_str());
+}
+
+bool AvatarEditorPanel::LoadAvatar2DAssetFromPath(const std::string& assetPath)
+{
+    if (assetPath.empty())
+    {
+        m_Avatar2DAssetLoaded = false;
+        m_Avatar2DStatus = "Asset path is empty.";
+        return false;
+    }
+
+    const std::string resolvedPath = Engine::PlatformPath::IsVirtualUri(assetPath)
+        ? Engine::PlatformPath::ResolveUri(assetPath).u8string()
+        : assetPath;
+
+    Engine::Avatar::Avatar2DModelAsset loaded{};
+    std::string err;
+    if (!loaded.LoadFromFile(resolvedPath, err))
+    {
+        m_Avatar2DAssetLoaded = false;
+        m_Avatar2DStatus = "Load failed: " + err;
+        return false;
+    }
+
+    m_Avatar2DAsset = std::move(loaded);
+    m_LoadedAvatar2DPath = resolvedPath;
+    m_Avatar2DAssetLoaded = true;
+    m_Avatar2DDirty = false;
+    m_Avatar2DStatus = "Loaded " + std::to_string(m_Avatar2DAsset.parts.size()) + " parts.";
+    return true;
+}
+
+bool AvatarEditorPanel::SaveAvatar2DAsset()
+{
+    if (!m_Avatar2DAssetLoaded || m_LoadedAvatar2DPath.empty())
+        return false;
+
+    std::string err;
+    if (!m_Avatar2DAsset.Validate(err))
+    {
+        m_Avatar2DStatus = "Validation failed: " + err;
+        return false;
+    }
+    if (!m_Avatar2DAsset.SaveToFile(m_LoadedAvatar2DPath, err))
+    {
+        m_Avatar2DStatus = "Save failed: " + err;
+        return false;
+    }
+
+    m_Avatar2DDirty = false;
+    m_Avatar2DStatus = "Saved to " + m_LoadedAvatar2DPath;
+    return true;
+}
+
+void AvatarEditorPanel::DrawAvatar2DTab(Engine::Avatar2DComponent* avatar2D)
+{
+    ImGui::Text("Asset: %s", avatar2D->assetPath.empty() ? "(None)" : avatar2D->assetPath.c_str());
+    ImGui::Text("Runtime Loaded: %s  |  Visible Parts: %u",
+        avatar2D->runtimeLoaded ? "YES" : "NO",
+        avatar2D->runtimeVisibleParts);
+
+    if (ImGui::Button("Reload 2D Asset"))
+    {
+        (void)LoadAvatar2DAssetFromPath(avatar2D->assetPath);
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!m_Avatar2DAssetLoaded || !m_Avatar2DDirty);
+    if (ImGui::Button("Save 2D Asset"))
+    {
+        (void)SaveAvatar2DAsset();
+    }
+    ImGui::EndDisabled();
+
+    if (!m_Avatar2DStatus.empty())
+    {
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", m_Avatar2DStatus.c_str());
+    }
+
+    // 선택된 엔티티의 2D 에셋이 바뀌면 자동 로드 시도
+    if (!avatar2D->assetPath.empty() && !m_Avatar2DAssetLoaded)
+    {
+        (void)LoadAvatar2DAssetFromPath(avatar2D->assetPath);
+    }
+
+    if (!m_Avatar2DAssetLoaded)
+        return;
+
+    ImGui::Separator();
+    ImGui::TextUnformatted("Parts & Clipping Masks");
+
+    if (ImGui::BeginTable("Avatar2DPartsTable", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2(0.0f, 260.0f)))
+    {
+        ImGui::TableSetupColumn("Part ID", ImGuiTableColumnFlags_WidthFixed, 130.0f);
+        ImGui::TableSetupColumn("Visible", ImGuiTableColumnFlags_WidthFixed, 56.0f);
+        ImGui::TableSetupColumn("Order", ImGuiTableColumnFlags_WidthFixed, 76.0f);
+        ImGui::TableSetupColumn("Opacity", ImGuiTableColumnFlags_WidthFixed, 110.0f);
+        ImGui::TableSetupColumn("Clipping Mask");
+        ImGui::TableHeadersRow();
+
+        for (std::size_t i = 0u; i < m_Avatar2DAsset.parts.size(); ++i)
+        {
+            auto& part = m_Avatar2DAsset.parts[i];
+            ImGui::PushID(static_cast<int>(i));
+
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(part.id.c_str());
+
+            ImGui::TableNextColumn();
+            if (ImGui::Checkbox("##Visible", &part.visible))
+                m_Avatar2DDirty = true;
+
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(-1.0f);
+            if (ImGui::DragInt("##Order", &part.drawOrder, 1.0f, -1000, 1000))
+                m_Avatar2DDirty = true;
+
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(-1.0f);
+            if (ImGui::SliderFloat("##Opacity", &part.opacity, 0.0f, 1.0f, "%.2f"))
+                m_Avatar2DDirty = true;
+
+            ImGui::TableNextColumn();
+            ImGui::SetNextItemWidth(-1.0f);
+            const char* previewMask = part.clippingMaskPartId.empty() ? "(None)" : part.clippingMaskPartId.c_str();
+            if (ImGui::BeginCombo("##ClipMask", previewMask))
+            {
+                if (ImGui::Selectable("(None)", part.clippingMaskPartId.empty()))
+                {
+                    part.clippingMaskPartId.clear();
+                    m_Avatar2DDirty = true;
+                }
+                for (std::size_t j = 0u; j < m_Avatar2DAsset.parts.size(); ++j)
+                {
+                    if (i == j) continue; // 자기 자신 마스킹 방지
+                    const std::string& candidateId = m_Avatar2DAsset.parts[j].id;
+                    const bool isSelected = (part.clippingMaskPartId == candidateId);
+                    if (ImGui::Selectable(candidateId.c_str(), isSelected))
+                    {
+                        part.clippingMaskPartId = candidateId;
+                        m_Avatar2DDirty = true;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
 }
 
 void AvatarEditorPanel::DrawBroadcastTab()

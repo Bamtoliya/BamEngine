@@ -18,3 +18,4 @@
 #include "TimelineProfilerPanel.h"
 #include "SizeMapPanel.h"
 #include "TerminalPanel.h"
+#include "AvatarEditorPanel.h"

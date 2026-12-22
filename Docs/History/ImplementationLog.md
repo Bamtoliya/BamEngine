@@ -2,6 +2,14 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-22] `AvatarEditorPanel` 에디터 메뉴 등록 및 2D 아바타 파츠·클리핑 마스크 편집 탭 확장
+
+- **`Editor/Source/ImGui/AvatarEditorPanel/Public|Private/AvatarEditorPanel.h/.cpp`**:
+  - `IImGui`를 상속(`EPanelMenuCategory::GraphAnimation`)하고 `SelectionManager::Get().GetPrimarySelectedEntity()`로 선택 엔티티의 `AvatarControllerComponent`·`Avatar2DComponent`를 자동 바인딩하도록 전환했다.
+  - **Avatar 2D 탭**을 추가해 `.bamavatar2d.json` 로드/검증/저장(`Avatar2DModelAsset::LoadFromFile`/`Validate`/`SaveToFile`, `Project://` URI 해석 포함), 파츠별 `visible`, `drawOrder`, `opacity`, `clippingMaskPartId` 드롭다운(자기 자신 마스킹 방지) 편집을 지원한다.
+- **`Editor/Source/ImGui/Public/ImGuiPanels.h`**, **`Editor/Source/ImGui/Private/ImGuiManagerPanels.cpp`**:
+  - `CreateDefaultPanels()`에 `AvatarEditorPanel`을 등록해 메인 에디터 패널 메뉴(`Graph & Animation` → `Avatar Editor`)에서 바로 열 수 있도록 연결했다.
+
 ### [2026-12-22] 아바타 Track B-Next 3 — `AvatarEditorPanel` (ImGui UI 5탭 패널 추가)
 
 - **`Editor/Source/ImGui/AvatarEditorPanel/Public|Private/AvatarEditorPanel.h/.cpp`**:

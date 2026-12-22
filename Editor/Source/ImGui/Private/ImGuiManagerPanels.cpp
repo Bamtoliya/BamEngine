@@ -199,6 +199,7 @@ EResult ImGuiManager::CreateDefaultPanels()
 		!InitializePanel(new AnimationTimelinePanel()) ||
 		!InitializePanel(new TilePalettePanel()) ||
 		!InitializePanel(new TerminalPanel()) ||
+		!InitializePanel(new AvatarEditorPanel()) ||
 		!InitializePanel(new ModelImportModal()))
 		return EResult::Fail;
 
