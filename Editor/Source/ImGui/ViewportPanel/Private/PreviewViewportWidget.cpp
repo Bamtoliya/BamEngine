@@ -905,7 +905,7 @@ void PreviewViewportWidget::Draw(const ImVec2& size)
 
 	const ImGuiWindowFlags toolbarFlags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
 		ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
-		ImGuiWindowFlags_NoNav;
+		ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
 	if (showToolbar)
 	{
 		ImGui::SetCursorPos(ImVec2(startCursor.x + margin, startCursor.y + margin + toolbarOffset));

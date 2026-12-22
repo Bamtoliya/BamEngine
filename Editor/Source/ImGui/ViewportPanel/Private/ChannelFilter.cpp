@@ -176,7 +176,7 @@ ImVec2 ChannelFilter::GetButtonSize()
         slot.x = std::max(slot.x, size.x);
         slot.y = std::max(slot.y, size.y);
     }
-    return ImVec2(std::ceil(slot.x), slot.y);
+    return ImVec2(std::ceil(slot.x), std::ceil(slot.y));
 }
 
 float ChannelFilter::GetButtonsWidth()
@@ -186,18 +186,20 @@ float ChannelFilter::GetButtonsWidth()
 
 void ChannelFilter::DrawButtons()
 {
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, ImGui::GetStyle().ItemSpacing.y));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
     const auto slot = GetButtonSize();
     bool first = true;
     const auto drawButton = [this, &first, slot](const char* label, const char* key, EViewportChannelView flag, const ImVec4& activeColor)
     {
         const bool active = HasFlag(m_ChannelView, flag);
+        if (!first)
+            ImGui::SameLine(0.0f, 0.0f);
+        first = false;
         EditorUI::IconButtonOptions options;
         options.Compact = true;
         options.Size = slot;
-        options.SameLine = !first;
-        first = false;
+        options.NoWrap = true;
         ImGui::PushStyleColor(ImGuiCol_Button, active ? activeColor : ImGui::GetStyle().Colors[ImGuiCol_FrameBg]);
         if (EditorUI::IconButton(label, label, key, options))
             m_ChannelView = static_cast<EViewportChannelView>(static_cast<uint8>(m_ChannelView) ^ static_cast<uint8>(flag));
