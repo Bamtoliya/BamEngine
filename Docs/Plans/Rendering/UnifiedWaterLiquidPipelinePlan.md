@@ -1,7 +1,7 @@
 # 물·파도·거품·3D 액체 파이프라인 통합 재설계 계획 (UnifiedWaterLiquidPipelinePlan)
 
-- **작성일**: 2026-12-19 (기준 커밋: `f37285ff`)
-- **상태**: 계획 수립 (미결 결정 4건 확정 후 `Phase U0` 착수 예정)
+- **작성일**: 2026-12-19 (최종 갱신: 2026-12-22 · 기준 커밋: `5e443484`)
+- **상태**: **1차 통합 파이프라인(`UnifiedWaterPipeline` · `OceanFFTSolver` · `ShallowWater2DSolver`) 및 `U2-4.1~4.3` 코드 반영 · `UnifiedWaterCheck` 통과 / 재빌드 검증·실환경 GPU 예산 계측 및 히어로 확장(`WaterSplashManager` · `U2-4.4~4.6` · `OceanClipmapMesh` · 이방성 SSFR · `3D FLIP` · `128³` SDF) 잔여**
 - **상위 색인**: [Rendering 개발 계획 색인](INDEX.md) · [World 개발 계획 색인](../World/INDEX.md) · [통합 개발 우선순위](../Roadmap/DevelopmentPriorities.md)
 - **Notion 설계 원본**: [BamEngine | 43 · Unified Water & Volumetric Liquid Pipeline Redesign](https://app.notion.com/p/43b90b2f7c8f81fa9a79ffdcf8fe4add)
 - **선행·연계 문서**:
@@ -10,6 +10,22 @@
   - [TerrainWaterPlan.md](../World/TerrainWaterPlan.md) (`W0~W4` 완료, `VW2` GPU SWE · `VW5` 3D FLIP 설계)
   - [VolumetricFluidSmokePlan.md](VolumetricFluidSmokePlan.md) (`Phase F1~F4` 완료 — 3D 오일러 압력 투영 `fluid*CS.hlsl` 선행 자산)
   - [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md) (D3D12/Vulkan 루트 시그니처, `space4`/`space5` Bindless, RT 반사·그림자 규약)
+
+---
+
+## 0. 2026-12-20~22 구현·검증 동기화 요약
+
+계획 수립(`f37285ff`) 이후 대규모 구조 개편 Stage 3(`d64ba2af`, `fbddd4c2`) 및 2026-12-21 수면·폭포·젖음 고도화(`e5192352`, `38f87a7b`)를 통해 반영된 실제 코드 범위와 잔여 과제를 아래와 같이 구분한다.
+
+- **구현 및 Debug/Release CTest 검증 완료 (`d64ba2af`, `fbddd4c2`)**:
+  - `Engine/Source/Render/Fluid/Public|Private/UnifiedWaterPipeline.h/.cpp` 및 `unifiedWater.hlsli`: RenderGraph 2.0 패스 스케줄링(`ScheduleUnifiedWaterPasses` / `ValidateUnifiedWaterPassOrder`: Pre-TAA 굴절 스냅샷·Velocity/ReactiveMask → TAA → 수면/수중 합성 및 AsyncCompute FFT 큐 배정), 64B `UnifiedWaterParams`, `WaterFoamHistoryState`, Beer-Lambert·프레넬·스넬 굴절·다채널 거품·색수차 커스틱·파도 마루 SSS 평가, `CoupleParticleSplashToWater` 입자→SWE/거품 결합.
+  - `OceanFFTSolver.h/.cpp` (`oceanSpectrumCS.hlsl`, `oceanFftCS.hlsl`) 및 `ShallowWater2DSolver.h/.cpp` (`shallowWater2DCS.hlsl`): GPU FFT 오션 스펙트럼/IFFT 솔버 및 GPU 2D SWE 얕은 물 솔버 구현, `UnifiedWaterCheck` Debug/Release 통과.
+- **셰이더·접촉 확장 반영 및 부분 검증 (`e5192352`, `38f87a7b`, 2026-12-21)**:
+  - `DeferredSceneRenderer.cpp`, `waterSurface.hlsli`, `waterSurfacePS.hlsl`, `pbfCoreSheetPS.hlsl`, `pbfWhitewaterPS.hlsl`, `surfaceWetness.hlsli`, `WaterQuery.cpp`, `generate_water_foam_caustics.py`(`WaterFoamCaustics.png` 다채널 갱신)에서 수면 광학·거품·젖음·RT/GI 시간적 안정성 및 씬 전환 리셋을 정밀화했다.
+  - **`U2-4.1~4.3`**: Lit `ShaderGraph` 적설·젖음 반응 통일(`U2-4.1`), PBF 지형 법선 침투 보정·암반 장애물 충돌·정지 볼륨 높이 캐시 자동 갱신(`U2-4.2`, `03_NatureAndWater` 착수 로그 및 화면 확인), 해시 버퍼 뒤 GPU 고체 접촉 합산 전달(`U2-4.3`)을 반영했다.
+- **미검증 및 후속 구현 잔여 범위**:
+  - **즉시 검증 대기**: `U2-4.3` 새 C++ 상수·GPU 버퍼 재빌드 후 `ParticleFluidCheck`·`ShaderLayoutCheck` 실행, GPU 캡처(`u1` 헤더·합산/누락 건수·리셋 무효화) 및 300프레임 GPU 비용 계측.
+  - **장기 명세 중 미구현 항목**: `AtmosphereEffect`(`postProcessAtmospherePS.hlsl`) 내 레거시 3D 액체(SDF/SSFR) 완전 적출, 4원천 공용 `WaterSplashManager` 및 3종 파티클/8×8 Optical Flow 플립북(`U2-1~U2-3`), 수신체별 국소 물막 이송·건조·SSFR 접촉 합성(`U2-4.4~4.6`), 카메라 추종 `OceanClipmapMesh`(`U3-2`), 하드웨어 래스터 이방성 SSFR + Curvature Flow(`U4-1`), 로컬 `3D FLIP/APIC` 솔버(`FlipFluidSolver`, `U4-2`), `128³` Narrow-Band SDF(`U4-3`), 기준 4개 씬 Release 300프레임 성능 예산(5.2절) 실측.
 
 ---
 
@@ -243,11 +259,11 @@ BamEngine은 이미 수면 물리 광학(`waterSurfacePS`), 거품 지속성·�
 
 ---
 
-## 7. 착수 전 확정할 미결 결정 사항 (Open Decisions)
+## 7. 설계 결정 반영 현황 및 잔여 미결 항목 (Decisions Status)
 
-| ID | 결정 항목 | 선택지 및 추천안 | 상태 |
+| ID | 결정 항목 | 채택 내용 및 현재 반영 상태 | 상태 |
 | --- | --- | --- | --- |
-| **WL-01** | 레거시 물 경로 및 `AtmosphereEffect` 액체 코드 처리 | **추천**: `Phase U1-1`에서 `AtmosphereEffect`의 구 SDF/SSFR 코드를 완전 적출하고, 구형 `waterPS`/`oceanVS/PS`/`waveVS/PS`는 비교 완료 후 단계적 폐기(또는 레거시 폴더 격리). | 사용자 결정 대기 |
-| **WL-02** | 1순위 착수 트랙 | **추천**: `Phase U0 → U1 → U2 → U3 → U4` 순차 진행 (공통 광학·TAA 이전 분리·입체 거품·스플래시를 먼저 확보해야 FFT/FLIP 결과가 빛남). | 사용자 결정 대기 |
-| **WL-03** | 백엔드 지원 범위 | **추천**: `U1~U4` 신규 Compute/RT 기능은 **DX12 + Vulkan 1.3**을 정식 대상으로 하고, 유지보수 전용 `SDLGPU`는 기본 평면/거스트너 폴백만 유지. | 사용자 결정 대기 |
-| **WL-04** | 스플래시 8×8 플립북 에셋 제작 방식 | **추천**: 엔진은 8×8 Normal+Thickness+Optical Flow 표준 포맷을 지원하되, 초기 검증은 개선된 오프라인 스크립트/절차적 생성으로 1차 검증 후 Blender FLIP/Houdini 베이킹 에셋으로 교체. | 사용자 결정 대기 |
+| **WL-01** | 레거시 물 경로 및 `AtmosphereEffect` 액체 코드 처리 | RenderGraph 2.0 `UnifiedWaterPipeline`에 Pre-TAA 굴절 복사·Velocity/ReactiveMask 스케줄링을 먼저 도입하되, `postProcessAtmospherePS.hlsl`의 기존 액체/수중 경로와 구형 셰이더는 시각·성능 비교 완료 전까지 병행 유지 중(`38f87a7b`). 완전 적출·폐기 시점은 실환경 비교 후 확정. | 병행 유지 · 적출 시점 후속 확정 |
+| **WL-02** | 진행 순서 및 우선 트랙 | 구조 개편 Stage 3(`d64ba2af`)에서 `UnifiedWaterPipeline`·`OceanFFTSolver`·`ShallowWater2DSolver` 코어를 일괄 구축한 뒤, `DemoProject` `03_NatureAndWater` 실전 품질 요구에 맞춰 `U2-4.1~4.3`(폭포 암반 충돌·접촉 전달·수면/거품 정밀화)을 우선 진행함. | 1차 코어 + `U2-4` 우선 진행 반영 |
+| **WL-03** | 백엔드 지원 범위 | `ArchitectureQualityOverhaulPlan.md`(Notion 44번) 트레이드오프 1번과 통합 확정 — **DX12 + Vulkan 1.3**(Slang DXIL/SPIR-V 단일 빌드)을 1급 대상으로 하고 WebGPU/SDLGPU는 경량·호환 계층으로 분리. | **확정 완료 (2026-12-19)** |
+| **WL-04** | 스플래시 플립북 및 다채널 거품 에셋 제작 방식 | `generate_water_foam_caustics.py` 절차적 스크립트 고도화로 다채널 `WaterFoamCaustics.png`를 1차 갱신(`38f87a7b`). 8×8 Optical Flow 스플래시 플립북 및 DCC(Blender/Houdini) 베이킹 교체는 `WaterSplashManager`(`U2-1/U2-2`) 본구현 시 확정. | 다채널 거품 스크립트 우선 적용 · 8×8 베이킹 후속 |

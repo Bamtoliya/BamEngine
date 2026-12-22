@@ -2,6 +2,21 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-22] 에디터 원시 ImGui 입력·검색창 파편화·하드코딩 UI 문자열 전수 해소, 아키텍처 기준선 현행화 및 로컬 Docs ↔ Notion DB 동기화
+
+- **원시 ImGui 입력 4건 제거 및 인스펙터 검색창 공용화 (`InspectorPanelProperties.cpp`, `SceneViewportPanel.cpp`, `SceneViewportOverlays.cpp`)**:
+  - `InspectorPanelProperties.cpp`의 모프 타깃 수동 검색 UI(`ImGui::InputTextWithHint` + `ImGui::IsKeyPressed(ImGuiKey_Escape)` + `"X##ClearMorphSearch"`)를 `EditorUI::SearchBar("MorphTargetSearch", ...)`로 통합해 검색바 레이아웃·`Escape` 초기화·포커스 해제 규칙을 일원화했다.
+  - `SceneViewportPanel.cpp`(분할 메인 패널 포커스 클릭) 및 `SceneViewportOverlays.cpp`(보조 분할 패널 포커스 클릭·Multi-RT Grid 슬롯 더블클릭 확대)의 `ImGui::IsMouseClicked` / `ImGui::IsMouseDoubleClicked` 호출 3건을 `InputManager::IsMouseButtonDown(EMouseButton::Left)` 및 `IsMouseButtonDoubleClicked(EMouseButton::Left)`로 전환했다.
+- **에디터 UI 하드코딩 문자열 및 패널 표시명 로컬라이징 완결 (`StartupProjectHub.cpp`, `BuildProfilePanel.cpp`, `SceneViewportPanel.cpp`, `AvatarEditorPanel.cpp`, 원본 CSV 4종)**:
+  - 원본 CSV(`Editor.ProjectHub.csv`, `Editor.BuildProfile.csv`, `Editor.Viewport.csv`, `Editor.AvatarEditor.csv`)에만 신규 로캘 키 6종(`ProjectHub.ResolutionSeparator`, `BuildProfile.WebToolchainReady`/`WebToolchainMissing`, `Viewport.Pane2DMain`, `AvatarEditor.SpringSourceVrm`/`SpringSourceAuto`)을 추가하고 생성본 JSON은 직접 수정하지 않았다(`AGENTS.md` 11절 준수).
+  - `AvatarEditorPanel` 생성자에 `m_DisplayNameKey = "AvatarEditor.Title"`을 설정해 에디터 메뉴 표시명의 다국어 누락을 함께 해소했다.
+- **아키텍처 기준선 현행화 및 로컬 `Docs` ↔ Notion 설계 문서 DB 동기화 (`ArchitectureAuditBaseline.md`, `DevelopmentPriorities.md`, `UnifiedWaterLiquidPipelinePlan.md`, Notion DB)**:
+  - `Docs/Technical/Core/ArchitectureAuditBaseline.md`를 `a474c315` 실측 기준(`Engine` 926 / `Editor` 496파일, 26모듈, 헤더 간선 105 / 전체 간선 150, **헤더 및 전체 `.cpp` 순환 SCC 0개**, `Engine → Editor`·`Client → Editor` 역참조 0건)으로 갱신하고 `DevelopmentPriorities.md`의 아바타 `Track B-Next 1~3`·심화 1~4단계 및 구조 개편 요약을 정합화했다.
+  - Notion 설계 문서 DB(52개 전체 문서)에서 `40번`(누락 `검증 범위` 보완 및 `f0c06401` 반영), `43번`(상태 `시작 전 → 진행 중`, `WL-01~04` 반영 현황), `44번`(Release 사후 벤치마크 `36cb58a8` 및 `a474c315` 정적 감사 수치), `45번`(누락 속성 `문서 번호: 45`·`기준 SHA: bc8905eb`·`심화 설계`·`Notion 설계 + Git 계약` 채우기), `46번`(`Track B-Next 1~3` 커밋 `a474c315`·심화 1~4단계 이력 및 `RLR-01~05` 채택 상태), `34번`(26모듈 SCC 0건 기준선), `21번`(Source Crosswalk `46·47번` 포함 대응표)을 동기화하고, 중복 `33번` 및 무번호 문서를 `00~51` 단일 고유 번호(`33` Duplicate Code Refactoring, `47` Modular Plugin Migration 유지, `48` Navigation, `49` 3D GPU Fluid, `50` GPU 입자 유체 PBF, `51` Showcase)로 정규화했다.
+- **검증 결과 및 사용자 실행 대기 항목**:
+  - 정적 검증 통과: `audit_localization.py --strict`(1,432파일·6,339키 전 항목 오류/경고 **0건**, exit 0), `audit_architecture.py`(전체 및 `--headers-only` SCC **0건**), `audit_layer_boundaries.py`(`LAY-02`/`05`/`06` **0건**).
+  - 미실행(사용자 직접 실행 필요): `GenerateLocalization`(CSV → `English.json`/`Korean.json` 자동 생성), `Editor` 타깃 컴파일, 한/영 전환 및 분할 뷰포트·Multi-RT Grid·인스펙터 모프 검색 UI 동작 확인.
+
 ### [2026-12-22] 아바타 빌드/경고 수정, `AvatarEditorPanel` `EditorUI`/로컬라이징 개편, 표정 프리셋 런타임 연결, `SpringBone` 떨림 보정
 
 - **MSVC 컴파일 오류·API 정합성 수정 (`AvatarPoseSolver.cpp`, `AvatarPresetOverride.cpp`, `IFacialMocapReceiver.cpp`, `AvatarPoseSolverCheck.cpp`, `AvatarPresetOverrideCheck.cpp`, `AvatarEditorPanel.cpp`)**:
