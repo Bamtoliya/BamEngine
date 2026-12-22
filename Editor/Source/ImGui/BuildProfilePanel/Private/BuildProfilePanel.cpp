@@ -989,9 +989,9 @@ void BuildProfilePanel::DrawPackagingOptions()
             auto drawToolBadge = [](const char* name, bool ok)
             {
                 if (ok)
-                    ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "[OK] %s", name);
+                    ImGui::TextColored(ImVec4(0.35f, 0.85f, 0.45f, 1.0f), "%s", LOCAL_FMT("BuildProfile.WebToolchainReady", name).c_str());
                 else
-                    ImGui::TextColored(ImVec4(0.95f, 0.42f, 0.35f, 1.0f), "[Missing] %s", name);
+                    ImGui::TextColored(ImVec4(0.95f, 0.42f, 0.35f, 1.0f), "%s", LOCAL_FMT("BuildProfile.WebToolchainMissing", name).c_str());
             };
             drawToolBadge("emcc (EMSDK)", m_WebToolchain.HasEmscripten);
             ImGui::SameLine();

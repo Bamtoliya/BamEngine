@@ -769,7 +769,7 @@ void SceneViewportPanel::DrawSplitPane(int paneIndex, const ImVec2& paneMin, con
 			const float wheel = Engine::InputManager::Get().GetMouseScrollDeltaY();
 			if (std::abs(wheel) > 0.001f)
 				pane.OrthoSize = std::clamp(pane.OrthoSize * (wheel > 0.0f ? 0.88f : 1.12f), 2.0f, 500.0f);
-			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+			if (Engine::InputManager::Get().IsMouseButtonDown(Engine::EMouseButton::Left))
 				m_ActivePaneIndex = paneIndex;
 		}
 
@@ -990,7 +990,7 @@ void SceneViewportPanel::DrawRenderTargetGrid(const ImVec2& origin, const ImVec2
 					const float y = headerH + (viewAvail.y - finalSize.y) * 0.5f;
 					ImGui::SetCursorPos(ImVec2(std::floor(x), std::floor(y)));
 					DrawViewportImage(image, finalSize, IM_COL32(36, 36, 40, 255));
-					if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+					if (ImGui::IsItemHovered() && Engine::InputManager::Get().IsMouseButtonDoubleClicked(Engine::EMouseButton::Left))
 						expandSlotToSingleView(m_RTGridSlots[slotIdx]);
 				}
 				else

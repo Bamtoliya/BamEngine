@@ -165,6 +165,7 @@ Viewport,LayoutSplit2H,2-Split (Horizontal),2분할 (가로)
 Viewport,LayoutSplit2V,2-Split (Vertical),2분할 (세로)
 Viewport,LayoutSplit4,4-Split (Quad),4분할 (원근+직교)
 Viewport,PanePerspective,Perspective,원근
+Viewport,Pane2DMain,2D View (Main),2D 뷰 (메인)
 Viewport,PaneTop,Top,상단
 Viewport,PaneFront,Front,정면
 Viewport,PaneSide,Side,측면

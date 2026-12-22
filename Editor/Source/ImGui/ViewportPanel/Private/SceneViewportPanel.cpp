@@ -665,13 +665,13 @@ void SceneViewportPanel::DrawCustomViewport()
 			ImDrawList* dl = ImGui::GetWindowDrawList();
 			dl->AddRectFilled(pMin, ImVec2(pMax.x, pMin.y + headerH),
 				ImGui::ColorConvertFloat4ToU32(EditorDesignTokens::Colors::TitleBgActive));
-			const char* mainLabel = IsOrthographic() ? "2D View (Main)" : LOCAL_CSTR("Viewport.PanePerspective");
+			const char* mainLabel = IsOrthographic() ? LOCAL_CSTR("Viewport.Pane2DMain") : LOCAL_CSTR("Viewport.PanePerspective");
 			dl->AddText(ImVec2(pMin.x + 8.0f, pMin.y + (headerH - ImGui::GetTextLineHeight()) * 0.5f),
 				IM_COL32(235, 242, 250, 255), mainLabel);
 			ImGui::SetCursorPosY(headerH);
 			BaseViewportPanel::DrawCustomViewport();
 			imageHovered = ImGui::IsItemHovered();
-			if (imageHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+			if (imageHovered && InputManager::Get().IsMouseButtonDown(EMouseButton::Left))
 				m_ActivePaneIndex = 0;
 			const ImU32 borderCol = ImGui::ColorConvertFloat4ToU32(
 				m_ActivePaneIndex == 0 ? EditorDesignTokens::Colors::Accent : EditorDesignTokens::Colors::Border);

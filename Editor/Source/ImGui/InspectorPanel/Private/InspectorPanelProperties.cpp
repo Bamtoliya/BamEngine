@@ -38,14 +38,8 @@ static bool DrawMorphTargetSlidersForTargets(
 	{
 		char filterBuf[128] = {};
 		std::snprintf(filterBuf, sizeof(filterBuf), "%s", s_MorphFilter.c_str());
-		ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 32.0f);
-		if (ImGui::InputTextWithHint("##MorphTargetSearch", LOCAL_CSTR("Inspector.MorphTargetsSearchHint"), filterBuf, sizeof(filterBuf)))
+		if (EditorUI::SearchBar("MorphTargetSearch", filterBuf, sizeof(filterBuf), "Inspector.MorphTargetsSearchHint"))
 			s_MorphFilter = filterBuf;
-		if (ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_Escape))
-			s_MorphFilter.clear();
-		ImGui::SameLine();
-		if (ImGui::Button("X##ClearMorphSearch"))
-			s_MorphFilter.clear();
 	}
 
 	if (ImGui::SmallButton(LOCAL_CSTR("Inspector.MorphTargetsResetAll")))

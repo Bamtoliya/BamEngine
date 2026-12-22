@@ -18,6 +18,7 @@ using namespace Editor;
 AvatarEditorPanel::AvatarEditorPanel()
 {
     m_Name = L"Avatar Editor";
+    m_DisplayNameKey = "AvatarEditor.Title";
     m_Open = false;
 }
 
@@ -266,7 +267,7 @@ void AvatarEditorPanel::DrawPhysicsTab(Engine::AvatarControllerComponent* contro
         ImGui::Text("%u / %u", status.SpringBoneJoints, status.SpringBoneColliders);
 
         EditorUI::PropertyRow("AvatarEditor.SpringSource");
-        ImGui::TextUnformatted(status.SpringBoneFromVrm ? "VRM" : "Skeleton Auto");
+        ImGui::TextUnformatted(status.SpringBoneFromVrm ? LOCAL_CSTR("AvatarEditor.SpringSourceVrm") : LOCAL_CSTR("AvatarEditor.SpringSourceAuto"));
 
         if (controller->enableSpringBone)
         {

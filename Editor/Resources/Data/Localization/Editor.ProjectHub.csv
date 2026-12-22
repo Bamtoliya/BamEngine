@@ -71,3 +71,4 @@ ProjectHub,VSync,Enable VSync,수직 동기화 (VSync) 사용
 ProjectHub,Language,Display Language,표시 언어
 ProjectHub,ResetLaunchSettings,Reset to Defaults,기본값으로 복원
 ProjectHub,LaunchSettingsAutoSaved,Changes are saved automatically to EditorPreferences.json.,변경 사항은 EditorPreferences.json에 자동 저장됩니다.
+ProjectHub,ResolutionSeparator,x,x

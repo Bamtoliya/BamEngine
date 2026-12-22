@@ -39,6 +39,8 @@ AvatarEditor,ArmBodyCollision,Arm Body Collision Avoidance,팔-몸통 충돌 회
 AvatarEditor,EnableSpringBone,Enable SpringBone,SpringBone 활성화
 AvatarEditor,SpringStats,Joints / Colliders,관절 / 충돌체
 AvatarEditor,SpringSource,Collider Source,충돌체 출처
+AvatarEditor,SpringSourceVrm,VRM,VRM
+AvatarEditor,SpringSourceAuto,Skeleton Auto,스켈레톤 자동
 AvatarEditor,StiffnessScale,Stiffness Scale,강성 배율
 AvatarEditor,DragScale,Drag Scale,감쇠 배율
 AvatarEditor,GravityScale,Gravity Scale,중력 배율

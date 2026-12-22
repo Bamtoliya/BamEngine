@@ -531,7 +531,7 @@ StartupProjectHubResult StartupProjectHub::Run(const StartupProjectHubOptions& o
 								if (ImGui::InputInt("##StartupCustomW", &customWidth, 16, 128))
 									changed = true;
 								ImGui::SameLine();
-								ImGui::TextUnformatted("x");
+								ImGui::TextUnformatted(LOCAL_CSTR("ProjectHub.ResolutionSeparator"));
 								ImGui::SameLine();
 								ImGui::SetNextItemWidth(150.0f);
 								if (ImGui::InputInt("##StartupCustomH", &customHeight, 16, 128))

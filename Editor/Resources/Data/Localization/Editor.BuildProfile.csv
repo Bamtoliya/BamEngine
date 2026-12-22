@@ -151,3 +151,5 @@ BuildProfile,WebToolchainMissingTooltip,"Emscripten (emcc) and host ReflectionGe
 BuildProfile,StartLocalServer,Start Local Server,로컬 서버 시작
 BuildProfile,StopLocalServer,Stop Local Server,로컬 서버 중지
 BuildProfile,LocalServerRunning,Server: http://127.0.0.1:8765,서버 실행 중: http://127.0.0.1:8765
+BuildProfile,WebToolchainReady,[OK] {},[확인] {}
+BuildProfile,WebToolchainMissing,[Missing] {},[누락] {}
