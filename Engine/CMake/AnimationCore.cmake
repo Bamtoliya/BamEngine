@@ -12,6 +12,7 @@ add_library(EngineAnimationCore OBJECT ${ENGINE_ANIMATION_CORE_SOURCES})
 target_include_directories(EngineAnimationCore PRIVATE
     "${ENGINE_SOURCE_DIR}/Core/Public"
     "${ENGINE_SOURCE_DIR}/Core/Event/Public"
+    "${ENGINE_SOURCE_DIR}/Core/Geometry/Public"
     "${ENGINE_SOURCE_DIR}/Core/Interface/Public"
     "${ENGINE_SOURCE_DIR}/Core/Logging/Public"
     "${ENGINE_SOURCE_DIR}/Core/Path/Public"

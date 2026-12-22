@@ -217,7 +217,7 @@ void AnimationTimelinePanel::DeleteSelected()
 
 AnimationTimelinePanel::DocumentSnapshot AnimationTimelinePanel::CaptureDocument() const
 {
-	return { m_NotifyTracks, m_CameraTracks, m_CameraCutTracks, m_CameraSplineTracks, m_ModelAssetPath, m_CurrentClipName, m_Duration, m_BlendOutTime, m_EndPolicy };
+	return { m_NotifyTracks, m_CameraTracks, m_CameraCutTracks, m_CameraSplineTracks, m_ClipTimingWarp, m_CurveTracks, m_ModelAssetPath, m_CurrentClipName, m_Duration, m_BlendOutTime, m_EndPolicy };
 }
 
 bool AnimationTimelinePanel::HasUncommittedEdit() const
@@ -226,6 +226,7 @@ bool AnimationTimelinePanel::HasUncommittedEdit() const
 	const auto& committed = m_CommittedDocument;
 	return m_NotifyTracks != committed.NotifyTracks || m_CameraTracks != committed.CameraTracks ||
 		m_CameraCutTracks != committed.CameraCutTracks || m_CameraSplineTracks != committed.CameraSplineTracks ||
+		m_ClipTimingWarp != committed.ClipTimingWarp || m_CurveTracks != committed.CurveTracks ||
 		m_ModelAssetPath != committed.ModelPath || m_CurrentClipName != committed.ClipName || m_Duration != committed.Duration ||
 		m_BlendOutTime != committed.BlendOutTime || m_EndPolicy != committed.EndPolicy;
 }
@@ -276,6 +277,8 @@ void AnimationTimelinePanel::ApplyDocumentSnapshot(const DocumentSnapshot& snaps
 	m_CameraTracks = snapshot.CameraTracks;
 	m_CameraCutTracks = snapshot.CameraCutTracks;
 	m_CameraSplineTracks = snapshot.CameraSplineTracks;
+	m_ClipTimingWarp = snapshot.ClipTimingWarp;
+	m_CurveTracks = snapshot.CurveTracks;
 	m_CommittedDocument = snapshot;
 
 	// 되돌린 상태에 없는 항목을 가리키지 않도록 선택·이름 변경을 정리하고, 이전 상태로 만든 프리뷰 VFX를 지운다.
@@ -338,6 +341,8 @@ void AnimationTimelinePanel::ReleaseResourceDocument()
 	m_CameraTracks.clear();
 	m_CameraCutTracks.clear();
 	m_CameraSplineTracks.clear();
+	m_ClipTimingWarp = {};
+	m_CurveTracks.clear();
 	m_CurrentClipName.clear();
 	m_CurrentAssetPath.clear();
 	m_Selection = {};
@@ -515,9 +520,10 @@ float AnimationTimelinePanel::GetSelectedClipLength() const
 
 float AnimationTimelinePanel::GetPlaybackDuration() const
 {
+	const float effectiveClip = Engine::ActionTimelineAsset::ResolveEffectiveClipDuration(GetSelectedClipLength(), m_ClipTimingWarp);
 	const float lastTrackEnd = m_EndPolicy == Engine::ETimelineEndPolicy::LastTrackEnd
-		? Engine::ActionTimelineAsset::ComputeLastTrackEnd(m_NotifyTracks, m_CameraTracks, m_CameraCutTracks, m_CameraSplineTracks) : 0.0f;
-	return Engine::ActionTimelineAsset::ResolvePlaybackDuration(m_EndPolicy, m_Duration, GetSelectedClipLength(), lastTrackEnd);
+		? Engine::ActionTimelineAsset::ComputeLastTrackEnd(m_NotifyTracks, m_CameraTracks, m_CameraCutTracks, m_CameraSplineTracks, m_ClipTimingWarp, m_CurveTracks) : 0.0f;
+	return Engine::ActionTimelineAsset::ResolvePlaybackDuration(m_EndPolicy, m_Duration, effectiveClip, lastTrackEnd);
 }
 
 void AnimationTimelinePanel::DrawEndPolicyControls(EditorUI::ToolbarLayout& toolbar)
@@ -749,6 +755,10 @@ bool AnimationTimelinePanel::SaveToFile(const std::string& filePath)
 	asset->GetCameraTracks() = m_CameraTracks;
 	asset->GetCameraCutTracks() = m_CameraCutTracks;
 	asset->GetCameraSplineTracks() = m_CameraSplineTracks;
+	Engine::TimelineClipTimingWarp normalizedWarp = m_ClipTimingWarp;
+	Engine::NormalizeClipTimingWarp(normalizedWarp, GetPlaybackDuration(), GetSelectedClipLength());
+	asset->SetClipTimingWarp(normalizedWarp);
+	asset->GetCurveTracks() = m_CurveTracks;
 
 	const bool success = asset->SaveToFile(filePath);
 	Engine::ResourceManager::DestroyUnregisteredResource(asset);
@@ -796,6 +806,8 @@ bool AnimationTimelinePanel::LoadFromFile(const std::string& filePath)
 	m_CameraTracks = asset->GetCameraTracks();
 	m_CameraCutTracks = asset->GetCameraCutTracks();
 	m_CameraSplineTracks = asset->GetCameraSplineTracks();
+	m_ClipTimingWarp = asset->GetClipTimingWarp();
+	m_CurveTracks = asset->GetCurveTracks();
 
 	Engine::ResourceManager::DestroyUnregisteredResource(asset);
 	m_CurrentAssetPath = filePath;

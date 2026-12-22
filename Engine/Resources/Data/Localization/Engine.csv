@@ -2410,3 +2410,27 @@
 ,Engine::EEasingType.BounceIn,Bounce In,바운스 가속 (Bounce In)
 ,Engine::EEasingType.BounceOut,Bounce Out,바운스 감속 (Bounce Out)
 ,Engine::EEasingType.BounceInOut,Bounce In/Out,바운스 가감속 (Bounce In/Out)
+,ENUM_TIMELINE_WARP_MODE,Timeline Warp Mode,타이밍 워프 모드
+,ENUM_TIMELINE_CURVE_TARGET,Timeline Curve Target,타임라인 커브 타깃
+,STRUCT_TIMELINE_TIMING_PIN,Timeline Timing Pin,타임라인 타이밍 핀
+,STRUCT_TIMELINE_CLIP_TIMING_WARP,Clip Timing Warp,클립 타이밍 워프
+,STRUCT_TIMELINE_FLOAT_CURVE_TRACK,Timeline Float Curve Track,타임라인 실수 커브 트랙
+,PROP_TIMELINE_TIME,Timeline Time,타임라인 시각
+,PROP_CLIP_TIME,Clip Time,클립 시각
+,PROP_EASING_TYPE,Easing,이징
+,PROP_WARP_MODE,Warp Mode,워프 모드
+,PROP_ALLOW_REVERSE,Allow Reverse,역주행 허용
+,PROP_TIMING_PINS,Timing Pins,타이밍 핀
+,PROP_CUSTOM_CURVE,Custom Curve,커스텀 커브
+,PROP_CURVE_TARGET,Curve Target,커브 타깃
+,PROP_TARGET_NAME,Target Name,타깃 이름
+,PROP_CURVE,Curve,커브
+,Engine::ETimelineWarpMode.None,None,없음
+,Engine::ETimelineWarpMode.Sections,Sections,구간 핀
+,Engine::ETimelineWarpMode.CustomCurve,Custom Curve,커스텀 커브
+,Engine::ETimelineCurveTarget.PlaybackRate,Playback Rate,재생 배속
+,Engine::ETimelineCurveTarget.AnimatorLayerWeight,Animator Layer Weight,애니메이터 레이어 가중치
+,Engine::ETimelineCurveTarget.MorphTargetWeight,Morph Target Weight,모프 타깃 가중치
+,Engine::ETimelineCurveTarget.CameraFOVOffset,Camera FOV Offset,카메라 시야각 오프셋
+,Engine::ETimelineCurveTarget.CameraShakeScale,Camera Shake Scale,카메라 셰이크 배율
+,Engine::ETimelineCurveTarget.MaterialScalar,Material Scalar,머티리얼 스칼라

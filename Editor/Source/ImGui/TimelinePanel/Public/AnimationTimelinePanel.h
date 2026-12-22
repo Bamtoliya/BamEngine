@@ -1,6 +1,5 @@
 ﻿#pragma once
 
-#include "AnimationTimelineViewModel.h"
 #include "ResourceEditorInterface.h"
 #include "ShortcutTypes.h"
 #include "Model.h"
@@ -110,6 +109,8 @@ private:
 		std::vector<Engine::TimelineCameraTrack> CameraTracks;
 		std::vector<Engine::TimelineCameraCutSection> CameraCutTracks;
 		std::vector<Engine::TimelineCameraSplineSection> CameraSplineTracks;
+		Engine::TimelineClipTimingWarp ClipTimingWarp;
+		std::vector<Engine::TimelineFloatCurveTrack> CurveTracks;
 		std::string ModelPath;
 		std::string ClipName;
 		float Duration = 0.0f;
@@ -258,6 +259,8 @@ private:
 	std::vector<Engine::TimelineCameraTrack> m_CameraTracks;
 	std::vector<Engine::TimelineCameraCutSection> m_CameraCutTracks;
 	std::vector<Engine::TimelineCameraSplineSection> m_CameraSplineTracks;
+	Engine::TimelineClipTimingWarp m_ClipTimingWarp;
+	std::vector<Engine::TimelineFloatCurveTrack> m_CurveTracks;
 
 	// 알림 토스트 & 복합 VFX 프리뷰
 	std::string m_LastTriggeredNotifyName;
@@ -278,8 +281,6 @@ private:
 		float TestRemaining = -1.0f; // 즉시 발동 테스트: 남은 실제 시간(초). 음수면 타임라인 기준
 	};
 	std::vector<PreviewHeldVFX> m_PreviewHeldVFX;
-	AnimationTimelineViewModel m_ViewModel;
-
 
 	std::string m_CurrentAssetPath;
 	std::string m_ModelAssetPath;

@@ -4,6 +4,7 @@
 #include "Resource.h"
 #include "ResourceHandle.h"
 #include "AssetId.h"
+#include "ActionTimelinePlayback.h"
 #include <string>
 #include <vector>
 
@@ -300,6 +301,8 @@ struct ENGINE_API TimelineCameraSplineSection
 	bool operator==(const TimelineCameraSplineSection& other) const = default;
 };
 
+// 타이밍 워프·커브 트랙 구조체는 ActionTimelinePlayback.h에 정의되어 있다.
+
 struct ActionTimelineCreateDesc : public ResourceCreateDesc
 {
 	std::string ModelPath;
@@ -310,6 +313,8 @@ struct ActionTimelineCreateDesc : public ResourceCreateDesc
 	std::vector<TimelineCameraTrack> CameraTracks;
 	std::vector<TimelineCameraCutSection> CameraCutTracks;
 	std::vector<TimelineCameraSplineSection> CameraSplineTracks;
+	TimelineClipTimingWarp ClipTimingWarp;
+	std::vector<TimelineFloatCurveTrack> CurveTracks;
 };
 
 // 최상위 복합 액션 타임라인 에셋
@@ -367,6 +372,10 @@ public:
 	// 모든 트랙 항목 중 가장 늦게 끝나는 시점(초). 음소거·비활성 항목도 작성된 내용이므로 포함한다. 항목이 없으면 0이다.
 	static float ComputeLastTrackEnd(const std::vector<TimelineNotifyTrack>& notifyTracks, const std::vector<TimelineCameraTrack>& cameraTracks,
 		const std::vector<TimelineCameraCutSection>& cutTracks, const std::vector<TimelineCameraSplineSection>& splineTracks);
+	static float ComputeLastTrackEnd(const std::vector<TimelineNotifyTrack>& notifyTracks, const std::vector<TimelineCameraTrack>& cameraTracks,
+		const std::vector<TimelineCameraCutSection>& cutTracks, const std::vector<TimelineCameraSplineSection>& splineTracks,
+		const TimelineClipTimingWarp& warp, const std::vector<TimelineFloatCurveTrack>& curveTracks);
+	static float ResolveEffectiveClipDuration(float clipLength, const TimelineClipTimingWarp& warp);
 	// 종료 정책으로 재생 길이를 정한다. clipLength가 0 이하이면 작성 클립을 찾지 못한 것으로 본다. 결과는 MinPlaybackDuration 이상이다.
 	static float ResolvePlaybackDuration(ETimelineEndPolicy policy, float fixedDuration, float clipLength, float lastTrackEnd);
 	float ResolvePlaybackDuration(float clipLength) const;
@@ -382,6 +391,13 @@ public:
 
 	const std::vector<TimelineCameraSplineSection>& GetCameraSplineTracks() const { return m_CameraSplineTracks; }
 	std::vector<TimelineCameraSplineSection>& GetCameraSplineTracks() { return m_CameraSplineTracks; }
+
+	const TimelineClipTimingWarp& GetClipTimingWarp() const { return m_ClipTimingWarp; }
+	TimelineClipTimingWarp& GetClipTimingWarp() { return m_ClipTimingWarp; }
+	void SetClipTimingWarp(const TimelineClipTimingWarp& warp) { m_ClipTimingWarp = warp; }
+
+	const std::vector<TimelineFloatCurveTrack>& GetCurveTracks() const { return m_CurveTracks; }
+	std::vector<TimelineFloatCurveTrack>& GetCurveTracks() { return m_CurveTracks; }
 
 protected:
 	// 공용 리소스 로드·핫 리로드·LoadFromFile이 모두 ReadArchive를 거치므로, 이전 파일의 트랙 종류 판정을 여기서 한 번 수행한다.
@@ -414,6 +430,12 @@ private:
 
 	PROPERTY(EDITABLE, ALLOW_MISSING)
 		std::vector<TimelineCameraSplineSection> m_CameraSplineTracks;
+
+	PROPERTY(EDITABLE, ALLOW_MISSING)
+		TimelineClipTimingWarp m_ClipTimingWarp;
+
+	PROPERTY(EDITABLE, ALLOW_MISSING)
+		std::vector<TimelineFloatCurveTrack> m_CurveTracks;
 
 		struct AssetPathReference
 		{

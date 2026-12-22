@@ -772,14 +772,17 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const std::vector<
 			}
 
 			// 재생 길이는 에셋의 종료 정책으로 매 틱 정한다(편집으로 트랙이 바뀌어도 따라간다).
-			const float duration = asset->ResolvePlaybackDuration(GetClipLengthSeconds(timeline.boundClip.Get()));
+			const float rawClipLength = GetClipLengthSeconds(timeline.boundClip.Get());
+			const float duration = asset->ResolvePlaybackDuration(rawClipLength);
 			timeline.trackedSessionSerial = timeline.playSerial;
 			timeline.trackedSessionActive = true;
 			timeline.prevTime = timeline.currentTime;
-			const auto playbackStep = AdvanceActionTimeline(timeline.currentTime, timelineDt * timeline.playRate, duration,
+			const float rateCurveScale = EvaluateTimelinePlaybackRateScale(asset->GetCurveTracks(), timeline.currentTime);
+			const float effectiveStepDelta = timelineDt * timeline.playRate * rateCurveScale;
+			const auto playbackStep = AdvanceActionTimeline(timeline.currentTime, effectiveStepDelta, duration,
 				timeline.isLooping, timeline.notifyStartPending);
 			timeline.currentTime = playbackStep.CurrentTime;
-			timeline.playElapsed += timelineDt * timeline.playRate;
+			timeline.playElapsed += effectiveStepDelta;
 			timeline.notifyStartPending = false;
 			if (playbackStep.Finished)
 			{
@@ -794,13 +797,15 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const std::vector<
 			const auto* skeleton = (animator && clip) ? FindEnabledSkeletonInHierarchy(world, animatorEntity) : nullptr;
 			if (animator && clip && skeleton)
 			{
+				const float clipSampleTime = EvaluateClipSampleTime(asset->GetClipTimingWarp(), timeline.currentTime, duration, rawClipLength);
 				BeginAnimatorOverride(world, entity, timeline, animatorEntity, *animator);
 				animator->isPlaying = false; // 타임라인이 시간을 구동하므로 AnimationSystem의 자체 진행을 멈춘다
 				animator->currentClip = timeline.boundClip;
-				animator->currentTime = timeline.currentTime;
+				animator->currentTime = clipSampleTime;
 				// isPlaying이 false이면 AnimationSystem이 포즈를 계산하지 않으므로 여기서 계산한다. 소켓 위치도 이 행렬을 쓰므로 노티파이 검출보다 먼저 갱신한다.
-				AnimationEvaluator::EvaluateLocalPose(*clip, *skeleton, timeline.currentTime, animator->localBonePose, timeline.isLooping);
-				ApplyAnimatorLayers(*animator, *skeleton, timelineDt); // 레이어 노티파이·그래프 노드로 재생 중인 레이어를 얹는다
+				AnimationEvaluator::EvaluateLocalPose(*clip, *skeleton, clipSampleTime, animator->localBonePose, timeline.isLooping);
+				AnimationEvaluator::EvaluateMorphWeights(*clip, clipSampleTime, animator->evaluatedMorphWeights, timeline.isLooping);
+				ApplyAnimatorLayers(*animator, *skeleton, timelineDt * rateCurveScale); // 레이어 노티파이·그래프 노드로 재생 중인 레이어를 얹는다
 
 				entt::entity ikEntity = animatorEntity;
 				auto* ikComp = TryGetEnabledComponent<AnimationIKComponent>(world, animatorEntity);

@@ -11,9 +11,11 @@ void AnimationTimelinePanel::Update(f32 dt)
 	bool advanced = false;
 
 	const float playbackDuration = GetPlaybackDuration();
+	const float rateScale = Engine::EvaluateTimelinePlaybackRateScale(m_CurveTracks, m_CurrentTime);
+	const float effectiveSpeed = m_PlaybackSpeed * rateScale;
 	if (m_IsPlaying && !m_IsScrubbing)
 	{
-		playbackStep = Engine::AdvanceActionTimeline(m_CurrentTime, dt * m_PlaybackSpeed, playbackDuration,
+		playbackStep = Engine::AdvanceActionTimeline(m_CurrentTime, dt * effectiveSpeed, playbackDuration,
 			m_IsLooping, m_NotifyStartPending);
 		m_CurrentTime = playbackStep.CurrentTime;
 		m_NotifyStartPending = false;
@@ -32,16 +34,18 @@ void AnimationTimelinePanel::Update(f32 dt)
 	auto anims = model ? model->GetAnimations() : std::vector<Engine::ResourceHandle<Engine::Animation>>();
 	auto* skel = skeleton.IsValid() ? skeleton.Get() : nullptr;
 	auto* clip = (!showBindPose && m_SelectedClipIndex >= 0 && m_SelectedClipIndex < static_cast<int>(anims.size())) ? anims[m_SelectedClipIndex].Get() : nullptr;
+	const float clipLength = GetSelectedClipLength();
+	const float clipSampleTime = Engine::EvaluateClipSampleTime(m_ClipTimingWarp, m_CurrentTime, playbackDuration, clipLength);
 
 	if (skel && clip && animator)
 	{
 		// 노티파이로 시작한 레이어를 작성 클립 포즈 위에 얹어 섞인 모습을 보여 준다. 재생 중일 때만 레이어 시간이 흐른다.
-		Engine::AnimationEvaluator::EvaluateLocalPose(*clip, *skel, m_CurrentTime, animator->localBonePose, m_IsLooping);
-		Engine::ApplyAnimatorLayers(*animator, *skel, advanced ? dt * m_PlaybackSpeed : 0.0f);
+		Engine::AnimationEvaluator::EvaluateLocalPose(*clip, *skel, clipSampleTime, animator->localBonePose, m_IsLooping);
+		Engine::ApplyAnimatorLayers(*animator, *skel, advanced ? dt * effectiveSpeed : 0.0f);
 		Engine::AnimationEvaluator::BuildSkinningMatrices(*skel, animator->localBonePose, m_BoneMatrices);
 	}
 	else if (skel && clip)
-		Engine::AnimationEvaluator::EvaluateSkinningMatrices(*clip, *skel, m_CurrentTime, m_BoneMatrices, m_IsLooping);
+		Engine::AnimationEvaluator::EvaluateSkinningMatrices(*clip, *skel, clipSampleTime, m_BoneMatrices, m_IsLooping);
 	else if (skel)
 		Engine::AnimationEvaluator::EvaluateBindPoseSkinningMatrices(*skel, m_BoneMatrices);
 
@@ -99,7 +103,7 @@ void AnimationTimelinePanel::Update(f32 dt)
 		for (const auto& preview : m_PreviewVFXEntities)
 		{
 			const bool independentPlayback = preview.IsTest || timelineFinished;
-			const float timeScale = independentPlayback ? 1.0f : std::max(0.0f, m_PlaybackSpeed);
+			const float timeScale = independentPlayback ? 1.0f : std::max(0.0f, effectiveSpeed);
 			const bool paused = !independentPlayback && (!m_IsPlaying || m_IsScrubbing || timeScale == 0.0f);
 			if (auto* vfx = Engine::TryGetEnabledComponent<Engine::CompositeVFXComponent>(reg, preview.Entity))
 			{

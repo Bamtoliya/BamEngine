@@ -52,6 +52,8 @@ EResult ActionTimelineAsset::Initialize(void* arg)
 			m_CameraTracks = desc->CameraTracks;
 			m_CameraCutTracks = desc->CameraCutTracks;
 			m_CameraSplineTracks = desc->CameraSplineTracks;
+			m_ClipTimingWarp = desc->ClipTimingWarp;
+			m_CurveTracks = desc->CurveTracks;
 		}
 	}
 	return EResult::Success;
@@ -63,6 +65,8 @@ void ActionTimelineAsset::Free()
 	m_CameraTracks.clear();
 	m_CameraCutTracks.clear();
 	m_CameraSplineTracks.clear();
+	m_ClipTimingWarp = {};
+	m_CurveTracks.clear();
 	m_AssetPathReferences.clear();
 }
 
@@ -132,6 +136,44 @@ float ActionTimelineAsset::ComputeLastTrackEnd(const std::vector<TimelineNotifyT
 	return lastEnd;
 }
 
+float ActionTimelineAsset::ComputeLastTrackEnd(const std::vector<TimelineNotifyTrack>& notifyTracks, const std::vector<TimelineCameraTrack>& cameraTracks,
+	const std::vector<TimelineCameraCutSection>& cutTracks, const std::vector<TimelineCameraSplineSection>& splineTracks,
+	const TimelineClipTimingWarp& warp, const std::vector<TimelineFloatCurveTrack>& curveTracks)
+{
+	float lastEnd = ComputeLastTrackEnd(notifyTracks, cameraTracks, cutTracks, splineTracks);
+	const auto extend = [&lastEnd](float end) { if (std::isfinite(end) && end > lastEnd) lastEnd = end; };
+	if (warp.Mode == ETimelineWarpMode::Sections)
+	{
+		for (const auto& pin : warp.Pins) extend(pin.TimelineTime);
+	}
+	for (const auto& curveTrack : curveTracks)
+	{
+		if (!curveTrack.Curve.keys.empty()) extend(curveTrack.Curve.keys.back().time);
+	}
+	return lastEnd;
+}
+
+float ActionTimelineAsset::ResolveEffectiveClipDuration(float clipLength, const TimelineClipTimingWarp& warp)
+{
+	const float raw = (std::isfinite(clipLength) && clipLength > 0.0f) ? clipLength : 0.0f;
+	if (warp.Mode == ETimelineWarpMode::Sections && !warp.Pins.empty())
+	{
+		const TimelineTimingPin* lastPin = nullptr;
+		for (const auto& pin : warp.Pins)
+		{
+			if (!std::isfinite(pin.TimelineTime)) continue;
+			if (!lastPin || pin.TimelineTime >= lastPin->TimelineTime) lastPin = &pin;
+		}
+		if (lastPin && lastPin->TimelineTime > 0.0f)
+		{
+			if (raw > 0.0f && std::isfinite(lastPin->ClipTime) && lastPin->ClipTime >= raw - 1e-4f)
+				return lastPin->TimelineTime;
+			return std::max(raw, lastPin->TimelineTime);
+		}
+	}
+	return raw;
+}
+
 float ActionTimelineAsset::ResolvePlaybackDuration(ETimelineEndPolicy policy, float fixedDuration, float clipLength, float lastTrackEnd)
 {
 	const auto positive = [](float value) { return std::isfinite(value) && value > 0.0f ? value : 0.0f; };
@@ -145,9 +187,10 @@ float ActionTimelineAsset::ResolvePlaybackDuration(ETimelineEndPolicy policy, fl
 
 float ActionTimelineAsset::ResolvePlaybackDuration(float clipLength) const
 {
+	const float effectiveClip = ResolveEffectiveClipDuration(clipLength, m_ClipTimingWarp);
 	const float lastTrackEnd = m_EndPolicy == ETimelineEndPolicy::LastTrackEnd
-		? ComputeLastTrackEnd(m_NotifyTracks, m_CameraTracks, m_CameraCutTracks, m_CameraSplineTracks) : 0.0f;
-	return ResolvePlaybackDuration(m_EndPolicy, m_Duration, clipLength, lastTrackEnd);
+		? ComputeLastTrackEnd(m_NotifyTracks, m_CameraTracks, m_CameraCutTracks, m_CameraSplineTracks, m_ClipTimingWarp, m_CurveTracks) : 0.0f;
+	return ResolvePlaybackDuration(m_EndPolicy, m_Duration, effectiveClip, lastTrackEnd);
 }
 
 void ActionTimelineAsset::SetModelPath(const std::string& path)
@@ -401,6 +444,8 @@ archive::ArchiveResult ActionTimelineAsset::ReadArchive(const archive::IArchive&
 	swap(m_CameraTracks, candidate.m_CameraTracks);
 	swap(m_CameraCutTracks, candidate.m_CameraCutTracks);
 	swap(m_CameraSplineTracks, candidate.m_CameraSplineTracks);
+	swap(m_ClipTimingWarp, candidate.m_ClipTimingWarp);
+	swap(m_CurveTracks, candidate.m_CurveTracks);
 	swap(m_AssetPathReferences, candidate.m_AssetPathReferences);
 	if (candidate.HasBundleReferences())
 		MarkBundleReferences();
@@ -411,6 +456,9 @@ EResult ActionTimelineAsset::OnPostLoad()
 {
 	// 이전 파일의 트랙 종류를 한 번 판정한다. 이후 저장하면 판정값이 기록되어 이름을 바꿔도 종류가 유지된다.
 	for (auto& track : m_NotifyTracks) track.Kind = ResolveTrackKind(track);
+	std::stable_sort(m_ClipTimingWarp.Pins.begin(), m_ClipTimingWarp.Pins.end(), [](const TimelineTimingPin& a, const TimelineTimingPin& b) { return a.TimelineTime < b.TimelineTime; });
+	m_ClipTimingWarp.CustomCurve.SortKeys();
+	for (auto& curveTrack : m_CurveTracks) curveTrack.Curve.SortKeys();
 	m_ModelPath = NormalizeModelPath(m_ModelPath);
 	return EResult::Success;
 }

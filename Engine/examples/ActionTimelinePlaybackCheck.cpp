@@ -1426,6 +1426,162 @@ namespace
 		}
 		return passed;
 	}
+
+	bool CheckTimelineTimingWarpAndPlaybackRateCurve()
+	{
+		struct ReflectionScope
+		{
+			bool Created = Engine::ReflectionRegistry::Create() != nullptr;
+			~ReflectionScope()
+			{
+				if (Created) Engine::ReflectionRegistry::Destroy();
+			}
+		};
+
+		ReflectionScope reflection;
+		ResourceManagerScope resources;
+		if (!reflection.Created || !resources.Created)
+			return Check(false, "ReflectionRegistry or ResourceManager creation failed in CheckTimelineTimingWarpAndPlaybackRateCurve.");
+
+		bool passed = true;
+
+		// 1) 구간 핀(Sections) 리타이밍 & BackIn 역주행 차단 검증
+		Engine::TimelineClipTimingWarp warp;
+		warp.Mode = Engine::ETimelineWarpMode::Sections;
+		warp.AllowReverse = false;
+		warp.Pins = {
+			Engine::TimelineTimingPin{ 0.0f, 0.0f, Engine::EEasingType::BackIn },
+			Engine::TimelineTimingPin{ 0.6f, 0.3f, Engine::EEasingType::Linear },
+			Engine::TimelineTimingPin{ 0.8f, 0.8f, Engine::EEasingType::CubicOut },
+			Engine::TimelineTimingPin{ 1.2f, 1.0f, Engine::EEasingType::Linear }
+		};
+		Engine::NormalizeClipTimingWarp(warp, 1.2f, 1.0f);
+
+		float prevSample = 0.0f;
+		for (int step = 0; step <= 60; ++step)
+		{
+			const float t = 1.2f * (static_cast<float>(step) / 60.0f);
+			const float sample = Engine::EvaluateClipSampleTime(warp, t, 1.2f, 1.0f);
+			if (sample + 1.0e-5f < prevSample)
+			{
+				passed &= Check(false, "AllowReverse=false must prevent BackIn from moving clip sample time backward.");
+				break;
+			}
+			prevSample = sample;
+		}
+		passed &= Check(std::abs(Engine::EvaluateClipSampleTime(warp, 0.6f, 1.2f, 1.0f) - 0.3f) <= 1.0e-4f,
+			"Pin boundary at t=0.6s must map to clip time 0.3s.");
+		passed &= Check(std::abs(Engine::EvaluateClipSampleTime(warp, 0.7f, 1.2f, 1.0f) - 0.55f) <= 1.0e-4f,
+			"Linear strike section midpoint at t=0.7s must map to clip time 0.55s.");
+		passed &= Check(std::abs(Engine::ActionTimelineAsset::ResolveEffectiveClipDuration(1.0f, warp) - 1.2f) <= 1.0e-4f,
+			"End pin mapping clip end 1.0s -> 1.2s must resolve effective clip duration to 1.2s.");
+
+		// 2) 구간 핀 -> CustomCurve 베이킹 일치성 및 노티파이 연동 리플 보정 검증
+		Engine::TimelineClipTimingWarp bakedWarp = warp;
+		bakedWarp.CustomCurve = Engine::BakeSectionsToCustomCurve(warp, 1.2f, 1.0f, 9);
+		bakedWarp.Mode = Engine::ETimelineWarpMode::CustomCurve;
+		passed &= Check(std::abs(Engine::EvaluateClipSampleTime(bakedWarp, 0.6f, 1.2f, 1.0f) - 0.3f) <= 1.0e-2f &&
+			std::abs(Engine::EvaluateClipSampleTime(bakedWarp, 0.8f, 1.2f, 1.0f) - 0.8f) <= 1.0e-2f,
+			"Baked CustomCurve must preserve pinned clip sample anchors.");
+
+		const float rippledLeft = Engine::RemapNotifyTimeForTimingPinMove(0.2f, 0.4f, 0.6f, 0.0f, 1.0f);
+		const float rippledRight = Engine::RemapNotifyTimeForTimingPinMove(0.7f, 0.4f, 0.6f, 0.0f, 1.0f);
+		const float untouchedOutside = Engine::RemapNotifyTimeForTimingPinMove(1.15f, 0.4f, 0.6f, 0.0f, 1.0f);
+		passed &= Check(std::abs(rippledLeft - 0.3f) <= 1.0e-4f && std::abs(rippledRight - 0.8f) <= 1.0e-4f &&
+			std::abs(untouchedOutside - 1.15f) <= 1.0e-4f,
+			"RemapNotifyTimeForTimingPinMove must proportionally scale adjacent notify intervals only.");
+
+		// 3) PlaybackRate 0.0 클램프(0.01 하한) 데드락 방지 + 노티파이 1회 발화 불변성 검증
+		Engine::TimelineFloatCurveTrack zeroRateTrack;
+		zeroRateTrack.TrackName = "HitstopSlow";
+		zeroRateTrack.Target = Engine::ETimelineCurveTarget::PlaybackRate;
+		zeroRateTrack.Curve = Engine::FloatCurve::CreateConstant(0.0f);
+		const std::vector<Engine::TimelineFloatCurveTrack> zeroTracks = { zeroRateTrack };
+		passed &= Check(std::abs(Engine::EvaluateTimelinePlaybackRateScale(zeroTracks, 0.1f) - Engine::MinTimelinePlaybackRate) <= 1.0e-6f,
+			"Zero playback rate curve must clamp to MinTimelinePlaybackRate (0.01) to prevent infinite stall.");
+
+		Engine::ActionTimelineCreateDesc desc;
+		desc.Duration = 0.2f;
+		desc.ClipTimingWarp = warp;
+		Engine::TimelineFloatCurveTrack fastRateTrack;
+		fastRateTrack.TrackName = "DoubleSpeed";
+		fastRateTrack.Target = Engine::ETimelineCurveTarget::PlaybackRate;
+		fastRateTrack.Curve = Engine::FloatCurve::CreateConstant(2.0f);
+		desc.CurveTracks.push_back(fastRateTrack);
+
+		Engine::AnimNotifyData notify;
+		notify.Name = "StrikeEvent";
+		notify.Type = Engine::EAnimNotifyType::CustomEvent;
+		notify.TriggerTime = 0.12f;
+		desc.NotifyTracks.emplace_back().Notifies.push_back(notify);
+
+		auto assetHandle = Engine::ResourceManager::Get().AddResource(
+			L"TimelineTimingWarpRuntimeAsset", Engine::ActionTimelineAsset::Create(&desc));
+		ScenePtr scene(Engine::Scene::Create());
+		TimelineSystemPtr system(Engine::ActionTimelineSystem::Create());
+		if (!assetHandle.IsValid() || !scene || !system)
+			return Check(false, "Runtime timing warp test setup failed.");
+
+		scene->SetActive(true);
+		auto& world = scene->GetRegistry();
+		const auto owner = scene->CreateEntity().GetEntityHandle();
+		std::ignore = world.get_or_emplace<Engine::FlagComponent>(owner);
+		auto& timeline = world.emplace<Engine::ActionTimelineComponent>(owner);
+		timeline.timelineAsset = assetHandle;
+		int notifyCount = 0;
+		timeline.RegisterNotifyCallback([&notifyCount](entt::entity, const Engine::AnimNotifyData&) { ++notifyCount; });
+		timeline.Play();
+
+		// 배속 2.0 커브 적용: dt=0.05s -> 타임라인 진행 0.10s (아직 0.12s 미도달)
+		system->OnUpdate(world, { scene.get() }, 0.05f);
+		passed &= Check(std::abs(timeline.currentTime - 0.10f) <= 1.0e-4f && notifyCount == 0,
+			"PlaybackRate curve (2.0x) must advance timeline time by 2*dt without firing future notifies early.");
+
+		// 다음 dt=0.06s -> 타임라인 진행 +0.12s -> 0.20s 종료, 0.12s 노티파이 정확히 1회 발화
+		system->OnUpdate(world, { scene.get() }, 0.06f);
+		passed &= Check(timeline.isFinished && !timeline.isPlaying && notifyCount == 1,
+			"Timeline with PlaybackRate curve and ClipTimingWarp must finish cleanly and fire notify exactly once.");
+
+		// 4) JsonArchive 왕복 직렬화 및 구버전 JSON 하위 호환 검증
+		Engine::ActionTimelineCreateDesc emptyDesc;
+		auto* dstAsset = Engine::ResourceManager::Get().AddResource(
+			L"TimelineTimingWarpArchiveDst", Engine::ActionTimelineAsset::Create(&emptyDesc)).Get();
+		if (!dstAsset) return Check(false, "Failed to create destination ActionTimelineAsset.");
+
+		archive::JsonArchive writeAr;
+		std::string json;
+		passed &= Check(static_cast<bool>(assetHandle.Get()->WriteArchive(writeAr)) && static_cast<bool>(writeAr.ToJson(json)),
+			"WriteArchive with ClipTimingWarp and CurveTracks must succeed.");
+
+		archive::JsonArchive readAr;
+		passed &= Check(static_cast<bool>(readAr.Parse(json)) && static_cast<bool>(dstAsset->ReadArchive(readAr)),
+			"ReadArchive with ClipTimingWarp and CurveTracks must succeed.");
+		passed &= Check(dstAsset->GetClipTimingWarp() == warp && dstAsset->GetCurveTracks().size() == 1 &&
+			dstAsset->GetCurveTracks()[0] == fastRateTrack,
+			"ClipTimingWarp and CurveTracks must round-trip losslessly through JsonArchive.");
+
+		auto replaceKey = [](std::string& doc, const std::string& from, const std::string& to)
+		{
+			const auto pos = doc.find(from);
+			if (pos != std::string::npos) doc.replace(pos, from.size(), to);
+		};
+		replaceKey(json, "\"m_ClipTimingWarp\"", "\"m_LegacyIgnoredWarp\"");
+		replaceKey(json, "\"m_CurveTracks\"", "\"m_LegacyIgnoredCurves\"");
+
+		auto* legacyDst = Engine::ResourceManager::Get().AddResource(
+			L"TimelineTimingWarpLegacyDst", Engine::ActionTimelineAsset::Create(&emptyDesc)).Get();
+		archive::JsonArchive legacyReadAr;
+		passed &= Check(legacyDst && static_cast<bool>(legacyReadAr.Parse(json)) && static_cast<bool>(legacyDst->ReadArchive(legacyReadAr)),
+			"Legacy ActionTimelineAsset without m_ClipTimingWarp/m_CurveTracks must load cleanly.");
+		if (legacyDst)
+		{
+			passed &= Check(legacyDst->GetClipTimingWarp().Mode == Engine::ETimelineWarpMode::None &&
+				legacyDst->GetCurveTracks().empty(),
+				"Missing timing warp fields must default to Mode::None and empty CurveTracks.");
+		}
+
+		return passed;
+	}
 }
 
 int main()
@@ -1507,6 +1663,7 @@ int main()
 	passed &= CheckCameraCutTrackAndRestore();
 	passed &= CheckCameraSplinePathAndLookAt();
 	passed &= CheckCameraSequencerArchiveBackwardCompatibility();
+	passed &= CheckTimelineTimingWarpAndPlaybackRateCurve();
 
 	return passed ? 0 : 1;
 }
