@@ -174,8 +174,8 @@ namespace Editor
             transform.position = pos;
             transform.scale = scale;
             static_cast<void>(transform.SetEulerRotation(eulerDeg));
-            world.get_or_emplace<Engine::WorldTransformComponent>(handle);
-            world.get_or_emplace<Engine::HierarchyComponent>(handle);
+            static_cast<void>(world.get_or_emplace<Engine::WorldTransformComponent>(handle));
+            static_cast<void>(world.get_or_emplace<Engine::HierarchyComponent>(handle));
             return entity;
         }
 

@@ -862,7 +862,7 @@ void DebugRenderer::RegisterNavGridDebug(const CameraBuffer& cameraBuffer)
 	constexpr f32 c_NearDistSq = 40.0f * 40.0f;
 	constexpr f32 c_MidDistSq = 90.0f * 90.0f;
 	int32 camCellX = 0, camCellZ = 0;
-	navGrid->WorldToCell(camPos, camCellX, camCellZ);
+	static_cast<void>(navGrid->WorldToCell(camPos, camCellX, camCellZ));
 	const int32 radiusCells = static_cast<int32>(c_OverlayRadius / cellSize) + 1;
 
 	const int32 startX = std::max(0, camCellX - radiusCells);

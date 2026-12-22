@@ -497,6 +497,8 @@ namespace Engine
 				entry.runtime->UpdateTrackingSettings(controller.smoothingAlpha, controller.timeoutSeconds, controller.neutralReturnSpeed, controller.mirrorLeftRight);
 				entry.runtime->SetSpringBoneScales(controller.springStiffnessScale, controller.springDragScale, controller.springGravityScale);
 				entry.runtime->SetBodyCollisionAvoidanceEnabled(controller.enableArmBodyCollisionAvoidance);
+				entry.runtime->SetActiveExpressionPreset(controller.runtimeActiveExpressionPreset);
+				entry.runtime->SetActivePosePreset(controller.runtimeActivePosePreset);
 
 				Avatar::LipSyncConfig liveLipCfg = entry.runtime->GetLipSyncAnalyzer().GetConfig();
 				liveLipCfg.gain = std::clamp(controller.micGain, 0.05f, 16.0f);

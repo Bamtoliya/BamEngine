@@ -260,7 +260,7 @@ namespace Engine::Avatar
 		{
 			std::size_t bytesReceived = 0u;
 			Network::NetworkAddress sender;
-			const Network::ENetworkResult res = m_Socket->ReceiveFrom(buffer.data(), buffer.size(), bytesReceived, sender);
+			const Network::ENetworkResult res = m_Socket->ReceiveFrom(buffer.data(), buffer.size(), sender, bytesReceived);
 			if (res != Network::ENetworkResult::Success || bytesReceived == 0u)
 				break;
 			(void)ProcessDatagram(std::span<const uint8>(buffer.data(), bytesReceived), nowSeconds);

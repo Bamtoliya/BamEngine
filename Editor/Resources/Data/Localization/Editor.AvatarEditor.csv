@@ -1,0 +1,71 @@
+Group,Key,English,Korean
+AvatarEditor,Title,Avatar Editor,아바타 에디터
+AvatarEditor,SelectHint,Select an entity with AvatarControllerComponent or Avatar2DComponent.,AvatarControllerComponent 또는 Avatar2DComponent가 있는 엔티티를 선택하세요.
+AvatarEditor,TabTracking,Tracking,트래킹
+AvatarEditor,TabMapping,Mapping,매핑
+AvatarEditor,TabPhysics,Physics,물리
+AvatarEditor,TabPresets,Presets,프리셋
+AvatarEditor,TabAvatar2D,Avatar 2D,2D 아바타
+AvatarEditor,TabBroadcast,Broadcast,송출
+AvatarEditor,TrackingStatus,Tracking Status,트래킹 상태
+AvatarEditor,StatusActive,ACTIVE,활성
+AvatarEditor,StatusIdle,IDLE,대기
+AvatarEditor,EnableVmc,Enable VMC Receiver (UDP),VMC 수신 활성화 (UDP)
+AvatarEditor,VmcPort,VMC Port,VMC 포트
+AvatarEditor,StatusListening,LISTENING,수신 중
+AvatarEditor,StatusStopped,STOPPED,중지됨
+AvatarEditor,EnableIFacialMocap,Enable iFacialMocap (ARKit UDP),iFacialMocap 활성화 (ARKit UDP)
+AvatarEditor,IFacialMocapPort,iFacialMocap Port,iFacialMocap 포트
+AvatarEditor,SmoothingAlpha,Smoothing Alpha,스무딩 계수
+AvatarEditor,TimeoutSec,Timeout (sec),타임아웃 (초)
+AvatarEditor,MirrorLeftRight,Mirror Left/Right,좌우 반전
+AvatarEditor,EnableMicLipSync,Enable Mic LipSync,마이크 립싱크 활성화
+AvatarEditor,MicDevice,Mic Device,마이크 장치
+AvatarEditor,MicDefaultDevice,(Default),(기본 장치)
+AvatarEditor,MicRms,RMS Level,RMS 레벨
+AvatarEditor,MicJawOpen,Jaw Open,입 벌림
+AvatarEditor,HumanoidBones,Humanoid Bones,휴머노이드 본
+AvatarEditor,Blendshapes,Blendshapes,블렌드셰이프
+AvatarEditor,AutoMapHumanoid,Auto-Map Humanoid Bones,휴머노이드 본 자동 매핑
+AvatarEditor,AutoMapBlendshapes,Auto-Map Blendshapes,블렌드셰이프 자동 매핑
+AvatarEditor,FilterAliases,Filter aliases...,별칭 검색...
+AvatarEditor,ColType,Type,종류
+AvatarEditor,ColSourceKey,Source Key,원본 키
+AvatarEditor,ColTargetName,Target Name,대상 이름
+AvatarEditor,TypeMorph,Morph,모프
+AvatarEditor,TypeBone,Bone,본
+AvatarEditor,ShowSpringColliders,Show Spring Colliders Gizmo,Spring 충돌체 기즈모 표시
+AvatarEditor,ArmBodyCollision,Arm Body Collision Avoidance,팔-몸통 충돌 회피
+AvatarEditor,EnableSpringBone,Enable SpringBone,SpringBone 활성화
+AvatarEditor,SpringStats,Joints / Colliders,관절 / 충돌체
+AvatarEditor,SpringSource,Collider Source,충돌체 출처
+AvatarEditor,StiffnessScale,Stiffness Scale,강성 배율
+AvatarEditor,DragScale,Drag Scale,감쇠 배율
+AvatarEditor,GravityScale,Gravity Scale,중력 배율
+AvatarEditor,ExpressionPresetsTitle,Expression Presets (VRM / ARKit),표정 프리셋 (VRM / ARKit)
+AvatarEditor,ExprJoy,Joy,기쁨
+AvatarEditor,ExprAngry,Angry,화남
+AvatarEditor,ExprSorrow,Sorrow,슬픔
+AvatarEditor,ExprFun,Fun,즐거움
+AvatarEditor,ExprSurprised,Surprised,놀람
+AvatarEditor,ClearExpression,Clear Expression,표정 해제
+AvatarEditor,ActiveExpression,Active Expression,활성 표정
+AvatarEditor,ActivePose,Active Pose,활성 포즈
+AvatarEditor,None,(None),(없음)
+AvatarEditor,AssetPath,Asset Path,에셋 경로
+AvatarEditor,RuntimeLoaded,Runtime Loaded,런타임 로드
+AvatarEditor,VisibleParts,Visible Parts,표시 파츠 수
+AvatarEditor,Reload2DAsset,Reload 2D Asset,2D 에셋 다시 불러오기
+AvatarEditor,Save2DAsset,Save 2D Asset,2D 에셋 저장
+AvatarEditor,Yes,YES,예
+AvatarEditor,No,NO,아니오
+AvatarEditor,PartsAndMasks,Parts & Clipping Masks,파츠 및 클리핑 마스크
+AvatarEditor,ColPartId,Part ID,파츠 ID
+AvatarEditor,ColVisible,Visible,표시
+AvatarEditor,ColOrder,Order,순서
+AvatarEditor,ColOpacity,Opacity,불투명도
+AvatarEditor,ColClippingMask,Clipping Mask,클리핑 마스크
+AvatarEditor,BroadcastTitle,Broadcast Output (Spout2 / OBS),송출 출력 (Spout2 / OBS)
+AvatarEditor,BroadcastHint1,Use Game View -> Broadcast (Spout2) to share the live frame with OBS.,Game View -> Broadcast (Spout2) 메뉴로 실시간 화면을 OBS에 공유하세요.
+AvatarEditor,BroadcastHint2,Recommended OBS plugin: obs-spout2-plugin.,권장 OBS 플러그인: obs-spout2-plugin
+AvatarEditor,BroadcastHint3,Keep Mirror Left/Right disabled when mediapipe_vmc_bridge.py runs with mirror=True.,mediapipe_vmc_bridge.py가 mirror=True로 실행 중이면 좌우 반전을 꺼 두세요.

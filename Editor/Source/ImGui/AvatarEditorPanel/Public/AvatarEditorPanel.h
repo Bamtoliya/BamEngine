@@ -33,7 +33,7 @@ private:
     void DrawTrackingTab(Engine::AvatarControllerComponent* controller);
     void DrawMappingTab(Engine::AvatarControllerComponent* controller);
     void DrawPhysicsTab(Engine::AvatarControllerComponent* controller);
-    void DrawPresetsTab();
+    void DrawPresetsTab(Engine::AvatarControllerComponent* controller);
     void DrawAvatar2DTab(Engine::Avatar2DComponent* avatar2D);
     void DrawBroadcastTab();
 

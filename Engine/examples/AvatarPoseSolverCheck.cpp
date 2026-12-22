@@ -29,14 +29,15 @@ namespace
 
 	std::vector<mat4> ComputeWorlds(const Skeleton& skel, const mat4& root, const std::vector<BoneLocalPose>& pose)
 	{
-		std::vector<mat4> worlds(skel.GetBoneCount(), root);
-		for (std::size_t i = 0u; i < skel.GetBoneCount(); ++i)
+		const auto& bones = skel.GetBones();
+		std::vector<mat4> worlds(bones.size(), root);
+		for (std::size_t i = 0u; i < bones.size(); ++i)
 		{
 			const BoneLocalPose& l = pose[i];
-			const mat4 localMat = glm::translate(mat4(1.0f), l.translation) *
-				glm::mat4_cast(glm::normalize(l.rotation)) *
-				glm::scale(mat4(1.0f), l.scale);
-			const int32 p = skel.GetBone(i).parentIndex;
+			const mat4 localMat = glm::translate(mat4(1.0f), l.Position) *
+				glm::mat4_cast(glm::normalize(l.Rotation)) *
+				glm::scale(mat4(1.0f), l.Scale);
+			const int32 p = bones[i].ParentIndex;
 			worlds[i] = (p >= 0 && static_cast<std::size_t>(p) < i)
 				? (worlds[static_cast<std::size_t>(p)] * localMat)
 				: (root * localMat);
@@ -44,31 +45,31 @@ namespace
 		return worlds;
 	}
 
-	Skeleton BuildRightArmSkeleton(std::vector<BoneLocalPose>& outRestPose)
+	Skeleton* BuildRightArmSkeleton(std::vector<BoneLocalPose>& outRestPose)
 	{
-		Skeleton skel;
+		SkeletonCreateDesc desc{};
 		outRestPose.clear();
 
-		auto addBone = [&](const char* name, int32 parent, const vec3& localPos) {
+		auto addBone = [&](const wchar_t* name, int32 parent, const vec3& localPos) {
 			Bone b{};
-			b.name = name;
-			b.parentIndex = parent;
-			b.localBindTransform = glm::translate(mat4(1.0f), localPos);
-			skel.AddBone(b);
+			b.Name = name;
+			b.ParentIndex = parent;
+			b.LocalTransform = glm::translate(mat4(1.0f), localPos);
+			desc.Bones.push_back(b);
 
 			BoneLocalPose lp{};
-			lp.translation = localPos;
-			lp.rotation = quat(1.0f, 0.0f, 0.0f, 0.0f);
-			lp.scale = vec3(1.0f);
+			lp.Position = localPos;
+			lp.Rotation = quat(1.0f, 0.0f, 0.0f, 0.0f);
+			lp.Scale = vec3(1.0f);
 			outRestPose.push_back(lp);
 		};
 
 		// 0: Chest, 1: RightUpperArm, 2: RightLowerArm, 3: RightHand
-		addBone("Chest", -1, vec3(0.0f, 1.25f, 0.0f));
-		addBone("RightUpperArm", 0, vec3(0.18f, 0.15f, 0.0f));  // world (0.18, 1.40, 0)
-		addBone("RightLowerArm", 1, vec3(0.28f, 0.0f, 0.0f));   // length 0.28
-		addBone("RightHand", 2, vec3(0.26f, 0.0f, 0.0f));       // length 0.26 (total reach 0.54)
-		return skel;
+		addBone(L"Chest", -1, vec3(0.0f, 1.25f, 0.0f));
+		addBone(L"RightUpperArm", 0, vec3(0.18f, 0.15f, 0.0f));  // world (0.18, 1.40, 0)
+		addBone(L"RightLowerArm", 1, vec3(0.28f, 0.0f, 0.0f));   // length 0.28
+		addBone(L"RightHand", 2, vec3(0.26f, 0.0f, 0.0f));       // length 0.26 (total reach 0.54)
+		return Skeleton::Create(&desc);
 	}
 }
 
@@ -78,7 +79,8 @@ int main()
 	const mat4 rootWorld(1.0f);
 
 	std::vector<BoneLocalPose> restPose;
-	Skeleton skel = BuildRightArmSkeleton(restPose);
+	Skeleton* skelPtr = BuildRightArmSkeleton(restPose);
+	const Skeleton& skel = *skelPtr;
 
 	ArmIKChainDesc chain{};
 	chain.upperArmIndex = 1;
@@ -158,7 +160,7 @@ int main()
 
 		std::vector<BoneLocalPose> pose = restPose;
 		// UpperArm(+X)을 -Y 안쪽(몸통 방향)으로 과도하게 회전시켜 침투 상태 생성.
-		pose[1].rotation = glm::angleAxis(glm::radians(-115.0f), vec3(0.0f, 0.0f, 1.0f));
+		pose[1].Rotation = glm::angleAxis(glm::radians(-115.0f), vec3(0.0f, 0.0f, 1.0f));
 		const auto beforeWorlds = ComputeWorlds(skel, rootWorld, pose);
 		const vec3 beforeElbow = vec3(beforeWorlds[2][3]);
 
@@ -188,5 +190,6 @@ int main()
 			"Preserve hand world rotation aligns wrist orientation accurately after IK");
 	}
 
+	skelPtr->Free();
 	return allOk ? 0 : 1;
 }

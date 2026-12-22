@@ -2,6 +2,7 @@
 
 #include "AnimationEvaluator.h"
 #include "AvatarPoseSolver.h"
+#include "AvatarPresetOverride.h"
 #include "AvatarTrackingTypes.h"
 #include "Engine_API.h"
 #include "HumanoidBoneMap.h"
@@ -12,6 +13,7 @@
 #include "VmcTrackingReceiver.h"
 
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace Engine
@@ -75,7 +77,10 @@ namespace Engine::Avatar
 		void UpdateLipSyncSettings(const LipSyncConfig& config, ELipSyncBlendMode blendMode);
 		void SetSpringBoneScales(f32 stiffnessScale, f32 dragScale, f32 gravityScale);
 		void SetBodyCollisionAvoidanceEnabled(bool enabled);
+		void SetActiveExpressionPreset(std::string_view name);
+		void SetActivePosePreset(std::string_view name);
 		void ResetSpringBones(const Skeleton& skeleton, const mat4& worldMatrix, const std::vector<BoneLocalPose>& pose);
+		[[nodiscard]] const AvatarPresetOverrideLayer& GetPresetOverrideLayer() const { return m_PresetOverride; }
 		[[nodiscard]] std::unordered_map<std::string, f32> BuildMergedBlendshapes() const;
 
 	private:
@@ -86,6 +91,9 @@ namespace Engine::Avatar
 		LipSyncAnalyzer m_LipSync;
 		SpringBoneSolver m_SpringBone;
 		AvatarPoseSolver m_PoseSolver;
+		AvatarPresetOverrideLayer m_PresetOverride;
+		std::string m_RequestedExpressionPreset;
+		std::string m_RequestedPosePreset;
 		std::vector<SpringBoneCollider> m_BodyColliders;
 		ArmIKChainDesc m_LeftArmChain{};
 		ArmIKChainDesc m_RightArmChain{};

@@ -71,16 +71,17 @@ namespace Engine::Avatar
 			const std::vector<BoneLocalPose>& pose,
 			std::vector<mat4>& outWorlds)
 		{
-			const std::size_t count = skeleton.GetBoneCount();
+			const auto& bones = skeleton.GetBones();
+			const std::size_t count = bones.size();
 			outWorlds.assign(count, rootWorld);
 			for (std::size_t i = 0u; i < count; ++i)
 			{
 				const BoneLocalPose& local = (i < pose.size()) ? pose[i] : BoneLocalPose{};
-				const mat4 T = glm::translate(mat4(1.0f), local.translation);
-				const mat4 R = glm::mat4_cast(glm::normalize(local.rotation));
-				const mat4 S = glm::scale(mat4(1.0f), local.scale);
+				const mat4 T = glm::translate(mat4(1.0f), local.Position);
+				const mat4 R = glm::mat4_cast(glm::normalize(local.Rotation));
+				const mat4 S = glm::scale(mat4(1.0f), local.Scale);
 				const mat4 localMat = T * R * S;
-				const int32 parent = skeleton.GetBone(i).parentIndex;
+				const int32 parent = bones[i].ParentIndex;
 				outWorlds[i] = (parent >= 0 && static_cast<std::size_t>(parent) < i)
 					? (outWorlds[static_cast<std::size_t>(parent)] * localMat)
 					: (rootWorld * localMat);
@@ -117,7 +118,7 @@ namespace Engine::Avatar
 
 		bool IsValidChain(const Skeleton& skeleton, const ArmIKChainDesc& chain, const std::vector<BoneLocalPose>& pose)
 		{
-			const std::size_t count = skeleton.GetBoneCount();
+			const std::size_t count = skeleton.GetBones().size();
 			if (count == 0u || pose.size() < count)
 				return false;
 			if (chain.upperArmIndex < 0 || chain.lowerArmIndex < 0 || chain.handIndex < 0)
@@ -319,15 +320,16 @@ namespace Engine::Avatar
 		const vec3 desiredLowerDir = SafeNormalize(clampedTargetPos - desiredElbowPos, desiredUpperDir);
 
 		// 4) UpperArm -> LowerArm 순으로 월드 회전 델타를 부모 로컬 회전에 기록.
-		const int32 upperParent = skeleton.GetBone(uIdx).parentIndex;
+		const auto& bones = skeleton.GetBones();
+		const int32 upperParent = bones[uIdx].ParentIndex;
 		const mat4 upperParentWorld = (upperParent >= 0 && static_cast<std::size_t>(upperParent) < boneWorlds.size())
 			? boneWorlds[static_cast<std::size_t>(upperParent)]
 			: rootWorldMatrix;
 
-		inOutLocalPose[uIdx].rotation = ApplyWorldSwingDelta(
+		inOutLocalPose[uIdx].Rotation = ApplyWorldSwingDelta(
 			upperParentWorld,
 			boneWorlds[uIdx],
-			inOutLocalPose[uIdx].rotation,
+			inOutLocalPose[uIdx].Rotation,
 			curUpperDir,
 			desiredUpperDir,
 			blendWeight);
@@ -338,15 +340,15 @@ namespace Engine::Avatar
 		const vec3 updatedHandPos = vec3(boneWorlds[hIdx][3]);
 		const vec3 updatedLowerDir = SafeNormalize(updatedHandPos - updatedElbowPos, curLowerVec / lenLower);
 
-		const int32 lowerParent = skeleton.GetBone(lIdx).parentIndex;
+		const int32 lowerParent = bones[lIdx].ParentIndex;
 		const mat4 lowerParentWorld = (lowerParent >= 0 && static_cast<std::size_t>(lowerParent) < boneWorlds.size())
 			? boneWorlds[static_cast<std::size_t>(lowerParent)]
 			: rootWorldMatrix;
 
-		inOutLocalPose[lIdx].rotation = ApplyWorldSwingDelta(
+		inOutLocalPose[lIdx].Rotation = ApplyWorldSwingDelta(
 			lowerParentWorld,
 			boneWorlds[lIdx],
-			inOutLocalPose[lIdx].rotation,
+			inOutLocalPose[lIdx].Rotation,
 			updatedLowerDir,
 			desiredLowerDir,
 			blendWeight);
@@ -355,13 +357,13 @@ namespace Engine::Avatar
 		if (m_Config.preserveHandRotation && target.hasRotation && IsFiniteQuat(target.handWorldRot))
 		{
 			ComputeBoneWorlds(skeleton, rootWorldMatrix, inOutLocalPose, boneWorlds);
-			const int32 handParent = skeleton.GetBone(hIdx).parentIndex;
+			const int32 handParent = bones[hIdx].ParentIndex;
 			const mat4 handParentWorld = (handParent >= 0 && static_cast<std::size_t>(handParent) < boneWorlds.size())
 				? boneWorlds[static_cast<std::size_t>(handParent)]
 				: rootWorldMatrix;
 			const quat parentWorldRot = ExtractUnitRotation(handParentWorld);
 			const quat desiredLocalHandRot = glm::normalize(glm::conjugate(parentWorldRot) * glm::normalize(target.handWorldRot));
-			inOutLocalPose[hIdx].rotation = glm::normalize(glm::slerp(inOutLocalPose[hIdx].rotation, desiredLocalHandRot, blendWeight));
+			inOutLocalPose[hIdx].Rotation = glm::normalize(glm::slerp(inOutLocalPose[hIdx].Rotation, desiredLocalHandRot, blendWeight));
 		}
 
 		return true;
@@ -397,17 +399,18 @@ namespace Engine::Avatar
 			rootWorldMatrix,
 			m_Config.collisionIterations);
 
+		const auto& bones = skeleton.GetBones();
 		if (elbowPushed)
 		{
 			const vec3 desiredUpperDir = SafeNormalize(elbowPos - shoulderPos, origUpperDir);
-			const int32 upperParent = skeleton.GetBone(uIdx).parentIndex;
+			const int32 upperParent = bones[uIdx].ParentIndex;
 			const mat4 upperParentWorld = (upperParent >= 0 && static_cast<std::size_t>(upperParent) < boneWorlds.size())
 				? boneWorlds[static_cast<std::size_t>(upperParent)]
 				: rootWorldMatrix;
-			inOutLocalPose[uIdx].rotation = ApplyWorldSwingDelta(
+			inOutLocalPose[uIdx].Rotation = ApplyWorldSwingDelta(
 				upperParentWorld,
 				boneWorlds[uIdx],
-				inOutLocalPose[uIdx].rotation,
+				inOutLocalPose[uIdx].Rotation,
 				origUpperDir,
 				desiredUpperDir,
 				glm::clamp(chain.weight, 0.0f, 1.0f));
@@ -428,14 +431,14 @@ namespace Engine::Avatar
 		if (handPushed)
 		{
 			const vec3 desiredLowerDir = SafeNormalize(handPos - elbowPos, origLowerDir);
-			const int32 lowerParent = skeleton.GetBone(lIdx).parentIndex;
+			const int32 lowerParent = bones[lIdx].ParentIndex;
 			const mat4 lowerParentWorld = (lowerParent >= 0 && static_cast<std::size_t>(lowerParent) < boneWorlds.size())
 				? boneWorlds[static_cast<std::size_t>(lowerParent)]
 				: rootWorldMatrix;
-			inOutLocalPose[lIdx].rotation = ApplyWorldSwingDelta(
+			inOutLocalPose[lIdx].Rotation = ApplyWorldSwingDelta(
 				lowerParentWorld,
 				boneWorlds[lIdx],
-				inOutLocalPose[lIdx].rotation,
+				inOutLocalPose[lIdx].Rotation,
 				origLowerDir,
 				desiredLowerDir,
 				glm::clamp(chain.weight, 0.0f, 1.0f));

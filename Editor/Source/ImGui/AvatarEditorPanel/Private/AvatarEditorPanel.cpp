@@ -1,6 +1,7 @@
 #include "AvatarEditorPanel.h"
 #include "Avatar2DComponent.h"
 #include "AvatarControllerComponent.h"
+#include "EditorUI.h"
 #include "Entity.h"
 #include "PlatformPath.h"
 #include "Scene.h"
@@ -9,8 +10,10 @@
 #include <imgui.h>
 #include <algorithm>
 #include <array>
+#include <cfloat>
+#include <cstdio>
 
-USING(Editor)
+using namespace Editor;
 
 AvatarEditorPanel::AvatarEditorPanel()
 {
@@ -29,7 +32,7 @@ void AvatarEditorPanel::Draw()
         return;
 
     ImGui::SetNextWindowSize(ImVec2(760.0f, 520.0f), ImGuiCond_FirstUseEver);
-    const std::string title = GetDisplayName() + "###AvatarEditorPanel";
+    const std::string title = std::string(LOCAL_CSTR("AvatarEditor.Title")) + "###AvatarEditorPanel";
     if (BeginPanelWindow(title.c_str(), m_Open))
     {
         Engine::AvatarControllerComponent* controller = nullptr;
@@ -57,7 +60,7 @@ void AvatarEditorPanel::DrawContents(Engine::AvatarControllerComponent* targetCo
 
     if (!targetController && !targetAvatar2D)
     {
-        ImGui::TextDisabled("Select an entity with AvatarControllerComponent or Avatar2DComponent.");
+        EditorUI::TextWrappedDisabled(LOCAL_CSTR("AvatarEditor.SelectHint"));
         return;
     }
 
@@ -65,40 +68,40 @@ void AvatarEditorPanel::DrawContents(Engine::AvatarControllerComponent* targetCo
     {
         if (targetController)
         {
-            if (ImGui::BeginTabItem("Tracking"))
+            if (ImGui::BeginTabItem(LOCAL_CSTR("AvatarEditor.TabTracking")))
             {
                 m_ViewModel.SetActiveTab(EAvatarEditorTab::Tracking);
                 DrawTrackingTab(targetController);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Mapping"))
+            if (ImGui::BeginTabItem(LOCAL_CSTR("AvatarEditor.TabMapping")))
             {
                 m_ViewModel.SetActiveTab(EAvatarEditorTab::Mapping);
                 DrawMappingTab(targetController);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Physics"))
+            if (ImGui::BeginTabItem(LOCAL_CSTR("AvatarEditor.TabPhysics")))
             {
                 m_ViewModel.SetActiveTab(EAvatarEditorTab::Physics);
                 DrawPhysicsTab(targetController);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Presets"))
+            if (ImGui::BeginTabItem(LOCAL_CSTR("AvatarEditor.TabPresets")))
             {
                 m_ViewModel.SetActiveTab(EAvatarEditorTab::Presets);
-                DrawPresetsTab();
+                DrawPresetsTab(targetController);
                 ImGui::EndTabItem();
             }
         }
         if (targetAvatar2D)
         {
-            if (ImGui::BeginTabItem("Avatar 2D"))
+            if (ImGui::BeginTabItem(LOCAL_CSTR("AvatarEditor.TabAvatar2D")))
             {
                 DrawAvatar2DTab(targetAvatar2D);
                 ImGui::EndTabItem();
             }
         }
-        if (ImGui::BeginTabItem("Broadcast"))
+        if (ImGui::BeginTabItem(LOCAL_CSTR("AvatarEditor.TabBroadcast")))
         {
             m_ViewModel.SetActiveTab(EAvatarEditorTab::Broadcast);
             DrawBroadcastTab();
@@ -112,75 +115,131 @@ void AvatarEditorPanel::DrawTrackingTab(Engine::AvatarControllerComponent* contr
 {
     const auto& status = m_ViewModel.GetStatus();
 
-    ImGui::Text("Tracking Status: %s", status.TrackingActive ? "ACTIVE" : "IDLE");
-    ImGui::Separator();
-
-    ImGui::Checkbox("Enable VMC Receiver (UDP)", &controller->enableVmcReceiver);
-    if (controller->enableVmcReceiver)
+    if (EditorUI::BeginPropertyTable("AvatarTrackingTable", EditorUI::InspectorPropertyTableStyle()))
     {
-        ImGui::SameLine();
-        ImGui::TextColored(
-            status.VmcListening ? ImVec4(0.35f, 0.90f, 0.50f, 1.0f) : ImVec4(0.95f, 0.45f, 0.45f, 1.0f),
-            status.VmcListening ? "LISTENING :%u (%llu pkts)" : "STOPPED",
-            static_cast<unsigned>(status.VmcBoundPort),
-            static_cast<unsigned long long>(status.VmcPacketsReceived));
-        ImGui::InputInt("VMC Port", &controller->vmcPort);
-    }
+        EditorUI::PropertyRow("AvatarEditor.TrackingStatus");
+        ImGui::TextUnformatted(status.TrackingActive
+            ? LOCAL_CSTR("AvatarEditor.StatusActive")
+            : LOCAL_CSTR("AvatarEditor.StatusIdle"));
 
-    ImGui::Checkbox("Enable iFacialMocap (ARKit UDP)", &controller->enableIFacialMocap);
-    if (controller->enableIFacialMocap)
-    {
-        ImGui::InputInt("iFacialMocap Port", &controller->iFacialMocapPort);
-    }
+        EditorUI::PropertyRow("AvatarEditor.EnableVmc");
+        ImGui::Checkbox("##EnableVmc", &controller->enableVmcReceiver);
+        if (controller->enableVmcReceiver)
+        {
+            ImGui::SameLine();
+            if (status.VmcListening)
+            {
+                ImGui::TextColored(
+                    ImVec4(0.35f, 0.90f, 0.50f, 1.0f),
+                    "%s :%u (%llu)",
+                    LOCAL_CSTR("AvatarEditor.StatusListening"),
+                    static_cast<unsigned>(status.VmcBoundPort),
+                    static_cast<unsigned long long>(status.VmcPacketsReceived));
+            }
+            else
+            {
+                ImGui::TextColored(
+                    ImVec4(0.95f, 0.45f, 0.45f, 1.0f),
+                    "%s",
+                    LOCAL_CSTR("AvatarEditor.StatusStopped"));
+            }
 
-    ImGui::Separator();
-    ImGui::SliderFloat("Smoothing Alpha", &controller->smoothingAlpha, 0.01f, 1.0f);
-    ImGui::SliderFloat("Timeout (sec)", &controller->timeoutSeconds, 0.05f, 5.0f);
-    ImGui::Checkbox("Mirror Left/Right", &controller->mirrorLeftRight);
+            EditorUI::PropertyRow("AvatarEditor.VmcPort");
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::InputInt("##VmcPort", &controller->vmcPort);
+        }
 
-    ImGui::Separator();
-    ImGui::Checkbox("Enable Mic LipSync", &controller->enableMicLipSync);
-    if (controller->enableMicLipSync)
-    {
-        ImGui::Text("Device: %s", status.MicDeviceName.empty() ? "(Default)" : status.MicDeviceName.c_str());
-        ImGui::ProgressBar(status.MicRms, ImVec2(-1.0f, 14.0f), "RMS");
-        ImGui::ProgressBar(status.MicJawOpen, ImVec2(-1.0f, 14.0f), "JawOpen");
+        EditorUI::PropertyRow("AvatarEditor.EnableIFacialMocap");
+        ImGui::Checkbox("##EnableIFacialMocap", &controller->enableIFacialMocap);
+        if (controller->enableIFacialMocap)
+        {
+            EditorUI::PropertyRow("AvatarEditor.IFacialMocapPort");
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::InputInt("##IFacialMocapPort", &controller->iFacialMocapPort);
+        }
+
+        EditorUI::PropertyRow("AvatarEditor.SmoothingAlpha");
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::SliderFloat("##SmoothingAlpha", &controller->smoothingAlpha, 0.01f, 1.0f);
+
+        EditorUI::PropertyRow("AvatarEditor.TimeoutSec");
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::SliderFloat("##TimeoutSec", &controller->timeoutSeconds, 0.05f, 5.0f);
+
+        EditorUI::PropertyRow("AvatarEditor.MirrorLeftRight");
+        ImGui::Checkbox("##MirrorLeftRight", &controller->mirrorLeftRight);
+
+        EditorUI::PropertyRow("AvatarEditor.EnableMicLipSync");
+        ImGui::Checkbox("##EnableMicLipSync", &controller->enableMicLipSync);
+        if (controller->enableMicLipSync)
+        {
+            EditorUI::PropertyRow("AvatarEditor.MicDevice");
+            EditorUI::TextEllipsis(status.MicDeviceName.empty()
+                ? LOCAL_CSTR("AvatarEditor.MicDefaultDevice")
+                : status.MicDeviceName.c_str());
+
+            char rmsOverlay[32]{};
+            std::snprintf(rmsOverlay, sizeof(rmsOverlay), "%.3f", status.MicRms);
+            EditorUI::PropertyRow("AvatarEditor.MicRms");
+            ImGui::ProgressBar(status.MicRms, ImVec2(-FLT_MIN, 0.0f), rmsOverlay);
+
+            char jawOverlay[32]{};
+            std::snprintf(jawOverlay, sizeof(jawOverlay), "%.2f", status.MicJawOpen);
+            EditorUI::PropertyRow("AvatarEditor.MicJawOpen");
+            ImGui::ProgressBar(status.MicJawOpen, ImVec2(-FLT_MIN, 0.0f), jawOverlay);
+        }
+
+        EditorUI::EndPropertyTable();
     }
 }
 
 void AvatarEditorPanel::DrawMappingTab(Engine::AvatarControllerComponent* controller)
 {
     const auto& status = m_ViewModel.GetStatus();
-    ImGui::Text("Humanoid Bones: %u  |  Blendshapes: %u",
-        status.MappedHumanoidBones, status.MappedBlendshapes);
-    ImGui::Checkbox("Auto-Map Humanoid Bones", &controller->autoMapHumanoidBones);
-    ImGui::SameLine();
-    ImGui::Checkbox("Auto-Map Blendshapes", &controller->autoMapBlendshapes);
 
-    if (ImGui::InputTextWithHint("##AvatarMappingFilter", "Filter aliases...", m_MappingFilterBuf, sizeof(m_MappingFilterBuf)))
+    if (EditorUI::BeginPropertyTable("AvatarMappingHeaderTable", EditorUI::InspectorPropertyTableStyle()))
+    {
+        EditorUI::PropertyRow("AvatarEditor.HumanoidBones");
+        ImGui::Text("%u", status.MappedHumanoidBones);
+
+        EditorUI::PropertyRow("AvatarEditor.Blendshapes");
+        ImGui::Text("%u", status.MappedBlendshapes);
+
+        EditorUI::PropertyRow("AvatarEditor.AutoMapHumanoid");
+        ImGui::Checkbox("##AutoMapHumanoid", &controller->autoMapHumanoidBones);
+
+        EditorUI::PropertyRow("AvatarEditor.AutoMapBlendshapes");
+        ImGui::Checkbox("##AutoMapBlendshapes", &controller->autoMapBlendshapes);
+
+        EditorUI::EndPropertyTable();
+    }
+
+    if (EditorUI::SearchBar("AvatarMappingFilter", m_MappingFilterBuf, sizeof(m_MappingFilterBuf), "AvatarEditor.FilterAliases"))
     {
         m_ViewModel.SetMappingFilter(m_MappingFilterBuf);
     }
 
     const auto rows = m_ViewModel.GetFilteredMappingRows();
-    if (ImGui::BeginTable("AvatarMappingTable", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2(0.0f, 220.0f)))
+    if (EditorUI::BeginSettingsTable("AvatarMappingTable", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY))
     {
-        ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthFixed, 76.0f);
-        ImGui::TableSetupColumn("Source Key");
-        ImGui::TableSetupColumn("Target Name");
+        ImGui::TableSetupColumn(LOCAL_CSTR("AvatarEditor.ColType"), ImGuiTableColumnFlags_WidthFixed, 76.0f);
+        ImGui::TableSetupColumn(LOCAL_CSTR("AvatarEditor.ColSourceKey"));
+        ImGui::TableSetupColumn(LOCAL_CSTR("AvatarEditor.ColTargetName"));
         ImGui::TableHeadersRow();
 
         for (const auto& row : rows)
         {
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            ImGui::TextUnformatted(row.IsBlendshape ? "Morph" : "Bone");
+            ImGui::TextUnformatted(row.IsBlendshape
+                ? LOCAL_CSTR("AvatarEditor.TypeMorph")
+                : LOCAL_CSTR("AvatarEditor.TypeBone"));
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(row.SourceKey.c_str());
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(row.TargetName.c_str());
         }
-        ImGui::EndTable();
+        EditorUI::EndSettingsTable();
     }
 }
 
@@ -188,57 +247,99 @@ void AvatarEditorPanel::DrawPhysicsTab(Engine::AvatarControllerComponent* contro
 {
     const auto& status = m_ViewModel.GetStatus();
 
-    bool showGizmo = m_ViewModel.ShouldShowSpringCollidersGizmo();
-    if (ImGui::Checkbox("Show Spring Colliders Gizmo", &showGizmo))
+    if (EditorUI::BeginPropertyTable("AvatarPhysicsTable", EditorUI::InspectorPropertyTableStyle()))
     {
-        m_ViewModel.SetShowSpringCollidersGizmo(showGizmo);
-    }
+        bool showGizmo = m_ViewModel.ShouldShowSpringCollidersGizmo();
+        EditorUI::PropertyRow("AvatarEditor.ShowSpringColliders");
+        if (ImGui::Checkbox("##ShowSpringColliders", &showGizmo))
+        {
+            m_ViewModel.SetShowSpringCollidersGizmo(showGizmo);
+        }
 
-    ImGui::Checkbox("Arm Body Collision Avoidance", &controller->enableArmBodyCollisionAvoidance);
-    ImGui::Separator();
+        EditorUI::PropertyRow("AvatarEditor.ArmBodyCollision");
+        ImGui::Checkbox("##ArmBodyCollision", &controller->enableArmBodyCollisionAvoidance);
 
-    ImGui::Checkbox("Enable SpringBone", &controller->enableSpringBone);
-    ImGui::Text("Joints: %u  |  Colliders: %u  |  Source: %s",
-        status.SpringBoneJoints,
-        status.SpringBoneColliders,
-        status.SpringBoneFromVrm ? "VRM" : "Skeleton Auto");
+        EditorUI::PropertyRow("AvatarEditor.EnableSpringBone");
+        ImGui::Checkbox("##EnableSpringBone", &controller->enableSpringBone);
 
-    if (controller->enableSpringBone)
-    {
-        ImGui::SliderFloat("Stiffness Scale", &controller->springStiffnessScale, 0.0f, 4.0f);
-        ImGui::SliderFloat("Drag Scale", &controller->springDragScale, 0.0f, 2.0f);
-        ImGui::SliderFloat("Gravity Scale", &controller->springGravityScale, 0.0f, 3.0f);
+        EditorUI::PropertyRow("AvatarEditor.SpringStats");
+        ImGui::Text("%u / %u", status.SpringBoneJoints, status.SpringBoneColliders);
+
+        EditorUI::PropertyRow("AvatarEditor.SpringSource");
+        ImGui::TextUnformatted(status.SpringBoneFromVrm ? "VRM" : "Skeleton Auto");
+
+        if (controller->enableSpringBone)
+        {
+            EditorUI::PropertyRow("AvatarEditor.StiffnessScale");
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::SliderFloat("##StiffnessScale", &controller->springStiffnessScale, 0.0f, 4.0f);
+
+            EditorUI::PropertyRow("AvatarEditor.DragScale");
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::SliderFloat("##DragScale", &controller->springDragScale, 0.0f, 2.0f);
+
+            EditorUI::PropertyRow("AvatarEditor.GravityScale");
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::SliderFloat("##GravityScale", &controller->springGravityScale, 0.0f, 3.0f);
+        }
+
+        EditorUI::EndPropertyTable();
     }
 }
 
-void AvatarEditorPanel::DrawPresetsTab()
+void AvatarEditorPanel::DrawPresetsTab(Engine::AvatarControllerComponent* controller)
 {
-    static constexpr std::array<const char*, 5> kDefaultExpressions = { "Joy", "Angry", "Sorrow", "Fun", "Surprised" };
-
-    ImGui::TextUnformatted("Expression Presets (VRM / ARKit)");
-    const std::string& activeExpr = m_ViewModel.GetActiveExpressionPreset();
-    for (const char* name : kDefaultExpressions)
+    struct ExpressionPresetItem
     {
-        const bool selected = (activeExpr == name);
+        const char* Name;
+        const char* LabelKey;
+    };
+    static constexpr std::array<ExpressionPresetItem, 5> kDefaultExpressions = {{
+        { "Joy", "AvatarEditor.ExprJoy" },
+        { "Angry", "AvatarEditor.ExprAngry" },
+        { "Sorrow", "AvatarEditor.ExprSorrow" },
+        { "Fun", "AvatarEditor.ExprFun" },
+        { "Surprised", "AvatarEditor.ExprSurprised" }
+    }};
+
+    ImGui::TextUnformatted(LOCAL_CSTR("AvatarEditor.ExpressionPresetsTitle"));
+    const std::string& activeExpr = controller ? controller->runtimeActiveExpressionPreset : m_ViewModel.GetActiveExpressionPreset();
+
+    for (const auto& item : kDefaultExpressions)
+    {
+        const bool selected = (activeExpr == item.Name);
         if (selected)
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.55f, 0.85f, 1.0f));
-        if (ImGui::Button(name))
+        if (ImGui::Button(LOCAL_CSTR(item.LabelKey)))
         {
-            m_ViewModel.SetActiveExpressionPreset(selected ? std::string{} : std::string(name));
+            const std::string next = selected ? std::string{} : std::string(item.Name);
+            m_ViewModel.SetActiveExpressionPreset(next);
+            if (controller)
+                controller->runtimeActiveExpressionPreset = next;
         }
         if (selected)
             ImGui::PopStyleColor();
         ImGui::SameLine();
     }
-    if (ImGui::Button("Clear Expression"))
+    if (ImGui::Button(LOCAL_CSTR("AvatarEditor.ClearExpression")))
     {
         m_ViewModel.SetActiveExpressionPreset({});
+        if (controller)
+            controller->runtimeActiveExpressionPreset.clear();
     }
 
     ImGui::Separator();
-    ImGui::Text("Active Expression: %s", activeExpr.empty() ? "(None)" : activeExpr.c_str());
-    const std::string& activePose = m_ViewModel.GetActivePosePreset();
-    ImGui::Text("Active Pose: %s", activePose.empty() ? "(None)" : activePose.c_str());
+    if (EditorUI::BeginPropertyTable("AvatarPresetsStatusTable", EditorUI::InspectorPropertyTableStyle()))
+    {
+        EditorUI::PropertyRow("AvatarEditor.ActiveExpression");
+        ImGui::TextUnformatted(activeExpr.empty() ? LOCAL_CSTR("AvatarEditor.None") : activeExpr.c_str());
+
+        const std::string& activePose = controller ? controller->runtimeActivePosePreset : m_ViewModel.GetActivePosePreset();
+        EditorUI::PropertyRow("AvatarEditor.ActivePose");
+        ImGui::TextUnformatted(activePose.empty() ? LOCAL_CSTR("AvatarEditor.None") : activePose.c_str());
+
+        EditorUI::EndPropertyTable();
+    }
 }
 
 bool AvatarEditorPanel::LoadAvatar2DAssetFromPath(const std::string& assetPath)
@@ -251,7 +352,7 @@ bool AvatarEditorPanel::LoadAvatar2DAssetFromPath(const std::string& assetPath)
     }
 
     const std::string resolvedPath = Engine::PlatformPath::IsVirtualUri(assetPath)
-        ? Engine::PlatformPath::ResolveUri(assetPath).u8string()
+        ? Engine::PathToUtf8(Engine::PlatformPath::ResolveUri(assetPath))
         : assetPath;
 
     Engine::Avatar::Avatar2DModelAsset loaded{};
@@ -295,18 +396,27 @@ bool AvatarEditorPanel::SaveAvatar2DAsset()
 
 void AvatarEditorPanel::DrawAvatar2DTab(Engine::Avatar2DComponent* avatar2D)
 {
-    ImGui::Text("Asset: %s", avatar2D->assetPath.empty() ? "(None)" : avatar2D->assetPath.c_str());
-    ImGui::Text("Runtime Loaded: %s  |  Visible Parts: %u",
-        avatar2D->runtimeLoaded ? "YES" : "NO",
-        avatar2D->runtimeVisibleParts);
+    if (EditorUI::BeginPropertyTable("Avatar2DHeaderTable", EditorUI::InspectorPropertyTableStyle()))
+    {
+        EditorUI::PropertyRow("AvatarEditor.AssetPath");
+        EditorUI::TextEllipsis(avatar2D->assetPath.empty() ? LOCAL_CSTR("AvatarEditor.None") : avatar2D->assetPath.c_str());
 
-    if (ImGui::Button("Reload 2D Asset"))
+        EditorUI::PropertyRow("AvatarEditor.RuntimeLoaded");
+        ImGui::TextUnformatted(avatar2D->runtimeLoaded ? LOCAL_CSTR("AvatarEditor.Yes") : LOCAL_CSTR("AvatarEditor.No"));
+
+        EditorUI::PropertyRow("AvatarEditor.VisibleParts");
+        ImGui::Text("%u", avatar2D->runtimeVisibleParts);
+
+        EditorUI::EndPropertyTable();
+    }
+
+    if (ImGui::Button(LOCAL_CSTR("AvatarEditor.Reload2DAsset")))
     {
         (void)LoadAvatar2DAssetFromPath(avatar2D->assetPath);
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(!m_Avatar2DAssetLoaded || !m_Avatar2DDirty);
-    if (ImGui::Button("Save 2D Asset"))
+    if (ImGui::Button(LOCAL_CSTR("AvatarEditor.Save2DAsset")))
     {
         (void)SaveAvatar2DAsset();
     }
@@ -328,15 +438,15 @@ void AvatarEditorPanel::DrawAvatar2DTab(Engine::Avatar2DComponent* avatar2D)
         return;
 
     ImGui::Separator();
-    ImGui::TextUnformatted("Parts & Clipping Masks");
+    ImGui::TextUnformatted(LOCAL_CSTR("AvatarEditor.PartsAndMasks"));
 
-    if (ImGui::BeginTable("Avatar2DPartsTable", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2(0.0f, 260.0f)))
+    if (EditorUI::BeginSettingsTable("Avatar2DPartsTable", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY))
     {
-        ImGui::TableSetupColumn("Part ID", ImGuiTableColumnFlags_WidthFixed, 130.0f);
-        ImGui::TableSetupColumn("Visible", ImGuiTableColumnFlags_WidthFixed, 56.0f);
-        ImGui::TableSetupColumn("Order", ImGuiTableColumnFlags_WidthFixed, 76.0f);
-        ImGui::TableSetupColumn("Opacity", ImGuiTableColumnFlags_WidthFixed, 110.0f);
-        ImGui::TableSetupColumn("Clipping Mask");
+        ImGui::TableSetupColumn(LOCAL_CSTR("AvatarEditor.ColPartId"), ImGuiTableColumnFlags_WidthFixed, 130.0f);
+        ImGui::TableSetupColumn(LOCAL_CSTR("AvatarEditor.ColVisible"), ImGuiTableColumnFlags_WidthFixed, 56.0f);
+        ImGui::TableSetupColumn(LOCAL_CSTR("AvatarEditor.ColOrder"), ImGuiTableColumnFlags_WidthFixed, 76.0f);
+        ImGui::TableSetupColumn(LOCAL_CSTR("AvatarEditor.ColOpacity"), ImGuiTableColumnFlags_WidthFixed, 110.0f);
+        ImGui::TableSetupColumn(LOCAL_CSTR("AvatarEditor.ColClippingMask"));
         ImGui::TableHeadersRow();
 
         for (std::size_t i = 0u; i < m_Avatar2DAsset.parts.size(); ++i)
@@ -353,21 +463,21 @@ void AvatarEditorPanel::DrawAvatar2DTab(Engine::Avatar2DComponent* avatar2D)
                 m_Avatar2DDirty = true;
 
             ImGui::TableNextColumn();
-            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SetNextItemWidth(-FLT_MIN);
             if (ImGui::DragInt("##Order", &part.drawOrder, 1.0f, -1000, 1000))
                 m_Avatar2DDirty = true;
 
             ImGui::TableNextColumn();
-            ImGui::SetNextItemWidth(-1.0f);
+            ImGui::SetNextItemWidth(-FLT_MIN);
             if (ImGui::SliderFloat("##Opacity", &part.opacity, 0.0f, 1.0f, "%.2f"))
                 m_Avatar2DDirty = true;
 
             ImGui::TableNextColumn();
-            ImGui::SetNextItemWidth(-1.0f);
-            const char* previewMask = part.clippingMaskPartId.empty() ? "(None)" : part.clippingMaskPartId.c_str();
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            const char* previewMask = part.clippingMaskPartId.empty() ? LOCAL_CSTR("AvatarEditor.None") : part.clippingMaskPartId.c_str();
             if (ImGui::BeginCombo("##ClipMask", previewMask))
             {
-                if (ImGui::Selectable("(None)", part.clippingMaskPartId.empty()))
+                if (ImGui::Selectable(LOCAL_CSTR("AvatarEditor.None"), part.clippingMaskPartId.empty()))
                 {
                     part.clippingMaskPartId.clear();
                     m_Avatar2DDirty = true;
@@ -388,15 +498,18 @@ void AvatarEditorPanel::DrawAvatar2DTab(Engine::Avatar2DComponent* avatar2D)
 
             ImGui::PopID();
         }
-        ImGui::EndTable();
+        EditorUI::EndSettingsTable();
     }
 }
 
 void AvatarEditorPanel::DrawBroadcastTab()
 {
-    ImGui::TextUnformatted("Broadcast Output (Spout2 / OBS)");
+    ImGui::TextUnformatted(LOCAL_CSTR("AvatarEditor.BroadcastTitle"));
     ImGui::Separator();
-    ImGui::BulletText("Use Game View -> Broadcast (Spout2) to share the live frame with OBS.");
-    ImGui::BulletText("Recommended OBS plugin: obs-spout2-plugin.");
-    ImGui::BulletText("Keep AvatarControllerComponent.mirrorLeftRight = false when mediapipe_vmc_bridge.py runs with mirror=True.");
+    ImGui::Bullet();
+    EditorUI::TextWrappedDisabled(LOCAL_CSTR("AvatarEditor.BroadcastHint1"));
+    ImGui::Bullet();
+    EditorUI::TextWrappedDisabled(LOCAL_CSTR("AvatarEditor.BroadcastHint2"));
+    ImGui::Bullet();
+    EditorUI::TextWrappedDisabled(LOCAL_CSTR("AvatarEditor.BroadcastHint3"));
 }

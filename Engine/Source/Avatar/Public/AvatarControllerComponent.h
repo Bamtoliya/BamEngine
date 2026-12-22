@@ -132,5 +132,7 @@ namespace Engine
 		f32 runtimeMicOu = 0.0f;
 		f32 runtimeMicEe = 0.0f;
 		f32 runtimeMicOh = 0.0f;
+		std::string runtimeActiveExpressionPreset;
+		std::string runtimeActivePosePreset;
 	};
 }

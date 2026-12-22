@@ -60,12 +60,13 @@ int main()
 
 	// 3. 포즈 프리셋 slerp 오버라이드 검증.
 	{
-		Skeleton skel;
+		SkeletonCreateDesc desc{};
 		Bone b{};
-		b.name = "RightUpperArm";
-		b.parentIndex = -1;
-		b.localBindTransform = mat4(1.0f);
-		skel.AddBone(b);
+		b.Name = L"RightUpperArm";
+		b.ParentIndex = -1;
+		b.LocalTransform = mat4(1.0f);
+		desc.Bones.push_back(b);
+		Skeleton* skel = Skeleton::Create(&desc);
 
 		AvatarPosePreset wave{};
 		wave.name = "Wave";
@@ -74,13 +75,14 @@ int main()
 		layer.RegisterPosePreset(wave);
 
 		std::vector<BoneLocalPose> pose(1u);
-		pose[0].rotation = quat(1.0f, 0.0f, 0.0f, 0.0f);
+		pose[0].Rotation = quat(1.0f, 0.0f, 0.0f, 0.0f);
 
 		allOk &= Expect(layer.ActivatePose("Wave"), "Wave pose preset activated");
 		layer.Update(0.15f);
-		layer.ApplyToLocalPose(skel, pose);
-		const f32 dotAbs = std::abs(glm::dot(glm::normalize(pose[0].rotation), wave.boneRotations["RightUpperArm"]));
+		layer.ApplyToLocalPose(*skel, pose);
+		const f32 dotAbs = std::abs(glm::dot(glm::normalize(pose[0].Rotation), wave.boneRotations["RightUpperArm"]));
 		allOk &= Expect(dotAbs > 0.999f, "Wave pose preset aligns RightUpperArm rotation at weight 1.0");
+		skel->Free();
 	}
 
 	return allOk ? 0 : 1;

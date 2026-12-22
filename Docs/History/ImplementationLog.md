@@ -2,6 +2,23 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-22] 아바타 빌드/경고 수정, `AvatarEditorPanel` `EditorUI`/로컬라이징 개편, 표정 프리셋 런타임 연결, `SpringBone` 떨림 보정
+
+- **MSVC 컴파일 오류·API 정합성 수정 (`AvatarPoseSolver.cpp`, `AvatarPresetOverride.cpp`, `IFacialMocapReceiver.cpp`, `AvatarPoseSolverCheck.cpp`, `AvatarPresetOverrideCheck.cpp`, `AvatarEditorPanel.cpp`)**:
+  - `Skeleton::GetBones()`/`GetBoneIndex(Unicode::Utf8ToWide(...))`, `Bone::Name`/`ParentIndex`/`LocalTransform`, `BoneLocalPose::Position`/`Rotation`/`Scale` 실제 엔진 API로 정렬하고 테스트 2종을 `Skeleton::Create(&desc)`/`Free()`로 교체했다.
+  - `IFacialMocapReceiver.cpp`의 `SocketTransport::ReceiveFrom` 인자 순서(`sender, bytesReceived`)를 바로잡고, `AvatarEditorPanel.cpp`의 `using namespace Editor;` 및 `Engine::PathToUtf8(PlatformPath::ResolveUri(...))`를 수정했다.
+- **`C4834` (`[[nodiscard]]`) 경고 정리 (`TerrainEditor.cpp`, `DebugRenderer.cpp`, `GameTemplateService.cpp`)**:
+  - `reader.Read`/`writer.Write`/`ConfigManager::SaveDocument`, `navGrid->WorldToCell`, `world.get_or_emplace` 반환값 폐기를 `static_cast<void>(...)`로 명시했다.
+- **`AvatarEditorPanel` `EditorUI` 표 전환·번역 적용·립싱크 UI 수정 (`AvatarEditorPanel.h/.cpp`, `Editor.AvatarEditor.csv`)**:
+  - `Editor.AvatarEditor.csv`(영문/한글)를 신설하고 패널 내 UI 문구를 `LOCAL_CSTR("AvatarEditor.*")`로 교체했다.
+  - `Tracking`/`Mapping`/`Physics`/`Presets`/`Avatar 2D` 섹션을 `EditorUI::BeginPropertyTable`/`BeginSettingsTable`/`SearchBar`/`TextWrappedDisabled`로 통일하고, `RMS`/`JawOpen` `ProgressBar` 높이를 `0.0f`(`GetFrameHeight()`)로 고쳐 텍스트 잘림을 해소했다.
+- **표정 프리셋 런타임 연결 및 토글/중립 복귀 수정 (`AvatarControllerComponent.h`, `AvatarRuntime.h/.cpp`, `AvatarSystem.cpp`)**:
+  - `AvatarControllerComponent::runtimeActiveExpressionPreset`/`runtimeActivePosePreset`을 추가해 `AvatarSystem`이 `AvatarRuntime` 내장 `AvatarPresetOverrideLayer`와 매 프레임 동기화하도록 연결했다.
+  - `BuildMergedBlendshapes()`에서 기본 프리셋 5종(`Joy`/`Angry`/`Sorrow`/`Fun`/`Surprised`) 및 ARKit 키·별칭을 `try_emplace(..., 0.0f)`로 선초기화해 프리셋 전환 시 중첩을 방지하고 **표정 해제** 시 중립(`0.0f`)으로 복귀하게 했다.
+- **정지 상태 `SpringBone` 떨림 완화 (`SpringBone.cpp`)**:
+  - 서브스텝 주기 독립 감쇠(`std::pow(1.0f - effDrag, subDt * 60.0f)`), 충돌체 밀어내기 변위 관성 되먹임 감쇠(`deltaMove * 0.25f`), 미세 변위(`1e-4f * worldScale`) 정착 데드존을 추가했다.
+- **검증 상태**: 1차 빌드 및 CTest(`AvatarPoseSolverCheck`, `IFacialMocapCheck`, `AvatarPresetOverrideCheck`, `AvatarRuntime2DCheck`, `AvatarSystemEcsCheck`) 통과는 사용자 확인 완료. 마지막 프리셋 토글/중립 복귀 수정(`AvatarRuntime.cpp`)은 재빌드 확인 권장.
+
 ### [2026-12-22] `AvatarEditorPanel` 에디터 메뉴 등록 및 2D 아바타 파츠·클리핑 마스크 편집 탭 확장
 
 - **`Editor/Source/ImGui/AvatarEditorPanel/Public|Private/AvatarEditorPanel.h/.cpp`**:

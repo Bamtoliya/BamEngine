@@ -31,6 +31,10 @@ namespace Engine::Avatar
 		m_TrackingApplier.ResetToNeutral();
 		m_LipSync.SetConfig(config.lipSyncConfig);
 		m_LipSync.Reset();
+		m_PresetOverride.ClearPresets();
+		m_PresetOverride.RegisterDefaultVrmExpressions();
+		m_RequestedExpressionPreset.clear();
+		m_RequestedPosePreset.clear();
 
 		if (!springJoints.empty())
 		{
@@ -90,6 +94,9 @@ namespace Engine::Avatar
 		m_VmcReceiver.Stop();
 		m_TrackingApplier.ResetToNeutral();
 		m_LipSync.Reset();
+		m_PresetOverride.ClearPresets();
+		m_RequestedExpressionPreset.clear();
+		m_RequestedPosePreset.clear();
 		m_HumanoidMap.Clear();
 		m_SpringBone.Clear();
 		m_BodyColliders.clear();
@@ -135,6 +142,28 @@ namespace Engine::Avatar
 		m_PoseSolver.SetConfig(solverCfg);
 	}
 
+	void AvatarRuntime::SetActiveExpressionPreset(std::string_view name)
+	{
+		if (m_RequestedExpressionPreset == name)
+			return;
+		m_RequestedExpressionPreset.assign(name);
+		if (m_RequestedExpressionPreset.empty())
+			m_PresetOverride.ClearExpression();
+		else
+			(void)m_PresetOverride.ActivateExpression(m_RequestedExpressionPreset);
+	}
+
+	void AvatarRuntime::SetActivePosePreset(std::string_view name)
+	{
+		if (m_RequestedPosePreset == name)
+			return;
+		m_RequestedPosePreset.assign(name);
+		if (m_RequestedPosePreset.empty())
+			m_PresetOverride.ClearPose();
+		else
+			(void)m_PresetOverride.ActivatePose(m_RequestedPosePreset);
+	}
+
 	void AvatarRuntime::ResetSpringBones(const Skeleton& skeleton, const mat4& worldMatrix, const std::vector<BoneLocalPose>& pose)
 	{
 		m_SpringBone.Reset(skeleton, worldMatrix, pose);
@@ -170,11 +199,13 @@ namespace Engine::Avatar
 			}
 		}
 
-		// 2. 추적 스무딩 / 끊김 시 중립 복귀
+		// 2. 추적 스무딩 / 끊김 시 중립 복귀 / 프리셋 페이드 업데이트
 		m_TrackingApplier.Update(dt, nowSeconds);
+		m_PresetOverride.Update(dt);
 
-		// 3. 추적 본 회전 적용 -> 팔-몸통 충돌 회피 -> SpringBone 보조 물리 적용 (표준 평가 순서)
+		// 3. 추적 본 회전 적용 -> 포즈 프리셋 오버라이드 -> 팔-몸통 충돌 회피 -> SpringBone 보조 물리 적용 (표준 평가 순서)
 		m_TrackingApplier.ApplyToLocalPose(skeleton, inOutLocalPose);
+		m_PresetOverride.ApplyToLocalPose(skeleton, inOutLocalPose);
 		if (m_Config.enableBodyCollisionAvoidance && !m_BodyColliders.empty())
 		{
 			(void)m_PoseSolver.ApplyBodyCollisionAvoidance(skeleton, worldMatrix, m_LeftArmChain, m_BodyColliders, inOutLocalPose);
@@ -242,6 +273,39 @@ namespace Engine::Avatar
 		if (const auto* a = resolveAlias("ou"); a && *a != "ou") blendOne(*a, cur.ou);
 		if (const auto* a = resolveAlias("ee"); a && *a != "ee") blendOne(*a, cur.ee);
 		if (const auto* a = resolveAlias("oh"); a && *a != "oh") blendOne(*a, cur.oh);
+
+		// 이전 프리셋이 남긴 가중치가 메시에서 중첩되거나 해제 후 고정되지 않도록,
+		// 기본 프리셋 키/별칭을 0.0f로 보충한다 (이미 추적·립싱크로 채워진 키는 유지).
+		static constexpr const char* kPresetBlendKeys[] = {
+			"Joy", "Angry", "Sorrow", "Fun", "Surprised",
+			"mouthSmileLeft", "mouthSmileRight", "cheekSquintLeft", "cheekSquintRight",
+			"browDownLeft", "browDownRight", "mouthFrownLeft", "mouthFrownRight",
+			"browInnerUp", "eyeWideLeft", "eyeWideRight", "jawOpen"
+		};
+		for (const char* key : kPresetBlendKeys)
+		{
+			mergedBlends.try_emplace(key, 0.0f);
+			if (const auto* alias = resolveAlias(key); alias && *alias != key)
+				mergedBlends.try_emplace(*alias, 0.0f);
+		}
+
+		// 표정 프리셋 오버라이드 적용 (ARKit 원시 키 + 별칭/VRM 프리셋명 전파)
+		m_PresetOverride.ApplyToBlendshapes(mergedBlends);
+		const std::string& activeExpr = m_PresetOverride.GetActiveExpressionName();
+		const f32 exprWeight = m_PresetOverride.GetExpressionWeight();
+		if (!activeExpr.empty() && exprWeight > 1.0e-4f)
+		{
+			if (const auto* presetAlias = resolveAlias(activeExpr.c_str()); presetAlias && *presetAlias != activeExpr)
+				mergedBlends[*presetAlias] = std::max(mergedBlends[*presetAlias], std::clamp(exprWeight, 0.0f, 1.0f));
+			const std::unordered_map<std::string, f32> snapshot = mergedBlends;
+			for (const auto& [k, v] : snapshot)
+			{
+				if (const auto it = aliases.find(k); it != aliases.end() && !it->second.empty() && it->second != k)
+				{
+					mergedBlends[it->second] = std::max(mergedBlends[it->second], v);
+				}
+			}
+		}
 
 		return mergedBlends;
 	}

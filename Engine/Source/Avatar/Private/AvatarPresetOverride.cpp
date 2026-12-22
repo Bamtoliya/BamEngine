@@ -1,4 +1,5 @@
 #include "AvatarPresetOverride.h"
+#include "Unicode.h"
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -205,12 +206,11 @@ namespace Engine::Avatar
 		const f32 w = std::clamp(m_PoseWeight, 0.0f, 1.0f);
 		for (const auto& [boneName, targetRot] : it->second.boneRotations)
 		{
-			const int32 idx = skeleton.FindBoneIndex(boneName);
-			if (idx < 0 || static_cast<std::size_t>(idx) >= inOutLocalPose.size())
+			const uint32 idx = skeleton.GetBoneIndex(Unicode::Utf8ToWide(boneName));
+			if (idx == UINT32_MAX || idx >= inOutLocalPose.size())
 				continue;
-			const auto i = static_cast<std::size_t>(idx);
-			inOutLocalPose[i].rotation = glm::normalize(glm::slerp(
-				glm::normalize(inOutLocalPose[i].rotation),
+			inOutLocalPose[idx].Rotation = glm::normalize(glm::slerp(
+				glm::normalize(inOutLocalPose[idx].Rotation),
 				glm::normalize(targetRot),
 				w));
 		}
