@@ -2,6 +2,21 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-22] Modular Plugin Migration Phase P0 완료 — 코어 등록 훅 5종 표준화 및 코어 내 `Avatar` 직접 참조 제거 (`4fd7e1d4`)
+
+- **코어 등록 훅(Extension Points) 5종 신설 (`ModularPluginMigrationPlan.md`, Notion #47)**:
+  - **`RuntimeSystemRegistry`** (`Engine/Source/Runtime/Public|Private/RuntimeSystemRegistry.h/.cpp`): 슬롯(`PostTransform`, `Rendering`, `Effects`, `Navigation`, `World`, `PostAll`)·우선순위·호스트 타깃(`Editor`/`Client`/`Common`) 기반 ECS `System` 자가 등록 레지스트리 및 `ScopedRuntimeSystemRegistrar` RAII 가드를 추가했다. `RuntimeSystemManifest.h`·`Systems.h`에서 `AvatarSystem` 직접 참조를 제거하고 `RegisterSlot()`으로 전환했으며, `AvatarSystem.cpp`가 `Rendering` 슬롯에 자가 등록한다.
+  - **`DebugOverlayRegistry`** (`Editor/Source/ImGui/ViewportPanel/DebugRenderer/Public|Private/DebugOverlayRegistry.h/.cpp`): `DebugRenderer::SubmitDebugDraw()`에서 `DebugOverlayRegistry::InvokeAll()`을 호출해 모듈이 코어 헤더 수정 없이 기즈모 오버레이를 등록할 수 있도록 연결했다(`::CameraBuffer` 전역 네임스페이스 정렬 포함).
+  - **`EditorPanelRegistry`** (`Editor/Source/ImGui/Public|Private/EditorPanelRegistry.h/.cpp`): `ImGuiManagerPanels.cpp`·`ImGuiPanels.h`에서 `AvatarEditorPanel` 직접 include·생성을 제거하고 `EditorPanelRegistry::GetSnapshot()` 기반으로 패널을 생성하도록 전환했다. `AvatarEditorPanel.cpp`가 자가 등록한다.
+  - **`AssetPickerRegistry`** (`Editor/Source/ImGui/Public|Private/AssetPickerRegistry.h/.cpp`): `ReflectionPropertyDrawerValues.cpp`의 하드코딩된 `Vrm`·`Avatar2D`·`RLPolicy`·`RigOpt` 분기를 `AssetPickerRegistry::Find()` 조회로 치환했다. `Vrm`·`Avatar2D`는 `AvatarEditorPanel.cpp`에서 자가 등록하며, `Editor/CMake/Checks.cmake`의 `ReflectionInspectorCheck` 타깃에도 `AssetPickerRegistry.cpp`를 연동했다.
+  - **`LocalizationCatalogRegistry`** (`Engine/Source/Core/Localization/Public|Private/LocalizationCatalogRegistry.h/.cpp`, `LocalizationManager.cpp`): `LocalizationManager::LoadData()`가 등록된 모듈별 `.csv`(`Group,Key,English,Korean`)·`.json` 번역 카탈로그를 자동 병합하도록 확장했다.
+- **기타 빌드 정합성 보완 (`SceneViewportPanel.cpp`)**:
+  - Unity Build 묶음 변동 시 노출된 누락 헤더 `#include "EditorDesignTokens.h"`를 명시적으로 추가했다.
+- **단위 테스트 및 검증 결과**:
+  - `Engine/examples/RuntimeSystemManifestCheck.cpp`에 `RecordingSystemManager::AddSystemByType`, `CheckRuntimeSystemRegistry()`, `CheckLocalizationCatalogRegistry()`를 추가했고, `Engine/examples/SDKConsumerCheck/CMakeLists.txt`에 `RuntimeSystemRegistry`·`LocalizationCatalogRegistry` 단독 헤더 컴파일 검사를 추가했다.
+  - 정적 검증 통과: 코어 대상 파일(`Engine/Source/Runtime/*`, `DebugRenderer.cpp`, `ImGuiManagerPanels.cpp`, `ImGuiPanels.h`, `ReflectionPropertyDrawerValues.cpp`) 내 `Avatar` 직접 참조 **0건**, `audit_architecture.py --headers-only`(Engine 930·Editor 502파일, 순환 SCC **0건**, Engine→Editor 역참조 **0건**).
+  - 로컬 Release 빌드(`Engine`, `Editor`, `Client`, `RuntimeSystemManifestCheck`, `ReflectionInspectorCheck`) 및 CTest(`RuntimeSystemManifestCheck`, `ReflectionInspectorCheck`, `SDKConsumerCheck`, `Avatar*`) 전체 통과 사용자 확인 완료(`4fd7e1d4`).
+
 ### [2026-12-22] 에디터 원시 ImGui 입력·검색창 파편화·하드코딩 UI 문자열 전수 해소, 아키텍처 기준선 현행화 및 로컬 Docs ↔ Notion DB 동기화
 
 - **원시 ImGui 입력 4건 제거 및 인스펙터 검색창 공용화 (`InspectorPanelProperties.cpp`, `SceneViewportPanel.cpp`, `SceneViewportOverlays.cpp`)**:
