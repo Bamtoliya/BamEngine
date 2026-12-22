@@ -15,6 +15,21 @@ namespace EditorUI
 		float ValueMax = 1.0f;
 	};
 
+	// TimelineView.cpp 링크 의존 없이 인라인으로 시간<->X 픽셀 변환을 수행하는 외부 X축 스케일 래퍼
+	struct CurveExternalXScale
+	{
+		float Left = 0.0f;
+		float Width = 1.0f;
+		float Start = 0.0f;
+		float Span = 1.0f;
+
+		CurveExternalXScale() = default;
+		CurveExternalXScale(const TimelineScale& s) : Left(s.Left), Width(s.Width), Start(s.Start), Span(s.Span) {}
+
+		float ToX(float time) const { return Left + (time - Start) / (Span > 1e-6f ? Span : 1e-6f) * Width; }
+		float ToTime(float x) const { return Start + (x - Left) / (Width > 1e-6f ? Width : 1e-6f) * Span; }
+	};
+
 	struct CurveCanvasOptions
 	{
 		float PaddingX = 24.0f;
@@ -31,7 +46,7 @@ namespace EditorUI
 		float ClampValueMax = 1.0f;
 		// 외부 타임라인 X축 주입 시 눈금자·플레이헤드와 1:1 픽셀 정렬된다.
 		// KeyTimeScale: 정규화 [0, 1] 커브를 [0, Duration]초 타임라인에 겹칠 때 Duration을 전달한다.
-		std::optional<TimelineScale> ExternalTimelineScale;
+		std::optional<CurveExternalXScale> ExternalTimelineScale;
 		float KeyTimeScale = 1.0f;
 		float TimelineFps = 30.0f;
 		std::optional<float> PlayheadTimelineTime;

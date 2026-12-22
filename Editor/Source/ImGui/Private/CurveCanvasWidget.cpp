@@ -180,7 +180,27 @@ namespace EditorUI
 
 		if (hasExternalScale)
 		{
-			DrawTimelineGrid(*drawList, *options.ExternalTimelineScale, origin.y, corner.y, options.TimelineFps);
+			const auto& ext = *options.ExternalTimelineScale;
+			const float safeWidth = std::max(ext.Width, 1.0f);
+			const float safeSpan = std::max(ext.Span, 1e-4f);
+			const float minTick = safeSpan * ImGui::GetFontSize() / safeWidth;
+			float tick = 1.0f / std::max(1.0f, options.TimelineFps);
+			while (tick < minTick) tick *= 2.0f;
+			float labelStep = tick * 4.0f;
+			const float labelWidth = ImGui::CalcTextSize("0000  00.00s").x;
+			while ((labelStep / safeSpan) * safeWidth < labelWidth) labelStep *= 2.0f;
+
+			const int firstIdx = static_cast<int>(std::floor(ext.Start / tick));
+			const int lastIdx = static_cast<int>(std::ceil((ext.Start + safeSpan) / tick));
+			const int majorMultiple = std::max(1, static_cast<int>(std::round(labelStep / tick)));
+			for (int idx = firstIdx; idx <= lastIdx; ++idx)
+			{
+				const float tGrid = static_cast<float>(idx) * tick;
+				const float gx = ext.ToX(tGrid);
+				if (gx < origin.x || gx > corner.x) continue;
+				const bool isMajor = (idx % majorMultiple) == 0;
+				drawList->AddLine(ImVec2(gx, origin.y), ImVec2(gx, corner.y), isMajor ? TimelineGridMajor : TimelineGridMinor);
+			}
 		}
 
 		// 가로·세로 가이드 라인

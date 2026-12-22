@@ -136,6 +136,8 @@ set_source_files_properties(
     "${EDITOR_SOURCE_DIR}/ImGui/ContentBrowserPanel/Private/ContentBrowserGridView.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/ContentBrowserPanel/Private/ContentBrowserGridItem.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/ContentBrowserPanel/Private/ContentBrowserGridItemActions.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/Private/CurveCanvasWidget.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/Private/CurveEditorModal.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/InspectorPanel/Private/InspectorPanel.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/InspectorPanel/Private/InspectorPanelProperties.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/InspectorPanel/Private/ReflectionPropertyDrawer.cpp"
