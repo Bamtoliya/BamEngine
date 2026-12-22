@@ -15,6 +15,7 @@
 #include "RenderPass.h"
 #include "Renderer.h"
 #include "ResourceManager.h"
+#include "RuntimeSystemRegistry.h"
 #include "Scene.h"
 #include "Skeleton.h"
 #include "SkinnedMeshRendererComponent.h"
@@ -65,6 +66,22 @@ namespace Engine
 			default: return Avatar::ELipSyncBlendMode::Max;
 			}
 		}
+
+		// 코어 RuntimeSystemManifest에 직접 결합하지 않고 Rendering 슬롯에 자가 등록한다.
+		const ScopedRuntimeSystemRegistrar s_AvatarSystemRegistrar([]()
+		{
+			RuntimeSystemRegistration reg;
+			reg.Name = "AvatarSystem";
+			reg.Slot = ERuntimeSystemSlot::Rendering;
+			reg.Priority = 0;
+			reg.TargetMask = static_cast<uint8>(ERuntimeSystemTarget::All);
+			reg.TypeIndex = std::type_index(typeid(AvatarSystem));
+			reg.Factory = [](SystemManager& manager) -> bool
+			{
+				return manager.AddSystem<AvatarSystem>() != nullptr;
+			};
+			return reg;
+		}());
 	}
 
 	AvatarSystem::~AvatarSystem()

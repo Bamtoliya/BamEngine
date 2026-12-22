@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include "DebugRenderer.h"
+#include "DebugOverlayRegistry.h"
 #include "ComponentEnable.h"
 #include "Renderer.h"
 #include "ResourceManager.h"
@@ -80,6 +81,15 @@ void DebugRenderer::SubmitDebugDraw(const CameraBuffer& cameraBuffer, const wstr
 		RegisterGameplayDebug(cameraBuffer);
 	if (m_ShowNavGridOverlay)
 		RegisterNavGridDebug(cameraBuffer);
+	DebugOverlayRegistry::InvokeAll(DebugOverlayContext{
+		*this,
+		cameraBuffer,
+		SceneManager::Get().GetCurrentScene(),
+		m_DrawColliders,
+		m_DrawGameplayGizmos,
+		m_ShowNavGridOverlay,
+		m_ShowNavMeshOverlay
+	});
 	if (m_ShowNavMeshOverlay)
 		UpdateNavMeshBuffers();
 

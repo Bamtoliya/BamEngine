@@ -1,4 +1,5 @@
 #include "ReflectionPropertyDrawerInternal.h"
+#include "AssetPickerRegistry.h"
 
 namespace Editor
 {
@@ -194,6 +195,11 @@ namespace Editor
 			{
 				changed = DrawReflectionPropertyEditor(property, object, *current, canEdit,
 					[](std::string& candidate) { return DrawInspectorFontFamily(candidate); });
+			}
+			else if (const auto metaPicker = Editor::AssetPickerRegistry::Find(InspectorMetadataText(property.Metadata, "AssetPicker")))
+			{
+				changed = DrawReflectionPropertyEditor(property, object, *current, canEdit,
+					[&](std::string& candidate) { return Editor::DrawInspectorAssetPathPicker(*current, candidate, *metaPicker, canEdit); });
 			}
 			else if (s_BoneNameSkeleton != nullptr && GetReflectionDrawerBoolMetadata(property.Metadata, "BoneName", false))
 			{

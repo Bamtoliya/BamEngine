@@ -1,6 +1,8 @@
 ﻿#pragma once
 
 #include "LocalizationManager.h"
+#include "LocalizationCatalogRegistry.h"
+#include "Functions.h"
 #include "PlatformPath.h"
 #include <fstream>
 #include <iterator>
@@ -52,6 +54,47 @@ namespace
 		return file.bad() ? Engine::EResult::Fail : Engine::EResult::Success;
 	}
 
+	bool ReadLocalizationCsvRow(std::string_view& text, std::vector<std::string>& row)
+	{
+		row.clear();
+		for (;;)
+		{
+			std::string field;
+			if (!text.empty() && text.front() == '"')
+			{
+				text.remove_prefix(1);
+				for (;;)
+				{
+					const auto quote = text.find('"');
+					if (quote == std::string_view::npos) return false;
+					field.append(text.substr(0, quote));
+					text.remove_prefix(quote + 1);
+					if (text.empty() || text.front() != '"') break;
+					field.push_back('"');
+					text.remove_prefix(1);
+				}
+			}
+			else
+			{
+				const auto end = text.find_first_of(",\r\n");
+				const auto value = text.substr(0, end);
+				if (value.find('"') != std::string_view::npos) return false;
+				field.assign(value);
+				text.remove_prefix(value.size());
+			}
+			row.push_back(std::move(field));
+			if (text.empty()) return true;
+
+			const char separator = text.front();
+			text.remove_prefix(1);
+			if (separator == ',') continue;
+			if (separator == '\n') return true;
+			if (separator != '\r') return false;
+			if (!text.empty() && text.front() == '\n') text.remove_prefix(1);
+			return true;
+		}
+	}
+
 	bool IsGraphNodeFormat(std::string_view key)
 	{
 		return key.starts_with("NODE_REFLECTED_PROPERTY_") || key.starts_with("NODE_VARIABLE_") ||
@@ -73,29 +116,68 @@ EResult LocalizationManager::Initialize(void* arg)
 #pragma region Data Management
 EResult LocalizationManager::LoadData()
 {
-	if (m_RegisteredFiles.empty())
+	const auto moduleCatalogs = LocalizationCatalogRegistry::GetRegisteredCatalogs();
+	if (m_RegisteredFiles.empty() && moduleCatalogs.empty())
 	{
 		BAM_LOG(Error, "Engine", "Localization", "No localization files registered.");
 		return EResult::Fail;
 	}
-	for (const wstring& filePath : m_RegisteredFiles)
+
+	const auto loadSingleFile = [this](const wstring& filePath, bool warnOnlyOnMissing)
 	{
 		std::vector<uint8_t> bytes;
 		if (ReadLocalizationFileBytes(filePath, bytes) != EResult::Success)
 		{
-			BAM_LOG(Error, "Engine", "Localization", "Failed to open localization file: {}", std::filesystem::path(filePath).string());
-			continue;
+			if (warnOnlyOnMissing)
+				BAM_LOG(Warn, "Engine", "Localization", "Optional module localization file not found: {}", std::filesystem::path(filePath).string());
+			else
+				BAM_LOG(Error, "Engine", "Localization", "Failed to open localization file: {}", std::filesystem::path(filePath).string());
+			return;
 		}
 
 		string content(bytes.begin(), bytes.end());
+		std::string_view source(content);
+		if (source.starts_with("\xEF\xBB\xBF"))
+			source.remove_prefix(3);
+
+		const auto extension = ToLowerWStr(std::filesystem::path(filePath).extension().wstring());
+		if (extension == L".csv")
+		{
+			std::vector<std::string> row;
+			if (!ReadLocalizationCsvRow(source, row) ||
+				row != std::vector<std::string>{ "Group", "Key", "English", "Korean" })
+			{
+				BAM_LOG(Error, "Engine", "Localization", "Malformed localization CSV header: {}", std::filesystem::path(filePath).string());
+				return;
+			}
+
+			std::string group;
+			while (!source.empty())
+			{
+				if (!ReadLocalizationCsvRow(source, row))
+				{
+					BAM_LOG(Error, "Engine", "Localization", "Malformed localization CSV row: {}", std::filesystem::path(filePath).string());
+					return;
+				}
+				if (row.size() == 1 && row.front().empty()) continue;
+				if (row.size() != 4 || row[1].empty()) continue;
+				if (!row[0].empty()) group = row[0];
+				const std::string key = group.empty() ? row[1] : group + "." + row[1];
+				if (!row[2].empty())
+					m_LocalizationData[static_cast<int>(ELocalizationLanguage::English)][key] = row[2];
+				if (!row[3].empty())
+					m_LocalizationData[static_cast<int>(ELocalizationLanguage::Korean)][key] = row[3];
+			}
+			return;
+		}
 
 		unordered_map<string, unordered_map<string, string>> rawData;
-		auto result = glz::read_json(rawData, content);
+		auto result = glz::read_json(rawData, source);
 		if (result)
 		{
 			BAM_LOG(Error, "Engine", "Localization", "Error parsing localization file: {} - {}",
 				std::filesystem::path(filePath).string(), static_cast<int>(result.ec));
-			continue;
+			return;
 		}
 
 		for (const auto& [langKey, dataMap] : rawData)
@@ -120,7 +202,14 @@ EResult LocalizationManager::LoadData()
 				m_LocalizationData[index][key] = text;
 			}
 		}
-	}
+	};
+
+	for (const wstring& filePath : m_RegisteredFiles)
+		loadSingleFile(filePath, false);
+
+	for (const auto& catalog : moduleCatalogs)
+		loadSingleFile(catalog.PathOrUri, true);
+
 	m_ReverseMapDirty = true;
 	return EResult::Success;
 }

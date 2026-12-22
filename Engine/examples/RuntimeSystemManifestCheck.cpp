@@ -1,6 +1,10 @@
 #include "RuntimeSystemManifest.h"
+#include "RuntimeSystemRegistry.h"
+#include "AvatarSystem.h"
 #include "EngineContext.h"
 #include "RuntimeLifecycleHooks.h"
+#include "LocalizationCatalogRegistry.h"
+#include "LocalizationManager.h"
 #include "EventBindingSystem.h"
 #include "PhysicsSystem.h"
 #include "SceneManager.h"
@@ -10,6 +14,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <typeindex>
 #include <vector>
@@ -27,6 +33,12 @@ namespace
         bool AddSystem()
         {
             Attempts.emplace_back(typeid(SystemType));
+            return Attempts.size() != FailOnAttempt;
+        }
+
+        bool AddSystemByType(std::type_index typeIndex)
+        {
+            Attempts.push_back(typeIndex);
             return Attempts.size() != FailOnAttempt;
         }
     };
@@ -232,6 +244,121 @@ namespace
         Safe_Release(scene);
         return true;
     }
+
+    bool CheckRuntimeSystemRegistry()
+    {
+        if (!RuntimeSystemRegistry::IsRegistered("AvatarSystem"))
+        {
+            std::cerr << "[FAIL] AvatarSystem must be self-registered in RuntimeSystemRegistry.\n";
+            return false;
+        }
+
+        // 중복 이름 등록 차단 및 우선순위·타깃 마스크 필터링 검증
+        RuntimeSystemRegistration dupReg;
+        dupReg.Name = "AvatarSystem";
+        dupReg.Slot = ERuntimeSystemSlot::Rendering;
+        dupReg.Factory = [](SystemManager&) { return true; };
+        if (RuntimeSystemRegistry::Register(dupReg) != InvalidRuntimeSystemHandle)
+        {
+            std::cerr << "[FAIL] Duplicate RuntimeSystemRegistry name must be rejected.\n";
+            return false;
+        }
+
+        std::vector<std::string> visitedOrder;
+        RuntimeSystemRegistration regB;
+        regB.Name = "TestModB";
+        regB.Slot = ERuntimeSystemSlot::PostAll;
+        regB.Priority = 10;
+        regB.TargetMask = static_cast<uint8>(ERuntimeSystemTarget::Editor);
+        regB.TypeIndex = std::type_index(typeid(int));
+        regB.Factory = [](SystemManager&) { return true; };
+
+        RuntimeSystemRegistration regA;
+        regA.Name = "TestModA";
+        regA.Slot = ERuntimeSystemSlot::PostAll;
+        regA.Priority = -5;
+        regA.TargetMask = static_cast<uint8>(ERuntimeSystemTarget::All);
+        regA.TypeIndex = std::type_index(typeid(double));
+        regA.Factory = [](SystemManager&) { return true; };
+
+        const auto handleB = RuntimeSystemRegistry::Register(std::move(regB));
+        const auto handleA = RuntimeSystemRegistry::Register(std::move(regA));
+        if (handleA == InvalidRuntimeSystemHandle || handleB == InvalidRuntimeSystemHandle)
+        {
+            std::cerr << "[FAIL] RuntimeSystemRegistry test registration failed.\n";
+            return false;
+        }
+
+        RuntimeSystemRegistry::VisitSlot(ERuntimeSystemSlot::PostAll, ERuntimeSystemTarget::Editor,
+            [&](const RuntimeSystemRegistration& reg)
+            {
+                visitedOrder.push_back(reg.Name);
+                return true;
+            });
+
+        std::vector<std::string> clientOrder;
+        RuntimeSystemRegistry::VisitSlot(ERuntimeSystemSlot::PostAll, ERuntimeSystemTarget::Client,
+            [&](const RuntimeSystemRegistration& reg)
+            {
+                clientOrder.push_back(reg.Name);
+                return true;
+            });
+
+        const bool unregOk = RuntimeSystemRegistry::Unregister(handleA) &&
+            RuntimeSystemRegistry::Unregister(handleB) &&
+            !RuntimeSystemRegistry::Unregister(handleA);
+
+        if (!unregOk || visitedOrder != std::vector<std::string>{ "TestModA", "TestModB" } ||
+            clientOrder != std::vector<std::string>{ "TestModA" })
+        {
+            std::cerr << "[FAIL] RuntimeSystemRegistry priority/target filtering or unregister mismatch.\n";
+            return false;
+        }
+
+        return true;
+    }
+
+    bool CheckLocalizationCatalogRegistry()
+    {
+        const auto tempCsvPath = std::filesystem::temp_directory_path() / L"bam_p0_loc_test.csv";
+        {
+            std::ofstream out(tempCsvPath, std::ios::binary);
+            out << "Group,Key,English,Korean\n"
+                << "P0Mod,Hello,\"Hello Module\",\"안녕 모듈\"\n";
+        }
+
+        const auto handle = LocalizationCatalogRegistry::RegisterCatalog("P0TestMod", tempCsvPath.wstring(), 5);
+        if (handle == InvalidLocalizationCatalogHandle || !LocalizationCatalogRegistry::IsRegistered(tempCsvPath.wstring()))
+        {
+            std::error_code ec;
+            std::filesystem::remove(tempCsvPath, ec);
+            std::cerr << "[FAIL] LocalizationCatalogRegistry::RegisterCatalog failed.\n";
+            return false;
+        }
+
+        const bool createdHere = !LocalizationManager::IsCreated();
+        LocalizationManager* loc = createdHere ? LocalizationManager::Create() : &LocalizationManager::Get();
+        const EResult loadRes = loc->LoadData();
+        loc->SetCurrentLanguage(ELocalizationLanguage::Korean);
+        const std::string koText = loc->GetText("P0Mod.Hello");
+        loc->SetCurrentLanguage(ELocalizationLanguage::English);
+        const std::string enText = loc->GetText("P0Mod.Hello");
+
+        const bool unregOk = LocalizationCatalogRegistry::UnregisterCatalog(handle);
+        if (createdHere)
+            LocalizationManager::Destroy();
+
+        std::error_code ec;
+        std::filesystem::remove(tempCsvPath, ec);
+
+        if (loadRes != EResult::Success || !unregOk || koText != "안녕 모듈" || enText != "Hello Module")
+        {
+            std::cerr << "[FAIL] LocalizationCatalogRegistry CSV merge mismatch (ko='" << koText << "', en='" << enText << "').\n";
+            return false;
+        }
+
+        return true;
+    }
 }
 
 int main()
@@ -315,6 +442,12 @@ int main()
         return 1;
 
     if (!CheckGraphDecouplingHooks())
+        return 1;
+
+    if (!CheckRuntimeSystemRegistry())
+        return 1;
+
+    if (!CheckLocalizationCatalogRegistry())
         return 1;
 
     return 0;

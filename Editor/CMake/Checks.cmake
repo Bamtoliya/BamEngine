@@ -173,6 +173,7 @@ add_executable(ReflectionInspectorCheck examples/ReflectionInspectorCheck.cpp
     Source/ImGui/InspectorPanel/Private/ReflectionPropertyDrawerContainers.cpp
     Source/ImGui/Private/ResourceFieldThumbnail.cpp
     Source/ImGui/Private/AssetPathPicker.cpp
+    Source/ImGui/Private/AssetPickerRegistry.cpp
     Source/ImGui/Private/EditorUI.cpp
     Source/ImGui/Private/PickerAssetCatalog.cpp
     Source/Notification/Private/NotificationManager.cpp)

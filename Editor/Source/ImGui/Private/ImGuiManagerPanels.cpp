@@ -5,6 +5,7 @@
 #include "PhysicsMaterial.h"
 #include "PlatformPath.h"
 #include "ImGuiPanels.h"
+#include "EditorPanelRegistry.h"
 #include "ResourceEditors.h"
 #include "PluginResourceEditor.h"
 #include "TerrainEditor.h"
@@ -199,9 +200,21 @@ EResult ImGuiManager::CreateDefaultPanels()
 		!InitializePanel(new AnimationTimelinePanel()) ||
 		!InitializePanel(new TilePalettePanel()) ||
 		!InitializePanel(new TerminalPanel()) ||
-		!InitializePanel(new AvatarEditorPanel()) ||
 		!InitializePanel(new ModelImportModal()))
 		return EResult::Fail;
+
+	for (const auto& entry : EditorPanelRegistry::GetSnapshot())
+	{
+		if (!entry.Factory || FindRegisteredPanel(entry.Id))
+			continue;
+		IImGui* panel = entry.Factory();
+		if (!panel)
+			return EResult::Fail;
+		if (!entry.DefaultOpen)
+			panel->IImGui::SetOpen(false);
+		if (!InitializePanel(panel))
+			return EResult::Fail;
+	}
 
 	if (const EResult result = CreateResourceEditors(); result != EResult::Success)
 		return result;

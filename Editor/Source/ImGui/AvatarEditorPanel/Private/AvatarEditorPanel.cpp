@@ -1,6 +1,8 @@
 #include "AvatarEditorPanel.h"
 #include "Avatar2DComponent.h"
 #include "AvatarControllerComponent.h"
+#include "AssetPickerRegistry.h"
+#include "EditorPanelRegistry.h"
 #include "EditorUI.h"
 #include "Entity.h"
 #include "PlatformPath.h"
@@ -14,6 +16,37 @@
 #include <cstdio>
 
 using namespace Editor;
+
+namespace
+{
+    const ScopedEditorPanelRegistrar s_AvatarEditorPanelRegistrar({
+        L"Avatar Editor",
+        EPanelMenuCategory::GraphAnimation,
+        0,
+        false,
+        []() -> IImGui* { return new AvatarEditorPanel(); }
+    });
+
+    const ScopedAssetPickerRegistrar s_VrmAssetPickerRegistrar(
+        "Vrm",
+        AssetPathPickerDesc{
+            { ICON_FA_USER, ImVec4(0.35f, 0.85f, 0.95f, 1.0f), "VRM" },
+            [](const std::filesystem::path& path)
+            {
+                return HasAnyLowerAssetSuffix(path, { ".vrm", ".bamvrmspring.json", ".bamvrmspring", ".vrmspring.json" });
+            }
+        });
+
+    const ScopedAssetPickerRegistrar s_Avatar2DAssetPickerRegistrar(
+        "Avatar2D",
+        AssetPathPickerDesc{
+            { ICON_FA_USER, ImVec4(1.00f, 0.60f, 0.82f, 1.0f), "AVATAR 2D" },
+            [](const std::filesystem::path& path)
+            {
+                return HasAnyLowerAssetSuffix(path, { ".bamavatar2d.json", ".bamavatar2d", ".avatar2d.json" });
+            }
+        });
+}
 
 AvatarEditorPanel::AvatarEditorPanel()
 {

@@ -23,7 +23,6 @@
 #include "SpriteAnimationSystem.h"
 #include "TilemapRenderSystem.h"
 #include "AnimationSystem.h"
-#include "AvatarSystem.h"
 #include "ParticleSystem.h"
 #include "ActionTimelineSystem.h"
 #include "CompositeVFXSystem.h"

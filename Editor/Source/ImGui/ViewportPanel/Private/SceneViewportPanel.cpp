@@ -3,6 +3,7 @@
 #include "UpscalerFactory.h"
 #include "EntityFactory.h"
 #include "ComponentEnable.h"
+#include "EditorDesignTokens.h"
 #include "EditorUI.h"
 #include "ShortcutManager.h"
 #include "EditorCameraController.h"
