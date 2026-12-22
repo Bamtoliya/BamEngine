@@ -313,6 +313,7 @@ namespace Engine::TimelineCamera
 		const ActionTimelineAsset& asset, f32 dt)
 	{
 		bool anyCameraTrackActive = false;
+		bool wroteExplicitFovThisTick = false;
 		entt::entity activeCutCamera = entt::null;
 
 		// ── 4-1. Camera Cut Track (카메라 전환 / 로컬 오프셋 / 블렌드 인) ──
@@ -396,6 +397,7 @@ namespace Engine::TimelineCamera
 					{
 						targetCamComp->FOV = finalPose.fovY;
 						targetCamComp->InvalidateCache();
+						wroteExplicitFovThisTick = true;
 					}
 				}
 			}
@@ -505,6 +507,7 @@ namespace Engine::TimelineCamera
 						{
 							camComp->FOV = finalPose.fovY;
 							camComp->InvalidateCache();
+							wroteExplicitFovThisTick = true;
 						}
 					}
 				}
@@ -516,6 +519,7 @@ namespace Engine::TimelineCamera
 		}
 
 		// ── 4-3. 기존 카메라 샷 연출 (Camera Shots: FOV 보간 및 콜백) ──
+		const float shakeCurveScale = EvaluateTimelineCameraShakeScale(asset.GetCurveTracks(), timeline.currentTime);
 		const auto& cameraTracks = asset.GetCameraTracks();
 		for (const auto& camShot : cameraTracks)
 		{
@@ -527,7 +531,9 @@ namespace Engine::TimelineCamera
 			{
 				anyCameraTrackActive = true;
 				const float progress = (camShot.Duration > 0.0f) ? (timeline.currentTime - shotStart) / camShot.Duration : 1.0f;
-				for (const auto& cb : timeline.shotCallbacks) { if (cb) cb(entity, camShot, progress); }
+				TimelineCameraTrack scaledShot = camShot;
+				scaledShot.ShakeIntensity *= shakeCurveScale;
+				for (const auto& cb : timeline.shotCallbacks) { if (cb) cb(entity, scaledShot, progress); }
 
 				auto camView = world.view<CameraComponent>();
 				for (auto camEntity : camView)
@@ -541,6 +547,30 @@ namespace Engine::TimelineCamera
 						const float shotAlpha = EvaluateCameraBlendCurve(ECameraBlendCurve::Linear, dt * 8.0f);
 						cam.FOV = glm::mix(cam.FOV, camShot.TargetFOV, shotAlpha);
 						cam.InvalidateCache();
+						wroteExplicitFovThisTick = true;
+					}
+				}
+			}
+		}
+
+		// ── 4-4. CameraFOVOffset 커브 트랙 적용 (저장된 원본 또는 이번 틱 시퀀서 기준 가산, 누적 오차 없음) ──
+		bool hasFovOffsetCurve = false;
+		const float fovOffset = EvaluateTimelineCameraFOVOffset(asset.GetCurveTracks(), timeline.currentTime, &hasFovOffsetCurve);
+		if (hasFovOffsetCurve)
+		{
+			const entt::entity fovCam = (activeCutCamera != entt::null)
+				? activeCutCamera : FindActiveMainCameraEntity(world, entity);
+			if (fovCam != entt::null && world.valid(fovCam))
+			{
+				TimelineCameraSavedState savedFovCam{};
+				if (SaveCameraStateIfNeeded(world, timeline, fovCam, savedFovCam))
+				{
+					anyCameraTrackActive = true;
+					if (auto* camComp = world.try_get<CameraComponent>(fovCam))
+					{
+						const float baseFov = wroteExplicitFovThisTick ? camComp->FOV : savedFovCam.savedFOV;
+						camComp->FOV = std::clamp(baseFov + fovOffset, 5.0f, 170.0f);
+						camComp->InvalidateCache();
 					}
 				}
 			}

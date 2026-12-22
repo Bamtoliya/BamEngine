@@ -304,6 +304,43 @@ namespace Engine
 		return hasRateTrack ? std::clamp(scale, MinTimelinePlaybackRate, MaxTimelinePlaybackRate) : 1.0f;
 	}
 
+	// 활성화된 CameraFOVOffset 커브 트랙들의 화각 오프셋 합계를 평가한다.
+	inline float EvaluateTimelineCameraFOVOffset(const std::vector<TimelineFloatCurveTrack>& curveTracks, float timelineTime, bool* outHasActiveTrack = nullptr) noexcept
+	{
+		float offset = 0.0f;
+		bool hasActive = false;
+		for (const auto& track : curveTracks)
+		{
+			if (track.IsMuted || track.Target != ETimelineCurveTarget::CameraFOVOffset || track.Curve.IsEmpty()) continue;
+			const float val = track.Curve.Evaluate(timelineTime, 0.0f);
+			if (std::isfinite(val))
+			{
+				offset += val;
+				hasActive = true;
+			}
+		}
+		if (outHasActiveTrack) *outHasActiveTrack = hasActive;
+		return hasActive ? offset : 0.0f;
+	}
+
+	// 활성화된 CameraShakeScale 커브 트랙들의 셰이크 배율 곱(>= 0.0)을 평가한다.
+	inline float EvaluateTimelineCameraShakeScale(const std::vector<TimelineFloatCurveTrack>& curveTracks, float timelineTime) noexcept
+	{
+		float scale = 1.0f;
+		bool hasActive = false;
+		for (const auto& track : curveTracks)
+		{
+			if (track.IsMuted || track.Target != ETimelineCurveTarget::CameraShakeScale || track.Curve.IsEmpty()) continue;
+			const float val = track.Curve.Evaluate(timelineTime, 1.0f);
+			if (std::isfinite(val))
+			{
+				scale *= std::max(0.0f, val);
+				hasActive = true;
+			}
+		}
+		return hasActive ? std::max(0.0f, scale) : 1.0f;
+	}
+
 	// 구간 타이밍 핀(Sections)을 정규화 [0, 1] -> [0, 1] CustomCurve 키프레임으로 베이킹한다.
 	inline FloatCurve BakeSectionsToCustomCurve(const TimelineClipTimingWarp& warp, float timelineDuration, float clipLength, std::size_t samplesPerSection = 7)
 	{

@@ -23,6 +23,8 @@
 #include "Scene.h"
 #include "Skeleton.h"
 #include "SkinnedMeshRendererComponent.h"
+#include "StaticMeshRendererComponent.h"
+#include "MaterialInterface.h"
 #include "SplineComponent.h"
 #include "SplineCurve.h"
 #include "TransformComponent.h"
@@ -1539,7 +1541,7 @@ namespace
 
 		// 다음 dt=0.06s -> 타임라인 진행 +0.12s -> 0.20s 종료, 0.12s 노티파이 정확히 1회 발화
 		system->OnUpdate(world, { scene.get() }, 0.06f);
-		passed &= Check(timeline.isFinished && !timeline.isPlaying && notifyCount == 1,
+		passed &= Check(timeline.playbackCompleted && !timeline.isPlaying && notifyCount == 1,
 			"Timeline with PlaybackRate curve and ClipTimingWarp must finish cleanly and fire notify exactly once.");
 
 		// 4) JsonArchive 왕복 직렬화 및 구버전 JSON 하위 호환 검증
@@ -1580,6 +1582,154 @@ namespace
 				"Missing timing warp fields must default to Mode::None and empty CurveTracks.");
 		}
 
+		return passed;
+	}
+
+	bool CheckTimelineExtendedCurveTargetsAndRestore()
+	{
+		ResourceManagerScope resources;
+		if (!resources.Created) return Check(false, "Resource manager creation failed in CheckTimelineExtendedCurveTargetsAndRestore.");
+
+		bool passed = true;
+
+		Engine::ActionTimelineCreateDesc desc;
+		desc.Duration = 0.4f;
+
+		// 1) AnimatorLayerWeight 커브: 0.0s=0.2 -> 0.4s=1.0 선형
+		Engine::TimelineFloatCurveTrack layerTrack;
+		layerTrack.TrackName = "UpperBodyWeight";
+		layerTrack.Target = Engine::ETimelineCurveTarget::AnimatorLayerWeight;
+		layerTrack.TargetName = "UpperBody";
+		layerTrack.Curve.keys = { Engine::CurveKey(0.0f, 0.2f), Engine::CurveKey(0.4f, 1.0f) };
+		desc.CurveTracks.push_back(layerTrack);
+
+		// 2) MorphTargetWeight 커브: "Angry" = 0.75 상수
+		Engine::TimelineFloatCurveTrack morphTrack;
+		morphTrack.TrackName = "AngryMorph";
+		morphTrack.Target = Engine::ETimelineCurveTarget::MorphTargetWeight;
+		morphTrack.TargetName = "Angry";
+		morphTrack.Curve = Engine::FloatCurve::CreateConstant(0.75f);
+		desc.CurveTracks.push_back(morphTrack);
+
+		// 3) CameraFOVOffset 커브: -12.0도 오프셋 (누적되지 않고 60 -> 48 유지)
+		Engine::TimelineFloatCurveTrack fovTrack;
+		fovTrack.TrackName = "ZoomFOVOffset";
+		fovTrack.Target = Engine::ETimelineCurveTarget::CameraFOVOffset;
+		fovTrack.Curve = Engine::FloatCurve::CreateConstant(-12.0f);
+		desc.CurveTracks.push_back(fovTrack);
+
+		// 4) CameraShakeScale 커브: 0.0 배율 (CameraShake 노티파이 억제 검증)
+		Engine::TimelineFloatCurveTrack shakeScaleTrack;
+		shakeScaleTrack.TrackName = "MuteShake";
+		shakeScaleTrack.Target = Engine::ETimelineCurveTarget::CameraShakeScale;
+		shakeScaleTrack.Curve = Engine::FloatCurve::CreateConstant(0.0f);
+		desc.CurveTracks.push_back(shakeScaleTrack);
+
+		// 5) MaterialScalar 커브: CustomData.x = 0.9 및 Roughness = 0.85
+		Engine::TimelineFloatCurveTrack customDataTrack;
+		customDataTrack.TrackName = "GlowCustomX";
+		customDataTrack.Target = Engine::ETimelineCurveTarget::MaterialScalar;
+		customDataTrack.TargetName = "CustomData.x";
+		customDataTrack.Curve = Engine::FloatCurve::CreateConstant(0.9f);
+		desc.CurveTracks.push_back(customDataTrack);
+
+		Engine::TimelineFloatCurveTrack roughnessTrack;
+		roughnessTrack.TrackName = "WetRoughness";
+		roughnessTrack.Target = Engine::ETimelineCurveTarget::MaterialScalar;
+		roughnessTrack.TargetName = "Roughness";
+		roughnessTrack.Curve = Engine::FloatCurve::CreateConstant(0.85f);
+		desc.CurveTracks.push_back(roughnessTrack);
+
+		Engine::AnimNotifyData shakeNotify;
+		shakeNotify.Name = "MutedShake";
+		shakeNotify.Type = Engine::EAnimNotifyType::CameraShake;
+		shakeNotify.TriggerTime = 0.1f;
+		shakeNotify.Duration = 0.2f;
+		shakeNotify.ShakeIntensity = 0.6f;
+		desc.NotifyTracks.emplace_back().Notifies.push_back(shakeNotify);
+
+		auto asset = Engine::ResourceManager::Get().AddResource(
+			L"TimelineExtendedCurveTargetsAsset", Engine::ActionTimelineAsset::Create(&desc));
+		ScenePtr scene(Engine::Scene::Create());
+		TimelineSystemPtr system(Engine::ActionTimelineSystem::Create());
+		if (!asset.IsValid() || !scene || !system)
+			return Check(false, "Extended curve targets test setup failed.");
+
+		scene->SetActive(true);
+		auto& world = scene->GetRegistry();
+
+		const auto camEntity = scene->CreateEntity().GetEntityHandle();
+		std::ignore = world.get_or_emplace<Engine::FlagComponent>(camEntity);
+		auto& cam = world.emplace<Engine::CameraComponent>(camEntity);
+		cam.FOV = 60.0f;
+		cam.IsMainCamera = true;
+
+		const auto owner = scene->CreateEntity().GetEntityHandle();
+		std::ignore = world.get_or_emplace<Engine::FlagComponent>(owner);
+		auto& animator = world.emplace<Engine::AnimatorComponent>(owner);
+		Engine::AnimatorLayer upperLayer;
+		upperLayer.name = "UpperBody";
+		upperLayer.weight = 0.35f;
+		animator.layers.push_back(upperLayer);
+
+		auto& skinned = world.emplace<Engine::SkinnedMeshRendererComponent>(owner);
+		skinned.SetMorphWeight("Angry", 0.1f);
+		skinned.temporaryEffect.isActive = false;
+
+		auto& staticMesh = world.emplace<Engine::StaticMeshRendererComponent>(owner);
+		staticMesh.customData = Engine::vec4(0.25f, 0.5f, 0.75f, 1.0f);
+
+		auto& timeline = world.emplace<Engine::ActionTimelineComponent>(owner);
+		timeline.timelineAsset = asset;
+		Engine::CombatEffectService::Reset();
+		timeline.Play();
+
+		// 틱 1: t = 0.2s (중간 지점: UpperBody 가중치 = 0.6, FOV = 48, 누적 오차 없음, 셰이크 배율 0으로 억제)
+		system->OnUpdate(world, { scene.get() }, 0.2f);
+		passed &= Check(std::abs(animator.layers[0].weight - 0.6f) <= 1.0e-3f,
+			"AnimatorLayerWeight curve must evaluate to 0.6 at midpoint t=0.2s.");
+		passed &= Check(std::abs(skinned.GetMorphWeight("Angry") - 0.75f) <= 1.0e-3f &&
+			std::abs(animator.evaluatedMorphWeights["Angry"] - 0.75f) <= 1.0e-3f,
+			"MorphTargetWeight curve must update both SkinnedMeshRendererComponent and AnimatorComponent.");
+		passed &= Check(std::abs(cam.FOV - 48.0f) <= 1.0e-3f,
+			"CameraFOVOffset curve (-12 deg) must offset main camera FOV from 60 to 48.");
+		passed &= Check(!Engine::CombatEffectService::IsCameraShakeActive(),
+			"CameraShakeScale curve at 0.0 must suppress CameraShake notify firing.");
+		passed &= Check(std::abs(staticMesh.customData.x - 0.9f) <= 1.0e-3f &&
+			skinned.temporaryEffect.isActive && skinned.temporaryEffect.parameterOverride.roughness.has_value() &&
+			std::abs(*skinned.temporaryEffect.parameterOverride.roughness - 0.85f) <= 1.0e-3f,
+			"MaterialScalar curves must drive StaticMesh customData and SkinnedMesh temporaryEffect.");
+
+		// 틱 2: t = 0.3s (2프레임 연속 평가 시에도 CameraFOVOffset이 누적되지 않고 48.0 유지)
+		system->OnUpdate(world, { scene.get() }, 0.1f);
+		passed &= Check(std::abs(cam.FOV - 48.0f) <= 1.0e-3f,
+			"CameraFOVOffset curve must not accumulate drift across consecutive ticks.");
+
+		// 중도 Stop() 시 모든 원본 상태 무손실 복원 검증
+		timeline.Stop();
+		system->OnUpdate(world, { scene.get() }, 0.016f);
+		passed &= Check(std::abs(animator.layers[0].weight - 0.35f) <= 1.0e-4f &&
+			std::abs(skinned.GetMorphWeight("Angry") - 0.1f) <= 1.0e-4f &&
+			std::abs(cam.FOV - 60.0f) <= 1.0e-4f &&
+			std::abs(staticMesh.customData.x - 0.25f) <= 1.0e-4f &&
+			!skinned.temporaryEffect.isActive && !skinned.temporaryEffect.parameterOverride.roughness.has_value(),
+			"Stopping timeline must restore original layer weight, morph weight, camera FOV, and material scalars.");
+
+		// 재시작 후 자연 종료(Completed) 시에도 동일하게 무손실 복원 검증
+		timeline.Play();
+		system->OnUpdate(world, { scene.get() }, 0.2f);
+		passed &= Check(std::abs(cam.FOV - 48.0f) <= 1.0e-3f && std::abs(staticMesh.customData.x - 0.9f) <= 1.0e-3f,
+			"Replaying timeline must re-apply extended curve target overrides.");
+		system->OnUpdate(world, { scene.get() }, 0.25f);
+		passed &= Check(timeline.playbackCompleted &&
+			std::abs(animator.layers[0].weight - 0.35f) <= 1.0e-4f &&
+			std::abs(skinned.GetMorphWeight("Angry") - 0.1f) <= 1.0e-4f &&
+			std::abs(cam.FOV - 60.0f) <= 1.0e-4f &&
+			std::abs(staticMesh.customData.x - 0.25f) <= 1.0e-4f &&
+			!skinned.temporaryEffect.isActive,
+			"Natural timeline completion must restore all extended curve target states losslessly.");
+
+		Engine::CombatEffectService::Reset();
 		return passed;
 	}
 }
@@ -1664,6 +1814,7 @@ int main()
 	passed &= CheckCameraSplinePathAndLookAt();
 	passed &= CheckCameraSequencerArchiveBackwardCompatibility();
 	passed &= CheckTimelineTimingWarpAndPlaybackRateCurve();
+	passed &= CheckTimelineExtendedCurveTargetsAndRestore();
 
 	return passed ? 0 : 1;
 }

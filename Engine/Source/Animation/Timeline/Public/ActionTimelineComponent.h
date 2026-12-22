@@ -6,11 +6,14 @@
 #include "ActionTimelineAsset.h"
 #include <entt/entity/entity.hpp>
 #include <functional>
+#include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace Engine
 {
+	class MaterialInterface;
 	// 타임라인 카메라 시퀀서 런타임 스냅샷 (직렬화 대상 아님)
 	struct TimelineCameraSavedState
 	{
@@ -30,6 +33,40 @@ namespace Engine
 		quat startRotation = quat(1.0f, 0.0f, 0.0f, 0.0f);
 		f32 startFOV = 60.0f;
 		bool hasStartPose = false;
+	};
+
+	// 확장 커브 타깃(레이어 가중치·모프 타깃·머티리얼 스칼라) 런타임 복원 스냅샷
+	struct TimelineLayerWeightSavedState
+	{
+		entt::entity animatorEntity = entt::null;
+		std::string layerName;
+		f32 savedWeight = 0.0f;
+		bool savedFadeActive = false;
+	};
+
+	struct TimelineMorphSavedState
+	{
+		entt::entity entity = entt::null;
+		std::unordered_map<std::string, f32> savedMorphWeights;
+		bool isAnimatorEvaluated = false;
+	};
+
+	struct TimelineMaterialSavedState
+	{
+		entt::entity entity = entt::null;
+		vec4 savedStaticCustomData = vec4(0.0f);
+		bool hasStaticCustomData = false;
+		std::optional<f32> savedRoughness;
+		std::optional<f32> savedMetallic;
+		std::optional<f32> savedCavity;
+		std::optional<f32> savedAO;
+		f32 savedTempRemainingTime = 0.0f;
+		bool savedTempActive = false;
+		bool hasSkinnedTempEffect = false;
+		ResourceHandle<MaterialInterface> materialHandle;
+		std::string paramName;
+		f32 savedParamValue = 0.0f;
+		bool hadParam = false;
 	};
 	STRUCT(COMPONENT, DISPLAY_NAME("STRUCT_ACTION_TIMELINE"), CATEGORY("CATEGORY_RENDER"))
 	struct ActionTimelineComponent
@@ -93,6 +130,12 @@ namespace Engine
 		std::vector<TimelineCameraSavedState> savedCameraStates;
 		TimelineCameraBlendState activeCameraCutBlend;
 		TimelineCameraBlendState activeCameraSplineBlend;
+
+		bool curveTargetOverrideActive = false;
+		uint32 curveTargetOverrideSerial = 0;
+		std::vector<TimelineLayerWeightSavedState> savedLayerWeights;
+		std::vector<TimelineMorphSavedState> savedMorphStates;
+		std::vector<TimelineMaterialSavedState> savedMaterialStates;
 
 		// ── 게임플레이 이벤트 콜백 (사용 중단 예정) ──
 		// 해제 수단이 없어 핫리로드되는 모듈에서 쓰면 안전하지 않다. 이벤트 노티파이는 ActionTimelineEvents로 구독한다.

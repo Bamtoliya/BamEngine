@@ -3,6 +3,8 @@
 #include "ActionTimelineComponent.h"
 #include "AnimatorComponent.h"
 #include "SkinnedMeshRendererComponent.h"
+#include "StaticMeshRendererComponent.h"
+#include "MaterialInterface.h"
 #include "ActionTimelineCamera.h"
 #include "TransformComponent.h"
 #include "TransformSystem.h"
@@ -50,6 +52,7 @@ namespace
 	{
 		Engine::RuntimeSystemRegistration reg;
 		reg.Name = "ActionTimelineSystem";
+		reg.Owner = "com.bam.timeline";
 		reg.Slot = Engine::ERuntimeSystemSlot::Effects;
 		reg.Priority = 0;
 		reg.TargetMask = static_cast<uint8>(Engine::ERuntimeSystemTarget::All);
@@ -313,6 +316,268 @@ namespace
 		animator->timelineSavedPlaying = false;
 	}
 
+	void CollectHierarchyEntities(const entt::registry& world, entt::entity root, std::vector<entt::entity>& outEntities)
+	{
+		if (root == entt::null || !world.valid(root)) return;
+		if (std::find(outEntities.begin(), outEntities.end(), root) != outEntities.end()) return;
+		outEntities.push_back(root);
+		if (const auto* hierarchy = world.try_get<HierarchyComponent>(root))
+		{
+			for (entt::entity child : hierarchy->children)
+				CollectHierarchyEntities(world, child, outEntities);
+		}
+	}
+
+	void MarkCurveTargetOverrideActive(ActionTimelineComponent& timeline)
+	{
+		timeline.curveTargetOverrideActive = true;
+		timeline.curveTargetOverrideSerial = timeline.playSerial;
+	}
+
+	void EndCurveTargetOverrides(entt::registry& world, ActionTimelineComponent& timeline)
+	{
+		if (!timeline.curveTargetOverrideActive) return;
+
+		for (const auto& saved : timeline.savedLayerWeights)
+		{
+			if (saved.animatorEntity == entt::null || !world.valid(saved.animatorEntity)) continue;
+			if (auto* animator = world.try_get<AnimatorComponent>(saved.animatorEntity))
+			{
+				if (auto* layer = animator->FindLayer(saved.layerName))
+				{
+					layer->weight = saved.savedWeight;
+					layer->fadeActive = saved.savedFadeActive;
+				}
+			}
+		}
+
+		for (const auto& saved : timeline.savedMorphStates)
+		{
+			if (saved.entity == entt::null || !world.valid(saved.entity)) continue;
+			if (saved.isAnimatorEvaluated)
+			{
+				if (auto* animator = world.try_get<AnimatorComponent>(saved.entity))
+					animator->evaluatedMorphWeights = saved.savedMorphWeights;
+			}
+			else if (auto* skinned = world.try_get<SkinnedMeshRendererComponent>(saved.entity))
+			{
+				skinned->morphWeights = saved.savedMorphWeights;
+				skinned->morphRuntime.Reset();
+			}
+		}
+
+		for (const auto& saved : timeline.savedMaterialStates)
+		{
+			if (saved.hasStaticCustomData && saved.entity != entt::null && world.valid(saved.entity))
+			{
+				if (auto* staticMesh = world.try_get<StaticMeshRendererComponent>(saved.entity))
+					staticMesh->customData = saved.savedStaticCustomData;
+			}
+			if (saved.hasSkinnedTempEffect && saved.entity != entt::null && world.valid(saved.entity))
+			{
+				if (auto* skinned = world.try_get<SkinnedMeshRendererComponent>(saved.entity))
+				{
+					skinned->temporaryEffect.parameterOverride.roughness = saved.savedRoughness;
+					skinned->temporaryEffect.parameterOverride.metallic = saved.savedMetallic;
+					skinned->temporaryEffect.parameterOverride.cavity = saved.savedCavity;
+					skinned->temporaryEffect.parameterOverride.ao = saved.savedAO;
+					skinned->temporaryEffect.remainingTime = saved.savedTempRemainingTime;
+					skinned->temporaryEffect.isActive = saved.savedTempActive;
+				}
+			}
+			if (!saved.paramName.empty())
+			{
+				if (auto* mat = saved.materialHandle.Get())
+				{
+					if (saved.hadParam) mat->SetFloat(saved.paramName, saved.savedParamValue);
+					else (void)mat->RemoveParameter(saved.paramName);
+				}
+			}
+		}
+
+		timeline.savedLayerWeights.clear();
+		timeline.savedMorphStates.clear();
+		timeline.savedMaterialStates.clear();
+		timeline.curveTargetOverrideActive = false;
+		timeline.curveTargetOverrideSerial = 0;
+	}
+
+	void ApplyAnimatorLayerWeightCurves(ActionTimelineComponent& timeline, entt::entity animatorEntity,
+		AnimatorComponent& animator, const std::vector<TimelineFloatCurveTrack>& curveTracks)
+	{
+		for (const auto& track : curveTracks)
+		{
+			if (track.IsMuted || track.Target != ETimelineCurveTarget::AnimatorLayerWeight ||
+				track.TargetName.empty() || track.Curve.IsEmpty())
+				continue;
+			auto* layer = animator.FindLayer(track.TargetName);
+			if (!layer) continue;
+
+			const bool alreadySaved = std::any_of(timeline.savedLayerWeights.begin(), timeline.savedLayerWeights.end(),
+				[&](const TimelineLayerWeightSavedState& s) { return s.animatorEntity == animatorEntity && s.layerName == track.TargetName; });
+			if (!alreadySaved)
+			{
+				timeline.savedLayerWeights.push_back({ animatorEntity, track.TargetName, layer->weight, layer->fadeActive });
+				MarkCurveTargetOverrideActive(timeline);
+			}
+			const float evaluated = track.Curve.Evaluate(timeline.currentTime, layer->weight);
+			if (std::isfinite(evaluated))
+			{
+				layer->weight = std::clamp(evaluated, 0.0f, 1.0f);
+				layer->fadeActive = false;
+			}
+		}
+	}
+
+	void ApplyMorphAndMaterialCurveTracks(entt::registry& world, entt::entity ownerEntity, entt::entity animatorEntity,
+		AnimatorComponent* animator, ActionTimelineComponent& timeline, const std::vector<TimelineFloatCurveTrack>& curveTracks, float duration)
+	{
+		bool hasMorphOrMatTrack = false;
+		for (const auto& track : curveTracks)
+		{
+			if (!track.IsMuted && !track.TargetName.empty() && !track.Curve.IsEmpty() &&
+				(track.Target == ETimelineCurveTarget::MorphTargetWeight || track.Target == ETimelineCurveTarget::MaterialScalar))
+			{
+				hasMorphOrMatTrack = true;
+				break;
+			}
+		}
+		if (!hasMorphOrMatTrack) return;
+
+		std::vector<entt::entity> hierarchyEntities;
+		CollectHierarchyEntities(world, ownerEntity, hierarchyEntities);
+		if (animatorEntity != entt::null) CollectHierarchyEntities(world, animatorEntity, hierarchyEntities);
+
+		const auto saveMaterialParamOnce = [&](const ResourceHandle<MaterialInterface>& matHandle, const std::string& param)
+		{
+			auto* mat = matHandle.Get();
+			if (!mat || param.empty()) return;
+			const bool exists = std::any_of(timeline.savedMaterialStates.begin(), timeline.savedMaterialStates.end(),
+				[&](const TimelineMaterialSavedState& s) { return s.materialHandle == matHandle && s.paramName == param; });
+			if (!exists)
+			{
+				TimelineMaterialSavedState saved{};
+				saved.materialHandle = matHandle;
+				saved.paramName = param;
+				saved.hadParam = mat->HasParameter(param);
+				saved.savedParamValue = saved.hadParam ? mat->GetParameter<f32>(param, 0.0f) : 0.0f;
+				timeline.savedMaterialStates.push_back(std::move(saved));
+				MarkCurveTargetOverrideActive(timeline);
+			}
+		};
+
+		for (const auto& track : curveTracks)
+		{
+			if (track.IsMuted || track.TargetName.empty() || track.Curve.IsEmpty()) continue;
+			const float rawVal = track.Curve.Evaluate(timeline.currentTime, 0.0f);
+			if (!std::isfinite(rawVal)) continue;
+
+			if (track.Target == ETimelineCurveTarget::MorphTargetWeight)
+			{
+				const float weight = std::clamp(rawVal, 0.0f, 1.0f);
+				if (animator && animatorEntity != entt::null)
+				{
+					const bool savedAnim = std::any_of(timeline.savedMorphStates.begin(), timeline.savedMorphStates.end(),
+						[&](const TimelineMorphSavedState& s) { return s.entity == animatorEntity && s.isAnimatorEvaluated; });
+					if (!savedAnim)
+					{
+						timeline.savedMorphStates.push_back({ animatorEntity, animator->evaluatedMorphWeights, true });
+						MarkCurveTargetOverrideActive(timeline);
+					}
+					animator->evaluatedMorphWeights[track.TargetName] = weight;
+				}
+				for (entt::entity targetE : hierarchyEntities)
+				{
+					auto* skinned = TryGetEnabledComponent<SkinnedMeshRendererComponent>(world, targetE);
+					if (!skinned) continue;
+					const bool savedSkinned = std::any_of(timeline.savedMorphStates.begin(), timeline.savedMorphStates.end(),
+						[&](const TimelineMorphSavedState& s) { return s.entity == targetE && !s.isAnimatorEvaluated; });
+					if (!savedSkinned)
+					{
+						timeline.savedMorphStates.push_back({ targetE, skinned->morphWeights, false });
+						MarkCurveTargetOverrideActive(timeline);
+					}
+					skinned->SetMorphWeight(track.TargetName, weight);
+				}
+			}
+			else if (track.Target == ETimelineCurveTarget::MaterialScalar)
+			{
+				const auto& param = track.TargetName;
+				int customDataChannel = -1;
+				if (param == "CustomData.x" || param == "0") customDataChannel = 0;
+				else if (param == "CustomData.y" || param == "1") customDataChannel = 1;
+				else if (param == "CustomData.z" || param == "2") customDataChannel = 2;
+				else if (param == "CustomData.w" || param == "3") customDataChannel = 3;
+
+				const bool isRoughness = (param == "Roughness" || param == "roughness");
+				const bool isMetallic = (param == "Metallic" || param == "metallic");
+				const bool isCavity = (param == "Cavity" || param == "cavity");
+				const bool isAO = (param == "AO" || param == "ao");
+
+				for (entt::entity targetE : hierarchyEntities)
+				{
+					if (auto* staticMesh = TryGetEnabledComponent<StaticMeshRendererComponent>(world, targetE))
+					{
+						if (customDataChannel >= 0)
+						{
+							const bool savedStatic = std::any_of(timeline.savedMaterialStates.begin(), timeline.savedMaterialStates.end(),
+								[&](const TimelineMaterialSavedState& s) { return s.entity == targetE && s.hasStaticCustomData; });
+							if (!savedStatic)
+							{
+								TimelineMaterialSavedState saved{};
+								saved.entity = targetE;
+								saved.savedStaticCustomData = staticMesh->customData;
+								saved.hasStaticCustomData = true;
+								timeline.savedMaterialStates.push_back(std::move(saved));
+								MarkCurveTargetOverrideActive(timeline);
+							}
+							staticMesh->customData[customDataChannel] = rawVal;
+						}
+						else if (auto* mat = staticMesh->materialHandle.Get())
+						{
+							saveMaterialParamOnce(staticMesh->materialHandle, param);
+							mat->SetFloat(param, rawVal);
+						}
+					}
+					if (auto* skinned = TryGetEnabledComponent<SkinnedMeshRendererComponent>(world, targetE))
+					{
+						if (isRoughness || isMetallic || isCavity || isAO)
+						{
+							const bool savedTemp = std::any_of(timeline.savedMaterialStates.begin(), timeline.savedMaterialStates.end(),
+								[&](const TimelineMaterialSavedState& s) { return s.entity == targetE && s.hasSkinnedTempEffect; });
+							if (!savedTemp)
+							{
+								TimelineMaterialSavedState saved{};
+								saved.entity = targetE;
+								saved.savedRoughness = skinned->temporaryEffect.parameterOverride.roughness;
+								saved.savedMetallic = skinned->temporaryEffect.parameterOverride.metallic;
+								saved.savedCavity = skinned->temporaryEffect.parameterOverride.cavity;
+								saved.savedAO = skinned->temporaryEffect.parameterOverride.ao;
+								saved.savedTempRemainingTime = skinned->temporaryEffect.remainingTime;
+								saved.savedTempActive = skinned->temporaryEffect.isActive;
+								saved.hasSkinnedTempEffect = true;
+								timeline.savedMaterialStates.push_back(std::move(saved));
+								MarkCurveTargetOverrideActive(timeline);
+							}
+							skinned->temporaryEffect.isActive = true;
+							skinned->temporaryEffect.remainingTime = std::max(skinned->temporaryEffect.remainingTime, duration + 1.0f);
+							const float clamped01 = std::clamp(rawVal, 0.0f, 1.0f);
+							if (isRoughness) skinned->temporaryEffect.parameterOverride.roughness = clamped01;
+							else if (isMetallic) skinned->temporaryEffect.parameterOverride.metallic = clamped01;
+							else if (isCavity) skinned->temporaryEffect.parameterOverride.cavity = clamped01;
+							else if (isAO) skinned->temporaryEffect.parameterOverride.ao = clamped01;
+						}
+						else if (auto* mat = skinned->materialHandle.Get())
+						{
+							saveMaterialParamOnce(skinned->materialHandle, param);
+							mat->SetFloat(param, rawVal);
+						}
+					}
+				}
+			}
+		}
+	}
+
 	void OnActionTimelineComponentDestroy(entt::registry& world, entt::entity entity);
 
 	void OnActionTimelineComponentDestroy(entt::registry& world, entt::entity entity)
@@ -322,6 +587,7 @@ namespace
 		const float blendOutTime = asset ? asset->GetBlendOutTime() : ActionTimelineAsset::DefaultBlendOutTime;
 		EndAnimatorOverride(world, entity, timeline, blendOutTime);
 		Engine::TimelineCamera::EndCameraOverride(world, timeline);
+		EndCurveTargetOverrides(world, timeline);
 		ReleaseHeldVFXForOwner(world, entity, true);
 		if (timeline.hitboxWindowOpen) SetTimelineHitboxesActive(world, entity, false);
 		else if (s_HitboxWindowHandler) s_HitboxWindowHandler(world, entity, false, false);
@@ -692,6 +958,7 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const std::vector<
 				const float blendOutTime = existingAsset ? existingAsset->GetBlendOutTime() : ActionTimelineAsset::DefaultBlendOutTime;
 				EndAnimatorOverride(world, entity, timeline, blendOutTime);
 				Engine::TimelineCamera::EndCameraOverride(world, timeline);
+				EndCurveTargetOverrides(world, timeline);
 				ReleaseHeldVFXForOwner(world, entity, true);
 				EndTrackedSession(*scene, world, entity, timeline,
 					timeline.interruptPending ? EActionTimelineEndReason::Interrupted : EActionTimelineEndReason::Stopped,
@@ -716,6 +983,7 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const std::vector<
 			if (timeline.timelinePath != timeline.loadedTimelinePath)
 			{
 				Engine::TimelineCamera::EndCameraOverride(world, timeline);
+				EndCurveTargetOverrides(world, timeline);
 				timeline.loadedTimelinePath = timeline.timelinePath;
 				++timeline.playSerial; // 다른 타임라인으로 바뀌면 이전 지속형 VFX를 해제한다
 				timeline.currentTime = 0.0f;
@@ -743,7 +1011,7 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const std::vector<
 			const entt::entity animatorEntity = asset && (timeline.isPlaying || timeline.animatorOverrideEntity != entt::null)
 				? FindAnimatorEntityInHierarchy(world, entity) : entt::entity(entt::null);
 
-			// 세션이 끝났으면 Animator/Camera를 타임라인 이전 상태로 되돌린다. 일시정지(같은 세션, 끝나기 전)는 마지막 상태를 유지한다.
+			// 세션이 끝났으면 Animator/Camera/CurveTarget을 타임라인 이전 상태로 되돌린다. 일시정지(같은 세션, 끝나기 전)는 마지막 상태를 유지한다.
 			if (timeline.animatorOverrideEntity != entt::null)
 			{
 				const bool sessionChanged = timeline.animatorOverrideSerial != timeline.playSerial;
@@ -756,6 +1024,12 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const std::vector<
 				const bool sessionChanged = timeline.cameraOverrideSerial != timeline.playSerial;
 				if (!asset || sessionChanged || (!timeline.isPlaying && timeline.playbackCompleted))
 					Engine::TimelineCamera::EndCameraOverride(world, timeline);
+			}
+			if (timeline.curveTargetOverrideActive)
+			{
+				const bool sessionChanged = timeline.curveTargetOverrideSerial != timeline.playSerial;
+				if (!asset || sessionChanged || (!timeline.isPlaying && timeline.playbackCompleted))
+					EndCurveTargetOverrides(world, timeline);
 			}
 			if (!asset || !timeline.isPlaying) continue;
 
@@ -805,6 +1079,8 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const std::vector<
 				// isPlaying이 false이면 AnimationSystem이 포즈를 계산하지 않으므로 여기서 계산한다. 소켓 위치도 이 행렬을 쓰므로 노티파이 검출보다 먼저 갱신한다.
 				AnimationEvaluator::EvaluateLocalPose(*clip, *skeleton, clipSampleTime, animator->localBonePose, timeline.isLooping);
 				AnimationEvaluator::EvaluateMorphWeights(*clip, clipSampleTime, animator->evaluatedMorphWeights, timeline.isLooping);
+				if (!playbackStep.Finished)
+					ApplyAnimatorLayerWeightCurves(timeline, animatorEntity, *animator, asset->GetCurveTracks());
 				ApplyAnimatorLayers(*animator, *skeleton, timelineDt * rateCurveScale); // 레이어 노티파이·그래프 노드로 재생 중인 레이어를 얹는다
 
 				entt::entity ikEntity = animatorEntity;
@@ -836,7 +1112,12 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const std::vector<
 			else
 			{
 				EndAnimatorOverride(world, entity, timeline, asset->GetBlendOutTime());
+				if (animator && !playbackStep.Finished)
+					ApplyAnimatorLayerWeightCurves(timeline, animatorEntity, *animator, asset->GetCurveTracks());
 			}
+
+			if (!playbackStep.Finished)
+				ApplyMorphAndMaterialCurveTracks(world, entity, animatorEntity, animator, timeline, asset->GetCurveTracks(), duration);
 
 			// 3. 노티파이 이벤트 구간 검출 및 트리거
 			const auto notifyPlaySerial = timeline.playSerial;
@@ -926,8 +1207,13 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const std::vector<
 						}
 						else if (notify.Type == EAnimNotifyType::CameraShake && notify.Duration > 0.0f && notify.ShakeIntensity > 0.0f)
 						{
-							CombatEffectService::TriggerCameraShake(notify.ShakeIntensity, notify.Duration, notify.ShakeFrequency);
-							BAM_LOG(Info, "Engine", "ActionTimeline", "CameraShake notify '{}': intensity {:.2f}, duration {:.3f}s, frequency {:.1f}", notify.Name, notify.ShakeIntensity, notify.Duration, notify.ShakeFrequency);
+							const float shakeScale = EvaluateTimelineCameraShakeScale(asset->GetCurveTracks(), timeline.currentTime);
+							const float scaledShake = notify.ShakeIntensity * shakeScale;
+							if (scaledShake > 0.0f)
+							{
+								CombatEffectService::TriggerCameraShake(scaledShake, notify.Duration, notify.ShakeFrequency);
+								BAM_LOG(Info, "Engine", "ActionTimeline", "CameraShake notify '{}': intensity {:.2f} (scale {:.2f}), duration {:.3f}s, frequency {:.1f}", notify.Name, scaledShake, shakeScale, notify.Duration, notify.ShakeFrequency);
+							}
 						}
 						else if ((notify.Type == EAnimNotifyType::Hitstop || notify.Type == EAnimNotifyType::CameraShake))
 							BAM_LOG(Warn, "Engine", "ActionTimeline", "Combat effect notify '{}' ignored: Duration and (for shake) ShakeIntensity must be greater than 0.", notify.Name);
@@ -1005,6 +1291,7 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const std::vector<
 			if (playbackStep.Finished)
 			{
 				Engine::TimelineCamera::EndCameraOverride(world, timeline);
+				EndCurveTargetOverrides(world, timeline);
 				// 끝 시점의 노티파이까지 처리한 뒤 세션을 끝낸다.
 				EndTrackedSession(*scene, world, entity, timeline, EActionTimelineEndReason::Completed, pendingEndEvents);
 			}

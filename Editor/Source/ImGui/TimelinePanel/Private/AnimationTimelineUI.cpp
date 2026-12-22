@@ -41,6 +41,24 @@ void AnimationTimelinePanel::Update(f32 dt)
 	{
 		// 노티파이로 시작한 레이어를 작성 클립 포즈 위에 얹어 섞인 모습을 보여 준다. 재생 중일 때만 레이어 시간이 흐른다.
 		Engine::AnimationEvaluator::EvaluateLocalPose(*clip, *skel, clipSampleTime, animator->localBonePose, m_IsLooping);
+		Engine::AnimationEvaluator::EvaluateMorphWeights(*clip, clipSampleTime, animator->evaluatedMorphWeights, m_IsLooping);
+		for (const auto& curveTrack : m_CurveTracks)
+		{
+			if (curveTrack.IsMuted || curveTrack.TargetName.empty() || curveTrack.Curve.IsEmpty()) continue;
+			if (curveTrack.Target == Engine::ETimelineCurveTarget::AnimatorLayerWeight)
+			{
+				if (auto* layer = animator->FindLayer(curveTrack.TargetName))
+				{
+					layer->weight = std::clamp(curveTrack.Curve.Evaluate(m_CurrentTime, layer->weight), 0.0f, 1.0f);
+					layer->fadeActive = false;
+				}
+			}
+			else if (curveTrack.Target == Engine::ETimelineCurveTarget::MorphTargetWeight)
+			{
+				animator->evaluatedMorphWeights[curveTrack.TargetName] =
+					std::clamp(curveTrack.Curve.Evaluate(m_CurrentTime, 0.0f), 0.0f, 1.0f);
+			}
+		}
 		Engine::ApplyAnimatorLayers(*animator, *skel, advanced ? dt * effectiveSpeed : 0.0f);
 		Engine::AnimationEvaluator::BuildSkinningMatrices(*skel, animator->localBonePose, m_BoneMatrices);
 	}
@@ -51,6 +69,55 @@ void AnimationTimelinePanel::Update(f32 dt)
 
 	if (animator)
 		animator->finalBoneMatrices = m_BoneMatrices;
+
+	if (auto* previewScene = m_PreviewWidget.GetScene())
+	{
+		auto& previewReg = previewScene->GetRegistry();
+		for (auto e : previewReg.view<Engine::SkinnedMeshRendererComponent>())
+		{
+			auto& skinned = previewReg.get<Engine::SkinnedMeshRendererComponent>(e);
+			skinned.temporaryEffect.parameterOverride = {};
+			skinned.temporaryEffect.isActive = false;
+			for (const auto& curveTrack : m_CurveTracks)
+			{
+				if (curveTrack.IsMuted || curveTrack.TargetName.empty() || curveTrack.Curve.IsEmpty()) continue;
+				const float val = curveTrack.Curve.Evaluate(m_CurrentTime, 0.0f);
+				if (!std::isfinite(val)) continue;
+				if (curveTrack.Target == Engine::ETimelineCurveTarget::MorphTargetWeight)
+				{
+					skinned.SetMorphWeight(curveTrack.TargetName, std::clamp(val, 0.0f, 1.0f));
+				}
+				else if (curveTrack.Target == Engine::ETimelineCurveTarget::MaterialScalar)
+				{
+					const float clamped01 = std::clamp(val, 0.0f, 1.0f);
+					if (curveTrack.TargetName == "Roughness" || curveTrack.TargetName == "roughness")
+					{
+						skinned.temporaryEffect.isActive = true;
+						skinned.temporaryEffect.remainingTime = 1.0f;
+						skinned.temporaryEffect.parameterOverride.roughness = clamped01;
+					}
+					else if (curveTrack.TargetName == "Metallic" || curveTrack.TargetName == "metallic")
+					{
+						skinned.temporaryEffect.isActive = true;
+						skinned.temporaryEffect.remainingTime = 1.0f;
+						skinned.temporaryEffect.parameterOverride.metallic = clamped01;
+					}
+					else if (curveTrack.TargetName == "Cavity" || curveTrack.TargetName == "cavity")
+					{
+						skinned.temporaryEffect.isActive = true;
+						skinned.temporaryEffect.remainingTime = 1.0f;
+						skinned.temporaryEffect.parameterOverride.cavity = clamped01;
+					}
+					else if (curveTrack.TargetName == "AO" || curveTrack.TargetName == "ao")
+					{
+						skinned.temporaryEffect.isActive = true;
+						skinned.temporaryEffect.remainingTime = 1.0f;
+						skinned.temporaryEffect.parameterOverride.ao = clamped01;
+					}
+				}
+			}
+		}
+	}
 
 	if (animator)
 	{
