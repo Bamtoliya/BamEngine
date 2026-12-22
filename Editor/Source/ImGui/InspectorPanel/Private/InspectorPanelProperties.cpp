@@ -1,4 +1,7 @@
 #include "InspectorPanelInternal.h"
+#include "ImGuiManager.h"
+#include "ProjectSessionManager.h"
+#include "UnknownComponentsComponent.h"
 #if BAM_WITH_SIMULATION_MODULE
 #include "ArticulatedPolicyPlayerComponent.h"
 #endif
@@ -1446,6 +1449,108 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 		if (const auto* entry = Engine::ReflectionRegistry::Get().FindComponent(componentToApplyPreset))
 			OpenApplyComponentPreset(entity, *entry);
 	}
+
+	// 현재 프로젝트에서 비활성화된 플러그인·모듈 소속 컴포넌트 안내 및 원클릭 활성화 배너
+	if (ProjectSessionManager::IsCreated())
+	{
+		std::vector<std::string> disabledPluginIds;
+		for (const auto& item : items)
+		{
+			if (!item.type)
+				continue;
+			const auto* entry = Engine::ReflectionRegistry::Get().FindComponent(std::string_view(item.type->QualifiedName));
+			if (!entry)
+				continue;
+			if (ProjectSessionManager::Get().IsComponentEnabledByProject(entry->StorageTypeName, entry->Name))
+				continue;
+			const std::string_view ownerId = ProjectSessionManager::FindOwningPluginIdForComponent(
+				entry->StorageTypeName, entry->Name);
+			if (ownerId.empty())
+				continue;
+			std::string ownerStr(ownerId);
+			if (std::ranges::find(disabledPluginIds, ownerStr) == disabledPluginIds.end())
+				disabledPluginIds.push_back(std::move(ownerStr));
+		}
+
+		if (!disabledPluginIds.empty())
+		{
+			ImGui::Spacing();
+			ImGui::Separator();
+			ImGui::TextColored(ImVec4(0.95f, 0.78f, 0.28f, 1.0f), "%s", LOCAL_CSTR("Inspector.DisabledPluginComponentsHeader"));
+			for (const auto& pluginId : disabledPluginIds)
+			{
+				ImGui::PushID(pluginId.c_str());
+				ImGui::TextWrapped("%s", LOCAL_FMT("Inspector.DisabledPluginComponentNotice", pluginId).c_str());
+				const std::string enableLabel = LOCAL_FMT("Inspector.EnableOwningPlugin", pluginId);
+				if (ImGui::Button(enableLabel.c_str()))
+				{
+					std::string err;
+					if (ProjectSessionManager::Get().SetPluginEnabled(pluginId, true, &err))
+					{
+						NotificationManager::Get().AddNotification(
+							LOCAL("EditorDocument.MissingPluginsTitle"),
+							LOCAL_FMT("EditorDocument.MissingPluginsEnabledToast", 1),
+							ELogLevel::Info);
+					}
+				}
+				ImGui::PopID();
+			}
+		}
+	}
+
+	// 미등록 상태로 UnknownComponentsComponent에 무손실 보존된 컴포넌트 카드 표시
+	if (const auto* unknown = world.try_get<Engine::UnknownComponentsComponent>(handle); unknown && !unknown->Components.empty())
+	{
+		ImGui::Spacing();
+		ImGui::Separator();
+		for (std::size_t idx = 0; idx < unknown->Components.size(); ++idx)
+		{
+			const auto& rec = unknown->Components[idx];
+			ImGui::PushID(static_cast<int>(idx));
+			ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.42f, 0.28f, 0.10f, 0.70f));
+			ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.52f, 0.35f, 0.12f, 0.85f));
+			ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0.58f, 0.39f, 0.14f, 0.95f));
+			const std::string headerTitle = LOCAL_FMT("Inspector.MissingComponentTitle", rec.Type) + "###UnknownComp";
+			const bool opened = ImGui::CollapsingHeader(headerTitle.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+			ImGui::PopStyleColor(3);
+			if (opened)
+			{
+				ImGui::Indent(8.0f);
+				EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.MissingComponentPreservedNote"));
+				const std::string_view ownerId = ProjectSessionManager::FindOwningPluginIdForComponent(rec.Type);
+				if (!ownerId.empty() && ProjectSessionManager::IsCreated() &&
+					!ProjectSessionManager::Get().IsPluginEnabled(ownerId))
+				{
+					const std::string ownerStr(ownerId);
+					const std::string enableLabel = LOCAL_FMT("Inspector.EnableOwningPlugin", ownerStr);
+					if (ImGui::Button(enableLabel.c_str()))
+					{
+						std::string err;
+						if (ProjectSessionManager::Get().SetPluginEnabled(ownerStr, true, &err))
+						{
+							NotificationManager::Get().AddNotification(
+								LOCAL("EditorDocument.MissingPluginsTitle"),
+								LOCAL_FMT("EditorDocument.MissingPluginsEnabledToast", 1),
+								ELogLevel::Info);
+						}
+					}
+					ImGui::SameLine();
+				}
+				if (ImGui::Button(LOCAL_CSTR("Inspector.OpenPluginManager")))
+				{
+					if (ImGuiManager::IsCreated())
+					{
+						if (auto* panel = ImGuiManager::Get().FindRegisteredPanel(L"PluginManager"))
+							panel->SetOpen(true);
+					}
+				}
+				ImGui::Unindent(8.0f);
+				ImGui::Spacing();
+			}
+			ImGui::PopID();
+		}
+	}
+
 	DrawAddComponentButton(entity);
 	ImGui::EndDisabled();
 

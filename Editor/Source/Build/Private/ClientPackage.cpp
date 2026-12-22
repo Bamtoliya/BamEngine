@@ -179,7 +179,14 @@ namespace
                 const auto it = std::find_if(discovered.begin(), discovered.end(),
                     [&](const Engine::RuntimePluginManifest& m) { return m.Id == enabledId; });
                 if (it == discovered.end())
+                {
+                    if (const auto* builtinMod = Engine::RuntimePluginManager::FindBuiltinEngineModule(enabledId))
+                    {
+                        if (builtinMod->CompiledIn)
+                            continue;
+                    }
                     throw std::runtime_error("Enabled runtime plugin was not found for packaging: " + enabledId);
+                }
 
                 const auto runtimeModules = it->FindRuntimeModules();
                 if (runtimeModules.empty())

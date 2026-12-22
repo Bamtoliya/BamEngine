@@ -145,3 +145,9 @@ BamEngine은 2D/3D 게임, 강화학습(RL), 3D/2D 아바타(VTuber), 방송 출
   - **P4-6 `BamSpline` (`BAMENGINE_WITH_SPLINE_MODULE`)**: `SplineComponent`·`SplineCurve`·`SplineDistanceTable`은 Core 유지, `SplineFollowSystem`·`SplineFollowerComponent`·`SplineFrameTable`·`SplinePlacement`·`SplineMesh*` 분리·자가 등록.
   - **P4-7 `BamTerrain` (`BAMENGINE_WITH_TERRAIN_MODULE`)**: `TerrainComponent`/`LandscapeComponent`/`WaterBodyComponent`·워터 솔버는 Core 유지, `TerrainSystem`·`TerrainPhysicsCollision` 및 에디터 패널 4종 분리·자가 등록.
   - **검증 완료**: P4-1 ~ P4-7 전체 빌드 및 CTest 통과 완료.
+- **후속 고도화 (2026-12-22 — Built-in/Third-Party 멀티모듈 통합 · 크래시 안전 복구 · 미빌드 C++ 모듈 컴파일 · 커스텀 레이아웃)**:
+  - `PluginCatalog`·`PluginDiscovery`·`PluginHost`·`RuntimePluginManager`에 `environment: "Both"` 다중 모듈(Runtime+Editor) 동기화, `com.bam.*` 네임스페이스 스푸핑 방어, 사용자 공용 플러그인 경로(`%APPDATA%/BamEngine/Plugins`)를 도입하고 `PluginManagerPanel`을 패키지 단위 통합 뷰(Origin 필터·제공 패널/컴포넌트 목록·`.bamproject` `enabledPlugins` 토글·18종 EN/KO 통일)로 정리.
+  - `ProjectSessionManager` 기반 프로젝트 단위 에디터 패널 및 인스펙터 컴포넌트 게이팅을 적용하고, 씬 로드 시 비활성 플러그인·`UnknownComponentsComponent` 무손실 보존 컴포넌트를 감지하는 복구 모달(`EditorSceneLoader::DrawMissingPluginsModal`)과 인스펙터 경고 배너·누락 컴포넌트 카드를 추가.
+  - 프로젝트 열기 시 미빌드 C++ 게임 모듈 DLL을 별도 감지하는 **미빌드 프로젝트 모듈 컴파일 모달**(`HotReloadManager` + `ImGuiManager::DrawUnbuiltProjectModuleModal`)을 분리 신설하고, 컴파일·핫리로드 완료 후 씬 누락 모달이 자동 재검사(`NeedsRescan`)하도록 연동.
+  - `<EditorPrefsDir>/Layouts/*.json` 기반 사용자 정의 에디터 레이아웃 저장/적용/삭제 기능 추가(`ImGuiManagerLayout.cpp`, `ToolBar`).
+  - 정적 감사: `audit_localization.py --strict`(6,447키 8/8 통과) · `audit_layer_boundaries.py`(`LAY-02/05/06/07` 0건) 통과.

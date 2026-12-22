@@ -120,3 +120,9 @@ Inspector,AvatarMicStatusCapturing,Mic Active: {},마이크 캡처 중: {}
 Inspector,AvatarMicStatusIdle,Mic Waiting / Disconnected,마이크 대기 / 연결 없음
 Inspector,AvatarMicVolumeMeter,Input RMS: {:.3f}  |  Mouth Open: {:.2f},입력 음량(RMS): {:.3f}  |  입 개구도: {:.2f}
 Inspector,AvatarMicVowels,Vowels  A:{:.2f}  I:{:.2f}  U:{:.2f}  E:{:.2f}  O:{:.2f},5모음  아:{:.2f}  이:{:.2f}  우:{:.2f}  에:{:.2f}  오:{:.2f}
+Inspector,DisabledPluginComponentsHeader,Disabled Plugin / Module Components,비활성 플러그인·모듈 컴포넌트
+Inspector,DisabledPluginComponentNotice,"Plugin/module '{}' is disabled in this project. Enable it to restore full runtime and editor features.","이 프로젝트에서 플러그인·모듈 '{}'이(가) 비활성화되어 있습니다. 전체 런타임·에디터 기능을 사용하려면 활성화하세요."
+Inspector,MissingComponentTitle,Missing Component: {},누락된 컴포넌트: {}
+Inspector,MissingComponentPreservedNote,"The plugin providing this component is missing or disabled. Original data is safely preserved when saving the scene.","이 컴포넌트를 제공하는 플러그인이 없거나 비활성화되어 있습니다. 씬 저장 시 원본 데이터는 안전하게 보존됩니다."
+Inspector,EnableOwningPlugin,Enable '{}','{}' 활성화
+Inspector,OpenPluginManager,Open Plugin Manager,플러그인 관리자 열기

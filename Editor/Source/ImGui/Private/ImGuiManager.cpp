@@ -30,6 +30,7 @@
 #include "Scene.h"
 #include "AsyncResourceOpenService.h"
 #include "PluginResourceEditor.h"
+#include "ProjectSessionManager.h"
 #include "RecoveryManager.h"
 
 #include "DirectX12Texture.h"
@@ -222,6 +223,10 @@ void ImGuiManager::Update(f32 dt)
 
 	for (auto& panel : m_ImGuiPanels)
 	{
+		if (ProjectSessionManager::IsCreated() &&
+			!ProjectSessionManager::Get().IsEditorPanelEnabledByProject(panel->GetName()))
+			continue;
+
 		if (!panel->IsOpen() && !panel->ShouldUpdateWhenClosed())
 			continue;
 
@@ -377,6 +382,9 @@ void ImGuiManager::ProcessEvent(const SDL_Event* event)
 	}
 	for (auto& panel : m_ImGuiPanels)
 	{
+		if (ProjectSessionManager::IsCreated() &&
+			!ProjectSessionManager::Get().IsEditorPanelEnabledByProject(panel->GetName()))
+			continue;
 		panel->ProcessEvent(event);
 	}
 }
@@ -396,6 +404,8 @@ void ImGuiManager::Draw()
 	DrawDocumentConfirmation();
 	DrawNewSceneDialog();
 	m_ProjectHubModal.Draw();
+	if (!m_ProjectHubModal.IsOpen() && !IsSceneLoading())
+		DrawUnbuiltProjectModuleModal();
 	m_CommandPaletteModal.ProcessPendingExecution();
 	m_CommandPaletteModal.Draw();
 	if (Engine::ResourceStreamer::IsCreated() && EditorSettingsService::IsCreated())
@@ -422,6 +432,13 @@ void ImGuiManager::Draw()
 
 	for (auto& panel : m_ImGuiPanels)
 	{
+		if (ProjectSessionManager::IsCreated() &&
+			!ProjectSessionManager::Get().IsEditorPanelEnabledByProject(panel->GetName()))
+		{
+			if (panel->IsOpen())
+				panel->SetOpen(false);
+			continue;
+		}
 		panel->Draw();
 	}
 

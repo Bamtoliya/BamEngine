@@ -72,3 +72,12 @@ ProjectHub,Language,Display Language,표시 언어
 ProjectHub,ResetLaunchSettings,Reset to Defaults,기본값으로 복원
 ProjectHub,LaunchSettingsAutoSaved,Changes are saved automatically to EditorPreferences.json.,변경 사항은 EditorPreferences.json에 자동 저장됩니다.
 ProjectHub,ResolutionSeparator,x,x
+ProjectHub,UnbuiltModuleTitle,Project C++ Module Not Built,프로젝트 C++ 모듈 미빌드
+ProjectHub,UnbuiltModuleSummary,"Project '{}' declares C++ module '{}', which has not been compiled yet. Would you like to compile and load it now?","프로젝트 '{}'의 C++ 모듈 '{}'이(가) 아직 컴파일되지 않았습니다. 지금 컴파일하여 로드하시겠습니까?"
+ProjectHub,UnbuiltModulePath,Expected binary: {},예상 바이너리 경로: {}
+ProjectHub,UnbuiltModuleCompileNow,Compile Now,지금 컴파일
+ProjectHub,UnbuiltModuleRetry,Retry Compile,다시 컴파일
+ProjectHub,UnbuiltModuleContinue,Continue Without Module,모듈 없이 계속
+ProjectHub,UnbuiltModuleCompiling,Compiling module '{}'...,모듈 '{}' 컴파일 중...
+ProjectHub,UnbuiltModuleLoading,Build succeeded. Loading module...,빌드 완료. 모듈을 로드하는 중...
+ProjectHub,UnbuiltModuleCompileFailed,Module compilation failed. Review the build output below and retry or continue without the module.,모듈 컴파일에 실패했습니다. 아래 빌드 로그를 확인한 뒤 다시 시도하거나 모듈 없이 계속할 수 있습니다.

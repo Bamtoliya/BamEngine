@@ -16,8 +16,10 @@
 #include "AssetManager.h"
 #include "PrefabModeManager.h"
 #include "PickingManager.h"
+#include "Scene.h"
 #include "SceneManager.h"
 #include "SceneTransitionManager.h"
+#include "RuntimePluginManager.h"
 #include "GraphGameplayApi.h"
 #include "ResourceManager.h"
 #include "AsyncResourceLoader.h"
@@ -90,6 +92,7 @@ EResult ProjectSessionManager::Initialize(void* arg)
 void ProjectSessionManager::Free()
 {
     m_ProjectMounts.Clear();
+    m_ExplicitlyDisabledPlugins.clear();
     m_OnProjectSwitched = nullptr;
     m_Window = nullptr;
     m_IsSwitching = false;
@@ -100,6 +103,7 @@ void ProjectSessionManager::Free()
 
 void ProjectSessionManager::SyncFromCurrentPlatformPath(const std::filesystem::path& selectedFile)
 {
+    m_ExplicitlyDisabledPlugins.clear();
     const std::filesystem::path currentRoot = Engine::PlatformPath::GetProjectRoot();
     if (currentRoot.empty())
     {
@@ -120,6 +124,7 @@ void ProjectSessionManager::SyncFromCurrentPlatformPath(const std::filesystem::p
             m_ActiveDescriptor = std::move(desc);
             m_ActiveProjectFilePath = foundFile;
             m_ProjectMounts.Replace(m_ActiveDescriptor.ResolveContentMounts(m_ActiveProjectRoot));
+            SyncEnabledRuntimePlugins();
             return;
         }
     }
@@ -655,6 +660,8 @@ void ProjectSessionManager::RebindPathsAndMounts(const std::filesystem::path& ne
     Engine::PlatformPath::SetProjectAssetRoot(newAssetRoot);
 
     m_ProjectMounts.Replace(descriptor.ResolveContentMounts(newProjectRoot));
+    m_ExplicitlyDisabledPlugins.clear();
+    SyncEnabledRuntimePlugins();
 
     std::error_code ec;
     std::filesystem::create_directories(newProjectRoot / ".bam" / "cache", ec);
@@ -830,6 +837,295 @@ bool ProjectSessionManager::CommitContentMounts(Engine::ProjectDescriptor candid
     m_ActiveProjectFilePath = std::move(file);
     m_ProjectMounts.Replace(m_ActiveDescriptor.ResolveContentMounts(m_ActiveProjectRoot));
     RefreshContentBrowser({}, false);
+    return true;
+}
+
+namespace
+{
+    std::string_view FindOwningPluginIdForPanel(std::wstring_view panelName)
+    {
+        if (panelName == L"Avatar Editor") return "com.bam.avatar";
+        if (panelName == L"Tile Palette") return "com.bam.tilemap";
+        if (panelName == L"AnimationTimelinePanel") return "com.bam.timeline";
+        if (panelName == L"AI Graph Editor") return "com.bam.ai";
+        if (panelName == L"Terrain Editor" ||
+            panelName == L"World Landscape Map" ||
+            panelName == L"Terrain Layer Editor" ||
+            panelName == L"Foliage Type Editor")
+            return "com.bam.terrain";
+        return {};
+    }
+
+    std::vector<std::filesystem::path> BuildEditorRuntimePluginExtraRoots()
+    {
+        const auto exeDir = Engine::PlatformPath::GetExecutableDirectory();
+        if (exeDir.empty())
+            return {};
+        return { exeDir / L"Plugins", exeDir / L"BuiltinPlugins" };
+    }
+
+    entt::registry* TryGetActiveSceneRegistry()
+    {
+        if (!Engine::SceneManager::IsCreated())
+            return nullptr;
+        if (auto* scene = Engine::SceneManager::Get().GetCurrentScene())
+            return &scene->GetRegistry();
+        return nullptr;
+    }
+}
+
+std::string_view ProjectSessionManager::FindOwningPluginIdForComponent(
+    std::string_view storageTypeName, std::string_view displayNameKey)
+{
+    const auto matches = [&](std::string_view token, std::string_view key) {
+        return (!storageTypeName.empty() && storageTypeName.find(token) != std::string_view::npos) ||
+            (!displayNameKey.empty() && displayNameKey == key);
+    };
+
+    if (matches("AvatarControllerComponent", "STRUCT_AVATAR_CONTROLLER") ||
+        matches("Avatar2DComponent", "STRUCT_AVATAR_2D"))
+        return "com.bam.avatar";
+    if (matches("HealthComponent", "STRUCT_HEALTH") ||
+        matches("HitboxComponent", "STRUCT_HITBOX") ||
+        matches("AttackChallengeComponent", "STRUCT_ATTACK_CHALLENGE") ||
+        matches("InteractableComponent", "STRUCT_INTERACTABLE"))
+        return "com.bam.gameplay";
+    if (matches("TilemapComponent", "STRUCT_TILEMAP"))
+        return "com.bam.tilemap";
+    if (matches("ActionTimelineComponent", "STRUCT_ACTION_TIMELINE"))
+        return "com.bam.timeline";
+    if (matches("AIControllerComponent", "STRUCT_AI_CONTROLLER") ||
+        matches("AIPerceptionComponent", "STRUCT_AI_PERCEPTION"))
+        return "com.bam.ai";
+    if (matches("NavAgentComponent", "STRUCT_NAV_AGENT") ||
+        matches("NavMeshLinkComponent", "STRUCT_NAV_MESH_LINK"))
+        return "com.bam.navigation";
+    if (matches("NetworkIdentityComponent", "STRUCT_NETWORK_IDENTITY") ||
+        matches("NetworkTransformComponent", "STRUCT_NETWORK_TRANSFORM"))
+        return "com.bam.network";
+    if (matches("SplineFollowerComponent", "STRUCT_SPLINE_FOLLOWER"))
+        return "com.bam.spline";
+    if (matches("TerrainComponent", "STRUCT_TERRAIN") ||
+        matches("LandscapeComponent", "STRUCT_LANDSCAPE"))
+        return "com.bam.terrain";
+    return {};
+}
+
+std::vector<std::wstring> ProjectSessionManager::GetAssociatedEditorPanelNames(std::string_view pluginId)
+{
+    if (pluginId == "com.bam.avatar")
+        return { L"Avatar Editor" };
+    if (pluginId == "com.bam.tilemap")
+        return { L"Tile Palette" };
+    if (pluginId == "com.bam.timeline")
+        return { L"AnimationTimelinePanel" };
+    if (pluginId == "com.bam.ai")
+        return { L"AI Graph Editor" };
+    if (pluginId == "com.bam.terrain")
+        return { L"Terrain Editor", L"World Landscape Map", L"Terrain Layer Editor", L"Foliage Type Editor" };
+    return {};
+}
+
+std::vector<std::string> ProjectSessionManager::GetAssociatedComponentNames(std::string_view pluginId)
+{
+    if (pluginId == "com.bam.avatar")
+        return { "AvatarControllerComponent", "Avatar2DComponent" };
+    if (pluginId == "com.bam.gameplay")
+        return { "HealthComponent", "HitboxComponent", "AttackChallengeComponent", "InteractableComponent" };
+    if (pluginId == "com.bam.tilemap")
+        return { "TilemapComponent" };
+    if (pluginId == "com.bam.timeline")
+        return { "ActionTimelineComponent" };
+    if (pluginId == "com.bam.ai")
+        return { "AIControllerComponent", "AIPerceptionComponent" };
+    if (pluginId == "com.bam.navigation")
+        return { "NavAgentComponent", "NavMeshLinkComponent" };
+    if (pluginId == "com.bam.network")
+        return { "NetworkIdentityComponent", "NetworkTransformComponent" };
+    if (pluginId == "com.bam.spline")
+        return { "SplineFollowerComponent" };
+    if (pluginId == "com.bam.terrain")
+        return { "TerrainComponent", "LandscapeComponent" };
+    return {};
+}
+
+bool ProjectSessionManager::IsPluginEnabled(std::string_view pluginId) const
+{
+    if (pluginId.empty())
+        return false;
+    return std::any_of(m_ActiveDescriptor.EnabledPlugins.begin(), m_ActiveDescriptor.EnabledPlugins.end(),
+        [pluginId](const std::string& id) { return id == pluginId; });
+}
+
+bool ProjectSessionManager::IsEditorPanelEnabledByProject(std::wstring_view panelName) const
+{
+    const std::string_view ownerId = FindOwningPluginIdForPanel(panelName);
+    if (ownerId.empty())
+        return true;
+
+    if (m_ExplicitlyDisabledPlugins.contains(std::string(ownerId)))
+        return false;
+
+    return IsPluginEnabled(ownerId);
+}
+
+bool ProjectSessionManager::IsComponentEnabledByProject(std::string_view storageTypeName, std::string_view displayNameKey) const
+{
+    const std::string_view ownerId = FindOwningPluginIdForComponent(storageTypeName, displayNameKey);
+    if (ownerId.empty())
+        return true;
+
+    if (m_ExplicitlyDisabledPlugins.contains(std::string(ownerId)))
+        return false;
+
+    return IsPluginEnabled(ownerId);
+}
+
+void ProjectSessionManager::SyncEditorPanelsForActiveProject() const
+{
+    if (!ImGuiManager::IsCreated())
+        return;
+
+    for (IImGui* panel : ImGuiManager::Get().GetImGuiPanels())
+    {
+        if (!panel)
+            continue;
+        if (!IsEditorPanelEnabledByProject(panel->GetName()) && panel->IsOpen())
+            panel->SetOpen(false);
+    }
+}
+
+void ProjectSessionManager::SyncEnabledRuntimePlugins()
+{
+    auto& runtimeMgr = Engine::RuntimePluginManager::Get();
+    entt::registry* activeWorld = TryGetActiveSceneRegistry();
+
+    // 이전 프로젝트에서 로드되어 있었으나 현재 프로젝트 enabledPlugins에 없는 플러그인은 언로드한다.
+    const auto loadedIds = runtimeMgr.GetLoadedPluginIds();
+    for (const auto& loadedId : loadedIds)
+    {
+        if (!IsPluginEnabled(loadedId))
+            runtimeMgr.UnloadPlugin(loadedId, activeWorld);
+    }
+
+    if (!m_ActiveDescriptor.EnabledPlugins.empty())
+    {
+        const auto summary = runtimeMgr.LoadEnabledPlugins(
+            m_ActiveProjectRoot, m_ActiveDescriptor.EnabledPlugins, BuildEditorRuntimePluginExtraRoots());
+        for (const auto& err : summary.FailedPluginErrors)
+            BAM_LOG(Warn, "Editor", "Plugin", "Runtime plugin load error during project sync: {}", err);
+    }
+
+    if (ImGuiManager::IsCreated())
+    {
+        auto& host = ImGuiManager::Get().GetPluginHost();
+        for (std::size_t i = 0; i < host.GetCount(); ++i)
+        {
+            const auto& entry = host.GetEntry(i);
+            if (!entry.HasEditorModule || !entry.HasRuntimeModule || entry.Id.empty())
+                continue;
+            const bool enabled = IsPluginEnabled(entry.Id);
+            const bool loaded = host.GetStatus(i).IsLoaded;
+            if (enabled && !loaded && entry.Status == EPluginCatalogStatus::Ready)
+                host.Request(i, EPluginHostAction::Load);
+            else if (!enabled && loaded)
+                host.Request(i, EPluginHostAction::Unload);
+        }
+    }
+
+    SyncEditorPanelsForActiveProject();
+}
+
+bool ProjectSessionManager::SetPluginEnabled(std::string_view pluginId, bool enabled, std::string* outError)
+{
+    if (pluginId.empty())
+    {
+        if (outError) *outError = "Plugin identifier is empty.";
+        return false;
+    }
+
+    Engine::ProjectDescriptor candidate = m_ActiveDescriptor;
+    if (enabled)
+    {
+        const bool alreadyPresent = std::any_of(candidate.EnabledPlugins.begin(), candidate.EnabledPlugins.end(),
+            [pluginId](const std::string& id) { return id == pluginId; });
+        if (!alreadyPresent)
+            candidate.EnabledPlugins.emplace_back(pluginId);
+    }
+    else
+    {
+        std::erase_if(candidate.EnabledPlugins, [pluginId](const std::string& id) { return id == pluginId; });
+    }
+
+    auto file = m_ActiveProjectFilePath;
+    if (file.empty())
+    {
+        if (m_ActiveProjectRoot.empty())
+        {
+            if (outError) *outError = "No active project root.";
+            return false;
+        }
+        file = m_ActiveProjectRoot / (GetActiveProjectName() + ".bamproject");
+    }
+
+    if (!Engine::ProjectDescriptor::SaveToFile(file, candidate, outError))
+        return false;
+
+    m_ActiveDescriptor = std::move(candidate);
+    m_ActiveProjectFilePath = std::move(file);
+
+    if (enabled)
+        m_ExplicitlyDisabledPlugins.erase(std::string(pluginId));
+    else
+        m_ExplicitlyDisabledPlugins.insert(std::string(pluginId));
+
+    auto& runtimeMgr = Engine::RuntimePluginManager::Get();
+    if (enabled)
+    {
+        if (!runtimeMgr.IsPluginLoaded(pluginId))
+        {
+            std::vector<std::filesystem::path> roots = BuildEditorRuntimePluginExtraRoots();
+            const auto defaults = Engine::RuntimePluginManager::BuildDefaultSearchRoots(m_ActiveProjectRoot);
+            roots.insert(roots.end(), defaults.begin(), defaults.end());
+            std::vector<Engine::RuntimePluginManifest> discovered;
+            Engine::RuntimePluginManager::DiscoverPlugins(roots, discovered);
+            for (const auto& manifest : discovered)
+            {
+                if (manifest.Id == pluginId && manifest.HasRuntimeModules())
+                {
+                    std::string loadErr;
+                    if (!runtimeMgr.LoadPlugin(manifest, m_ActiveProjectRoot, &loadErr))
+                    {
+                        BAM_LOG(Warn, "Editor", "Plugin", "Failed to load runtime plugin '{}': {}", pluginId, loadErr);
+                        if (outError) *outError = loadErr;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    else
+    {
+        if (runtimeMgr.IsPluginLoaded(pluginId))
+            runtimeMgr.UnloadPlugin(pluginId, TryGetActiveSceneRegistry());
+    }
+
+    // 동일 패키지에 Editor DLL 모듈이 함께 선언되어 있으면 통합 활성화/비활성화한다.
+    if (ImGuiManager::IsCreated())
+    {
+        auto& host = ImGuiManager::Get().GetPluginHost();
+        if (const auto editorIdx = host.FindEditorEntryIndexById(pluginId))
+        {
+            const auto& entry = host.GetEntry(*editorIdx);
+            const bool isLoaded = host.GetStatus(*editorIdx).IsLoaded;
+            if (enabled && !isLoaded && (entry.Status == EPluginCatalogStatus::Ready || entry.Status == EPluginCatalogStatus::NeedsApproval))
+                host.Request(*editorIdx, EPluginHostAction::Load);
+            else if (!enabled && isLoaded)
+                host.Request(*editorIdx, EPluginHostAction::Unload);
+        }
+    }
+
+    SyncEditorPanelsForActiveProject();
     return true;
 }
 

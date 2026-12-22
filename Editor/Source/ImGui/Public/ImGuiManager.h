@@ -181,9 +181,17 @@ public:
 	void RestoreWorkspace(const EditorWorkspace& workspace);
 	void CaptureWorkspace(EditorWorkspace& workspace);
 	void RequestLayoutPreset(EEditorLayoutPreset preset, bool showNotification = true);
+	[[nodiscard]] std::filesystem::path GetCustomLayoutsDirectory() const;
+	void EnsureCustomLayoutsLoaded();
+	void RefreshCustomLayouts();
+	[[nodiscard]] const std::vector<CustomEditorLayoutInfo>& GetCustomLayouts() const { return m_CustomLayouts; }
+	bool SaveCurrentLayoutAs(std::string_view name, bool showNotification = true);
+	void RequestCustomLayout(std::string_view name, bool showNotification = true);
+	bool DeleteCustomLayout(std::string_view name, bool showNotification = true);
 private:
 	void ApplyLayoutPanelVisibility(EEditorLayoutPreset preset);
 	void ApplyPendingLayoutPreset(ImGuiID dockspaceId, ImVec2 dockSize);
+	void ApplyPendingCustomLayout(ImGuiID dockspaceId);
 #pragma endregion
 
 #pragma region Document
@@ -234,6 +242,7 @@ private:
 	void DrawResourceQuitConfirmation();
 	void DrawDocumentConfirmation();
 	void DrawNewSceneDialog();
+	void DrawUnbuiltProjectModuleModal();
 	void SynchronizeSceneDocumentAccess();
 	void UpdateImeTextInputArea();
 	void DrawImeCompositionOverlay();
@@ -279,6 +288,10 @@ private:
 	CommandPaletteModal m_CommandPaletteModal;
 	std::optional<EEditorLayoutPreset> m_PendingLayoutPreset;
 	bool m_NotifyPendingLayoutPreset = false;
+	std::optional<std::string> m_PendingCustomLayoutName;
+	bool m_NotifyPendingCustomLayout = false;
+	std::vector<CustomEditorLayoutInfo> m_CustomLayouts;
+	bool m_CustomLayoutsLoaded = false;
 	ConsoleOverlay m_ConsoleOverlay;
 	std::string m_ImeCompositionText;
 	int32_t m_ImeCompositionCursor = 0;

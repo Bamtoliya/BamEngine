@@ -1,5 +1,6 @@
 #include "RuntimePluginManager.h"
 #include "RuntimePluginManifest.h"
+#include "ReflectionRegistry.h"
 #include "RuntimeSystemRegistry.h"
 #include "LocalizationCatalogRegistry.h"
 
@@ -19,6 +20,18 @@ namespace
 
 int main(int argc, char** argv)
 {
+    struct ReflectionScope
+    {
+        ~ReflectionScope()
+        {
+            Engine::RuntimePluginManager::Get().UnloadAllPlugins(nullptr);
+            Engine::ReflectionRegistry::Destroy();
+        }
+    } reflectionScope;
+
+    if (Engine::ReflectionRegistry::Create() == nullptr)
+        return Fail("Failed to initialize ReflectionRegistry.");
+
     std::filesystem::path builtinPluginsRoot;
     if (argc >= 2 && argv[1] != nullptr && argv[1][0] != '\0')
         builtinPluginsRoot = argv[1];

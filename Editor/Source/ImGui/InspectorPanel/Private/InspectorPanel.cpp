@@ -1,4 +1,5 @@
 #include "InspectorPanelInternal.h"
+#include "ProjectSessionManager.h"
 
 InspectorPanel::InspectorPanel(uint32 panelId) : m_PanelId(panelId)
 {
@@ -257,7 +258,14 @@ void InspectorPanel::DrawAddComponentPopup(Engine::Entity entity)
 	auto& world = scene->GetRegistry();
 	const auto entries = Engine::ReflectionRegistry::Get().GetComponentEntries();
 	const auto isVisible = [](const Engine::ComponentReflectionEntry& entry) {
-		return entry.UserAddable && (!entry.ReflectionType || ReflectionPropertyDrawer::IsVisible(*entry.ReflectionType));
+		if (!entry.UserAddable)
+			return false;
+		if (entry.ReflectionType && !ReflectionPropertyDrawer::IsVisible(*entry.ReflectionType))
+			return false;
+		if (ProjectSessionManager::IsCreated() &&
+			!ProjectSessionManager::Get().IsComponentEnabledByProject(entry.StorageTypeName, entry.Name))
+			return false;
+		return true;
 	};
 	const auto drawEntry = [&](const Engine::ComponentReflectionEntry& entry) {
 		const bool exists = entry.Has(world, handle);

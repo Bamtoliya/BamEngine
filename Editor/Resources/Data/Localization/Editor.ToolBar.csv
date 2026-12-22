@@ -29,3 +29,19 @@ ToolBar,UIScale,UI Scale,UI 배율
 ToolBar,WindowMinimize,Minimize Window,창 최소화
 ToolBar,WindowMaximize,Maximize Window,창 최대화
 ToolBar,WindowRestore,Restore Window,창 크기 복원
+ToolBar,LayoutSaveCurrent,Save Current Layout...,현재 레이아웃 저장...
+ToolBar,LayoutManageSaved,Manage Saved Layouts...,저장된 레이아웃 관리...
+ToolBar,LayoutNoSaved,No saved layouts,저장된 레이아웃 없음
+ToolBar,LayoutSaveModalTitle,Save Editor Layout,에디터 레이아웃 저장
+ToolBar,LayoutManageModalTitle,Manage Saved Layouts,저장된 레이아웃 관리
+ToolBar,LayoutNamePlaceholder,Enter layout name...,레이아웃 이름을 입력하세요...
+ToolBar,LayoutOverwriteWarning,A layout with this name already exists and will be overwritten.,같은 이름의 레이아웃이 이미 있어 덮어씁니다.
+ToolBar,LayoutExistingList,Existing Saved Layouts,기존 저장된 레이아웃
+ToolBar,LayoutOverwrite,Overwrite,덮어쓰기
+ToolBar,LayoutSavedToast,Saved layout: {},레이아웃을 저장했습니다: {}
+ToolBar,LayoutLoadedToast,Applied layout: {},레이아웃을 적용했습니다: {}
+ToolBar,LayoutDeletedToast,Deleted layout: {},레이아웃을 삭제했습니다: {}
+ToolBar,LayoutSaveFailedToast,Failed to save layout.,레이아웃 저장에 실패했습니다.
+ToolBar,LayoutLoadFailedToast,Failed to load layout.,레이아웃을 불러오지 못했습니다.
+ToolBar,LayoutDeleteFailedToast,Failed to delete layout.,레이아웃을 삭제하지 못했습니다.
+ToolBar,LayoutEmptyNameError,Please enter a layout name.,레이아웃 이름을 입력해 주세요.

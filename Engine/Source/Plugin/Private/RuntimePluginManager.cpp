@@ -8,7 +8,10 @@
 #include "Unicode.h"
 
 #include <algorithm>
+#include <array>
+#include <cstdlib>
 #include <cwctype>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -82,6 +85,76 @@ RuntimePluginManager& RuntimePluginManager::Get()
     return s_Instance;
 }
 
+std::span<const BuiltinEngineModuleInfo> RuntimePluginManager::GetBuiltinEngineModules()
+{
+    static constexpr std::array<BuiltinEngineModuleInfo, 8> kModules = {{
+        {
+            "com.bam.tilemap",
+            "BamTilemap",
+            "2D tilemap rendering, tile palette editor, and grid painting tools.",
+            BAM_WITH_TILEMAP_MODULE != 0
+        },
+        {
+            "com.bam.timeline",
+            "BamTimeline",
+            "Cutscene and animation timeline sequencer runtime and editor panel.",
+            BAM_WITH_TIMELINE_MODULE != 0
+        },
+        {
+            "com.bam.ai",
+            "BamAI",
+            "Behavior tree, decision graph runtime, and AI Graph Editor.",
+            BAM_WITH_AI_MODULE != 0
+        },
+        {
+            "com.bam.navigation",
+            "BamNavigation",
+            "NavMesh generation, pathfinding queries, and NavigationSystem.",
+            BAM_WITH_NAVIGATION_MODULE != 0
+        },
+        {
+            "com.bam.network",
+            "BamNetwork",
+            "Multiplayer networking, replication, and Network Profiler.",
+            BAM_WITH_NETWORK_MODULE != 0
+        },
+        {
+            "com.bam.spline",
+            "BamSpline",
+            "Spline follower runtime, frame tables, placement, and spline mesh tools.",
+            BAM_WITH_SPLINE_MODULE != 0
+        },
+        {
+            "com.bam.terrain",
+            "BamTerrain",
+            "Landscape sculpting, terrain physics collision, layers, and foliage editors.",
+            BAM_WITH_TERRAIN_MODULE != 0
+        },
+        {
+            "com.bam.simulation",
+            "BamSimulation",
+            "Reinforcement learning policy inference and rig parameter optimization.",
+            BAM_WITH_SIMULATION_MODULE != 0
+        }
+    }};
+    return kModules;
+}
+
+const BuiltinEngineModuleInfo* RuntimePluginManager::FindBuiltinEngineModule(std::string_view moduleId)
+{
+    for (const auto& info : GetBuiltinEngineModules())
+    {
+        if (info.Id == moduleId)
+            return &info;
+    }
+    return nullptr;
+}
+
+bool RuntimePluginManager::IsBuiltinEngineModuleId(std::string_view moduleId)
+{
+    return FindBuiltinEngineModule(moduleId) != nullptr;
+}
+
 RuntimePluginManager::~RuntimePluginManager()
 {
     UnloadAllPlugins(nullptr);
@@ -98,6 +171,23 @@ std::vector<std::filesystem::path> RuntimePluginManager::BuildDefaultSearchRoots
         const auto normProj = PlatformPath::Normalize(projectRoot);
         AppendUniqueExistingDir(roots, seen, normProj / "Plugins");
     }
+
+    // 사용자 공용 서드파티 플러그인 디렉터리 (%APPDATA%/BamEngine/Plugins 또는 ~/.config/BamEngine/Plugins)
+#ifdef _WIN32
+    {
+        char* appData = nullptr;
+        std::size_t len = 0;
+        if (_dupenv_s(&appData, &len, "APPDATA") == 0 && appData != nullptr)
+        {
+            if (appData[0] != '\0')
+                AppendUniqueExistingDir(roots, seen, std::filesystem::u8path(appData) / "BamEngine" / "Plugins");
+            std::free(appData);
+        }
+    }
+#else
+    if (const char* home = std::getenv("HOME"); home && home[0] != '\0')
+        AppendUniqueExistingDir(roots, seen, std::filesystem::u8path(home) / ".config" / "BamEngine" / "Plugins");
+#endif
 
     const auto exeDir = GetExecutableDirectory();
     if (!exeDir.empty())
@@ -192,8 +282,9 @@ void RuntimePluginManager::CleanupPluginRegistries(std::string_view pluginId,
     const std::vector<LoadedRuntimePluginModule>& modules,
     entt::registry* activeWorld)
 {
-    const std::size_t removedComponents =
-        ReflectionRegistry::Get().UnregisterComponentsByOwner(pluginId, activeWorld);
+    const std::size_t removedComponents = ReflectionRegistry::IsCreated()
+        ? ReflectionRegistry::Get().UnregisterComponentsByOwner(pluginId, activeWorld)
+        : 0;
     const std::size_t removedSystems =
         RuntimeSystemRegistry::UnregisterByOwner(pluginId);
     const std::size_t removedCatalogs =
@@ -369,7 +460,9 @@ bool RuntimePluginManager::LoadPlugin(
         IRuntimePlugin* instance = nullptr;
         bool loadOk = false;
         {
-            ReflectionRegistry::ScopedRegistrationOwner ownerScope(ReflectionRegistry::Get(), manifest.Id);
+            std::optional<ReflectionRegistry::ScopedRegistrationOwner> ownerScope;
+            if (ReflectionRegistry::IsCreated())
+                ownerScope.emplace(ReflectionRegistry::Get(), manifest.Id);
             instance = createFunc();
             if (instance != nullptr)
                 loadOk = instance->OnLoad(context);
@@ -447,6 +540,15 @@ RuntimePluginLoadSummary RuntimePluginManager::LoadEnabledPlugins(
         const auto it = byId.find(pluginId);
         if (it == byId.end())
         {
+            if (const auto* builtinMod = FindBuiltinEngineModule(pluginId))
+            {
+                if (builtinMod->CompiledIn)
+                    continue;
+                BAM_LOG(Warn, "Plugin", "Load",
+                    "[RuntimePluginManager] Built-in engine module '{}' is enabled in project but not compiled into this build.", pluginId);
+                summary.MissingPluginIds.push_back(pluginId);
+                continue;
+            }
             BAM_LOG(Warn, "Plugin", "Load",
                 "[RuntimePluginManager] Enabled plugin '{}' not found in search roots.", pluginId);
             summary.MissingPluginIds.push_back(pluginId);

@@ -40,6 +40,8 @@ private:
 	void DrawWindowMenu();
 	void AddNewViewportPanel();
 	void DrawNewViewportPopup();
+	void DrawSaveLayoutModal();
+	void DrawManageLayoutsModal();
 #pragma endregion
 
 #pragma region Help Menu
@@ -70,11 +72,15 @@ private:
 	MainMenuBarLayout m_MainMenuBarLayout;
 	std::optional<ELocalizationLanguage> m_PendingLanguage;
 	bool m_ShowNewViewportPopup = false;
+	bool m_ShowSaveLayoutModal = false;
+	bool m_ShowManageLayoutsModal = false;
 	bool m_ShowAboutModal = false;
 	bool m_ThirdPartyNoticesLoaded = false;
 	std::string m_ThirdPartyNoticesText;
 	ViewportPanelDesc m_newViewportDesc;
 	char m_NewViewportNameBuf[256] = "Viewport";
+	char m_SaveLayoutNameBuf[128] = "";
+	std::string m_SaveLayoutError;
 #pragma endregion
 
 };

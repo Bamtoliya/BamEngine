@@ -8,6 +8,7 @@
 #include <entt/entity/fwd.hpp>
 
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -37,6 +38,15 @@ struct RuntimePluginLoadSummary
     std::vector<std::string> FailedPluginErrors;
 };
 
+// 엔진에 컴파일 내장되는 P2/P4 선택형 모듈 메타데이터.
+struct BuiltinEngineModuleInfo
+{
+    std::string_view Id;
+    std::string_view DisplayName;
+    std::string_view Description;
+    bool CompiledIn = false;
+};
+
 // Engine 런타임 플러그인 탐색·ABI 검증·동적 DLL 로드/언로드 관리자.
 class ENGINE_API RuntimePluginManager final
 {
@@ -45,6 +55,11 @@ public:
 
     RuntimePluginManager(const RuntimePluginManager&) = delete;
     RuntimePluginManager& operator=(const RuntimePluginManager&) = delete;
+
+    // 엔진 내장 선택형 모듈(P4 장르 모듈 7종 + Simulation) 카탈로그 조회.
+    [[nodiscard]] static std::span<const BuiltinEngineModuleInfo> GetBuiltinEngineModules();
+    [[nodiscard]] static const BuiltinEngineModuleInfo* FindBuiltinEngineModule(std::string_view moduleId);
+    [[nodiscard]] static bool IsBuiltinEngineModuleId(std::string_view moduleId);
 
     // 기본 플러그인 탐색 루트(프로젝트 Plugins, 실행 파일 옆 Plugins/BuiltinPlugins, 엔진 BuiltinPlugins/Plugins) 구성.
     [[nodiscard]] static std::vector<std::filesystem::path> BuildDefaultSearchRoots(

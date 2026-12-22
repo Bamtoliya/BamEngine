@@ -227,7 +227,8 @@ namespace Editor
         m_ProjectRoot = projectRoot.empty() ? std::filesystem::path{} : std::filesystem::canonical(projectRoot, error);
         m_UserDataDirectory = preferencesPath.is_absolute() ? preferencesPath.parent_path() : std::filesystem::path{};
         LoadExternalPluginDirectories();
-        const auto packages = DiscoverPluginPackages(executableDirectory, m_ProjectRoot, m_ExternalPluginDirectories);
+        const auto discoveryDirs = BuildDiscoveryDirectories();
+        const auto packages = DiscoverPluginPackages(executableDirectory, m_ProjectRoot, discoveryDirs);
         auto catalog = BuildPluginCatalog(executableDirectory, packages, PluginSdkCompatibility);
         m_Entries.reserve(catalog.size());
 
@@ -369,12 +370,50 @@ namespace Editor
         return true;
     }
 
+    std::optional<std::size_t> PluginHost::FindEditorEntryIndexById(std::string_view pluginId) const
+    {
+        if (pluginId.empty())
+            return std::nullopt;
+
+        std::optional<std::size_t> fallback;
+        for (std::size_t i = 0; i < m_Entries.size(); ++i)
+        {
+            const auto& catalog = m_Entries[i].Catalog;
+            if (catalog.Id != pluginId || !catalog.HasEditorModule)
+                continue;
+            if (catalog.Status == EPluginCatalogStatus::Ready || catalog.Status == EPluginCatalogStatus::NeedsApproval)
+                return i;
+            if (!fallback)
+                fallback = i;
+        }
+        return fallback;
+    }
+
+    std::filesystem::path PluginHost::GetUserSharedPluginDirectory() const
+    {
+        if (m_UserDataDirectory.empty())
+            return {};
+        const auto bamEngineDir = m_UserDataDirectory.has_parent_path() ? m_UserDataDirectory.parent_path() : m_UserDataDirectory;
+        return bamEngineDir / "Plugins";
+    }
+
+    std::vector<std::filesystem::path> PluginHost::BuildDiscoveryDirectories() const
+    {
+        std::vector<std::filesystem::path> dirs;
+        const auto sharedDir = GetUserSharedPluginDirectory();
+        if (!sharedDir.empty())
+            dirs.push_back(sharedDir);
+        dirs.insert(dirs.end(), m_ExternalPluginDirectories.begin(), m_ExternalPluginDirectories.end());
+        return dirs;
+    }
+
     void PluginHost::RefreshInstalledPackages()
     {
         if (m_ApprovalPrompt)
             return;
 
-        const auto packages = DiscoverPluginPackages(m_ExecutableDirectory, m_ProjectRoot, m_ExternalPluginDirectories);
+        const auto discoveryDirs = BuildDiscoveryDirectories();
+        const auto packages = DiscoverPluginPackages(m_ExecutableDirectory, m_ProjectRoot, discoveryDirs);
         auto catalog = BuildPluginCatalog(m_ExecutableDirectory, packages, PluginSdkCompatibility);
         for (auto& entry : m_Entries)
         {
@@ -627,7 +666,8 @@ namespace Editor
 
         auto& entry = m_Entries[index];
         auto& catalog = entry.Catalog;
-        const auto packages = DiscoverPluginPackages(m_ExecutableDirectory, m_ProjectRoot, m_ExternalPluginDirectories);
+        const auto discoveryDirs = BuildDiscoveryDirectories();
+        const auto packages = DiscoverPluginPackages(m_ExecutableDirectory, m_ProjectRoot, discoveryDirs);
         const auto current = BuildPluginCatalog(m_ExecutableDirectory, packages, PluginSdkCompatibility);
         const auto found = std::find_if(current.begin(), current.end(), [&catalog](const PluginCatalogEntry& item)
         {

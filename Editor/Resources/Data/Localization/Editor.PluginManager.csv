@@ -112,3 +112,70 @@ PluginManager,ExternalFolderPathHint,Enter full folder path...,전체 폴더 경
 PluginManager,AddExternalFolder,Add,추가
 PluginManager,RemoveExternalFolder,Remove folder,폴더 제거
 PluginManager,ExternalFolderInvalid,Invalid or already registered folder path.,유효하지 않거나 이미 등록된 폴더 경로입니다.
+PluginManager,CategoryRuntimePlugins,Runtime Plugins,런타임 플러그인
+PluginManager,CategoryEngineModules,Engine Modules,엔진 모듈
+PluginManager,StatusEnabled,Enabled,활성화됨
+PluginManager,StatusDisabled,Disabled,비활성화됨
+PluginManager,EnableInProject,Enable in Project (.bamproject),프로젝트에서 활성화 (.bamproject)
+PluginManager,EnableInProjectTip,"Saves this plugin or module in the active project's .bamproject enabledPlugins list and applies it to the Editor and packaged Client.","이 플러그인 또는 모듈을 현재 프로젝트의 .bamproject enabledPlugins 목록에 저장하고 에디터 및 패키징 Client에 반영합니다."
+PluginManager,NoActiveProjectWarning,Open a project with a .bamproject file to toggle project plugins.,프로젝트 플러그인을 전환하려면 .bamproject가 있는 프로젝트를 여세요.
+PluginManager,ModuleNotCompiledIn,"This engine module was excluded at build time (CMake OFF).","이 엔진 모듈은 빌드 시점(CMake OFF)에서 제외되었습니다."
+PluginManager,PluginEnabledNotice,"Enabled '{}' in .bamproject.","'{}' 항목을 .bamproject에서 활성화했습니다."
+PluginManager,PluginDisabledNotice,"Disabled '{}' in .bamproject.","'{}' 항목을 .bamproject에서 비활성화했습니다."
+PluginManager,PluginToggleFailed,"Failed to update '{}' in .bamproject: {}","'{}' 항목의 .bamproject 저장에 실패했습니다: {}"
+PluginManager,PropProjectEnabled,Project Enabled,프로젝트 활성화
+PluginManager,PropRuntimeLoaded,Runtime DLL Loaded,런타임 DLL 로드
+PluginManager,PropCompiledIn,Compiled In Build,빌드 포함 여부
+PluginManager,PropManifestPath,Manifest Path,매니페스트 경로
+PluginManager,PropSdkCompatibility,SDK Compatibility,SDK 호환성
+PluginManager,PropModuleType,Module Type,모듈 유형
+PluginManager,ModuleTypeRuntimePlugin,Runtime Plugin DLL,런타임 플러그인 DLL
+PluginManager,ModuleTypeEngineModule,Built-in Engine Module,내장 엔진 모듈
+PluginManager,ValueYes,Yes,예
+PluginManager,ValueNo,No,아니요
+PluginManager,RuntimeLoadFailed,"Failed to load runtime plugin '{}': {}","런타임 플러그인 '{}' 로드 실패: {}"
+PluginManager,Name.Avatar,Avatar,아바타 (Avatar)
+PluginManager,Desc.Avatar,"3D/2D avatar controller, VMC/iFacialMocap tracking, lip-sync, SpringBone physics, Spout2 broadcast, and Avatar Editor.","3D/2D 아바타 컨트롤러, VMC/iFacialMocap 트래킹, 립싱크, SpringBone 물리, Spout2 송출 및 아바타 에디터를 제공합니다."
+PluginManager,Name.Gameplay,Gameplay Pack,게임플레이 팩 (Gameplay)
+PluginManager,Desc.Gameplay,"Optional combat, quest, dialogue, inventory, and RPG gameplay systems packaged as a runtime plugin.","전투·퀘스트·대화·인벤토리 등 선택형 RPG 게임플레이 시스템을 런타임 플러그인으로 제공합니다."
+PluginManager,Name.Tilemap,Tilemap,타일맵 (Tilemap)
+PluginManager,Desc.Tilemap,"2D tilemap rendering, Tile Palette editor, and grid painting tools.","2D 타일맵 렌더링, 타일 팔레트 에디터 및 그리드 페인팅 도구를 제공합니다."
+PluginManager,Name.Timeline,Timeline,타임라인 (Timeline)
+PluginManager,Desc.Timeline,"Cutscene and animation timeline sequencer runtime and editor panel.","컷신·애니메이션 시퀀서 런타임 및 타임라인 에디터 패널을 제공합니다."
+PluginManager,Name.AI,AI & Behavior Tree,AI 및 비헤이비어 트리 (AI)
+PluginManager,Desc.AI,"Behavior tree, decision graph runtime, and AI Graph Editor.","비헤이비어 트리·의사결정 그래프 런타임 및 AI 그래프 에디터를 제공합니다."
+PluginManager,Name.Navigation,Navigation (NavMesh),내비게이션 (NavMesh)
+PluginManager,Desc.Navigation,"NavMesh generation, pathfinding queries, and NavigationSystem.","NavMesh 생성, 경로 탐색 쿼리 및 내비게이션 시스템을 제공합니다."
+PluginManager,Name.Network,Networking,네트워크 (Networking)
+PluginManager,Desc.Network,"Multiplayer networking, replication, and NetworkSystem.","멀티플레이어 네트워킹, 상태 복제 및 네트워크 시스템을 제공합니다."
+PluginManager,Name.Spline,Spline,스플라인 (Spline)
+PluginManager,Desc.Spline,"Spline follower runtime, frame tables, placement, and spline mesh tools.","스플라인 경로 추종 런타임, 프레임 테이블 및 배치·메시 도구를 제공합니다."
+PluginManager,Name.Terrain,Terrain & Landscape,지형 및 랜드스케이프 (Terrain)
+PluginManager,Desc.Terrain,"Landscape sculpting, terrain physics collision, layers, and foliage editors.","랜드스케이프 스컬프팅, 지형 물리 충돌, 지형 레이어 및 폴리지 에디터를 제공합니다."
+PluginManager,Name.Simulation,Simulation & RL,시뮬레이션 및 강화학습 (RL)
+PluginManager,Desc.Simulation,"Reinforcement learning policy inference and rig parameter optimization.","강화학습 정책 추론 및 리그 파라미터 최적화 기능을 제공합니다."
+PluginManager,Name.GameModule,Game Module (C++),게임 모듈 (C++)
+PluginManager,Desc.GameModule,"Project C++ gameplay module with hot-reload and live rebuild support.","핫 리로드와 실시간 재빌드를 지원하는 프로젝트 C++ 게임플레이 모듈입니다."
+PluginManager,Name.ConsolePanel,Console Panel,콘솔 패널
+PluginManager,Desc.ConsolePanel,"Live engine log viewer and command console editor plugin.","실시간 엔진 로그 뷰어 및 콘솔 명령 입력 에디터 플러그인입니다."
+PluginManager,Name.MetricsPanel,Metrics & Performance,메트릭 및 성능 패널
+PluginManager,Desc.MetricsPanel,"Real-time frame, render, resource, task, and network performance monitor.","프레임·렌더·리소스·태스크·네트워크 성능을 실시간으로 모니터링하는 에디터 플러그인입니다."
+PluginManager,Name.AssetReferencePanel,Asset Reference Viewer,에셋 참조 뷰어
+PluginManager,Desc.AssetReferencePanel,"Inspects asset dependency graphs, broken references, and safe asset moves.","에셋 의존성 그래프, 끊어진 참조 검사 및 안전한 이동을 지원하는 에디터 플러그인입니다."
+PluginManager,Name.NetworkProfilerPanel,Network Profiler,네트워크 프로파일러
+PluginManager,Desc.NetworkProfilerPanel,"Monitors multiplayer sessions, traffic metrics, latency graphs, and connected clients.","멀티플레이어 세션, 트래픽, 핑 그래프 및 접속 클라이언트를 모니터링하는 에디터 플러그인입니다."
+PluginManager,Name.PanelLifecycleProbe,Panel Lifecycle Probe,패널 수명주기 진단
+PluginManager,Desc.PanelLifecycleProbe,"Developer diagnostic plugin for verifying editor panel plugin hot-reload lifecycle.","에디터 패널 플러그인의 핫 리로드 및 수명주기를 검증하는 개발자 진단 플러그인입니다."
+PluginManager,Name.ShaderHotReload,Shader Hot Reload,셰이더 핫 리로드
+PluginManager,Desc.ShaderHotReload,"Watches HLSL/Slang shader files and recompiles graphics pipelines on save.","HLSL/Slang 셰이더 파일 변경을 감시해 저장 시 파이프라인을 자동 재컴파일합니다."
+PluginManager,Name.AssetHotReload,Asset Hot Reload,에셋 핫 리로드
+PluginManager,Desc.AssetHotReload,"Watches project asset folders and refreshes modified textures, models, and data.","프로젝트 에셋 폴더 변경을 감시해 수정된 텍스처·모델·데이터를 자동 갱신합니다."
+PluginManager,OriginFilterAll,All Sources,모든 출처
+PluginManager,OriginFilterBuiltin,Built-in,내장 (Built-in)
+PluginManager,OriginFilterThirdParty,Third-Party & Project,서드파티·프로젝트
+PluginManager,PropModules,Modules,구성 모듈
+PluginManager,ModulesRuntimeOnly,Runtime,런타임 (Runtime)
+PluginManager,ModulesEditorOnly,Editor,에디터 (Editor)
+PluginManager,ModulesRuntimeAndEditor,Runtime + Editor,런타임 + 에디터
+PluginManager,ProvidedComponentsLabel,Provided Components,제공 컴포넌트
+PluginManager,ProvidedPanelsLabel,Provided Editor Panels,제공 에디터 패널

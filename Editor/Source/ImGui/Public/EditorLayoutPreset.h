@@ -26,6 +26,12 @@ namespace Editor
         std::vector<std::wstring> OpenPanels;
     };
 
+    struct CustomEditorLayoutInfo
+    {
+        std::string Name;
+        std::filesystem::path FilePath;
+    };
+
     class EditorLayoutPresets
     {
     public:

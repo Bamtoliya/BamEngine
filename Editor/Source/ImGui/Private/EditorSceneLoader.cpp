@@ -2,11 +2,15 @@
 #include "Application.h"
 #include "EditorUI.h"
 #include "Functions.h"
+#include "HotReloadManager.h"
+#include "ImGuiManager.h"
 #include "LandscapeConversion.h"
 #include "LocalizationManager.h"
 #include "NotificationManager.h"
 #include "PIEManager.h"
 #include "PlatformPath.h"
+#include "ProjectSessionManager.h"
+#include "ReflectionRegistry.h"
 #include "Renderer.h"
 #include "ResourceHandleArchiveAdapter.h"
 #include "ResourceManager.h"
@@ -15,6 +19,7 @@
 #include "Scene.h"
 #include "SceneManager.h"
 #include "SelectionManager.h"
+#include "UnknownComponentsComponent.h"
 #include "imgui.h"
 #include <archive/JsonArchive.h>
 #include <algorithm>
@@ -24,7 +29,9 @@
 #include <cmath>
 #include <fstream>
 #include <map>
+#include <set>
 #include <thread>
+#include <unordered_set>
 #include <utility>
 
 BEGIN(Editor)
@@ -100,6 +107,31 @@ struct SceneLoadState
 		if (ArchiveThread.joinable())
 			ArchiveThread.join();
 	}
+};
+
+struct SceneMissingPluginsState
+{
+	struct RequiredPluginItem
+	{
+		std::string PluginId;
+		std::vector<std::string> Components;
+		std::size_t EntityCount = 0;
+		bool HasUnknownPreserved = false;
+	};
+
+	struct UnresolvedComponentItem
+	{
+		std::string TypeName;
+		std::size_t EntityCount = 0;
+	};
+
+	std::string SceneName;
+	std::filesystem::path ScenePath;
+	std::vector<RequiredPluginItem> RequiredPlugins;
+	std::vector<UnresolvedComponentItem> UnresolvedComponents;
+	bool OpenRequested = false;
+	bool IsOpen = false;
+	bool NeedsRescan = false;
 };
 END
 
@@ -181,6 +213,7 @@ EditorSceneLoader::~EditorSceneLoader() = default;
 void EditorSceneLoader::Shutdown()
 {
 	m_Recovery.Clear();
+	m_MissingPlugins.reset();
 	m_SceneLoadState.reset();
 	m_SceneCompletion.Reset();
 }
@@ -190,7 +223,10 @@ void EditorSceneLoader::Draw()
 	UpdateSceneLoad();
 	DrawSceneLoadingModal();
 	if (!IsLoading())
+	{
 		m_Recovery.Draw();
+		DrawMissingPluginsModal();
+	}
 }
 
 bool EditorSceneLoader::Begin(const std::filesystem::path& path, std::function<void(bool)> onFinished)
@@ -425,7 +461,10 @@ void EditorSceneLoader::FinalizeScene(SceneLoadState& state)
 
 	SelectionManager::Get().ClearSelection(true);
 	m_Recovery.Clear();
+	m_MissingPlugins.reset();
 	Application::Get().AdoptSceneDocument(state.RequestedPath);
+	if (const auto* currentScene = SceneManager::Get().GetCurrentScene())
+		InspectSceneMissingPlugins(*currentScene, state.DisplayName, state.RequestedPath);
 	if (landscapeConversion.LandscapeCount > 0)
 	{
 		Application::Get().GetEditHistory().NotifyUntrackedChange();
@@ -524,4 +563,304 @@ void EditorSceneLoader::DrawSceneLoadingModal()
 	ImGui::SetCursorPosY(rowStart.y + lineHeight + ImGui::GetStyle().ItemSpacing.y);
 	ImGui::ProgressBar(std::clamp(progress, 0.0f, 1.0f), ImVec2(-1.0f, 0.0f));
 	ImGui::EndPopup();
+}
+
+namespace
+{
+	std::string StripTypeNameQualifiers(std::string_view raw)
+	{
+		if (raw.starts_with("struct "))
+			raw.remove_prefix(7);
+		else if (raw.starts_with("class "))
+			raw.remove_prefix(6);
+		if (const auto pos = raw.rfind("::"); pos != std::string_view::npos)
+			raw.remove_prefix(pos + 2);
+		return std::string(raw);
+	}
+}
+
+void EditorSceneLoader::InspectSceneMissingPlugins(
+	const Engine::Scene& scene, const std::string& displayName, const std::filesystem::path& scenePath)
+{
+	m_MissingPlugins.reset();
+	const auto& world = scene.GetRegistry();
+
+	std::map<std::string, std::unordered_set<entt::entity>> pluginEntities;
+	std::map<std::string, std::set<std::string>> pluginComponents;
+	std::unordered_set<std::string> pluginsWithUnknown;
+	std::map<std::string, std::unordered_set<entt::entity>> unresolvedEntities;
+
+	// 1) 엔진에 컴파일되어 있으나 현재 프로젝트(.bamproject)에서 비활성화된 플러그인·모듈의 컴포넌트 검사
+	if (ProjectSessionManager::IsCreated() && Engine::ReflectionRegistry::IsCreated())
+	{
+		const auto& session = ProjectSessionManager::Get();
+		for (const auto& entry : Engine::ReflectionRegistry::Get().GetComponentEntries())
+		{
+			if (session.IsComponentEnabledByProject(entry.StorageTypeName, entry.Name))
+				continue;
+			const std::string_view ownerId = ProjectSessionManager::FindOwningPluginIdForComponent(
+				entry.StorageTypeName, entry.Name);
+			if (ownerId.empty())
+				continue;
+			const auto* storage = world.storage(entry.StorageId);
+			if (!storage || storage->empty())
+				continue;
+
+			std::string ownerStr(ownerId);
+			pluginComponents[ownerStr].insert(StripTypeNameQualifiers(entry.StorageTypeName));
+			auto& entitySet = pluginEntities[ownerStr];
+			for (const entt::entity e : *storage)
+				entitySet.insert(e);
+		}
+	}
+
+	// 2) 미등록 상태로 UnknownComponentsComponent에 무손실 보존된 컴포넌트 검사
+	const auto unknownView = world.view<Engine::UnknownComponentsComponent>();
+	for (const entt::entity e : unknownView)
+	{
+		const auto& unknown = unknownView.get<Engine::UnknownComponentsComponent>(e);
+		for (const auto& rec : unknown.Components)
+		{
+			if (rec.Type.empty())
+				continue;
+			const std::string_view ownerId = ProjectSessionManager::FindOwningPluginIdForComponent(rec.Type);
+			if (!ownerId.empty())
+			{
+				std::string ownerStr(ownerId);
+				pluginComponents[ownerStr].insert(rec.Type);
+				pluginEntities[ownerStr].insert(e);
+				pluginsWithUnknown.insert(ownerStr);
+			}
+			else
+			{
+				unresolvedEntities[rec.Type].insert(e);
+			}
+		}
+	}
+
+	if (pluginEntities.empty() && unresolvedEntities.empty())
+		return;
+
+	auto state = std::make_unique<SceneMissingPluginsState>();
+	state->SceneName = displayName;
+	state->ScenePath = scenePath;
+	state->OpenRequested = true;
+	state->IsOpen = true;
+
+	for (const auto& [pluginId, entities] : pluginEntities)
+	{
+		SceneMissingPluginsState::RequiredPluginItem item;
+		item.PluginId = pluginId;
+		item.EntityCount = entities.size();
+		item.HasUnknownPreserved = pluginsWithUnknown.contains(pluginId);
+		if (const auto compIt = pluginComponents.find(pluginId); compIt != pluginComponents.end())
+			item.Components.assign(compIt->second.begin(), compIt->second.end());
+		state->RequiredPlugins.push_back(std::move(item));
+	}
+
+	for (const auto& [typeName, entities] : unresolvedEntities)
+	{
+		state->UnresolvedComponents.push_back({ typeName, entities.size() });
+	}
+
+	BAM_LOG(Warn, "Editor", "Document", "Scene '{}' references {} disabled plugin(s) and {} unresolved component type(s).",
+		displayName, state->RequiredPlugins.size(), state->UnresolvedComponents.size());
+	m_MissingPlugins = std::move(state);
+}
+
+void EditorSceneLoader::DrawMissingPluginsModal()
+{
+	if (!m_MissingPlugins || !m_MissingPlugins->IsOpen)
+		return;
+
+	if (m_MissingPlugins->RequiredPlugins.empty() && m_MissingPlugins->UnresolvedComponents.empty())
+	{
+		m_MissingPlugins.reset();
+		return;
+	}
+
+	const std::string modalTitle = LOCAL("EditorDocument.MissingPluginsTitle") + "###SceneMissingPluginsModal";
+	if (m_MissingPlugins->OpenRequested)
+	{
+		// 프로젝트 C++ 모듈 미빌드 모달이 대기 중이면 먼저 컴파일·로드를 마친 뒤 재검사한다.
+		if (HotReloadManager::IsCreated() && HotReloadManager::Get().HasPendingUnbuiltProjectModule())
+		{
+			m_MissingPlugins->NeedsRescan = true;
+			return;
+		}
+		if (m_MissingPlugins->NeedsRescan)
+		{
+			const std::string sceneName = m_MissingPlugins->SceneName;
+			const std::filesystem::path scenePath = m_MissingPlugins->ScenePath;
+			if (const auto* currentScene = SceneManager::Get().GetCurrentScene())
+				InspectSceneMissingPlugins(*currentScene, sceneName, scenePath);
+			else
+				m_MissingPlugins.reset();
+			if (!m_MissingPlugins)
+				return;
+		}
+		// 다른 모달(예: 누락된 리소스 복구)이 열려 있으면 닫힌 뒤 순차 표시한다.
+		if (!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId))
+		{
+			ImGui::OpenPopup(modalTitle.c_str());
+			m_MissingPlugins->OpenRequested = false;
+		}
+		else
+		{
+			return;
+		}
+	}
+
+	const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+	ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+	ImGui::SetNextWindowSize(ImVec2(560.0f, 0.0f), ImGuiCond_Appearing);
+	ImGui::SetNextWindowSizeConstraints(ImVec2(480.0f, 180.0f), ImVec2(820.0f, 640.0f));
+
+	constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings;
+	if (!ImGui::BeginPopupModal(modalTitle.c_str(), nullptr, flags))
+		return;
+
+	auto& state = *m_MissingPlugins;
+	ImGui::TextWrapped("%s", LOCAL_FMT("EditorDocument.MissingPluginsSummary", state.SceneName).c_str());
+	ImGui::Spacing();
+
+	bool shouldReloadScene = false;
+	std::filesystem::path reloadPath = state.ScenePath;
+	bool closeModal = false;
+
+	if (!state.RequiredPlugins.empty())
+	{
+		ImGui::Separator();
+		ImGui::TextColored(ImVec4(0.95f, 0.78f, 0.28f, 1.0f), "%s", LOCAL_CSTR("EditorDocument.MissingPluginsRequiredHeader"));
+		ImGui::Spacing();
+
+		std::string enabledPluginId;
+		for (const auto& item : state.RequiredPlugins)
+		{
+			ImGui::PushID(item.PluginId.c_str());
+			const std::string entityLabel = LOCAL_FMT("EditorDocument.MissingPluginsEntityCount", item.EntityCount);
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted(item.PluginId.c_str());
+			ImGui::SameLine();
+			ImGui::TextDisabled("(%s)", entityLabel.c_str());
+
+			const float buttonWidth = ImGui::CalcTextSize(LOCAL_CSTR("EditorDocument.MissingPluginsEnableAction")).x +
+				ImGui::GetStyle().FramePadding.x * 2.0f;
+			const float rightX = ImGui::GetWindowContentRegionMax().x - buttonWidth;
+			if (rightX > ImGui::GetCursorPosX())
+				ImGui::SameLine(rightX);
+			else
+				ImGui::SameLine();
+
+			if (ImGui::Button(LOCAL_CSTR("EditorDocument.MissingPluginsEnableAction")) && ProjectSessionManager::IsCreated())
+			{
+				std::string err;
+				if (ProjectSessionManager::Get().SetPluginEnabled(item.PluginId, true, &err))
+				{
+					enabledPluginId = item.PluginId;
+					if (item.HasUnknownPreserved && !reloadPath.empty())
+						shouldReloadScene = true;
+					NotificationManager::Get().AddNotification(
+						LOCAL("EditorDocument.MissingPluginsTitle"),
+						LOCAL_FMT("EditorDocument.MissingPluginsEnabledToast", 1),
+						ELogLevel::Info);
+				}
+			}
+
+			if (!item.Components.empty())
+			{
+				std::string compJoined;
+				for (std::size_t i = 0; i < item.Components.size(); ++i)
+				{
+					if (i > 0) compJoined += ", ";
+					compJoined += item.Components[i];
+				}
+				ImGui::Indent(12.0f);
+				ImGui::TextDisabled("%s", compJoined.c_str());
+				ImGui::Unindent(12.0f);
+			}
+			ImGui::PopID();
+		}
+
+		if (!enabledPluginId.empty())
+		{
+			std::erase_if(state.RequiredPlugins,
+				[&](const auto& item) { return item.PluginId == enabledPluginId; });
+			if (state.RequiredPlugins.empty() && state.UnresolvedComponents.empty())
+				closeModal = true;
+		}
+	}
+
+	if (!state.UnresolvedComponents.empty())
+	{
+		ImGui::Spacing();
+		ImGui::Separator();
+		ImGui::TextColored(ImVec4(0.95f, 0.55f, 0.35f, 1.0f), "%s", LOCAL_CSTR("EditorDocument.MissingPluginsUnresolvedHeader"));
+		ImGui::Spacing();
+		for (const auto& item : state.UnresolvedComponents)
+		{
+			const std::string entityLabel = LOCAL_FMT("EditorDocument.MissingPluginsEntityCount", item.EntityCount);
+			ImGui::Bullet();
+			ImGui::SameLine();
+			ImGui::TextUnformatted(item.TypeName.c_str());
+			ImGui::SameLine();
+			ImGui::TextDisabled("(%s)", entityLabel.c_str());
+		}
+	}
+
+	ImGui::Spacing();
+	ImGui::Separator();
+	ImGui::Spacing();
+
+	if (!state.RequiredPlugins.empty() && ProjectSessionManager::IsCreated())
+	{
+		if (ImGui::Button(LOCAL_CSTR("EditorDocument.MissingPluginsEnableAll")))
+		{
+			std::size_t enabledCount = 0;
+			for (const auto& item : state.RequiredPlugins)
+			{
+				std::string err;
+				if (ProjectSessionManager::Get().SetPluginEnabled(item.PluginId, true, &err))
+				{
+					++enabledCount;
+					if (item.HasUnknownPreserved && !reloadPath.empty())
+						shouldReloadScene = true;
+				}
+			}
+			if (enabledCount > 0)
+			{
+				NotificationManager::Get().AddNotification(
+					LOCAL("EditorDocument.MissingPluginsTitle"),
+					LOCAL_FMT("EditorDocument.MissingPluginsEnabledToast", enabledCount),
+					ELogLevel::Info);
+			}
+			closeModal = true;
+		}
+		ImGui::SameLine();
+	}
+
+	if (ImGui::Button(LOCAL_CSTR("EditorDocument.MissingPluginsOpenManager")))
+	{
+		if (ImGuiManager::IsCreated())
+		{
+			if (auto* panel = ImGuiManager::Get().FindRegisteredPanel(L"PluginManager"))
+				panel->SetOpen(true);
+		}
+		closeModal = true;
+	}
+	ImGui::SameLine();
+	if (ImGui::Button(LOCAL_CSTR("EditorDocument.MissingPluginsContinue")))
+	{
+		closeModal = true;
+	}
+
+	if (closeModal || shouldReloadScene)
+	{
+		ImGui::CloseCurrentPopup();
+		m_MissingPlugins.reset();
+	}
+	ImGui::EndPopup();
+
+	if (shouldReloadScene && ImGuiManager::IsCreated() && !reloadPath.empty())
+		ImGuiManager::Get().RequestOpenScene(reloadPath);
 }

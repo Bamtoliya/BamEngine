@@ -43,7 +43,9 @@ namespace Editor
         std::string Version;
         std::filesystem::path PackageDirectory;
         std::filesystem::path BinaryPath;
-        std::string ModuleEnvironment; // "Editor" 또는 "Runtime"
+        std::string ModuleEnvironment; // "Editor", "Runtime", 또는 "Both"
+        bool HasEditorModule = false;
+        bool HasRuntimeModule = false;
         std::optional<PluginDevelopmentEntry> Development;
         EPluginManifestResult ManifestResult = EPluginManifestResult::Success;
     };

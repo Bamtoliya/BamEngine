@@ -7,6 +7,8 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <unordered_set>
+#include <vector>
 
 struct SDL_Window;
 
@@ -82,6 +84,18 @@ public:
         std::string* outError = nullptr);
 #pragma endregion
 
+#pragma region Runtime Plugins & Engine Modules
+public:
+    [[nodiscard]] bool IsPluginEnabled(std::string_view pluginId) const;
+    bool SetPluginEnabled(std::string_view pluginId, bool enabled, std::string* outError = nullptr);
+    void SyncEnabledRuntimePlugins();
+    [[nodiscard]] bool IsEditorPanelEnabledByProject(std::wstring_view panelName) const;
+    [[nodiscard]] bool IsComponentEnabledByProject(std::string_view storageTypeName, std::string_view displayNameKey = {}) const;
+    [[nodiscard]] static std::string_view FindOwningPluginIdForComponent(std::string_view storageTypeName, std::string_view displayNameKey = {});
+    [[nodiscard]] static std::vector<std::wstring> GetAssociatedEditorPanelNames(std::string_view pluginId);
+    [[nodiscard]] static std::vector<std::string> GetAssociatedComponentNames(std::string_view pluginId);
+#pragma endregion
+
 #pragma region Queries & Hooks
 public:
     using ProjectSwitchedCallback = std::function<void(const Engine::ProjectDescriptor&, const std::filesystem::path&)>;
@@ -109,6 +123,7 @@ private:
         const ProjectSwitchOptions& options);
     ProjectSwitchResult FinishProjectSwitch(EProjectStartupScene scene);
     bool CommitContentMounts(Engine::ProjectDescriptor candidate, std::string* outError);
+    void SyncEditorPanelsForActiveProject() const;
     void RefreshContentBrowser(const std::filesystem::path& newAssetRoot, bool navigateToRoot);
     void UpdateWindowTitle() const;
 
@@ -117,6 +132,7 @@ private:
     Engine::ProjectContentMounts m_ProjectMounts;
     std::filesystem::path m_ActiveProjectFilePath;
     std::filesystem::path m_ActiveProjectRoot;
+    std::unordered_set<std::string> m_ExplicitlyDisabledPlugins;
     SDL_Window* m_Window = nullptr;
     ProjectSwitchedCallback m_OnProjectSwitched;
     bool m_IsSwitching = false;

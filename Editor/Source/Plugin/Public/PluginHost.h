@@ -55,9 +55,11 @@ namespace Editor
 
         std::size_t GetCount() const { return m_Entries.size(); }
         const PluginCatalogEntry& GetEntry(std::size_t index) const { return m_Entries.at(index).Catalog; }
+        std::optional<std::size_t> FindEditorEntryIndexById(std::string_view pluginId) const;
         PluginHostStatus GetStatus(std::size_t index) const;
         std::vector<PluginHostPanel> GetPanels(std::size_t index) const;
         std::filesystem::path GetProjectPluginDirectory() const;
+        std::filesystem::path GetUserSharedPluginDirectory() const;
         void RefreshInstalledPackages();
 
         // 외부 폴더 플러그인 등록 (단일 패키지 폴더 또는 플러그인 루트 폴더)
@@ -117,6 +119,7 @@ namespace Editor
         // 승인이 필요하면 기존 경로가 승인 창을 띄운다(재빌드 자동 승인을 켠 플러그인은 제외).
         void PollInstalledBinaries();
         void PollPluginSources();
+        std::vector<std::filesystem::path> BuildDiscoveryDirectories() const;
         void LoadExternalPluginDirectories();
         bool SaveExternalPluginDirectories() const;
         bool Load(Entry& entry, ImGuiManager& gui);

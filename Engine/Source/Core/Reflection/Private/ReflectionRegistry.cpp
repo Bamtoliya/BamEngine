@@ -310,6 +310,22 @@ void ReflectionRegistry::ClearActiveRegistrationOwner()
     m_Registry.SetActiveModule(reflection::DefaultModuleId);
 }
 
+bool ReflectionRegistry::RegisterComponentEntry(ComponentReflectionEntry&& entry)
+{
+    if (FindComponent(entry.Type) != nullptr)
+        return false;
+    entry.Owner = m_ActiveRegistrationOwner;
+    m_Components.push_back(std::move(entry));
+    return true;
+}
+
+void ReflectionRegistry::UnregisterComponentByType(std::type_index type)
+{
+    std::erase_if(m_Components, [type](const ComponentReflectionEntry& entry) {
+        return entry.Type == type;
+    });
+}
+
 std::size_t ReflectionRegistry::UnregisterComponentsByOwner(std::string_view owner, entt::registry* activeWorld)
 {
     if (owner.empty())

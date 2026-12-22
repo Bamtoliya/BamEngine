@@ -323,7 +323,8 @@ namespace
         RuntimeSystemRegistry::VisitSlot(ERuntimeSystemSlot::PostAll, ERuntimeSystemTarget::Editor,
             [&](const RuntimeSystemRegistration& reg)
             {
-                visitedOrder.push_back(reg.Name);
+                if (reg.Name == "TestModA" || reg.Name == "TestModB")
+                    visitedOrder.push_back(reg.Name);
                 return true;
             });
 
@@ -331,7 +332,8 @@ namespace
         RuntimeSystemRegistry::VisitSlot(ERuntimeSystemSlot::PostAll, ERuntimeSystemTarget::Client,
             [&](const RuntimeSystemRegistration& reg)
             {
-                clientOrder.push_back(reg.Name);
+                if (reg.Name == "TestModA" || reg.Name == "TestModB")
+                    clientOrder.push_back(reg.Name);
                 return true;
             });
 

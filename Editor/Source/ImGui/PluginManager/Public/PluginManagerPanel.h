@@ -1,6 +1,8 @@
 ﻿#pragma once
 
 #include "ImGuiInterface.h"
+#include "PluginCatalog.h"
+#include "RuntimePluginManifest.h"
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -11,8 +13,17 @@ BEGIN(Editor)
 enum class EPluginCategory : uint8
 {
 	All,
+	RuntimePlugins,
+	EngineModules,
 	GameLogic,
 	EditorTools
+};
+
+enum class EPluginOriginFilter : uint8
+{
+	All,
+	Builtin,
+	ThirdParty
 };
 
 enum class EPluginStatus : uint8
@@ -27,14 +38,24 @@ struct PluginModuleItem
 {
 	std::string Id;
 	std::string DisplayName;
+	std::string DisplayNameKey;
 	std::string Version;
+	std::string Description;
+	std::string DescriptionKey;
 	const char* Icon = nullptr;
 	EPluginCategory Category = EPluginCategory::GameLogic;
+	EPluginOrigin Origin = EPluginOrigin::Builtin;
+	bool HasRuntimeModule = false;
+	bool HasEditorModule = false;
 	bool IsGameModule = false;
 	bool IsShaderModule = false;
 	bool IsAssetModule = false;
 	bool IsResourcePlugin = false;
+	bool IsRuntimePlugin = false;
+	bool IsBuiltinEngineModule = false;
+	bool IsCompiledIn = true;
 	std::optional<std::size_t> HostIndex;
+	std::optional<Engine::RuntimePluginManifest> RuntimeManifest;
 	std::filesystem::path PackageDirectory;
 };
 
@@ -78,11 +99,14 @@ private:
 	void DrawBuildConsole(const PluginModuleItem& item);
 	void DrawStatusBadge(EPluginStatus status);
 	EPluginStatus DetermineModuleStatus(const PluginModuleItem& item) const;
+	std::string ResolveDisplayName(const PluginModuleItem& item) const;
+	std::string ResolveDescription(const PluginModuleItem& item) const;
 
 private:
 	std::vector<PluginModuleItem> m_Modules;
 	int m_SelectedIndex = 0;
 	EPluginCategory m_FilterCategory = EPluginCategory::All;
+	EPluginOriginFilter m_OriginFilter = EPluginOriginFilter::All;
 	char m_SearchFilter[128] = "";
 	bool m_AutoScrollLog = true;
 	float m_PreferredSidebarWidth = 270.0f;

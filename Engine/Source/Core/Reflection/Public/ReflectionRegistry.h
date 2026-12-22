@@ -246,9 +246,7 @@ public:
             if (str && !str->empty()) category = *str;
         }
         auto entry = detail::BuildComponentEntry<T>(m_Registry, std::move(displayName), std::move(category), customAdd, userAddable);
-        entry.Owner = m_ActiveRegistrationOwner;
-        m_Components.push_back(std::move(entry));
-        return true;
+        return RegisterComponentEntry(std::move(entry));
     }
 
     template<typename T>
@@ -268,10 +266,7 @@ public:
     template<typename T>
     void UnregisterComponent()
     {
-        const auto type = std::type_index(typeid(T));
-        std::erase_if(m_Components, [&](const ComponentReflectionEntry& entry) {
-            return entry.Type == type;
-            });
+        UnregisterComponentByType(std::type_index(typeid(T)));
     }
 
     // ── 플러그인·모듈 소유자 기반 동적 등록/안전 해제 ──
@@ -311,6 +306,8 @@ public:
     static void RegisterModuleInitializer(std::string moduleName, ModuleReflectionInitializer initializer);
 
 private:
+    bool RegisterComponentEntry(ComponentReflectionEntry&& entry);
+    void UnregisterComponentByType(std::type_index type);
     static bool RegisterGeneratedTypes(reflection::Registry& registry, reflection::RegistrationResult& failure);
     bool PopulateEngineReflection();
     bool RegisterComponentOperations();

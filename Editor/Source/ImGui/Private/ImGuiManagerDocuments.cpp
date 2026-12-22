@@ -5,8 +5,10 @@
 #include "EditorSceneLoader.h"
 #include "EditorUI.h"
 #include "Functions.h"
+#include "HotReloadManager.h"
 #include "InputManager.h"
 #include "LocalizationManager.h"
+#include "ModuleBuildManager.h"
 #include "NotificationManager.h"
 #include "PIEManager.h"
 #include "PrefabModeManager.h"
@@ -524,6 +526,129 @@ void ImGuiManager::DrawNewSceneDialog()
 	}
 	else if (action == 0)
 		ImGui::CloseCurrentPopup();
+
+	ImGui::EndPopup();
+}
+
+void ImGuiManager::DrawUnbuiltProjectModuleModal()
+{
+	if (!HotReloadManager::IsCreated())
+		return;
+
+	auto& hotReload = HotReloadManager::Get();
+	const std::string modalTitle = LOCAL("ProjectHub.UnbuiltModuleTitle") + "###UnbuiltProjectModuleModal";
+	static bool s_CompileStartedInModal = false;
+
+	if (!hotReload.HasPendingUnbuiltProjectModule())
+	{
+		if (ImGui::IsPopupOpen(modalTitle.c_str()))
+		{
+			if (ImGui::BeginPopupModal(modalTitle.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
+			{
+				ImGui::CloseCurrentPopup();
+				ImGui::EndPopup();
+			}
+		}
+		s_CompileStartedInModal = false;
+		return;
+	}
+
+	if (!ImGui::IsPopupOpen(modalTitle.c_str()) && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId))
+	{
+		ImGui::OpenPopup(modalTitle.c_str());
+		s_CompileStartedInModal = false;
+	}
+
+	const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+	ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+	ImGui::SetNextWindowSize(ImVec2(540.0f, 0.0f), ImGuiCond_Appearing);
+	ImGui::SetNextWindowSizeConstraints(ImVec2(480.0f, 160.0f), ImVec2(780.0f, 540.0f));
+
+	constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings;
+	if (!ImGui::BeginPopupModal(modalTitle.c_str(), nullptr, flags))
+		return;
+
+	const auto& optInfo = hotReload.GetUnbuiltProjectModule();
+	if (!optInfo.has_value() || optInfo->Dismissed)
+	{
+		ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+		s_CompileStartedInModal = false;
+		return;
+	}
+
+	const auto& info = *optInfo;
+	auto& builder = hotReload.GetModuleBuilder();
+	const EModuleBuildStatus status = builder.GetStatus();
+
+	ImGui::TextWrapped("%s", LOCAL_FMT("ProjectHub.UnbuiltModuleSummary", info.ProjectName, info.ModuleName).c_str());
+	ImGui::Spacing();
+	ImGui::TextDisabled("%s", LOCAL_FMT("ProjectHub.UnbuiltModulePath", Engine::Unicode::WideToUtf8(info.ExpectedDllPath.wstring())).c_str());
+	ImGui::Spacing();
+	ImGui::Separator();
+	ImGui::Spacing();
+
+	if (status == EModuleBuildStatus::Compiling)
+	{
+		const float spinnerRadius = (std::max)(6.0f, ImGui::GetFontSize() * 0.45f);
+		const float lineHeight = (std::max)(spinnerRadius * 2.0f, ImGui::GetTextLineHeight());
+		const ImVec2 rowStart = ImGui::GetCursorPos();
+		ImGui::SetCursorPos(ImVec2(rowStart.x, rowStart.y + (lineHeight - spinnerRadius * 2.0f) * 0.5f));
+		EditorUI::LoadingSpinner("##UnbuiltModuleSpinner", spinnerRadius);
+		ImGui::SetCursorPos(ImVec2(rowStart.x + spinnerRadius * 2.0f + ImGui::GetStyle().ItemSpacing.x,
+			rowStart.y + (lineHeight - ImGui::GetTextLineHeight()) * 0.5f));
+		ImGui::TextUnformatted(LOCAL_FMT("ProjectHub.UnbuiltModuleCompiling", info.ModuleName).c_str());
+		ImGui::SetCursorPosY(rowStart.y + lineHeight + ImGui::GetStyle().ItemSpacing.y);
+	}
+	else if (s_CompileStartedInModal && status == EModuleBuildStatus::Succeeded)
+	{
+		const float spinnerRadius = (std::max)(6.0f, ImGui::GetFontSize() * 0.45f);
+		const float lineHeight = (std::max)(spinnerRadius * 2.0f, ImGui::GetTextLineHeight());
+		const ImVec2 rowStart = ImGui::GetCursorPos();
+		ImGui::SetCursorPos(ImVec2(rowStart.x, rowStart.y + (lineHeight - spinnerRadius * 2.0f) * 0.5f));
+		EditorUI::LoadingSpinner("##UnbuiltModuleLoadSpinner", spinnerRadius);
+		ImGui::SetCursorPos(ImVec2(rowStart.x + spinnerRadius * 2.0f + ImGui::GetStyle().ItemSpacing.x,
+			rowStart.y + (lineHeight - ImGui::GetTextLineHeight()) * 0.5f));
+		ImGui::TextUnformatted(LOCAL_CSTR("ProjectHub.UnbuiltModuleLoading"));
+		ImGui::SetCursorPosY(rowStart.y + lineHeight + ImGui::GetStyle().ItemSpacing.y);
+	}
+	else
+	{
+		if (s_CompileStartedInModal && status == EModuleBuildStatus::Failed)
+		{
+			ImGui::TextColored(ImVec4(0.95f, 0.35f, 0.35f, 1.0f), "%s", LOCAL_CSTR("ProjectHub.UnbuiltModuleCompileFailed"));
+			const std::string& output = builder.GetLastBuildOutput();
+			if (!output.empty())
+			{
+				ImGui::Spacing();
+				if (ImGui::BeginChild("##UnbuiltModuleBuildOutput", ImVec2(0.0f, 160.0f), true))
+				{
+					constexpr std::size_t kMaxTail = 4096;
+					const std::size_t offset = output.size() > kMaxTail ? output.size() - kMaxTail : 0;
+					ImGui::TextUnformatted(output.c_str() + offset);
+					ImGui::SetScrollHereY(1.0f);
+				}
+				ImGui::EndChild();
+			}
+			ImGui::Spacing();
+		}
+
+		const char* compileLabel = (s_CompileStartedInModal && status == EModuleBuildStatus::Failed)
+			? LOCAL_CSTR("ProjectHub.UnbuiltModuleRetry")
+			: LOCAL_CSTR("ProjectHub.UnbuiltModuleCompileNow");
+		if (ImGui::Button(compileLabel))
+		{
+			if (builder.RequestBuild())
+				s_CompileStartedInModal = true;
+		}
+		ImGui::SameLine();
+		if (ImGui::Button(LOCAL_CSTR("ProjectHub.UnbuiltModuleContinue")))
+		{
+			hotReload.DismissUnbuiltProjectModule();
+			s_CompileStartedInModal = false;
+			ImGui::CloseCurrentPopup();
+		}
+	}
 
 	ImGui::EndPopup();
 }

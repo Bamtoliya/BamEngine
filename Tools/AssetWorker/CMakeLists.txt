@@ -41,6 +41,10 @@ if(BUILD_TESTING)
     target_link_libraries(AssetWorkerSnapshotCheck PRIVATE BamTools::ModelConverter)
     add_executable(AssetWorkerTextureOutputCheck TextureOutputCheck.cpp)
     target_link_libraries(AssetWorkerTextureOutputCheck PRIVATE BamEngine TextureConverter Microsoft::DirectXTex)
+    if(MSVC)
+        target_compile_options(AssetWorkerSnapshotCheck PRIVATE /utf-8)
+        target_compile_options(AssetWorkerTextureOutputCheck PRIVATE /utf-8)
+    endif()
 
     add_test(NAME AssetWorkerModelCheck
         COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/ModelWorkerCheck.py"

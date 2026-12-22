@@ -27,12 +27,16 @@
 #include "ModuleHotReloadManager.h"
 #include "ShaderHotReloadManager.h"
 #include "NotificationManager.h"
+#include "ProjectSessionManager.h"
 #include "SceneDocument.h"
 #include "EditorSettingsService.h"
 #include "PlatformPath.h"
 #include "ModuleBuildManager.h"
 #include "CrashHandler.h"
+#include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <sstream>
 #include "AssetWorkerHost.h"
@@ -155,6 +159,8 @@ float ToolBar::Draw(SDL_Window* window)
 	NotificationManager::Get().DrawHistoryPopup();
 	ImGui::PopStyleVar(3);
 	ImGui::PopStyleVar(2);
+	DrawSaveLayoutModal();
+	DrawManageLayoutsModal();
 	DrawAboutModal();
 	return playBarBottom;
 }
@@ -472,6 +478,42 @@ void ToolBar::DrawWindowMenu()
 			ACTION_MENU_ITEM(LOCAL_CSTR("Action.Layout.Preset.TwoD"), "Layout.Preset.TwoD");
 			ACTION_MENU_ITEM(LOCAL_CSTR("Action.Layout.Preset.WideViewport"), "Layout.Preset.WideViewport");
 			ACTION_MENU_ITEM(LOCAL_CSTR("Action.Layout.Preset.ScriptingGraph"), "Layout.Preset.ScriptingGraph");
+
+			ImGui::Separator();
+			gui.EnsureCustomLayoutsLoaded();
+			const auto& customLayouts = gui.GetCustomLayouts();
+			if (customLayouts.empty())
+			{
+				ImGui::BeginDisabled();
+				ImGui::MenuItem(LOCAL_CSTR("ToolBar.LayoutNoSaved"));
+				ImGui::EndDisabled();
+			}
+			else
+			{
+				for (std::size_t i = 0; i < customLayouts.size(); ++i)
+				{
+					const auto& layout = customLayouts[i];
+					ImGui::PushID(static_cast<int>(i));
+					const std::string itemLabel = layout.Name + "###CustomLayout";
+					if (ImGui::MenuItem(itemLabel.c_str()))
+						gui.RequestCustomLayout(layout.Name, true);
+					ImGui::PopID();
+				}
+			}
+
+			ImGui::Separator();
+			if (ImGui::MenuItem(LOCAL_LABEL("ToolBar.LayoutSaveCurrent").c_str()))
+			{
+				gui.RefreshCustomLayouts();
+				m_SaveLayoutNameBuf[0] = '\0';
+				m_SaveLayoutError.clear();
+				m_ShowSaveLayoutModal = true;
+			}
+			if (ImGui::MenuItem(LOCAL_LABEL("ToolBar.LayoutManageSaved").c_str(), nullptr, false, !customLayouts.empty()))
+			{
+				gui.RefreshCustomLayouts();
+				m_ShowManageLayoutsModal = true;
+			}
 			ImGui::EndMenu();
 		}
 
@@ -485,6 +527,9 @@ void ToolBar::DrawWindowMenu()
 					for (auto* panel : gui.GetImGuiPanels())
 					{
 						if (panel->GetPanelMenuCategory() != category)
+							continue;
+						if (ProjectSessionManager::IsCreated() &&
+							!ProjectSessionManager::Get().IsEditorPanelEnabledByProject(panel->GetName()))
 							continue;
 
 						bool open = panel->IsOpen();
@@ -575,6 +620,184 @@ void ToolBar::DrawNewViewportPopup()
 			ImGui::CloseCurrentPopup();
 		}
 		
+		ImGui::EndPopup();
+	}
+}
+
+void ToolBar::DrawSaveLayoutModal()
+{
+	const std::string title = LOCAL("ToolBar.LayoutSaveModalTitle") + "###SaveEditorLayoutModal";
+	if (m_ShowSaveLayoutModal)
+	{
+		ImGui::OpenPopup(title.c_str());
+		m_ShowSaveLayoutModal = false;
+	}
+
+	const float fontSize = ImGui::GetFontSize();
+	ImGui::SetNextWindowSize(ImVec2(std::max(400.0f, fontSize * 24.0f), 0.0f), ImGuiCond_Appearing);
+	ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+
+	if (ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings))
+	{
+		auto& gui = ImGuiManager::Get();
+		const auto& customLayouts = gui.GetCustomLayouts();
+
+		ImGui::TextUnformatted(LOCAL_CSTR("EditorCommon.Name"));
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (ImGui::IsWindowAppearing())
+			ImGui::SetKeyboardFocusHere();
+		const bool submitByEnter = ImGui::InputTextWithHint(
+			"##SaveLayoutName",
+			LOCAL_CSTR("ToolBar.LayoutNamePlaceholder"),
+			m_SaveLayoutNameBuf,
+			sizeof(m_SaveLayoutNameBuf),
+			ImGuiInputTextFlags_EnterReturnsTrue);
+
+		std::string_view rawInput(m_SaveLayoutNameBuf);
+		while (!rawInput.empty() && std::isspace(static_cast<unsigned char>(rawInput.front())) != 0)
+			rawInput.remove_prefix(1);
+		while (!rawInput.empty() && std::isspace(static_cast<unsigned char>(rawInput.back())) != 0)
+			rawInput.remove_suffix(1);
+
+		bool willOverwrite = false;
+		if (!rawInput.empty())
+		{
+			for (const auto& existing : customLayouts)
+			{
+				if (existing.Name.size() == rawInput.size() &&
+					std::equal(existing.Name.begin(), existing.Name.end(), rawInput.begin(),
+						[](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); }))
+				{
+					willOverwrite = true;
+					break;
+				}
+			}
+		}
+
+		if (willOverwrite)
+			ImGui::TextColored(ImVec4(0.95f, 0.78f, 0.30f, 1.0f), "%s", LOCAL_CSTR("ToolBar.LayoutOverwriteWarning"));
+		if (!m_SaveLayoutError.empty())
+			ImGui::TextColored(ImVec4(0.95f, 0.40f, 0.35f, 1.0f), "%s", m_SaveLayoutError.c_str());
+
+		if (!customLayouts.empty())
+		{
+			ImGui::Spacing();
+			ImGui::TextDisabled("%s", LOCAL_CSTR("ToolBar.LayoutExistingList"));
+			const float listHeight = std::min(fontSize * 7.5f, static_cast<float>(customLayouts.size()) * (ImGui::GetFrameHeightWithSpacing()) + fontSize * 0.8f);
+			if (ImGui::BeginChild("##ExistingLayoutsList", ImVec2(0.0f, listHeight), ImGuiChildFlags_Borders))
+			{
+				for (std::size_t i = 0; i < customLayouts.size(); ++i)
+				{
+					const auto& layout = customLayouts[i];
+					ImGui::PushID(static_cast<int>(i));
+					const std::string itemLabel = layout.Name + "###ExistingLayoutPick";
+					if (ImGui::Selectable(itemLabel.c_str(), false))
+					{
+						strncpy_s(m_SaveLayoutNameBuf, sizeof(m_SaveLayoutNameBuf), layout.Name.c_str(), _TRUNCATE);
+						m_SaveLayoutError.clear();
+					}
+					ImGui::PopID();
+				}
+			}
+			ImGui::EndChild();
+		}
+
+		ImGui::Spacing();
+		const EditorUI::DialogAction actions[] = { { "EditorCommon.Cancel" }, { "EditorCommon.Save" } };
+		const int action = EditorUI::DialogButtonBar("SaveLayoutActions", actions, IM_ARRAYSIZE(actions));
+		if (action == 1 || submitByEnter)
+		{
+			if (rawInput.empty())
+			{
+				m_SaveLayoutError = LOCAL("ToolBar.LayoutEmptyNameError");
+			}
+			else if (gui.SaveCurrentLayoutAs(rawInput, true))
+			{
+				m_SaveLayoutError.clear();
+				ImGui::CloseCurrentPopup();
+			}
+		}
+		else if (action == 0)
+		{
+			m_SaveLayoutError.clear();
+			ImGui::CloseCurrentPopup();
+		}
+
+		ImGui::EndPopup();
+	}
+}
+
+void ToolBar::DrawManageLayoutsModal()
+{
+	const std::string title = LOCAL("ToolBar.LayoutManageModalTitle") + "###ManageEditorLayoutsModal";
+	if (m_ShowManageLayoutsModal)
+	{
+		ImGui::OpenPopup(title.c_str());
+		m_ShowManageLayoutsModal = false;
+	}
+
+	const float fontSize = ImGui::GetFontSize();
+	ImGui::SetNextWindowSize(ImVec2(std::max(460.0f, fontSize * 28.0f), std::max(260.0f, fontSize * 16.0f)), ImGuiCond_Appearing);
+	ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+
+	if (ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings))
+	{
+		auto& gui = ImGuiManager::Get();
+		const auto customLayouts = gui.GetCustomLayouts();
+
+		const EditorUI::DialogAction closeActions[] = { { "EditorCommon.Close" } };
+		const float footerReserve = EditorUI::GetDialogButtonBarHeight(closeActions, IM_ARRAYSIZE(closeActions)) + ImGui::GetStyle().ItemSpacing.y * 2.0f;
+		const float listHeight = std::max(120.0f, ImGui::GetContentRegionAvail().y - footerReserve);
+
+		if (ImGui::BeginChild("##ManageLayoutsList", ImVec2(0.0f, listHeight), ImGuiChildFlags_Borders))
+		{
+			if (customLayouts.empty())
+			{
+				ImGui::TextDisabled("%s", LOCAL_CSTR("ToolBar.LayoutNoSaved"));
+			}
+			else if (ImGui::BeginTable("##ManageLayoutsTable", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
+			{
+				ImGui::TableSetupColumn("##LayoutNameCol", ImGuiTableColumnFlags_WidthStretch);
+				ImGui::TableSetupColumn("##LayoutActionsCol", ImGuiTableColumnFlags_WidthFixed);
+
+				for (std::size_t i = 0; i < customLayouts.size(); ++i)
+				{
+					const auto& layout = customLayouts[i];
+					ImGui::TableNextRow();
+					ImGui::PushID(static_cast<int>(i));
+
+					ImGui::TableSetColumnIndex(0);
+					ImGui::AlignTextToFramePadding();
+					ImGui::TextUnformatted(layout.Name.c_str());
+
+					ImGui::TableSetColumnIndex(1);
+					if (ImGui::SmallButton(LOCAL_LABEL("EditorCommon.Apply").c_str()))
+					{
+						gui.RequestCustomLayout(layout.Name, true);
+						ImGui::CloseCurrentPopup();
+					}
+					ImGui::SameLine();
+					if (ImGui::SmallButton(LOCAL_LABEL("ToolBar.LayoutOverwrite").c_str()))
+					{
+						gui.SaveCurrentLayoutAs(layout.Name, true);
+					}
+					ImGui::SameLine();
+					if (ImGui::SmallButton(LOCAL_LABEL("EditorCommon.Delete").c_str()))
+					{
+						gui.DeleteCustomLayout(layout.Name, true);
+					}
+
+					ImGui::PopID();
+				}
+
+				ImGui::EndTable();
+			}
+		}
+		ImGui::EndChild();
+
+		if (EditorUI::DialogButtonBar("ManageLayoutsCloseActions", closeActions, IM_ARRAYSIZE(closeActions)) == 0)
+			ImGui::CloseCurrentPopup();
+
 		ImGui::EndPopup();
 	}
 }

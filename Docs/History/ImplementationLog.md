@@ -2,6 +2,24 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-22] 플러그인 관리자 Built-in/Third-Party 멀티모듈 통합, 프로젝트 단위 패널·컴포넌트 게이팅, 누락 컴포넌트·미빌드 C++ 모듈 복구 모달 및 커스텀 에디터 레이아웃
+
+- **Built-in vs. Third-Party 멀티모듈 플러그인 아키텍처 및 패키지 통합 (`PluginCatalog.{h,cpp}`, `PluginDiscovery.cpp`, `PluginHost.{h,cpp}`, `RuntimePluginManager.{h,cpp}`, `PluginManagerPanel.{h,cpp}`, `ClientPackage.cpp`)**:
+  - `plugin.json`의 `environment: "Both"` 다중 모듈(Runtime + Editor DLL 동시 동기화), `HasEditorModule`/`HasRuntimeModule` 메타데이터, `com.bam.*` 예약 네임스페이스 스푸핑 방어, 사용자 공용 플러그인 디렉터리(`%APPDATA%/BamEngine/Plugins`) 탐색을 구현하고 `BamAvatar`/`com.bam.avatar`/`아바타` 3중 중복 표시를 해소했다.
+  - `PluginManagerPanel`에서 동일 패키지 ID를 단일 항목으로 통합하고 Origin 필터(`All`/`Built-in`/`Third-Party`), 제공 패널·컴포넌트 요약(`DrawProvidedFeatures`), `.bamproject` `enabledPlugins` 토글 및 18개 내장 항목 EN/KO 네이밍 통일을 적용했다. `ClientPackage.cpp`는 `CompiledIn` 내장 모듈을 패키징 시 정상 통과하도록 보완했다.
+- **프로젝트 단위 에디터 패널·컴포넌트 게이팅 및 씬 누락 플러그인·컴포넌트 크래시 안전 복구 (`ProjectSessionManager.{h,cpp}`, `ImGuiManager.cpp`, `InspectorPanel.cpp`, `InspectorPanelProperties.cpp`, `EditorSceneLoader.{h,cpp}`)**:
+  - `ProjectSessionManager::IsEditorPanelEnabledByProject`, `IsComponentEnabledByProject`, `FindOwningPluginIdForComponent`를 통해 비활성 플러그인의 에디터 패널(`Update`/`ProcessEvent`/`Draw`)과 인스펙터 컴포넌트 추가 팝업을 프로젝트 설정에 맞춰 자동 제어한다.
+  - 씬 로드(`EditorSceneLoader::FinalizeScene`) 시 비활성 플러그인 소속 컴포넌트와 `Engine::UnknownComponentsComponent` 무손실 보존 컴포넌트를 자동 스캔해 `DrawMissingPluginsModal()`에서 개별/전체 원클릭 활성화(필요 시 씬 자동 리로드) 및 플러그인 관리자 이동을 제공한다. 인스펙터에서도 엔티티별 비활성 플러그인 배너와 누락 컴포넌트 경고 카드를 표시한다.
+- **프로젝트 C++ 모듈 미빌드 전용 컴파일 모달 및 씬 누락 모달 순차 연동 (`HotReloadManager.{h,cpp}`, `ImGuiManager.{h,cpp}`, `ImGuiManagerDocuments.cpp`, `EditorSceneLoader.cpp`)**:
+  - 프로젝트 열기/전환(`HotReloadManager::RebindForProject`) 시 선언된 C++ 런타임 모듈 DLL이 아직 빌드되지 않은 경우를 씬 누락 플러그인과 분리 감지(`UnbuiltProjectModuleInfo`)하고, `DrawUnbuiltProjectModuleModal()`에서 **지금 컴파일**(`ModuleBuildManager::RequestBuild`), 컴파일 진행 스피너, 빌드 실패 로그 뷰어 및 재시도를 제공한다.
+  - 컴파일 완료 후 DLL이 핫리로드되면 모달이 자동 닫히고 `EditorSceneLoader::DrawMissingPluginsModal()`이 씬을 자동 재검사(`NeedsRescan`)해 가짜 누락 경고를 방지한다.
+- **사용자 정의 에디터 레이아웃 저장·불러오기 (`EditorLayoutPreset.h`, `ImGuiManagerLayout.cpp`, `ToolBar.{h,cpp}`)**:
+  - `<EditorPrefsDir>/Layouts/*.json`에 사용자 커스텀 도킹 레이아웃을 저장·원클릭 적용·덮어쓰기·삭제할 수 있는 툴바 메뉴와 영속화 경로를 추가했다.
+- **테스트·리플렉션·로컬라이제이션 정비 (`BuiltinRuntimePluginsCheck.cpp`, `RuntimeSystemManifestCheck.cpp`, `ModuleInterface.h`, `ReflectionRegistry.{h,cpp}`, `Tools/AssetWorker/CMakeLists.txt`, `Editor.*.csv`)**:
+  - `ModuleInterface.h` ABI 리비전 상향(`2`) 및 `ReflectionRegistry` 컴포넌트 등록/해제 헬퍼 정리, `AssetWorker` 테스트 MSVC `/utf-8` 옵션 추가, 5개 로캘 CSV(`EditorDocument`, `Inspector`, `PluginManager`, `ProjectHub`, `ToolBar`) 갱신을 완료했다.
+- **검증 결과**:
+  - `audit_localization.py --strict` (**1,450파일 / 6,447키, 8/8 항목 통과**, exit 0) 및 `audit_layer_boundaries.py` (`LAY-02/05/06/07` **0건**, exit 0) 통과. (최종 `GenerateLocalization`·`Editor` 재빌드 및 실동작 확인은 사용자 로컬 빌드 기준 대기; Notion MCP 미연결 상태).
+
 ### [2026-12-22] Modular Plugin Migration Phase P3 완료 — Engine Runtime Plugin SDK 및 내장 런타임 DLL 플러그인(`com.bam.avatar`, `com.bam.gameplay`) 승격
 
 - **Engine Runtime Plugin SDK (`Engine/Source/Plugin/`)**:

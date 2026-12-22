@@ -45,3 +45,13 @@ EditorDocument,MissingResourcesSelectEntity,Select Entity,엔티티 선택
 EditorDocument,OpenMissingResources,Missing Resources...,누락된 리소스...
 EditorDocument,LandscapeConverted,Grouped {} terrain(s) into {} landscape(s). Save the scene to keep the new layout.,지형 {}개를 랜드스케이프 {}개로 묶었습니다. 씬을 저장하면 새 구성이 유지됩니다.
 EditorDocument,LandscapeConvertedMixedSettings,Grouped tiles had different LOD/streaming/shading settings; the first tile's values were used.,묶인 타일의 LOD·스트리밍·셰이딩 설정이 달라 첫 타일의 값을 사용했습니다.
+EditorDocument,MissingPluginsTitle,Missing Plugins & Components,누락된 플러그인 및 컴포넌트 감지
+EditorDocument,MissingPluginsSummary,"Scene '{}' uses components from disabled or uninstalled plugins/modules. Original component data is safely preserved without crashing.","씬 '{}'에 비활성화되었거나 설치되지 않은 플러그인·모듈의 컴포넌트가 포함되어 있습니다. 원본 데이터는 크래시 없이 안전하게 보존됩니다."
+EditorDocument,MissingPluginsRequiredHeader,Disabled Plugins / Modules Used in Scene,씬에서 사용 중인 비활성 플러그인·모듈
+EditorDocument,MissingPluginsUnresolvedHeader,Unregistered Components (Preserved Losslessly),미등록 컴포넌트 (원본 데이터 무손실 보존)
+EditorDocument,MissingPluginsEntityCount,{} entit(y/ies),엔티티 {}개
+EditorDocument,MissingPluginsEnableAction,Enable,활성화
+EditorDocument,MissingPluginsEnableAll,Enable All Required,필요 항목 모두 활성화
+EditorDocument,MissingPluginsOpenManager,Open Plugin Manager,플러그인 관리자 열기
+EditorDocument,MissingPluginsContinue,Continue,계속 진행
+EditorDocument,MissingPluginsEnabledToast,Enabled {} required plugin(s)/module(s) in .bamproject.,필요한 플러그인·모듈 {}개를 .bamproject에서 활성화했습니다.

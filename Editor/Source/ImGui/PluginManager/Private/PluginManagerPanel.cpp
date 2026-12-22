@@ -13,6 +13,10 @@
 #include "AssetHotReloadManager.h"
 #include "LocalizationManager.h"
 #include "NotificationManager.h"
+#include "ProjectSessionManager.h"
+#include "RuntimePluginManager.h"
+#include "Scene.h"
+#include "SceneManager.h"
 #include "IconsFontAwesome7.h"
 #include "Logger.h"
 #include "PlatformPath.h"
@@ -22,6 +26,7 @@
 #include <iterator>
 #include <optional>
 #include <sstream>
+#include <unordered_set>
 #include "PluginResourceEditor.h"
 #if defined(_WIN32)
 #include <Windows.h>
@@ -50,6 +55,41 @@ namespace
 
 		return item.IsResourcePlugin ? reloadManager.GetPluginBuilder(item.Id) : nullptr;
 	}
+
+	void AssignStandardLocalizationKeys(PluginModuleItem& item)
+	{
+		struct EntryKeys { std::string_view Id; const char* NameKey; const char* DescKey; };
+		static constexpr EntryKeys kKnownEntries[] = {
+			{ "com.bam.avatar", "PluginManager.Name.Avatar", "PluginManager.Desc.Avatar" },
+			{ "com.bam.gameplay", "PluginManager.Name.Gameplay", "PluginManager.Desc.Gameplay" },
+			{ "com.bam.tilemap", "PluginManager.Name.Tilemap", "PluginManager.Desc.Tilemap" },
+			{ "com.bam.timeline", "PluginManager.Name.Timeline", "PluginManager.Desc.Timeline" },
+			{ "com.bam.ai", "PluginManager.Name.AI", "PluginManager.Desc.AI" },
+			{ "com.bam.navigation", "PluginManager.Name.Navigation", "PluginManager.Desc.Navigation" },
+			{ "com.bam.network", "PluginManager.Name.Network", "PluginManager.Desc.Network" },
+			{ "com.bam.spline", "PluginManager.Name.Spline", "PluginManager.Desc.Spline" },
+			{ "com.bam.terrain", "PluginManager.Name.Terrain", "PluginManager.Desc.Terrain" },
+			{ "com.bam.simulation", "PluginManager.Name.Simulation", "PluginManager.Desc.Simulation" },
+			{ "Projects/GameModule", "PluginManager.Name.GameModule", "PluginManager.Desc.GameModule" },
+			{ "EditorConsolePanel", "PluginManager.Name.ConsolePanel", "PluginManager.Desc.ConsolePanel" },
+			{ "EditorMetricsPanel", "PluginManager.Name.MetricsPanel", "PluginManager.Desc.MetricsPanel" },
+			{ "EditorAssetReferencePanel", "PluginManager.Name.AssetReferencePanel", "PluginManager.Desc.AssetReferencePanel" },
+			{ "EditorNetworkProfilerPanel", "PluginManager.Name.NetworkProfilerPanel", "PluginManager.Desc.NetworkProfilerPanel" },
+			{ "EditorPanelLifecycleProbe", "PluginManager.Name.PanelLifecycleProbe", "PluginManager.Desc.PanelLifecycleProbe" },
+			{ "ShaderHotReload", "PluginManager.Name.ShaderHotReload", "PluginManager.Desc.ShaderHotReload" },
+			{ "AssetHotReload", "PluginManager.Name.AssetHotReload", "PluginManager.Desc.AssetHotReload" }
+		};
+
+		for (const auto& entry : kKnownEntries)
+		{
+			if (entry.Id == item.Id)
+			{
+				item.DisplayNameKey = entry.NameKey;
+				item.DescriptionKey = entry.DescKey;
+				return;
+			}
+		}
+	}
 }
 
 BEGIN(Editor)
@@ -70,15 +110,76 @@ EResult PluginManagerPanel::OnInitialize(void* arg)
 void PluginManagerPanel::InitModuleList()
 {
 	m_Modules.clear();
+	std::unordered_set<std::string> runtimePluginIds;
+
+	// 0. 내장 및 프로젝트 런타임 플러그인 DLL (com.bam.avatar, com.bam.gameplay 등)
+	{
+		std::vector<std::filesystem::path> runtimeRoots;
+		const auto exeDir = Engine::PlatformPath::GetExecutableDirectory();
+		if (!exeDir.empty())
+		{
+			runtimeRoots.push_back(exeDir / L"Plugins");
+			runtimeRoots.push_back(exeDir / L"BuiltinPlugins");
+		}
+		const auto defaultRoots = Engine::RuntimePluginManager::BuildDefaultSearchRoots(Engine::PlatformPath::GetProjectRoot());
+		runtimeRoots.insert(runtimeRoots.end(), defaultRoots.begin(), defaultRoots.end());
+
+		std::vector<Engine::RuntimePluginManifest> discoveredRuntime;
+		Engine::RuntimePluginManager::DiscoverPlugins(runtimeRoots, discoveredRuntime);
+		for (auto& manifest : discoveredRuntime)
+		{
+			if (!manifest.HasRuntimeModules())
+				continue;
+			runtimePluginIds.insert(manifest.Id);
+			PluginModuleItem item;
+			item.Id = manifest.Id;
+			item.DisplayName = manifest.Name.empty() ? manifest.Id : manifest.Name;
+			item.Version = manifest.Version.empty() ? "1.0.0" : manifest.Version;
+			item.Icon = ICON_FA_PLUG;
+			item.Category = EPluginCategory::RuntimePlugins;
+			const auto parentDirName = manifest.RootDirectory.has_parent_path() ? manifest.RootDirectory.parent_path().filename() : std::filesystem::path{};
+			const bool isBuiltinRuntime = manifest.Id.starts_with("com.bam.") || parentDirName == L"BuiltinPlugins";
+			item.Origin = isBuiltinRuntime ? EPluginOrigin::Builtin : EPluginOrigin::Custom;
+			item.HasRuntimeModule = true;
+			item.HasEditorModule = !ProjectSessionManager::GetAssociatedEditorPanelNames(item.Id).empty();
+			item.IsRuntimePlugin = true;
+			item.PackageDirectory = manifest.RootDirectory;
+			item.RuntimeManifest = std::move(manifest);
+			AssignStandardLocalizationKeys(item);
+			m_Modules.push_back(std::move(item));
+		}
+	}
+
+	// 0-B. 엔진 내장 선택형 모듈 (P4 장르 모듈 7종 + Simulation)
+	for (const auto& builtinMod : Engine::RuntimePluginManager::GetBuiltinEngineModules())
+	{
+		PluginModuleItem item;
+		item.Id = std::string(builtinMod.Id);
+		item.DisplayName = std::string(builtinMod.DisplayName);
+		item.Version = "1.0.0";
+		item.Description = std::string(builtinMod.Description);
+		item.Icon = ICON_FA_CUBES;
+		item.Category = EPluginCategory::EngineModules;
+		item.Origin = EPluginOrigin::Builtin;
+		item.HasRuntimeModule = true;
+		item.HasEditorModule = !ProjectSessionManager::GetAssociatedEditorPanelNames(item.Id).empty();
+		item.IsBuiltinEngineModule = true;
+		item.IsCompiledIn = builtinMod.CompiledIn;
+		AssignStandardLocalizationKeys(item);
+		m_Modules.push_back(std::move(item));
+	}
 
 	// 1. GameModule (C++ 게임플레이 모듈)
 	PluginModuleItem gameModule;
 	gameModule.Id = "Projects/GameModule";
-	gameModule.DisplayName = "GameModule";
+	gameModule.DisplayName = "Game Module (C++)";
 	gameModule.Icon = ICON_FA_GAMEPAD;
 	gameModule.Category = EPluginCategory::GameLogic;
+	gameModule.Origin = EPluginOrigin::Custom;
+	gameModule.HasRuntimeModule = true;
 	gameModule.IsGameModule = true;
-	m_Modules.push_back(gameModule);
+	AssignStandardLocalizationKeys(gameModule);
+	m_Modules.push_back(std::move(gameModule));
 
 	for (const auto* panel : ImGuiManager::Get().GetPluginResourceEditors())
 	{
@@ -87,7 +188,10 @@ void PluginManagerPanel::InitModuleList()
 		item.DisplayName = item.Id;
 		item.Icon = ICON_FA_PUZZLE_PIECE;
 		item.Category = EPluginCategory::EditorTools;
+		item.Origin = EPluginOrigin::Custom;
+		item.HasEditorModule = true;
 		item.IsResourcePlugin = true;
+		AssignStandardLocalizationKeys(item);
 		m_Modules.push_back(std::move(item));
 	}
 
@@ -97,6 +201,25 @@ void PluginManagerPanel::InitModuleList()
 	for (std::size_t index = 0; index < host.GetCount(); ++index)
 	{
 		const auto& entry = host.GetEntry(index);
+		m_SyncedHostEntries.push_back({ entry.Id, entry.DisplayName, entry.Version, entry.PackageDirectory, static_cast<int>(entry.Origin) });
+
+		// 멀티 모듈 패키지(Runtime + Editor DLL)는 동일 ID의 런타임 항목에 통합해 중복 카드 없이 표시한다.
+		if (runtimePluginIds.contains(entry.Id))
+		{
+			if (entry.HasEditorModule)
+			{
+				for (auto& existing : m_Modules)
+				{
+					if (existing.IsRuntimePlugin && existing.Id == entry.Id)
+					{
+						existing.HostIndex = index;
+						existing.HasEditorModule = true;
+						break;
+					}
+				}
+			}
+			continue;
+		}
 
 		PluginModuleItem item;
 		item.Id = entry.Id;
@@ -104,10 +227,13 @@ void PluginManagerPanel::InitModuleList()
 		item.Version = entry.Version;
 		item.Icon = ICON_FA_PUZZLE_PIECE;
 		item.Category = EPluginCategory::EditorTools;
+		item.Origin = entry.Origin;
+		item.HasEditorModule = entry.HasEditorModule || entry.Development.has_value() || entry.ModuleEnvironment == "Editor";
+		item.HasRuntimeModule = entry.HasRuntimeModule;
 		item.HostIndex = index;
 		item.PackageDirectory = entry.PackageDirectory;
+		AssignStandardLocalizationKeys(item);
 		m_Modules.push_back(std::move(item));
-		m_SyncedHostEntries.push_back({ entry.Id, entry.DisplayName, entry.Version, entry.PackageDirectory, static_cast<int>(entry.Origin) });
 	}
 
 	// 2. ShaderHotReload (셰이더 리로드 모듈)
@@ -116,8 +242,11 @@ void PluginManagerPanel::InitModuleList()
 	shaderModule.DisplayName = "Shader Hot Reload";
 	shaderModule.Icon = ICON_FA_FIRE;
 	shaderModule.Category = EPluginCategory::EditorTools;
+	shaderModule.Origin = EPluginOrigin::Builtin;
+	shaderModule.HasEditorModule = true;
 	shaderModule.IsShaderModule = true;
-	m_Modules.push_back(shaderModule);
+	AssignStandardLocalizationKeys(shaderModule);
+	m_Modules.push_back(std::move(shaderModule));
 
 	// 3. AssetHotReload (에셋 리로드 모듈)
 	PluginModuleItem assetModule;
@@ -125,8 +254,11 @@ void PluginManagerPanel::InitModuleList()
 	assetModule.DisplayName = "Asset Hot Reload";
 	assetModule.Icon = ICON_FA_FOLDER;
 	assetModule.Category = EPluginCategory::EditorTools;
+	assetModule.Origin = EPluginOrigin::Builtin;
+	assetModule.HasEditorModule = true;
 	assetModule.IsAssetModule = true;
-	m_Modules.push_back(assetModule);
+	AssignStandardLocalizationKeys(assetModule);
+	m_Modules.push_back(std::move(assetModule));
 
 	m_SyncedProjectRoot = Engine::PlatformPath::GetProjectRoot();
 	m_SyncedPluginDirectory = host.GetProjectPluginDirectory();
@@ -174,6 +306,8 @@ void PluginManagerPanel::SyncModuleListPreservingSelection()
 		if (selected->HostIndex)
 			return item.HostIndex && item.Id == selected->Id && item.PackageDirectory == selected->PackageDirectory;
 		return !item.HostIndex && item.Id == selected->Id &&
+			item.IsRuntimePlugin == selected->IsRuntimePlugin &&
+			item.IsBuiltinEngineModule == selected->IsBuiltinEngineModule &&
 			item.IsGameModule == selected->IsGameModule && item.IsResourcePlugin == selected->IsResourcePlugin &&
 			item.IsShaderModule == selected->IsShaderModule && item.IsAssetModule == selected->IsAssetModule;
 	});
@@ -189,6 +323,21 @@ void PluginManagerPanel::RefreshPackages()
 
 EPluginStatus PluginManagerPanel::DetermineModuleStatus(const PluginModuleItem& item) const
 {
+	if (item.IsRuntimePlugin)
+	{
+		const bool runtimeLoaded = Engine::RuntimePluginManager::Get().IsPluginLoaded(item.Id);
+		const bool projectEnabled = ProjectSessionManager::IsCreated() && ProjectSessionManager::Get().IsPluginEnabled(item.Id);
+		return (runtimeLoaded || projectEnabled) ? EPluginStatus::Loaded : EPluginStatus::Unloaded;
+	}
+
+	if (item.IsBuiltinEngineModule)
+	{
+		if (!item.IsCompiledIn)
+			return EPluginStatus::Unloaded;
+		const bool projectEnabled = ProjectSessionManager::IsCreated() && ProjectSessionManager::Get().IsPluginEnabled(item.Id);
+		return projectEnabled ? EPluginStatus::Loaded : EPluginStatus::Unloaded;
+	}
+
 	if (item.HostIndex)
 	{
 		const auto& host = ImGuiManager::Get().GetPluginHost();
@@ -242,6 +391,30 @@ EPluginStatus PluginManagerPanel::DetermineModuleStatus(const PluginModuleItem& 
 	}
 
 	return EPluginStatus::Unloaded;
+}
+
+std::string PluginManagerPanel::ResolveDisplayName(const PluginModuleItem& item) const
+{
+	if (item.IsResourcePlugin)
+	{
+		if (const auto* panel = ImGuiManager::Get().GetPluginResourceEditor(item.Id))
+			return panel->GetDisplayName();
+	}
+	if (!item.DisplayNameKey.empty())
+		return LOCAL(item.DisplayNameKey);
+	return item.DisplayName;
+}
+
+std::string PluginManagerPanel::ResolveDescription(const PluginModuleItem& item) const
+{
+	if (item.IsResourcePlugin)
+	{
+		if (const auto* panel = ImGuiManager::Get().GetPluginResourceEditor(item.Id))
+			return panel->GetDescription();
+	}
+	if (!item.DescriptionKey.empty())
+		return LOCAL(item.DescriptionKey);
+	return item.Description;
 }
 
 void PluginManagerPanel::DrawStatusBadge(EPluginStatus status)
@@ -595,13 +768,29 @@ void PluginManagerPanel::DrawMasterList(float width)
 
 	// 2. 카테고리 필터
 	const auto allCategory = LOCAL("PluginManager.CategoryAll");
+	const auto runtimeCategory = LOCAL("PluginManager.CategoryRuntimePlugins");
+	const auto engineModulesCategory = LOCAL("PluginManager.CategoryEngineModules");
 	const auto gameCategory = LOCAL("PluginManager.CategoryGameLogic");
 	const auto editorCategory = LOCAL("PluginManager.CategoryEditorTools");
-	const char* categoryNames[] = { allCategory.c_str(), gameCategory.c_str(), editorCategory.c_str() };
+	const char* categoryNames[] = {
+		allCategory.c_str(),
+		runtimeCategory.c_str(),
+		engineModulesCategory.c_str(),
+		gameCategory.c_str(),
+		editorCategory.c_str()
+	};
 	int currentCategory = static_cast<int>(m_FilterCategory);
 	ImGui::PushItemWidth(-1.0f);
 	if (ImGui::Combo("##PluginCategoryCombo", &currentCategory, categoryNames, IM_ARRAYSIZE(categoryNames)))
 		m_FilterCategory = static_cast<EPluginCategory>(currentCategory);
+
+	const auto originAll = LOCAL("PluginManager.OriginFilterAll");
+	const auto originBuiltin = LOCAL("PluginManager.OriginFilterBuiltin");
+	const auto originThirdParty = LOCAL("PluginManager.OriginFilterThirdParty");
+	const char* originNames[] = { originAll.c_str(), originBuiltin.c_str(), originThirdParty.c_str() };
+	int currentOrigin = static_cast<int>(m_OriginFilter);
+	if (ImGui::Combo("##PluginOriginCombo", &currentOrigin, originNames, IM_ARRAYSIZE(originNames)))
+		m_OriginFilter = static_cast<EPluginOriginFilter>(currentOrigin);
 	ImGui::PopItemWidth();
 
 	ImGui::Separator();
@@ -620,16 +809,25 @@ void PluginManagerPanel::DrawMasterList(float width)
 		if (m_FilterCategory != EPluginCategory::All && item.Category != m_FilterCategory)
 			continue;
 
+		// 출처 필터 (내장 vs 서드파티·프로젝트)
+		if (m_OriginFilter == EPluginOriginFilter::Builtin && item.Origin == EPluginOrigin::Custom)
+			continue;
+		if (m_OriginFilter == EPluginOriginFilter::ThirdParty && item.Origin != EPluginOrigin::Custom)
+			continue;
+
 		// 검색어 필터
+		const auto displayName = ResolveDisplayName(item);
 		if (!searchLower.empty())
 		{
-			const auto* panel = item.IsResourcePlugin ? ImGuiManager::Get().GetPluginResourceEditor(item.Id) : nullptr;
-			std::string nameLower = panel ? panel->GetDisplayName() : item.DisplayName;
+			std::string nameLower = displayName;
 			std::transform(nameLower.begin(), nameLower.end(), nameLower.begin(), toLower);
+			std::string rawNameLower = item.DisplayName;
+			std::transform(rawNameLower.begin(), rawNameLower.end(), rawNameLower.begin(), toLower);
 			std::string idLower = item.Id;
 			std::transform(idLower.begin(), idLower.end(), idLower.begin(), toLower);
 
 			if (nameLower.find(searchLower) == std::string::npos &&
+				rawNameLower.find(searchLower) == std::string::npos &&
 				idLower.find(searchLower) == std::string::npos)
 				continue;
 		}
@@ -638,9 +836,6 @@ void PluginManagerPanel::DrawMasterList(float width)
 
 		const bool isSelected = (m_SelectedIndex == static_cast<int>(i));
 		ImGui::PushID(static_cast<int>(i));
-
-		const auto* panel = item.IsResourcePlugin ? ImGuiManager::Get().GetPluginResourceEditor(item.Id) : nullptr;
-		const auto displayName = panel ? panel->GetDisplayName() : item.DisplayName;
 		const EPluginStatus status = DetermineModuleStatus(item);
 		const auto statusStr = (status == EPluginStatus::Loaded) ? LOCAL("PluginManager.StatusLoaded") :
 			(status == EPluginStatus::Compiling) ? LOCAL("PluginManager.StatusCompiling") :
@@ -727,8 +922,7 @@ void PluginManagerPanel::DrawDetailView()
 
 	// 1. 헤더 (아이콘 + 이름 + 버전 + 설명)
 	ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[0]);
-	const auto* panel = item.IsResourcePlugin ? ImGuiManager::Get().GetPluginResourceEditor(item.Id) : nullptr;
-	const auto displayName = panel ? panel->GetDisplayName() : item.DisplayName;
+	const auto displayName = ResolveDisplayName(item);
 	ImGui::TextWrapped("%s  %s", item.Icon ? item.Icon : ICON_FA_PUZZLE_PIECE, displayName.c_str());
 	ImGui::PopFont();
 
@@ -739,7 +933,7 @@ void PluginManagerPanel::DrawDetailView()
 		ImGui::PopStyleColor();
 	}
 
-	const auto description = panel ? panel->GetDescription() : std::string{};
+	const auto description = ResolveDescription(item);
 	if (!description.empty())
 	{
 		ImGui::Spacing();
@@ -780,6 +974,83 @@ void PluginManagerPanel::DrawDetailView()
 void PluginManagerPanel::DrawHeaderToolbar(const PluginModuleItem& item)
 {
 	EditorUI::ToolbarLayout toolbar;
+	if (item.IsRuntimePlugin || item.IsBuiltinEngineModule)
+	{
+		const bool hasProject = ProjectSessionManager::IsCreated() && !ProjectSessionManager::Get().GetActiveProjectRoot().empty();
+		const bool canToggle = hasProject && (!item.IsBuiltinEngineModule || item.IsCompiledIn);
+		bool enabledInProject = ProjectSessionManager::IsCreated() && ProjectSessionManager::Get().IsPluginEnabled(item.Id);
+
+		ImGui::BeginDisabled(!canToggle);
+		if (ImGui::Checkbox(LOCAL_LABEL("PluginManager.EnableInProject").c_str(), &enabledInProject))
+		{
+			std::string err;
+			if (ProjectSessionManager::Get().SetPluginEnabled(item.Id, enabledInProject, &err))
+			{
+				NotificationManager::Get().AddNotification(
+					LOCAL("PluginManager.Title"),
+					LOCAL_FMT(enabledInProject ? "PluginManager.PluginEnabledNotice" : "PluginManager.PluginDisabledNotice", item.Id),
+					ELogLevel::Info);
+			}
+			else
+			{
+				NotificationManager::Get().AddNotification(
+					LOCAL("PluginManager.Title"),
+					LOCAL_FMT("PluginManager.PluginToggleFailed", item.Id, err),
+					ELogLevel::Error);
+			}
+		}
+		ImGui::EndDisabled();
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+			ImGui::SetTooltip("%s", LOCAL_CSTR("PluginManager.EnableInProjectTip"));
+
+		if (item.IsRuntimePlugin && item.RuntimeManifest)
+		{
+			auto& runtimeMgr = Engine::RuntimePluginManager::Get();
+			const bool isLoaded = runtimeMgr.IsPluginLoaded(item.Id);
+			ImGui::SameLine();
+			if (isLoaded)
+			{
+				if (toolbar.Icon("RuntimeUnload", ICON_FA_EJECT, "PluginManager.Unload"))
+				{
+					auto* currentScene = Engine::SceneManager::IsCreated() ? Engine::SceneManager::Get().GetCurrentScene() : nullptr;
+					entt::registry* activeWorld = currentScene ? &currentScene->GetRegistry() : nullptr;
+					runtimeMgr.UnloadPlugin(item.Id, activeWorld);
+				}
+			}
+			else if (toolbar.Icon("RuntimeLoad", ICON_FA_PLAY, "PluginManager.Load"))
+			{
+				std::string loadErr;
+				if (!runtimeMgr.LoadPlugin(*item.RuntimeManifest, Engine::PlatformPath::GetProjectRoot(), &loadErr))
+				{
+					NotificationManager::Get().AddNotification(
+						LOCAL("PluginManager.Title"),
+						LOCAL_FMT("PluginManager.RuntimeLoadFailed", item.Id, loadErr),
+						ELogLevel::Error);
+				}
+			}
+#if defined(_WIN32)
+			if (!item.PackageDirectory.empty() && toolbar.Icon("OpenRuntimePackageDir", ICON_FA_FOLDER_OPEN, "EditorCommon.ShowInExplorer"))
+			{
+				const auto result = ShellExecuteW(nullptr, L"open", item.PackageDirectory.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+				if (reinterpret_cast<INT_PTR>(result) <= 32)
+				{
+					NotificationManager::Get().AddNotification(LOCAL("EditorCommon.ShowInExplorer"),
+						LOCAL_FMT("PluginManager.OpenFolderFailed", Engine::Unicode::WideToUtf8(item.PackageDirectory.wstring())), ELogLevel::Warn);
+				}
+			}
+#endif
+		}
+
+		if (!hasProject)
+		{
+			ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.30f, 1.0f), "%s", LOCAL_CSTR("PluginManager.NoActiveProjectWarning"));
+		}
+		else if (item.IsBuiltinEngineModule && !item.IsCompiledIn)
+		{
+			ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.45f, 1.0f), "%s", LOCAL_CSTR("PluginManager.ModuleNotCompiledIn"));
+		}
+		return;
+	}
 	if (item.HostIndex)
 	{
 		auto& host = ImGuiManager::Get().GetPluginHost();
@@ -1093,7 +1364,70 @@ void PluginManagerPanel::DrawMetadataTable(const PluginModuleItem& item)
 		ImGui::TextUnformatted(LOCAL_CSTR("PluginManager.PropIdentifier"));
 		ImGui::TableSetColumnIndex(1);
 		EditorUI::TextEllipsis(item.Id.c_str());
-		if (item.HostIndex)
+		if (item.HasRuntimeModule || item.HasEditorModule)
+		{
+			const char* modulesKey = (item.HasRuntimeModule && item.HasEditorModule)
+				? "PluginManager.ModulesRuntimeAndEditor"
+				: (item.HasRuntimeModule ? "PluginManager.ModulesRuntimeOnly" : "PluginManager.ModulesEditorOnly");
+			EditorUI::PropertyRow("PluginManager.PropModules");
+			EditorUI::TextEllipsis(LOCAL_CSTR(modulesKey));
+		}
+		if (item.IsRuntimePlugin)
+		{
+			const bool enabledInProject = ProjectSessionManager::IsCreated() && ProjectSessionManager::Get().IsPluginEnabled(item.Id);
+			const bool runtimeLoaded = Engine::RuntimePluginManager::Get().IsPluginLoaded(item.Id);
+			const char* originKey = (item.Origin == EPluginOrigin::Builtin) ? "PluginManager.OriginBuiltin" : "PluginManager.OriginCustom";
+
+			EditorUI::PropertyRow("PluginManager.PropOrigin");
+			EditorUI::TextEllipsis(LOCAL_CSTR(originKey));
+
+			EditorUI::PropertyRow("PluginManager.PropModuleType");
+			EditorUI::TextEllipsis(LOCAL_CSTR("PluginManager.ModuleTypeRuntimePlugin"));
+
+			EditorUI::PropertyRow("PluginManager.PropProjectEnabled");
+			EditorUI::TextEllipsis(LOCAL_CSTR(enabledInProject ? "PluginManager.StatusEnabled" : "PluginManager.StatusDisabled"));
+
+			EditorUI::PropertyRow("PluginManager.PropRuntimeLoaded");
+			EditorUI::TextEllipsis(LOCAL_CSTR(runtimeLoaded ? "PluginManager.ValueYes" : "PluginManager.ValueNo"));
+
+			if (item.RuntimeManifest)
+			{
+				if (!item.RuntimeManifest->ManifestPath.empty())
+				{
+					EditorUI::PropertyRow("PluginManager.PropManifestPath");
+					const auto manifestUtf8 = Engine::Unicode::WideToUtf8(item.RuntimeManifest->ManifestPath.wstring());
+					EditorUI::TextEllipsis(manifestUtf8.c_str());
+				}
+				const auto runtimeMods = item.RuntimeManifest->FindRuntimeModules();
+				if (!runtimeMods.empty())
+				{
+					const auto binPath = item.RuntimeManifest->ResolveModuleBinaryPath(*runtimeMods.front());
+					EditorUI::PropertyRow("PluginManager.PropOriginalDll");
+					const auto binUtf8 = Engine::Unicode::WideToUtf8(binPath.wstring());
+					EditorUI::TextEllipsis(binUtf8.empty() ? "-" : binUtf8.c_str());
+
+					EditorUI::PropertyRow("PluginManager.PropSdkCompatibility");
+					EditorUI::TextEllipsis(runtimeMods.front()->SdkCompatibility.empty() ? "-" : runtimeMods.front()->SdkCompatibility.c_str());
+				}
+			}
+		}
+		else if (item.IsBuiltinEngineModule)
+		{
+			const bool enabledInProject = ProjectSessionManager::IsCreated() && ProjectSessionManager::Get().IsPluginEnabled(item.Id);
+
+			EditorUI::PropertyRow("PluginManager.PropOrigin");
+			EditorUI::TextEllipsis(LOCAL_CSTR("PluginManager.OriginBuiltin"));
+
+			EditorUI::PropertyRow("PluginManager.PropModuleType");
+			EditorUI::TextEllipsis(LOCAL_CSTR("PluginManager.ModuleTypeEngineModule"));
+
+			EditorUI::PropertyRow("PluginManager.PropCompiledIn");
+			EditorUI::TextEllipsis(LOCAL_CSTR(item.IsCompiledIn ? "PluginManager.ValueYes" : "PluginManager.ValueNo"));
+
+			EditorUI::PropertyRow("PluginManager.PropProjectEnabled");
+			EditorUI::TextEllipsis(LOCAL_CSTR(enabledInProject ? "PluginManager.StatusEnabled" : "PluginManager.StatusDisabled"));
+		}
+		else if (item.HostIndex)
 		{
 			const auto& host = ImGuiManager::Get().GetPluginHost();
 			if (*item.HostIndex < host.GetCount())
@@ -1212,10 +1546,58 @@ void PluginManagerPanel::DrawMetadataTable(const PluginModuleItem& item)
 
 void PluginManagerPanel::DrawProvidedFeatures(const PluginModuleItem& item)
 {
-	if (!item.HostIndex && !item.IsResourcePlugin)
+	const auto associatedPanels = (item.IsRuntimePlugin || item.IsBuiltinEngineModule)
+		? ProjectSessionManager::GetAssociatedEditorPanelNames(item.Id)
+		: std::vector<std::wstring>{};
+	const auto associatedComponents = (item.IsRuntimePlugin || item.IsBuiltinEngineModule)
+		? ProjectSessionManager::GetAssociatedComponentNames(item.Id)
+		: std::vector<std::string>{};
+
+	if (!item.HostIndex && !item.IsResourcePlugin && associatedPanels.empty() && associatedComponents.empty())
 		return;
 
 	if (!ImGui::CollapsingHeader(LOCAL_CSTR("PluginManager.FeaturesHeader"), ImGuiTreeNodeFlags_DefaultOpen))
+		return;
+
+	if (!associatedComponents.empty())
+	{
+		ImGui::TextDisabled("%s", LOCAL_CSTR("PluginManager.ProvidedComponentsLabel"));
+		for (const auto& componentName : associatedComponents)
+			ImGui::BulletText("%s", componentName.c_str());
+		if (!associatedPanels.empty())
+			ImGui::Spacing();
+	}
+
+	if (!associatedPanels.empty())
+	{
+		ImGui::TextDisabled("%s", LOCAL_CSTR("PluginManager.ProvidedPanelsLabel"));
+		auto& gui = ImGuiManager::Get();
+		const bool panelEnabled = !ProjectSessionManager::IsCreated() ||
+			ProjectSessionManager::Get().IsEditorPanelEnabledByProject(associatedPanels.front());
+		ImGui::BeginDisabled(!panelEnabled);
+		for (const auto& panelName : associatedPanels)
+		{
+			IImGui* targetPanel = nullptr;
+			for (IImGui* p : gui.GetImGuiPanels())
+			{
+				if (p && p->GetName() == panelName)
+				{
+					targetPanel = p;
+					break;
+				}
+			}
+			if (!targetPanel)
+				continue;
+			const std::string label = targetPanel->GetDisplayName() + "###AssocPanel_" + Engine::Unicode::WideToUtf8(panelName);
+			if (ImGui::Selectable(label.c_str()))
+				targetPanel->SetOpen(true);
+		}
+		ImGui::EndDisabled();
+		if (!item.HostIndex)
+			return;
+	}
+
+	if (!associatedComponents.empty() && !item.HostIndex && !item.IsResourcePlugin)
 		return;
 
 	if (item.HostIndex)

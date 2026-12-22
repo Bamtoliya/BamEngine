@@ -142,8 +142,11 @@ namespace Editor
         std::unordered_set<std::string> moduleIds;
         for (const auto& module : candidate.modules)
         {
-            if (!HasMetadataValue(module.id) || (module.environment != "Editor" && module.environment != "Runtime") ||
-                module.apiVersion == 0 || !HasMetadataValue(module.sdkCompatibility) ||
+            const bool validEnvironment =
+                module.environment == "Editor" || module.environment == "Runtime" || module.environment == "Both";
+            const bool requiresSdkCompatibility = (module.environment == "Editor");
+            if (!HasMetadataValue(module.id) || !validEnvironment ||
+                module.apiVersion == 0 || (requiresSdkCompatibility && !HasMetadataValue(module.sdkCompatibility)) ||
                 !HasMetadataValue(module.binary) || !moduleIds.insert(module.id).second)
             {
                 return EPluginManifestResult::InvalidMetadata;

@@ -54,8 +54,11 @@ namespace Editor
         }
 
         CatalogStatus InspectPackageModule(const PluginManifest& manifest, std::string_view sdkCompatibility,
-            const fs::path& directory, fs::path& binary, std::string& outEnvironment)
+            const fs::path& directory, fs::path& binary, std::string& outEnvironment,
+            bool& outHasEditorModule, bool& outHasRuntimeModule)
         {
+            outHasEditorModule = false;
+            outHasRuntimeModule = false;
             const PluginManifestModule* editorModule = nullptr;
             const PluginManifestModule* bothModule = nullptr;
             const PluginManifestModule* runtimeModule = nullptr;
@@ -78,16 +81,19 @@ namespace Editor
                 }
             }
 
+            outHasEditorModule = (editorModule != nullptr);
+            outHasRuntimeModule = (runtimeModule != nullptr || bothModule != nullptr);
+
             const PluginManifestModule* targetModule = editorModule ? editorModule : (bothModule ? bothModule : runtimeModule);
             if (!targetModule)
                 return CatalogStatus::UnsupportedEditorModules;
+
+            outEnvironment = targetModule->environment;
             if (sdkCompatibility.empty() || targetModule->apiVersion != 1 ||
                 targetModule->sdkCompatibility != sdkCompatibility)
             {
                 return CatalogStatus::IncompatibleSdk;
             }
-
-            outEnvironment = targetModule->environment;
             try
             {
                 return ResolvePluginFile(directory, Engine::Utf8ToPath(targetModule->binary), binary);
@@ -135,7 +141,8 @@ namespace Editor
             entry.Id = manifest.id;
             entry.DisplayName = manifest.name;
             entry.Version = manifest.version;
-            entry.Status = InspectPackageModule(manifest, sdkCompatibility, location.Directory, entry.BinaryPath, entry.ModuleEnvironment);
+            entry.Status = InspectPackageModule(manifest, sdkCompatibility, location.Directory, entry.BinaryPath,
+                entry.ModuleEnvironment, entry.HasEditorModule, entry.HasRuntimeModule);
             if (entry.Status == CatalogStatus::Ready && entry.Origin == EPluginOrigin::Custom)
                 entry.Status = CatalogStatus::NeedsApproval;
 
@@ -169,9 +176,10 @@ namespace Editor
                     continue;
 
                 const auto& count = counts.at(entry.Id);
+                const bool reservedBuiltinSpoof = (entry.Origin == EPluginOrigin::Custom && entry.Id.starts_with("com.bam."));
                 const bool duplicate = entry.Origin == EPluginOrigin::Builtin
                     ? count.Builtin > 1
-                    : count.Builtin > 0 || count.Custom > 1;
+                    : (count.Builtin > 0 || count.Custom > 1 || reservedBuiltinSpoof);
                 if (duplicate)
                     entry.Status = CatalogStatus::DuplicatePackageId;
             }

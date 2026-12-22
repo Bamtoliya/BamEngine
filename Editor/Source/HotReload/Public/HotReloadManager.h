@@ -2,6 +2,8 @@
 
 #include "HotReloaderInterface.h"
 #include <filesystem>
+#include <optional>
+#include <string>
 #include <unordered_map>
 
 namespace Engine { struct ProjectDescriptor; }
@@ -11,6 +13,15 @@ class ModuleHotReloadManager;
 class ShaderHotReloadManager;
 class AssetHotReloadManager;
 class ModuleBuildManager;
+
+struct UnbuiltProjectModuleInfo
+{
+    std::string ProjectName;
+    std::string ModuleName;
+    std::filesystem::path ExpectedDllPath;
+    bool Dismissed = false;
+};
+
 class HotReloadManager final : public Base
 {
     DECLARE_SINGLETON(HotReloadManager)
@@ -27,6 +38,24 @@ public:
     EResult UnloadProjectModule();
     EResult RebindForProject(const std::filesystem::path& projectRoot, const Engine::ProjectDescriptor& descriptor);
 
+    [[nodiscard]] bool HasPendingUnbuiltProjectModule() const
+    {
+        return m_UnbuiltProjectModule.has_value() && !m_UnbuiltProjectModule->Dismissed;
+    }
+    [[nodiscard]] const std::optional<UnbuiltProjectModuleInfo>& GetUnbuiltProjectModule() const
+    {
+        return m_UnbuiltProjectModule;
+    }
+    void DismissUnbuiltProjectModule()
+    {
+        if (m_UnbuiltProjectModule)
+            m_UnbuiltProjectModule->Dismissed = true;
+    }
+    void ClearUnbuiltProjectModule()
+    {
+        m_UnbuiltProjectModule.reset();
+    }
+
 public:
     [[nodiscard]] ModuleHotReloadManager& GetModuleReloader();
     [[nodiscard]] ShaderHotReloadManager& GetShaderReloader();
@@ -39,6 +68,7 @@ private:
     AssetHotReloadManager* m_AssetReloader = nullptr;
 	ModuleBuildManager* m_ModuleBuilder = nullptr;
     std::unordered_map<std::string, ModuleBuildManager*> m_PluginBuilders;
+    std::optional<UnbuiltProjectModuleInfo> m_UnbuiltProjectModule;
 };
 
 END

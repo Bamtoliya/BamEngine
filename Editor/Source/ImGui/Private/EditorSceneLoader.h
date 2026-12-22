@@ -6,9 +6,15 @@
 #include <functional>
 #include <memory>
 
+namespace Engine
+{
+	class Scene;
+}
+
 namespace Editor
 {
 	struct SceneLoadState;
+	struct SceneMissingPluginsState;
 
 	class EditorSceneLoader final
 	{
@@ -30,8 +36,11 @@ namespace Editor
 		void FailSceneLoad();
 		void FinishSceneLoad(bool opened);
 		void DrawSceneLoadingModal();
+		void InspectSceneMissingPlugins(const Engine::Scene& scene, const std::string& displayName, const std::filesystem::path& scenePath);
+		void DrawMissingPluginsModal();
 
 		std::unique_ptr<SceneLoadState> m_SceneLoadState;
+		std::unique_ptr<SceneMissingPluginsState> m_MissingPlugins;
 		Detail::SceneLoadCompletion m_SceneCompletion;
 		MissingResourceRecovery m_Recovery;
 	};

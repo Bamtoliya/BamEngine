@@ -140,6 +140,8 @@ void HotReloadManager::Update()
         m_ModuleBuilder->Update();
     if (m_ModuleReloader && (!m_ModuleBuilder || !m_ModuleBuilder->IsCompiling()))
         m_ModuleReloader->Update();
+    if (m_UnbuiltProjectModule.has_value() && m_ModuleReloader && m_ModuleReloader->IsLoaded())
+        m_UnbuiltProjectModule.reset();
 
     IHotReloader* reloaders[] = { m_ShaderReloader, m_AssetReloader };
     for (IHotReloader* reloader : reloaders)
@@ -166,6 +168,7 @@ EResult HotReloadManager::UnloadProjectModule()
 EResult HotReloadManager::RebindForProject(const std::filesystem::path& projectRoot,
     const Engine::ProjectDescriptor& descriptor)
 {
+    m_UnbuiltProjectModule.reset();
     const std::filesystem::path normProjectRoot = Engine::PlatformPath::Normalize(projectRoot);
     const std::filesystem::path normEngineRoot = Engine::PlatformPath::Normalize(Engine::PlatformPath::GetEngineRoot());
 
@@ -177,7 +180,8 @@ EResult HotReloadManager::RebindForProject(const std::filesystem::path& projectR
             m_ModuleReloader->SetShadowDirectory(normProjectRoot / "Temp" / "HotReload");
     }
 
-    const auto loadOrWatch = [this](const std::filesystem::path& dllPath)
+    const auto loadOrWatch = [this](const std::filesystem::path& dllPath,
+        const std::string& projectName, const std::string& moduleName)
     {
         if (!m_ModuleReloader)
             return EResult::Fail;
@@ -187,6 +191,15 @@ EResult HotReloadManager::RebindForProject(const std::filesystem::path& projectR
         if (status.type() == std::filesystem::file_type::not_found)
         {
             m_ModuleReloader->PrepareWatchForUnbuiltModule(dllPath);
+            if (m_ModuleBuilder && m_ModuleBuilder->HasValidTarget())
+            {
+                m_UnbuiltProjectModule = UnbuiltProjectModuleInfo{
+                    projectName.empty() ? moduleName : projectName,
+                    moduleName,
+                    dllPath,
+                    false
+                };
+            }
             EDITOR_LOG_INFO("[HotReload] Project DLL not built yet; watching: {}",
                 Engine::Unicode::WideToUtf8(dllPath.wstring()));
             return EResult::Success;
@@ -208,7 +221,7 @@ EResult HotReloadManager::RebindForProject(const std::filesystem::path& projectR
                 targetW, runtimeMod->CMakeSourceRoot, runtimeMod->BinaryPath.parent_path());
         }
 
-        return loadOrWatch(runtimeMod->BinaryPath);
+        return loadOrWatch(runtimeMod->BinaryPath, descriptor.ProjectName, runtimeMod->Name);
     }
 
     // Legacy single-root workspace fallback: projectRoot == engineRoot -> built-in GameModule
@@ -225,7 +238,7 @@ EResult HotReloadManager::RebindForProject(const std::filesystem::path& projectR
                 normEngineRoot / "Projects" / "GameModule" / "Source", L"GameModule", {}, exeDir);
         }
 
-        return loadOrWatch(exeDir / L"GameModule.dll");
+        return loadOrWatch(exeDir / L"GameModule.dll", descriptor.ProjectName, "GameModule");
     }
 
     // Independent content-only project (no C++ modules declared)
