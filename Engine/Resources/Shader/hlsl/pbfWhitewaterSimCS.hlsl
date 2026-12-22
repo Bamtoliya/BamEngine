@@ -120,7 +120,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
                 float upSpeed = (0.75f + 1.05f * WwRand01(seed, 5u)) * clamp(impactSpeed * 0.26f, 1.3f, 3.6f);
                 float3 vel = float3(radialDir.x * radialSpeed, upSpeed, radialDir.y * radialSpeed) + windVel * 0.12f;
                 float maxAge = 0.26f + WwRand01(seed, 6u) * 0.28f;
-                float size = 0.07f + WwRand01(seed, 7u) * 0.11f;
+                float size = 0.025f + WwRand01(seed, 7u) * 0.055f;
                 float rot = WwRand01(seed, 8u) * 6.2831853f;
                 p.PosAndAge = float4(pos, maxAge);
                 p.VelAndMaxAge = float4(vel, maxAge);
@@ -168,7 +168,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
         vel.y -= 9.81f * dt;
         vel += (windVel * 0.35f - vel) * saturate(0.75f * dt);
         pos += vel * dt;
-        size += 0.22f * dt;
+        size += 0.035f * dt;
         rot += (p.SizeRotTypeSeed.w - 0.5f) * 2.2f * dt;
         if (pos.y < waterY - 0.15f)
             age = -1.0f;

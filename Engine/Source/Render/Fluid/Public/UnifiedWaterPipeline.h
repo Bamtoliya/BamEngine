@@ -14,6 +14,20 @@
 
 namespace Engine
 {
+    struct WaterfallImpact
+    {
+        vec3 World{ 0.0f };
+        f32 ImpactSpeed = 0.0f;
+        f32 FallTime = 1.4f;
+        bool HitWater = false;
+        bool HitTerrain = false;
+    };
+    // Predict direct water contact, or a bounded downhill runoff along the incoming horizontal motion.
+    // Mesh collider contacts and fluid spreading are not simulated by this CPU approximation.
+    ENGINE_API WaterfallImpact PredictWaterfallImpact(const entt::registry& world,
+        const RenderTerrainWaterHooks& hooks, const vec3& source, const vec3& velocity,
+        const vec3& acceleration, bool terrainCollision);
+
     // U1: Matches unifiedWater.hlsli UnifiedWaterParams (64 bytes, 16-byte aligned).
     struct UnifiedWaterParams
     {

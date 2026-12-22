@@ -41,6 +41,38 @@ namespace
         return std::isfinite(a) && std::isfinite(b) && std::abs(a - b) <= eps;
     }
 
+    bool TestTerrainAwareWaterfallImpact()
+    {
+        entt::registry world;
+        RenderTerrainWaterHooks hooks{};
+        hooks.SampleTerrainHeightWorld = [](const entt::registry&, f32, f32 z, f32& y)
+        {
+            y = (std::max)(0.0f, 4.0f - z);
+            return true;
+        };
+        hooks.SampleWaterAt = [](const entt::registry&, f32, f32 z, f32, RenderWaterSample& sample)
+        {
+            if (z <= 3.0f) return false;
+            sample.HasWater = true;
+            sample.WaterHeight = 1.0f;
+            sample.Depth = 1.0f - (std::max)(0.0f, 4.0f - z);
+            return sample.Depth > 0.0f;
+        };
+        const vec3 source(0.0f, 6.0f, 0.0f), velocity(0.0f, -2.0f, 1.0f), gravity(0.0f, -9.81f, 0.0f);
+        const auto runoff = PredictWaterfallImpact(world, hooks, source, velocity, gravity, true);
+        const auto direct = PredictWaterfallImpact(world, hooks, vec3(0.0f, 6.0f, 5.0f), vec3(0.0f, -2.0f, 0.0f), gravity, true);
+        hooks.SampleTerrainHeightWorld = [](const entt::registry&, f32, f32, f32& y) { y = 4.0f; return true; };
+        const auto blocked = PredictWaterfallImpact(world, hooks, source, velocity, gravity, true);
+        bool ok = true;
+        ok &= Expect(runoff.HitWater && runoff.HitTerrain && runoff.World.z > 3.0f && runoff.World.z <= 3.6f,
+            "Waterfall: ground collision follows the slope to the first wet shore sample");
+        ok &= Expect(direct.HitWater && !direct.HitTerrain && Near(direct.World.y, 1.0f),
+            "Waterfall: unobstructed drop lands directly on water");
+        ok &= Expect(!blocked.HitWater && blocked.HitTerrain,
+            "Waterfall: dry terrain cannot produce a remote underwater splash");
+        return ok;
+    }
+
     // 1) U0 RenderGraph pass ordering (Pre-TAA velocity/refraction copy -> TAA -> Water/Underwater composite)
     //    & U2 AsyncCompute FFT pass scheduling.
     bool TestU0AndU2RenderGraphOrdering()
@@ -518,6 +550,7 @@ namespace
 int main()
 {
     bool ok = true;
+    ok &= TestTerrainAwareWaterfallImpact();
     ok &= TestU0AndU2RenderGraphOrdering();
     ok &= TestU1OpticsAndFoam();
     ok &= TestU2FftAndU3SweStability();

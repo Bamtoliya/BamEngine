@@ -355,6 +355,10 @@ bool WaterSurfaceVisibleFace(bool frontFace, PS_INPUT input)
 {
     if (input.WaveShading.z > 0.5f)
         return frontFace != (waterLighting.UnderwaterImmersion > 0.0f);
+    // A non-volume river is a sloped sheet, not a horizontal underwater boundary.
+    // Camera Y below an upstream vertex does not mean the camera is under the river.
+    if (input.WaveShading.y <= 0.0f && input.Color.a < 0.5f)
+        return frontFace;
     return WaterVisibleFace(frontFace, input.RestWaterLevel);
 }
 
@@ -447,9 +451,9 @@ WaterFoamZoneResult EvaluateWaterFoamZonesAt(
 
         const float outerThreshold = lerp(0.58f, 0.22f, saturate(historyY * 1.15f));
         const float organicWisps = smoothstep(outerThreshold - 0.16f, outerThreshold + 0.24f, plungeOrganic);
-        const float outerFade = smoothstep(0.02f, 0.38f, historyY);
-        const float wispyFilm = organicWisps * outerFade * lerp(0.32f, 0.80f, microBubbles) * foamStrength;
-        const float coreCream = boilCore * smoothstep(0.18f, 0.70f, plungeOrganic * 0.62f + microBubbles * 0.38f) * 0.86f;
+        const float outerFade = smoothstep(0.015f, 0.58f, historyY);
+        const float wispyFilm = organicWisps * outerFade * lerp(0.22f, 0.72f, microBubbles) * foamStrength;
+        const float coreCream = boilCore * outerFade * smoothstep(0.18f, 0.70f, plungeOrganic * 0.62f + microBubbles * 0.38f) * 0.78f;
 
         res.Foam = max(res.Foam * lerp(1.0f, 0.25f, plungeZone), max(wispyFilm, coreCream));
         res.Thickness = max(res.Thickness * lerp(1.0f, 0.35f, plungeZone), saturate(wispyFilm * 0.55f + coreCream * 0.95f));
@@ -506,7 +510,7 @@ WaterFoamZoneResult EvaluateWaterFoamZonesAt(
         const float rapidsFbm = PlungeRotatedFbm(streakCoord, 0.0f, rapidsFine);
         const float4 rapidsTex = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, streakCoord * 0.55f + (rapidsFbm - 0.5f) * 0.35f, 1.0f);
         const float rapidsMicro = (rapidsTex.a >= 0.5f) ? lerp(rapidsTex.r, rapidsTex.g, 0.48f) : rapidsFine;
-        const float rapidsMask = smoothstep(0.46f, 0.82f, rapidsFbm * 0.58f + rapidsMicro * 0.42f) * rapidsZone;
+        const float rapidsMask = smoothstep(0.46f, 0.82f, rapidsFbm * 0.76f + rapidsMicro * 0.24f) * rapidsZone;
         const float rapidsFoam = saturate(rapidsMask * 0.72f * foamStrength);
         res.Foam = max(res.Foam, rapidsFoam);
         res.Thickness = max(res.Thickness, rapidsFoam * 0.78f);
@@ -560,13 +564,28 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     const float2 flowXZOther = input.RestXZ - flow * (flowPhaseOther * flowPeriod);
     const float flowWeight = 0.5f - 0.5f * cos(6.2831853f * flowPhase);
     const float rippleTime = flowing ? 0.0f : input.WaveShading.x;
+    // Advect surface patterns along the fall as well as horizontal flow; do not alter
+    // the physical world coordinates used for depth, caustics, wake or reflection.
+    const float steepPattern = flowing ? smoothstep(0.10f, 0.60f, 1.0f - normalize(input.Normal).y) : 0.0f;
+    const float2 patternBase = input.RestXZ - flowDir * input.WorldPos.y * steepPattern;
+    float2 patternWarp = 0.0f.xx;
+    if (flowing && steepPattern > 0.0f)
+    {
+        const float2 warpUV = patternBase * 0.45f;
+        patternWarp = (float2(WaterOrganicNoise2D(warpUV + 4.7f),
+            WaterOrganicNoise2D(warpUV + float2(-8.1f, 3.2f))) - 0.5f) * (0.65f * steepPattern);
+    }
+    const float2 patternXZ = patternBase + patternWarp - flow * (flowPhase * flowPeriod);
+    const float2 patternXZOther = patternBase + patternWarp - flow * (flowPhaseOther * flowPeriod);
+    const float2 patternDx = ddx(patternBase + patternWarp);
+    const float2 patternDy = ddy(patternBase + patternWarp);
 
-    WaterSurfaceSample surface = EvaluateWaterSurfaceGrad(input.Normal, flowXZ, rippleTime, waves,
-        gMaterial.rippleStrength, input.WaveScale, baseFootprintDx, baseFootprintDy);
+    WaterSurfaceSample surface = EvaluateWaterSurfaceGrad(input.Normal, patternXZ, rippleTime, waves,
+        gMaterial.rippleStrength, input.WaveScale, patternDx, patternDy);
     [branch] if (flowing)
     {
-        const WaterSurfaceSample other = EvaluateWaterSurfaceGrad(input.Normal, flowXZOther, rippleTime, waves,
-            gMaterial.rippleStrength, input.WaveScale, baseFootprintDx, baseFootprintDy);
+        const WaterSurfaceSample other = EvaluateWaterSurfaceGrad(input.Normal, patternXZOther, rippleTime, waves,
+            gMaterial.rippleStrength, input.WaveScale, patternDx, patternDy);
         surface.Normal = normalize(lerp(other.Normal, surface.Normal, flowWeight));
         surface.SlopeVariance = lerp(other.SlopeVariance, surface.SlopeVariance, flowWeight);
     }
@@ -683,10 +702,10 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
         ? (input.WorldPos.y - commonData.EnvironmentPadding.x)
         : 100.0f;
     const float lakeLevelProx = flowing ? (1.0f - smoothstep(0.01f, 0.85f, heightAboveLake)) : 0.0f;
-    const float splineEndProx = flowing ? smoothstep(0.74f, 0.98f, input.TexCoord.y) : 0.0f;
-    const float mouthCalm = saturate(lakeLevelProx * lerp(0.32f, 0.84f, splineEndProx));
+    // TexCoord.y is arc length divided by width, not normalized progress.
+    const float mouthCalm = saturate(lakeLevelProx * 0.84f);
     const float inflowEddy = flowing
-        ? lakeLevelProx * (1.0f - splineEndProx * 0.70f) * smoothstep(-0.04f, 0.08f, heightAboveLake) * 0.42f * foamStrength
+        ? lakeLevelProx * 0.30f * smoothstep(-0.04f, 0.08f, heightAboveLake) * 0.42f * foamStrength
         : 0.0f;
     const float rapidsZone = flowing
         ? saturate(((smoothstep(1.35f, 2.85f, flowSpeed) * 0.65f + smoothstep(0.04f, 0.22f, riverSlope) * 0.55f)
@@ -695,13 +714,13 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
         : 0.0f;
 
     WaterFoamZoneResult foamZones = EvaluateWaterFoamZonesAt(
-        flowXZ, rippleTime, baseFootprintDx, baseFootprintDy,
+        patternXZ, rippleTime, patternDx, patternDy,
         baseFoamCoverage, foamCoverage * 0.7f, contactDepth, shoreWidth,
         shoreZone, plungeZone, boilCore, history.y, rapidsZone, flowDir, foamStrength);
     [branch] if (flowing)
     {
         const WaterFoamZoneResult foamZonesOther = EvaluateWaterFoamZonesAt(
-            flowXZOther, rippleTime, baseFootprintDx, baseFootprintDy,
+            patternXZOther, rippleTime, patternDx, patternDy,
             baseFoamCoverage, foamCoverage * 0.7f, contactDepth, shoreWidth,
             shoreZone, plungeZone, boilCore, history.y, rapidsZone, flowDir, foamStrength);
         foamZones.Foam = lerp(foamZonesOther.Foam, foamZones.Foam, flowWeight);
@@ -721,7 +740,28 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     {
         N = normalize(lerp(N, float3(0.0f, 1.0f, 0.0f), mouthCalm * 0.36f));
     }
-    const float foam = foamZones.Foam;
+    // Aerate steep, fast spline flow without changing calm standing water.
+    float streamStreak = 0.5f;
+    if (flowing)
+    {
+        const float2 across = float2(-flowDir.y, flowDir.x);
+        // A vertical drop has little XZ extent; include its fall height in the flow coordinate.
+        const float steep = steepPattern;
+        const float2 streakUV = float2(dot(patternXZ, across) * 3.2f, dot(patternXZ, flowDir) * 0.85f);
+        const float2 otherUV = float2(dot(patternXZOther, across) * 3.2f, dot(patternXZOther, flowDir) * 0.85f);
+        const float coarse = lerp(WaterOrganicNoise2D(otherUV), WaterOrganicNoise2D(streakUV), flowWeight);
+        const float fine = lerp(WaterOrganicNoise2D(otherUV * float2(2.15f, 1.7f) + 7.3f),
+            WaterOrganicNoise2D(streakUV * float2(2.15f, 1.7f) + 7.3f), flowWeight);
+        streamStreak = lerp(coarse, coarse * 0.65f + fine * 0.35f, steep);
+    }
+    const float streamBubbleCover = flowing
+        ? saturate((smoothstep(0.04f, 0.38f, riverSlope) * smoothstep(0.8f, 2.6f, flowSpeed) * 0.64f
+            + rapidsZone * 0.16f) * (1.0f - mouthCalm) * foamStrength * lerp(0.35f, 1.35f, smoothstep(0.18f, 0.82f, streamStreak)))
+        : 0.0f;
+    const float bankEdge01 = min(input.TexCoord.x, 1.0f - input.TexCoord.x);
+    const float bankFroth = flowing ? (1.0f - smoothstep(0.04f, 0.25f, bankEdge01))
+        * steepPattern * smoothstep(0.46f, 0.80f, streamStreak) * (1.0f - mouthCalm) * 0.14f : 0.0f;
+    const float foam = saturate(foamZones.Foam + streamBubbleCover * smoothstep(0.58f, 0.88f, streamStreak) * 0.35f + bankFroth);
     const float foamThickness = foamZones.Thickness;
     const float foamHeight = foamZones.Height;
     const float submerged = foamZones.Submerged;
@@ -730,7 +770,8 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     if (depth.IsOccluded || !WaterSurfaceVisibleFace(frontFace, input))
         discard;
 
-    const float roughness = WaterEffectiveRoughness(clamp(gMaterial.roughness, 0.02f, 1.0f), surface.SlopeVariance * (1.0f - mouthCalm * 0.40f));
+    const float roughness = WaterEffectiveRoughness(lerp(clamp(gMaterial.roughness, 0.02f, 1.0f), 0.22f, streamBubbleCover),
+        surface.SlopeVariance * (1.0f - mouthCalm * 0.40f));
     const float3 dNdx = ddx(N);
     const float3 dNdy = ddy(N);
     const float normalFootprintVar = 0.35f * (dot(dNdx, dNdx) + dot(dNdy, dNdy));
@@ -801,8 +842,9 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     const float foamSunVis = hasBottom
         ? lerp(1.0f, clamp(smoothstep(0.015f, 0.14f, bedLuma), 0.36f, 1.0f), saturate(1.0f - bottomDepth * 0.42f) * 0.65f)
         : 1.0f;
-    const float deepPlume = smoothstep(0.03f, 0.60f, history.y) * lerp(0.50f, 1.20f, plumeNoise) * saturate(bottomDepth / 0.45f);
-    const float submergedCover = saturate(submerged * lerp(0.60f, 0.28f, plungeZone) * saturate(bottomDepth / 0.3f) + deepPlume * 0.52f);
+    const float deepPlume = smoothstep(0.04f, 0.82f, history.y) * lerp(0.40f, 1.0f, plumeNoise) * saturate(bottomDepth / 0.45f);
+    const float submergedCover = saturate(submerged * lerp(0.60f, 0.28f, plungeZone) * saturate(bottomDepth / 0.3f)
+        + deepPlume * 0.52f + streamBubbleCover);
     const float3 plumeTint = lerp(exp(-extinction * 0.6f), exp(-extinction * 0.42f) * float3(0.72f, 1.18f, 1.15f), saturate(deepPlume));
     const float3 bubbleBody = lerp(body, WaterFoamRadianceShadowed(N, 1.0f, 0.85f, extinction, legacyZenith, foamSunVis) * plumeTint, submergedCover);
 
@@ -819,16 +861,32 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     float outAlpha = 1.0f;
     if (flowing)
     {
-        const float bankEdge = min(input.TexCoord.x, 1.0f - input.TexCoord.x);
-        const float bankFeather = smoothstep(0.0f, 0.08f, bankEdge) * (hasBottom ? smoothstep(0.0f, 0.03f, contactDepth + 0.015f) : 1.0f);
+        // Break the perfectly straight rail with a stable, asymmetric bank profile.
+        const float bankEdge = bankEdge01;
+        const float bankSide = input.TexCoord.x < 0.5f ? 2.7f : 16.4f;
+        const float bankShape = WaterOrganicNoise2D(float2(input.TexCoord.y * 2.8f, bankSide)) * 0.65f
+            + WaterOrganicNoise2D(float2(input.TexCoord.y * 8.1f, bankSide + 4.2f)) * 0.35f;
+        const float bankInset = lerp(0.005f, 0.095f, bankShape) * steepPattern;
+        const float bankWidth = lerp(0.08f, lerp(0.16f, 0.27f, bankShape), steepPattern);
+        float bankFeather = smoothstep(bankInset, bankInset + bankWidth, bankEdge);
+        if (hasBottom)
+        {
+            // Terrain may intersect the interior of the spline ribbon. UV-only fading cannot
+            // soften that boundary, so apply a depth-based film taper across the whole river.
+            const float contactNoise = WaterOrganicNoise2D(patternBase * 1.85f + 11.3f);
+            const float contactWidth = lerp(0.075f, 0.24f, steepPattern) * lerp(0.80f, 1.20f, contactNoise);
+            const float contactFade = smoothstep(0.012f, contactWidth, depth.OpticalDepth);
+            bankFeather *= contactFade;
+        }
         float lakeMouthFade = 1.0f;
         if (commonData.EnvironmentPadding.y > 0.001f)
         {
             const float depthFadeIntoLake = smoothstep(-0.045f, 0.045f, heightAboveLake);
-            const float splineTipFade = 1.0f - smoothstep(0.88f, 0.995f, input.TexCoord.y) * lakeLevelProx;
-            lakeMouthFade = depthFadeIntoLake * splineTipFade;
+            lakeMouthFade = depthFadeIntoLake * (1.0f - lakeLevelProx * 0.72f);
         }
-        outAlpha = saturate(bankFeather * lakeMouthFade);
+        // River mesh alpha stores open, steep endpoint fade (0..0.49); it remains below the flowing discriminator.
+        const float endpointFade = 1.0f - saturate(input.Color.a / 0.49f);
+        outAlpha = saturate(bankFeather * lakeMouthFade * endpointFade);
         if (outAlpha <= 0.004f)
             discard;
     }

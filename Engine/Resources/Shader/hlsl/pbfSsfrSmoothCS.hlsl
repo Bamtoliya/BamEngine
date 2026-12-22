@@ -42,6 +42,29 @@ void main(uint3 id : SV_DispatchThreadID)
     float centerDepth = ReadInputDepth(center);
     if (centerDepth >= SSFR_SKY_DEPTH)
     {
+        // Close only small interior gaps bracketed by compatible liquid samples.
+        // Never extrapolate a silhouette into empty sky.
+        const int2 dir = int2(int(round(BlurDirX)), int(round(BlurDirY)));
+        const float maxGapDepth = max(ParticleRadius * 4.0f, 0.20f);
+        [unroll]
+        for (int gap = 1; gap <= 2; ++gap)
+        {
+            const int2 lo = center - dir * gap;
+            const int2 hi = center + dir * gap;
+            const float z0 = ReadInputDepth(lo);
+            const float z1 = ReadInputDepth(hi);
+            if (z0 > 0.01f && z0 < SSFR_SKY_DEPTH && z1 > 0.01f && z1 < SSFR_SKY_DEPTH && abs(z0 - z1) < maxGapDepth)
+            {
+                const float2 a0 = ReadInputAttr(lo);
+                const float2 a1 = ReadInputAttr(hi);
+                if (min(a0.x, a1.x) > 0.06f)
+                {
+                    gDepthOut[id.xy] = 0.5f * (z0 + z1);
+                    gAttrOut[id.xy] = float2(min(a0.x, a1.x) * 0.68f, 0.5f * (a0.y + a1.y));
+                    return;
+                }
+            }
+        }
         gDepthOut[id.xy] = 1.0e6f;
         gAttrOut[id.xy] = float2(0.0f, 0.0f);
         return;

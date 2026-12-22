@@ -79,9 +79,10 @@ float4 main(PSInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET
             if (ssfrViewZ > 0.01f && ssfrViewZ < 5000.0f)
             {
                 const float2 ssfrAttr = gSsfrAttr.SampleLevel(g_PassSampler, screenUV, 0.0f);
-                const float ssfrFrontCover = smoothstep(0.04f, 0.34f, ssfrAttr.x)
+                const float ssfrFrontCover = smoothstep(0.32f, 0.90f, ssfrAttr.x)
                     * smoothstep(-0.40f, 0.16f, input.ViewZ - ssfrViewZ);
-                ssfrGapFactor = 1.0f - ssfrFrontCover * 0.92f;
+                // SSFR is soft composited, not an opaque replacement for the core sheet.
+                ssfrGapFactor = 1.0f - ssfrFrontCover * 0.25f;
             }
         }
     }
@@ -95,18 +96,27 @@ float4 main(PSInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     float camDist = length(input.WorldPos - commonData.CameraPos);
     float mipLod = clamp(log2(max(camDist * 0.25f, 1.0f)), 0.0f, 4.5f);
 
-    float accelV = v * (0.70f + 0.55f * v);
-    float lateralWarp = (WaterValueNoise2D(float2(u * 3.7f + layerSeed * 2.3f, accelV * 2.1f - commonData.Time * scrollSpeed * 0.42f)) - 0.5f) * 0.22f;
-    float2 uvLayer0 = float2((u + lateralWarp) * widthMeters * 0.64f + layerSeed * 1.9f, accelV * 1.30f - commonData.Time * scrollSpeed * (0.34f + layerSeed * 0.08f));
-    float2 uvLayer1 = float2((u - lateralWarp * 0.8f) * widthMeters * 1.18f + 0.41f - layerSeed * 1.3f, accelV * 2.35f - commonData.Time * scrollSpeed * (0.56f + layerSeed * 0.10f));
+    // World-space fall distance prevents identical normalized strips repeating along the sheet.
+    const float acrossMeters = (u - 0.5f) * widthMeters;
+    const float fallMeters = max(EmitWorldAndHalfWidth.y + 0.62f - input.WorldPos.y, 0.0f);
+    const float advectedFall = fallMeters - commonData.Time * scrollSpeed;
+    const float2 flowCoord = float2(acrossMeters, advectedFall);
+    const float2 warp = float2(
+        WaterOrganicNoise2D(flowCoord * float2(0.72f, 0.24f) + layerSeed * 7.1f),
+        WaterOrganicNoise2D(flowCoord * float2(0.41f, 0.31f) + float2(19.7f, 8.3f))) - 0.5f;
+    const float2 warpedCoord = flowCoord + warp * float2(0.58f, 1.12f);
+    const float2 uvLayer0 = warpedCoord * float2(0.71f, 0.19f) + float2(layerSeed * 1.9f, 0.3f);
+    const float2 uvLayer1 = warpedCoord * float2(1.23f, 0.317f) + float2(0.41f - layerSeed * 1.3f, 8.7f);
 
     float4 tex0 = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, uvLayer0, mipLod);
     float4 tex1 = g_WaterFoamCaustics.SampleLevel(g_WaterRippleSampler, uvLayer1, mipLod);
-    float streak0 = (tex0.a >= 0.5f) ? lerp(tex0.r, tex0.g, 0.38f) : WaterValueNoise2D(uvLayer0 * 3.2f);
-    float streak1 = (tex1.a >= 0.5f) ? lerp(tex1.r, tex1.g, 0.45f) : WaterValueNoise2D(uvLayer1 * 4.5f);
+    float streak0 = (tex0.a >= 0.5f) ? lerp(tex0.r, tex0.g, 0.38f) : WaterOrganicNoise2D(uvLayer0 * 3.2f);
+    float streak1 = (tex1.a >= 0.5f) ? lerp(tex1.r, tex1.g, 0.45f) : WaterOrganicNoise2D(uvLayer1 * 4.5f);
     float foamPillow = (tex0.a >= 0.5f && tex1.a >= 0.5f) ? (0.5f * (tex0.b + tex1.b)) : 0.72f;
-    float procStreak = WaterValueNoise2D(float2((u + lateralWarp * 0.5f) * widthMeters * 2.6f, accelV * 2.1f - commonData.Time * scrollSpeed * 0.52f));
-    float combinedStreaks = saturate(sqrt(max(streak0 * streak1, 0.0f)) * 0.52f + procStreak * 0.48f);
+    const float coarseStreak = WaterOrganicNoise2D(warpedCoord * float2(1.7f, 0.24f) + float2(4.2f, 2.7f));
+    const float fineStreak = WaterOrganicNoise2D(warpedCoord * float2(4.1f, 0.77f) + float2(12.3f, -3.2f));
+    float procStreak = coarseStreak * 0.65f + fineStreak * 0.35f;
+    float combinedStreaks = saturate(sqrt(max(streak0 * streak1, 0.0f)) * 0.32f + procStreak * 0.68f);
 
     // 3. 좌우 가장자리 & 상하단 노이즈 찢어짐 페이드 + 측면 그레이징 각도 페이드
     float edgeNoise = (streak0 - 0.5f) * 0.22f;
@@ -120,7 +130,7 @@ float4 main(PSInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET
 
     float foamMask = smoothstep(0.26f - 0.10f * v, 0.76f, combinedStreaks);
     float layerAlphaScale = (abs(input.LayerInfo.x) < 0.1f) ? 0.68f : 0.48f;
-    float sheetAlpha = saturate(AccelWorldAndOpacity.w * layerAlphaScale * ssfrGapFactor * sideFade * topFade * bottomFade * depthFade * grazingFade * lerp(0.36f, 0.92f, foamMask) * lerp(0.88f, 1.04f, foamPillow));
+    float sheetAlpha = saturate(AccelWorldAndOpacity.w * layerAlphaScale * ssfrGapFactor * sideFade * topFade * bottomFade * depthFade * grazingFade * lerp(0.58f, 0.86f, foamMask) * lerp(0.92f, 1.04f, foamPillow));
     if (sheetAlpha <= 0.005f)
         discard;
 
@@ -148,15 +158,21 @@ float4 main(PSInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     if (useWaterLighting)
     {
         float3 trans = WaterTransmittance(extinction, 0.95f);
-        float3 inscatter = WaterInscatter(absorption, max(backscattering, 0.016f), trans, legacyZenith) * scatterTint;
-        float3 aeration = WaterDownwelling(legacyZenith) * lerp(scatterTint, float3(0.90f, 0.96f, 1.0f), 0.62f) * lerp(0.14f, 0.28f, foamMask);
-        float3 reflDir = reflect(-V, N);
+        float3 inscatter = WaterInscatter(absorption, max(backscattering, 0.0f), trans, legacyZenith) * scatterTint;
+        float3 aeration = WaterDownwelling(legacyZenith) * lerp(scatterTint, float3(0.90f, 0.96f, 1.0f), 0.62f) * lerp(0.06f, 0.24f, foamMask);
+        // Break planar sheet glints with the same advected streak field used by the foam.
+        const float3 sheetAxis = normalize(AxisXAndThickness.xyz + float3(1e-5f, 0.0f, 0.0f));
+        const float3 tangent = normalize(sheetAxis - N * dot(sheetAxis, N) + float3(1e-5f, 0.0f, 0.0f));
+        const float3 sheetFlow = normalize(cross(N, tangent));
+        const float3 shadingNormal = normalize(N + tangent * ((streak0 - streak1) * 0.24f) + sheetFlow * ((procStreak - 0.5f) * 0.12f));
+        float3 reflDir = reflect(-V, shadingNormal);
         reflDir = normalize(float3(reflDir.x, max(reflDir.y, 0.22f), reflDir.z));
-        float3 skyRefl = SampleWaterSurfaceSky(reflDir, 0.42f, legacyZenith);
+        float roughness = lerp(clamp(ScatterTintAndRoughness.w, 0.02f, 0.65f), 0.36f, saturate(foamMask));
+        float3 skyRefl = SampleWaterSurfaceSky(reflDir, max(roughness, 0.34f), legacyZenith);
         float reflLuma = dot(skyRefl, float3(0.2126f, 0.7152f, 0.0722f));
         skyRefl = lerp(skyRefl, float3(reflLuma, reflLuma, reflLuma) * float3(0.95f, 0.99f, 1.01f), 0.45f);
-        float fresnel = (WATER_F0 + (1.0f - WATER_F0) * pow(1.0f - saturate(dot(N, V)), 5.0f)) * 0.36f;
-        waterBody = lerp(inscatter + aeration, skyRefl, fresnel);
+        float fresnel = (WATER_F0 + (1.0f - WATER_F0) * pow(1.0f - saturate(dot(shadingNormal, V)), 5.0f)) * lerp(0.76f, 0.48f, foamMask);
+        waterBody = lerp(inscatter + aeration, skyRefl, fresnel * 0.42f);
         foamRadiance = WaterFoamRadiance(
             normalize(lerp(float3(0.0f, 1.0f, 0.0f), N, 0.18f)),
             lerp(0.46f, 0.94f, foamMask),
@@ -173,7 +189,7 @@ float4 main(PSInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     float mieBacklit = pow(saturate(dot(-V, toSun)), 3.0f) * saturate(toSun.y * 4.0f);
     float3 forwardScatter = sunColor * lerp(scatterTint, float3(0.96f, 0.99f, 1.0f), foamMask) * (mieBacklit * 0.18f);
 
-    float3 color = lerp(waterBody, foamRadiance, foamMask) + forwardScatter;
+    float3 color = lerp(waterBody, foamRadiance, lerp(0.42f, 0.76f, foamMask)) + forwardScatter;
 
     // 5. 호수·강(ResolveVolume)과 100% 동일한 통합 고도·태양 산란 대기 안개
     color = ApplyUnifiedVolumetricFog(

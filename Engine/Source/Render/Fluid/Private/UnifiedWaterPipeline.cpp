@@ -42,6 +42,84 @@ namespace Engine
         }
     }
 
+    WaterfallImpact PredictWaterfallImpact(const entt::registry& world,
+        const RenderTerrainWaterHooks& hooks, const vec3& source, const vec3& velocity,
+        const vec3& acceleration, bool terrainCollision)
+    {
+        WaterfallImpact result{};
+        result.World = source;
+        result.ImpactSpeed = std::abs(velocity.y);
+        const auto finite = [](const vec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
+        if (!hooks.SampleWaterAt || !finite(source) || !finite(velocity) || !finite(acceleration))
+            return result;
+        const auto sampleTerrain = [&](const vec3& p, f32& height)
+        {
+            return terrainCollision && hooks.SampleTerrainHeightWorld
+                && hooks.SampleTerrainHeightWorld(world, p.x, p.z, height) && std::isfinite(height);
+        };
+        const auto sampleWater = [&](const vec3& p, RenderWaterSample& water)
+        {
+            return hooks.SampleWaterAt(world, p.x, p.z, 0.0f, water) && water.HasWater
+                && std::isfinite(water.WaterHeight) && water.Depth > 0.0f;
+        };
+        constexpr f32 dt = 0.15f;
+        vec3 previous = source;
+        for (int step = 0; step <= 28; ++step)
+        {
+            const f32 t = static_cast<f32>(step) * dt;
+            const vec3 p = source + velocity * t + 0.5f * acceleration * t * t;
+            f32 ground = 0.0f;
+            const bool hasGround = sampleTerrain(p, ground);
+            RenderWaterSample water{};
+            if (sampleWater(p, water) && (!hasGround || water.WaterHeight > ground) && p.y <= water.WaterHeight + 0.2f)
+            {
+                const f32 fraction = step > 0 && previous.y > water.WaterHeight
+                    ? std::clamp((previous.y - water.WaterHeight) / (std::max)(previous.y - p.y, 1.0e-4f), 0.0f, 1.0f) : 1.0f;
+                const vec3 cross = glm::mix(previous, p, fraction);
+                result.World = vec3(cross.x, water.WaterHeight, cross.z);
+                result.FallTime = (std::max)(t - (1.0f - fraction) * dt, 0.2f);
+                result.ImpactSpeed = std::abs(velocity.y + acceleration.y * result.FallTime);
+                result.HitWater = true;
+                return result;
+            }
+            if (hasGround && p.y <= ground)
+            {
+                result.HitTerrain = true;
+                result.FallTime = (std::max)(t, 0.2f);
+                result.World = vec3(p.x, ground, p.z);
+                result.ImpactSpeed = std::abs(velocity.y + acceleration.y * t);
+                const vec3 incoming = velocity + acceleration * t;
+                const vec2 horizontal(incoming.x, incoming.z);
+                const f32 speed = glm::length(horizontal);
+                if (!std::isfinite(speed) || speed < 0.1f)
+                    return result;
+                const vec2 direction = horizontal / speed;
+                vec3 runoff = result.World;
+                const f32 impactGround = ground;
+                // Stay on the ground; stop at uphill barriers or missing terrain.
+                for (int i = 0; i < 24; ++i)
+                {
+                    const vec3 next = runoff + vec3(direction.x, 0.0f, direction.y) * 0.5f;
+                    f32 nextGround = 0.0f;
+                    if (!sampleTerrain(next, nextGround) || nextGround > runoff.y + 0.05f)
+                        break;
+                    runoff = vec3(next.x, nextGround, next.z);
+                    RenderWaterSample shore{};
+                    if (sampleWater(runoff, shore) && shore.WaterHeight > nextGround + 0.02f)
+                    {
+                        result.World = vec3(runoff.x, shore.WaterHeight, runoff.z);
+                        result.ImpactSpeed = std::clamp(std::sqrt(speed * speed + 9.81f * (std::max)(impactGround - nextGround, 0.0f)), 1.0f, 6.0f);
+                        result.HitWater = true;
+                        return result;
+                    }
+                }
+                return result;
+            }
+            previous = p;
+        }
+        return result;
+    }
+
     void UnifiedWaterParams::ValidateAndSanitize() noexcept
     {
         Absorption = SanitizeFiniteVec3(Absorption, vec3(0.35f, 0.07f, 0.03f), 0.0f, 10.0f);

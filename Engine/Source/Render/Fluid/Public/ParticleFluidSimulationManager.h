@@ -20,6 +20,9 @@ namespace Engine
     class WaterFoamHistoryState;
     struct WaterSplashEvent;
 
+    // SSFR supports 50-100% of the active render extent with a 1080p pixel budget.
+    [[nodiscard]] ENGINE_API glm::uvec2 ResolveParticleFluidSsfrExtent(uint32 width, uint32 height, f32 scale) noexcept;
+
     inline constexpr uint32 PBF_MAX_INTERACTORS = 8u;
     inline constexpr uint32 PBF_MAX_OBSTACLES = 16u;
     inline constexpr uint32 PBF_FLAG_RESET = 1u << 0u;
@@ -288,6 +291,7 @@ namespace Engine
             f32 PlungeFallTime = 1.4f;
             bool HasPlungeWater = false;
             bool HasBakedPlunge = false;
+            bool PlungeTerrainCollision = false;
             uint32 SpawnCursor = 0u;
             f32 SpawnAccumulator = 0.0f;
             uint32 WhitewaterCursor = 0u;

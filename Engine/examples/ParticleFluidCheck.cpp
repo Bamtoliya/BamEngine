@@ -31,6 +31,17 @@ namespace
         return std::abs(a - b) <= tolerance;
     }
 
+    void CheckSsfrExtent()
+    {
+        Expect(ResolveParticleFluidSsfrExtent(1920u, 1080u, 0.5f) == glm::uvec2(960u, 540u), "half-resolution SSFR extent");
+        Expect(ResolveParticleFluidSsfrExtent(1920u, 1080u, 0.75f) == glm::uvec2(1440u, 810u), "three-quarter SSFR extent");
+        Expect(ResolveParticleFluidSsfrExtent(1920u, 1080u, 1.0f) == glm::uvec2(1920u, 1080u), "full-resolution SSFR extent");
+        Expect(ResolveParticleFluidSsfrExtent(3840u, 2160u, 1.0f) == glm::uvec2(1920u, 1080u), "SSFR pixel budget cap");
+        Expect(ResolveParticleFluidSsfrExtent(1u, 1u, 0.5f) == glm::uvec2(1u, 1u), "small viewport must not be enlarged");
+        Expect(ResolveParticleFluidSsfrExtent(0u, 1080u, 1.0f) == glm::uvec2(0u), "zero viewport must be rejected");
+        Expect(ResolveParticleFluidSsfrExtent(1920u, 1080u, std::nanf("")) == glm::uvec2(1440u, 810u), "invalid scale falls back to default");
+    }
+
     void CheckComponentDefaults()
     {
         ParticleFluidVolumeComponent comp{};
@@ -355,6 +366,7 @@ namespace
 
 int main()
 {
+    CheckSsfrExtent();
     CheckComponentDefaults();
     CheckBudgetAndBufferSpecs();
     CheckPbfSimParamsAndPhysics();

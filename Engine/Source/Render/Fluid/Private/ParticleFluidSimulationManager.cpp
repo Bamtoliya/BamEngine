@@ -2,6 +2,7 @@
 #include "UnifiedWaterPipeline.h"
 
 #include "ColliderComponent.h"
+#include "ConsoleRegistry.h"
 #include "ComponentEnable.h"
 #include "FlagComponent.h"
 #include "MathUtil.h"
@@ -21,6 +22,7 @@
 
 #include <glm/gtc/matrix_inverse.hpp>
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <filesystem>
 #include <type_traits>
@@ -874,11 +876,26 @@ namespace Engine
         }
     }
 
+    glm::uvec2 ResolveParticleFluidSsfrExtent(uint32 width, uint32 height, f32 scale) noexcept
+    {
+        if (width == 0u || height == 0u)
+            return glm::uvec2(0u);
+        const double pixels = static_cast<double>(width) * height;
+        const double budgetScale = std::sqrt((1920.0 * 1080.0) / pixels);
+        const double requested = std::isfinite(scale) ? std::clamp(scale, 0.5f, 1.0f) : 0.75f;
+        const double effective = (std::min)(requested, budgetScale);
+        return glm::uvec2(
+            (std::max)(1u, static_cast<uint32>(std::floor(width * effective))),
+            (std::max)(1u, static_cast<uint32>(std::floor(height * effective))));
+    }
+
     bool ParticleFluidSimulationManager::EnsureSsfrTextures(RHI* rhi, uint32 width, uint32 height)
     {
         // Half-Res(최소 160x90)로 SSFR 깊이/두께/스무딩 수행: 60fps 고성능 + 매끄러운 입자 융합
-        const uint32 targetW = (std::max)(width / 2u, 160u);
-        const uint32 targetH = (std::max)(height / 2u, 90u);
+        const auto target = ResolveParticleFluidSsfrExtent(width, height,
+            ConsoleRegistry::Get().GetFloat("r.Water.SsfrScale", 0.75f));
+        const uint32 targetW = target.x;
+        const uint32 targetH = target.y;
         if (m_SsfrDepthU32 && m_SsfrThicknessU32 && m_SsfrFoamU32 &&
             m_SsfrDepthSmoothA && m_SsfrDepthSmoothB && m_SsfrAttrSmoothA && m_SsfrAttrSmoothB &&
             m_SsfrWidth == targetW && m_SsfrHeight == targetH)
@@ -916,6 +933,7 @@ namespace Engine
         }
         m_SsfrWidth = targetW;
         m_SsfrHeight = targetH;
+        ENGINE_LOG_INFO("ParticleFluidSSFR: render {}x{}, surface {}x{}", width, height, targetW, targetH);
         return true;
     }
 
@@ -1172,6 +1190,16 @@ namespace Engine
             splatParams.LocalToWorld = v.LocalToWorld;
             splatParams.MaxParticles = v.MaxParticles;
             splatParams.ParticleRadius = v.ParticleRadius;
+            // Splat shares the constant-buffer layout; its first blur slot is the pixel scale.
+            splatParams.BlurDirX = 2.0f * static_cast<f32>(m_SsfrHeight) / static_cast<f32>(screenHeight);
+            // Splat-only aliases: fade on falling core sheets, not ordinary fluid volumes.
+            // The core sheet supplies continuous water at the emitter while SSFR develops downstream.
+            if (v.EnableCoreSheet && std::isfinite(v.CoreEmitWorld.y) && std::isfinite(v.CoreWaterY)
+                && v.CoreEmitWorld.y - v.CoreWaterY > 1.0f)
+            {
+                splatParams.BlurDirY = std::clamp(v.CoreHalfWidth * 0.8f, 0.5f, 2.0f);
+                splatParams.PassIndex = std::bit_cast<uint32>(v.CoreEmitWorld.y);
+            }
             const uint32 pGroups = GetParticleFluidDispatchGroups(v.MaxParticles);
 
             ok =
@@ -1291,46 +1319,20 @@ namespace Engine
             const vec3 velWorld = mat3(transform->worldMatrix) * volume->InitialVelocity;
             const vec3 windAccel = volume->UseSceneWind ? sceneWorldWind : vec3(0.0f);
             const bool plungeDirty = !slot->HasBakedPlunge ||
+                slot->PlungeTerrainCollision != volume->EnableTerrainCollision ||
                 glm::length(emitWorld - slot->PlungeEmitCache) > 0.1f ||
                 glm::length(velWorld - slot->PlungeVelCache) > 0.1f ||
                 glm::length(windAccel - slot->PlungeWindCache) > 0.1f;
             if (plungeDirty)
             {
-                bool hitWater = false;
-                vec3 impactWorld = emitWorld;
-                f32 impactSpeed = std::abs(velWorld.y);
-                f32 fallTime = 1.4f;
-                vec3 prevP = emitWorld;
                 const vec3 accel = vec3(0.0f, -9.81f, 0.0f) + windAccel;
-                const auto& terrainWaterHooks = RenderDomainHooks::GetTerrainWaterHooks();
-                for (int s = 0; s <= 28; ++s)
-                {
-                    const f32 t = static_cast<f32>(s) * 0.15f;
-                    const vec3 p = emitWorld + velWorld * t + 0.5f * accel * (t * t);
-                    RenderWaterSample ws{};
-                    if (terrainWaterHooks.SampleWaterAt &&
-                        terrainWaterHooks.SampleWaterAt(registry, p.x, p.z, 0.0f, ws) && ws.HasWater && p.y <= ws.WaterHeight + 0.2f)
-                    {
-                        if (s > 0 && prevP.y > ws.WaterHeight)
-                        {
-                            const f32 frac = std::clamp((prevP.y - ws.WaterHeight) / (std::max)(prevP.y - p.y, 1.0e-4f), 0.0f, 1.0f);
-                            const vec3 crossP = glm::mix(prevP, p, frac);
-                            impactWorld = vec3(crossP.x, ws.WaterHeight, crossP.z);
-                            fallTime = (std::max)((static_cast<f32>(s - 1) + frac) * 0.15f, 0.2f);
-                            impactSpeed = std::abs(velWorld.y + accel.y * fallTime);
-                        }
-                        else
-                        {
-                            impactWorld = vec3(p.x, ws.WaterHeight, p.z);
-                            fallTime = (std::max)(t, 0.2f);
-                            impactSpeed = std::abs(velWorld.y + accel.y * t);
-                        }
-                        hitWater = true;
-                        break;
-                    }
-                    prevP = p;
-                }
-                if (!hitWater)
+                const auto impact = PredictWaterfallImpact(registry, RenderDomainHooks::GetTerrainWaterHooks(),
+                    emitWorld, velWorld, accel, volume->EnableTerrainCollision);
+                const bool hitWater = impact.HitWater;
+                const vec3 impactWorld = impact.World;
+                const f32 impactSpeed = impact.ImpactSpeed;
+                f32 fallTime = impact.FallTime;
+                if (!hitWater && !impact.HitTerrain)
                 {
                     // 호수가 없을 때는 볼륨 바닥까지의 낙하 시간 추정
                     const f32 dropH = (std::max)(volume->EmitterOffset.y + safeBounds.y, 1.0f);
@@ -1348,6 +1350,7 @@ namespace Engine
                 slot->PlungeFallTime = fallTime;
                 slot->HasPlungeWater = hitWater;
                 slot->HasBakedPlunge = true;
+                slot->PlungeTerrainCollision = volume->EnableTerrainCollision;
             }
         }
     }
@@ -1568,16 +1571,9 @@ namespace Engine
                 continue;
 
             RenderWaterSample waterSample{};
-            if (hooks.SampleWaterAt && hooks.SampleWaterAt(registry, slot.PlungeWorld.x, slot.PlungeWorld.z, time, waterSample) && waterSample.HasWater)
-            {
-                // Use live unified water height/velocity from WaterQuery hook.
-            }
-            else
-            {
-                waterSample.HasWater = true;
-                waterSample.WaterHeight = slot.PlungeWorld.y;
-                waterSample.Depth = 1.0f;
-            }
+            if (!hooks.SampleWaterAt || !hooks.SampleWaterAt(registry, slot.PlungeWorld.x, slot.PlungeWorld.z, time, waterSample)
+                || !waterSample.HasWater || waterSample.Depth <= 0.0f)
+                continue;
 
             ParticleSplashContact contact{};
             contact.WorldPosition = vec3(slot.PlungeWorld.x, waterSample.WaterHeight, slot.PlungeWorld.z);

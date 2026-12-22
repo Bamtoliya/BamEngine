@@ -67,13 +67,15 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
         // Phase Q1/Q4: 정지 원천(폭포 착수 지점)은 코어 거품 누적 + 360° 방사형 바깥 확산 유속(Radial Outflow) 생성
         if (speed < 1.0e-3f)
         {
-            if (q < 2.2f)
+            if (q < 2.6f)
             {
                 const float n0 = WaterValueNoise2D(restXZ * 0.65f + float2(0.22f, -0.17f) * gFoamParams.Time);
                 const float n1 = WaterValueNoise2D(restXZ * 1.65f - float2(0.31f, 0.24f) * gFoamParams.Time + 9.3f);
                 const float organic = lerp(0.75f, 1.35f, n0 * 0.6f + n1 * 0.4f);
-                const float plunge = smoothstep(1.85f, 0.12f, q * organic);
-                wake = max(wake, strength * plunge);
+                const float plunge = 1.0f - smoothstep(0.10f, 1.85f, q * organic);
+                // Preserve a soft, sparse outer film instead of a binary ellipse.
+                const float breakup = lerp(0.40f, 1.0f, smoothstep(0.20f, 0.80f, n1));
+                wake = max(wake, strength * plunge * lerp(breakup, 1.0f, plunge));
             }
             if (q > 0.04f && q < 7.5f)
             {

@@ -648,8 +648,8 @@ float3 ShadeUnifiedWaterLiquid(
     if (useWaterLighting)
     {
         trans = WaterTransmittance(extinction, effectiveThickness);
-        float3 inscatter = WaterInscatter(absorption, max(backscattering, 0.014f), trans, legacyZenith) * scatterTint * lerp(0.75f, 1.0f, shadowVis);
-        float aerationWeight = lerp(0.09f, 0.34f, turbulentAir) * saturate(effectiveThickness * 0.88f);
+        float3 inscatter = WaterInscatter(absorption, max(backscattering, 0.0f), trans, legacyZenith) * scatterTint * lerp(0.75f, 1.0f, shadowVis);
+        float aerationWeight = lerp(0.035f, 0.28f, turbulentAir) * saturate(effectiveThickness * 0.88f);
         aerationWeight = lerp(aerationWeight, 0.30f, isolatedFactor);
         float3 aeration = WaterDownwelling(legacyZenith) * lerp(scatterTint, float3(0.92f, 0.97f, 1.0f), lerp(0.58f, 0.88f, max(turbulentAir, isolatedFactor)))
             * aerationWeight * lerp(0.68f, 1.0f, shadowVis);
@@ -667,13 +667,13 @@ float3 ShadeUnifiedWaterLiquid(
     }
 
     float aerationFactor = saturate(max(turbulentAir * 0.82f + verticality * 0.18f, isolatedFactor * 0.95f));
-    float effRoughness = lerp(roughness, 0.46f, aerationFactor);
+    float effRoughness = lerp(roughness, 0.36f, aerationFactor);
     float ndotv = saturate(dot(worldNormal, viewDir));
-    float fresnel = (WATER_F0 + (1.0f - WATER_F0) * pow(1.0f - ndotv, 5.0f)) * fresnelScale * lerp(0.88f, 0.30f, aerationFactor) * lerp(1.0f, 0.22f, isolatedFactor);
+    float fresnel = (WATER_F0 + (1.0f - WATER_F0) * pow(1.0f - ndotv, 5.0f)) * fresnelScale * lerp(1.0f, 0.48f, aerationFactor) * lerp(1.0f, 0.30f, isolatedFactor);
     float3 reflDir = reflect(-viewDir, worldNormal);
     reflDir = normalize(float3(reflDir.x, max(reflDir.y, 0.20f), reflDir.z));
     float3 skyRefl = useWaterLighting
-        ? SampleWaterSurfaceSky(reflDir, max(effRoughness, 0.14f), legacyZenith)
+        ? SampleWaterSurfaceSky(reflDir, max(effRoughness, 0.055f), legacyZenith)
         : lerp(float3(0.48f, 0.56f, 0.64f), float3(0.76f, 0.84f, 0.92f), saturate(reflDir.y * 0.5f + 0.5f));
     float reflLuma = dot(skyRefl, float3(0.2126f, 0.7152f, 0.0722f));
     skyRefl = lerp(skyRefl, float3(reflLuma, reflLuma, reflLuma) * float3(0.94f, 0.99f, 1.01f), aerationFactor * 0.48f);
@@ -694,8 +694,8 @@ float3 ShadeUnifiedWaterLiquid(
     float3 liquidColor = lerp(transmitted, skyRefl, fresnel) + sunColor * (spec * shadowVis) + forwardScatter;
 
     float camDist = length(hitWorld - commonData.CameraPos);
-    float streamAeration = saturate(effectiveThickness * 0.64f) * lerp(0.28f, 0.66f, verticality);
-    float contactFoam = (surfaceGap < 0.55f) ? (1.0f - smoothstep(0.05f, 0.55f, surfaceGap)) * 0.36f : 0.0f;
+    float streamAeration = saturate(effectiveThickness * 0.64f) * lerp(0.12f, 0.30f, verticality);
+    float contactFoam = (surfaceGap < 0.35f) ? (1.0f - smoothstep(0.04f, 0.35f, surfaceGap)) * foamEnergy * 0.20f : 0.0f;
     float foamCoverage = saturate((foamEnergy * 0.68f + streamAeration + contactFoam) * lerp(0.72f, 1.26f, saturate(WaterFoamPatchiness(hitWorld.xz, commonData.Time) * 0.5f)));
 
     float foamThickness = 0.0f;
@@ -704,7 +704,7 @@ float3 ShadeUnifiedWaterLiquid(
 
     float3 foamNormal = normalize(lerp(float3(0.0f, 1.0f, 0.0f), worldNormal, 0.16f));
     float3 foamRadiance = useWaterLighting
-        ? WaterFoamRadianceShadowed(foamNormal, max(foamThickness, 0.44f), foamHeight, extinction, legacyZenith, shadowVis) * 1.04f + forwardScatter * 0.45f
+        ? WaterFoamRadianceShadowed(foamNormal, max(foamThickness, 0.22f), foamHeight, extinction, legacyZenith, shadowVis) * 0.92f + forwardScatter * 0.45f
         : float3(0.86f, 0.91f, 0.96f) * (0.55f + 0.45f * saturate(dot(foamNormal, toSun)) * shadowVis) + forwardScatter * 0.45f;
 
     float3 shaded = max(lerp(liquidColor, foamRadiance, foamMask), float3(0.0f, 0.0f, 0.0f));
@@ -885,6 +885,61 @@ float3 ReconstructViewPosFromLinearZ(float2 uv, float linearZ)
     return viewRay * (linearZ / max(viewRay.z, 1e-4f));
 }
 
+// Reconstruct only from valid, depth-compatible low-resolution liquid samples.
+bool IsValidSsfrDepth(float depth)
+{
+    return depth > 0.01f && depth < 5000.0f;
+}
+
+float SampleSsfrDepthEdgeAware(float2 uv, uint2 size, out float coverage, out float2 attr, bool readAttributes)
+{
+    const float2 pixel = uv * float2(size) - 0.5f;
+    const int2 base = int2(floor(pixel));
+    const float2 f = frac(pixel);
+    const int2 hi = int2(size) - 1;
+    float4 depths;
+    depths.x = gSsfrDepth.Load(int3(clamp(base, int2(0, 0), hi), 0));
+    depths.y = gSsfrDepth.Load(int3(clamp(base + int2(1, 0), int2(0, 0), hi), 0));
+    depths.z = gSsfrDepth.Load(int3(clamp(base + int2(0, 1), int2(0, 0), hi), 0));
+    depths.w = gSsfrDepth.Load(int3(clamp(base + int2(1, 1), int2(0, 0), hi), 0));
+    float4 weights = float4((1.0f - f.x) * (1.0f - f.y), f.x * (1.0f - f.y),
+        (1.0f - f.x) * f.y, f.x * f.y);
+    float bestWeight = 0.0f;
+    float referenceDepth = 0.0f;
+    coverage = 0.0f;
+    attr = 0.0f.xx;
+    [unroll]
+    for (uint i = 0u; i < 4u; ++i)
+    {
+        if (!IsValidSsfrDepth(depths[i]))
+        {
+            weights[i] = 0.0f;
+            depths[i] = 0.0f;
+        }
+        coverage += weights[i];
+        if (weights[i] > bestWeight)
+        {
+            bestWeight = weights[i];
+            referenceDepth = depths[i];
+        }
+    }
+    if (coverage <= 1e-5f)
+        return 0.0f;
+
+    const float tolerance = max(0.12f, referenceDepth * 0.0025f);
+    weights *= 1.0f - smoothstep(tolerance * 0.5f, tolerance * 2.0f, abs(depths - referenceDepth));
+    const float invWeight = 1.0f / max(dot(weights, 1.0f.xxxx), 1e-5f);
+    // Thickness and foam must come from the same visible depth layer.
+    if (readAttributes)
+    {
+        attr = (gSsfrAttr.Load(int3(clamp(base, int2(0, 0), hi), 0)) * weights.x
+            + gSsfrAttr.Load(int3(clamp(base + int2(1, 0), int2(0, 0), hi), 0)) * weights.y
+            + gSsfrAttr.Load(int3(clamp(base + int2(0, 1), int2(0, 0), hi), 0)) * weights.z
+            + gSsfrAttr.Load(int3(clamp(base + int2(1, 1), int2(0, 0), hi), 0)) * weights.w) * (invWeight * coverage);
+    }
+    return dot(depths, weights) * invWeight;
+}
+
 float3 ResolveLiquidSsfr(float3 sceneColor, float2 uv, inout bool hasSurface, inout float3 surface)
 {
     if (gAtmosphere.SsfrEnabled == 0u)
@@ -896,33 +951,43 @@ float3 ResolveLiquidSsfr(float3 sceneColor, float2 uv, inout bool hasSurface, in
         return sceneColor;
 
     // 깊이는 배경(1e6)과의 선형 보간으로 인한 30km 좌표 폭발·검은 점(Black Speckles) 방지를 위해 반드시 Point 샘플링(g_PassSampler)
-    float depth = gSsfrDepth.SampleLevel(g_PassSampler, uv, 0.0f);
-    if (depth <= 0.01f || depth >= 5000.0f)
+    float coverage;
+    const uint2 ssfrSize = uint2(ssfrW, ssfrH);
+    float2 smoothedAttr;
+    float depth = SampleSsfrDepthEdgeAware(uv, ssfrSize, coverage, smoothedAttr, true);
+    if (!IsValidSsfrDepth(depth) || coverage <= 0.02f)
         return sceneColor;
 
     // 불투명/반투명 깊이 클리핑 (씬 표면보다 뒤에 있는 물 픽셀 기각)
     float surfaceGap = 10.0f;
+    float occlusionFade = 1.0f;
     if (hasSurface)
     {
         float surfaceViewZ = mul(commonData.View, float4(surface, 1.0f)).z;
-        if (depth > surfaceViewZ + 0.05f)
+        if (depth > surfaceViewZ + 0.025f)
             return sceneColor;
+        occlusionFade *= smoothstep(-0.025f, 0.12f, surfaceViewZ - depth);
         surfaceGap = min(surfaceGap, max(surfaceViewZ - depth, 0.0f));
     }
     if (gAtmosphere.LightColor.w > 0.5f)
     {
         float translucentZ = gTranslucentDepth.SampleLevel(g_PassSampler, uv, 0.0f);
-        if (translucentZ > 0.0f && depth > translucentZ + 0.05f)
-            return sceneColor;
         if (translucentZ > 0.0f)
+        {
+            if (depth > translucentZ + 0.025f)
+                return sceneColor;
+            occlusionFade *= smoothstep(-0.025f, 0.12f, translucentZ - depth);
             surfaceGap = min(surfaceGap, max(translucentZ - depth, 0.0f));
+        }
     }
 
     float2 texel = 1.0f / float2(ssfrW, ssfrH);
-    float dL = gSsfrDepth.SampleLevel(g_PassSampler, uv - float2(texel.x, 0.0f), 0.0f);
-    float dR = gSsfrDepth.SampleLevel(g_PassSampler, uv + float2(texel.x, 0.0f), 0.0f);
-    float dU = gSsfrDepth.SampleLevel(g_PassSampler, uv - float2(0.0f, texel.y), 0.0f);
-    float dD = gSsfrDepth.SampleLevel(g_PassSampler, uv + float2(0.0f, texel.y), 0.0f);
+    float neighborWeight;
+    float2 unusedAttr;
+    float dL = SampleSsfrDepthEdgeAware(uv - float2(texel.x, 0.0f), ssfrSize, neighborWeight, unusedAttr, false);
+    float dR = SampleSsfrDepthEdgeAware(uv + float2(texel.x, 0.0f), ssfrSize, neighborWeight, unusedAttr, false);
+    float dU = SampleSsfrDepthEdgeAware(uv - float2(0.0f, texel.y), ssfrSize, neighborWeight, unusedAttr, false);
+    float dD = SampleSsfrDepthEdgeAware(uv + float2(0.0f, texel.y), ssfrSize, neighborWeight, unusedAttr, false);
 
     float3 posC = ReconstructViewPosFromLinearZ(uv, depth);
     float3 posL = (dL > 0.01f && dL < 5000.0f) ? ReconstructViewPosFromLinearZ(uv - float2(texel.x, 0.0f), dL) : posC;
@@ -932,11 +997,11 @@ float3 ResolveLiquidSsfr(float3 sceneColor, float2 uv, inout bool hasSurface, in
 
     float3 ddx1 = posR - posC;
     float3 ddx2 = posC - posL;
-    float3 ddx = (abs(ddx1.z) < abs(ddx2.z) && dR < 5000.0f) ? ddx1 : ((dL < 5000.0f) ? ddx2 : ddx1);
+    float3 ddx = IsValidSsfrDepth(dR) && (!IsValidSsfrDepth(dL) || abs(ddx1.z) < abs(ddx2.z)) ? ddx1 : ddx2;
 
     float3 ddy1 = posD - posC;
     float3 ddy2 = posC - posU;
-    float3 ddy = (abs(ddy1.z) < abs(ddy2.z) && dD < 5000.0f) ? ddy1 : ((dU < 5000.0f) ? ddy2 : ddy1);
+    float3 ddy = IsValidSsfrDepth(dD) && (!IsValidSsfrDepth(dU) || abs(ddy1.z) < abs(ddy2.z)) ? ddy1 : ddy2;
 
     float3 viewNormal = normalize(cross(ddy, ddx) + float3(0.0f, 0.0f, -1e-4f));
     if (viewNormal.z > 0.0f)
@@ -944,7 +1009,6 @@ float3 ResolveLiquidSsfr(float3 sceneColor, float2 uv, inout bool hasSurface, in
     float3 worldNormal = normalize(mul(viewNormal, (float3x3)commonData.View));
 
     // Phase Q2: 2회 Bilateral Smooth + 선형 보간된 두께·거품(R16G16F) 샘플링 (낱알/원형 고리 경계 근본 제거)
-    float2 smoothedAttr = gSsfrAttr.SampleLevel(gFluidLinearClamp, uv, 0.0f);
     float rawThickness = smoothedAttr.x;
     float thickness = clamp(rawThickness, 0.04f, 6.0f);
     float foam = saturate(smoothedAttr.y);
@@ -953,7 +1017,8 @@ float3 ResolveLiquidSsfr(float3 sceneColor, float2 uv, inout bool hasSurface, in
     float neighborCoverage =
         ((dL > 0.01f && dL < 5000.0f) ? 0.25f : 0.0f) + ((dR > 0.01f && dR < 5000.0f) ? 0.25f : 0.0f) +
         ((dU > 0.01f && dU < 5000.0f) ? 0.25f : 0.0f) + ((dD > 0.01f && dD < 5000.0f) ? 0.25f : 0.0f);
-    float edgeJump = max(abs(dR - dL), abs(dD - dU));
+    float edgeJump = max(max(IsValidSsfrDepth(dL) ? abs(dL - depth) : 0.0f, IsValidSsfrDepth(dR) ? abs(dR - depth) : 0.0f),
+        max(IsValidSsfrDepth(dU) ? abs(dU - depth) : 0.0f, IsValidSsfrDepth(dD) ? abs(dD - depth) : 0.0f));
     float isolatedFactor = saturate(1.0f - smoothstep(0.08f, 0.55f, rawThickness) * smoothstep(0.50f, 0.95f, neighborCoverage));
     float edgeSoft = (1.0f - smoothstep(0.14f, 0.70f, edgeJump)) * neighborCoverage * (1.0f - isolatedFactor * 0.78f);
     worldNormal = normalize(lerp(float3(0.0f, 1.0f, 0.0f), worldNormal, saturate(edgeSoft * 1.1f)));
@@ -968,7 +1033,8 @@ float3 ResolveLiquidSsfr(float3 sceneColor, float2 uv, inout bool hasSurface, in
         thickness, foam, fresnelScale, surfaceGap, gAtmosphere.SsfrLiquidColor.rgb, isolatedFactor);
 
     // 2. 바람에 날린 외곽·하단 고립 입자는 가벼운 물보라 분무로 페이드하고, 두꺼운 수막 코어만 surface 갱신
-    float softAlpha = smoothstep(0.05f, 0.40f, rawThickness) * lerp(0.12f, 1.0f, neighborCoverage) * lerp(1.0f, 0.30f, isolatedFactor);
+    float softAlpha = smoothstep(0.08f, 0.72f, rawThickness) * lerp(0.10f, 1.0f, neighborCoverage) * lerp(1.0f, 0.24f, isolatedFactor)
+        * smoothstep(0.02f, 0.95f, coverage) * occlusionFade;
     if (softAlpha > 0.65f)
     {
         hasSurface = true;

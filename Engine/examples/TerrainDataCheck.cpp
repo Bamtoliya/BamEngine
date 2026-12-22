@@ -127,6 +127,40 @@ namespace
 		return 0;
 	}
 
+	int CheckRiverSurfaceMesh()
+	{
+		using namespace Engine;
+		const auto release = [](Mesh* mesh) { if (mesh) { mesh->Free(); delete mesh; } };
+		SplineComponent spline;
+		spline.Closed = false;
+		spline.Points = { SplinePoint{vec3(0.f, 8.f, 0.f)}, SplinePoint{vec3(0.f, 4.f, 4.f)}, SplinePoint{vec3(0.f, 0.f, 8.f)} };
+		std::vector<std::vector<vec3>> outlines;
+		std::unique_ptr<Mesh, decltype(release)> mesh(TerrainUtility::CreateRiverSplineMesh(spline, mat4(1.f), 4.f, 2.f, 8, &outlines), release);
+		if (!mesh || mesh->GetVertexCount() != 45 || mesh->GetIndexCount() != 192 || outlines.size() != 1 || outlines[0].size() != 24)
+			return Fail("River cross-section topology is incorrect.");
+		const auto& pos = mesh->GetRawStreamData(EMeshStream::Position);
+		const auto& mat = mesh->GetRawStreamData(EMeshStream::Material);
+		auto p = [&](uint32 i) { VertexPosition v{}; std::memcpy(&v, pos.data() + i * sizeof(v), sizeof(v)); return v.position; };
+		auto m = [&](uint32 i) { VertexMaterial v{}; std::memcpy(&v, mat.data() + i * sizeof(v), sizeof(v)); return v; };
+		if (glm::length(p(2) - spline.Points.front().Position) > 0.0001f || glm::length(p(42) - spline.Points.back().Position) > 0.0001f)
+			return Fail("River must preserve the spline centerline.");
+		if (!(m(2).color.a > 0.f && m(2).color.a < 0.5f && m(22).color.a == 0.f &&
+			m(0).texCoord.x == 0.f && m(2).texCoord.x == 0.5f && m(4).texCoord.x == 1.f))
+			return Fail("River endpoint blend and cross-section UV contract is incorrect.");
+		if (glm::length(p(0) - outlines[0][0]) > 0.0001f || glm::length(p(4) - outlines[0][20]) > 0.0001f || glm::length(p(1) - outlines[0].back()) > 0.0001f)
+			return Fail("River skirt outlines must match the surface boundary.");
+		const auto& ib = mesh->GetRawIndexData();
+		for (uint32 n = 0; n < mesh->GetIndexCount(); n += 3)
+		{
+			std::array<uint32, 3> tri{};
+			std::memcpy(tri.data(), ib.data() + n * sizeof(uint32), 3 * sizeof(uint32));
+			if (std::any_of(tri.begin(), tri.end(), [](uint32 i) { return i >= 45u; }) ||
+				glm::length(glm::cross(p(tri[1]) - p(tri[0]), p(tri[2]) - p(tri[0]))) < 1e-6f)
+				return Fail("River contains invalid or degenerate triangles.");
+		}
+		return 0;
+	}
+
 	int CheckRectangularGridMesh()
 	{
 		using namespace Engine;
@@ -2731,6 +2765,8 @@ int main()
 		return checkResult;
 
 	if (const int checkResult = CheckRectangularGridMesh(); checkResult != 0)
+		return checkResult;
+	if (const int checkResult = CheckRiverSurfaceMesh(); checkResult != 0)
 		return checkResult;
 
 	if (const int checkResult = CheckTerrainDataFile(); checkResult != 0)

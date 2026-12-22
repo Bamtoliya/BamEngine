@@ -699,10 +699,11 @@ Mesh* TerrainUtility::CreateRiverSplineMesh(const SplineComponent& spline, const
 	for (const auto& pt : spline.Points) controlPoints.push_back(pt.Position);
 
 	const uint32 ringCount = subdivisions + 1u;
-	std::vector<VertexPosition> positions(static_cast<std::size_t>(ringCount) * 2u);
-	std::vector<VertexMaterial> materials(static_cast<std::size_t>(ringCount) * 2u);
+	constexpr uint32 crossCount = 5u;
+	std::vector<VertexPosition> positions(static_cast<std::size_t>(ringCount) * crossCount);
+	std::vector<VertexMaterial> materials(static_cast<std::size_t>(ringCount) * crossCount);
 	std::vector<uint32> indices;
-	indices.reserve(static_cast<std::size_t>(subdivisions) * 6u);
+	indices.reserve(static_cast<std::size_t>(subdivisions) * (crossCount - 1u) * 6u);
 
 	const f32 halfW = width * 0.5f;
 	const mat3 rotWorld = mat3(splineWorldMatrix);
@@ -730,20 +731,9 @@ Mesh* TerrainUtility::CreateRiverSplineMesh(const SplineComponent& spline, const
 			TerrainSurfaceSample centerSurf{};
 			if (SampleSceneHeightWorld(*sceneRegistry, worldCenter.x, worldCenter.z, centerSurf))
 			{
-				vec3 worldTanXZ = rotWorld * ringTangents[i];
-				worldTanXZ.y = 0.0f;
-				if (glm::length(worldTanXZ) < 1e-5f) worldTanXZ = vec3(0.0f, 0.0f, 1.0f);
-				worldTanXZ = glm::normalize(worldTanXZ);
-				const vec3 worldRight = glm::normalize(vec3(-worldTanXZ.z, 0.0f, worldTanXZ.x));
-
-				f32 minSafeTerrainY = centerSurf.WorldY;
-				TerrainSurfaceSample leftSurf{}, rightSurf{};
-				if (SampleSceneHeightWorld(*sceneRegistry, worldCenter.x - worldRight.x * halfW * 0.45f, worldCenter.z - worldRight.z * halfW * 0.45f, leftSurf))
-					minSafeTerrainY = (std::max)(minSafeTerrainY, leftSurf.WorldY - 0.15f);
-				if (SampleSceneHeightWorld(*sceneRegistry, worldCenter.x + worldRight.x * halfW * 0.45f, worldCenter.z + worldRight.z * halfW * 0.45f, rightSurf))
-					minSafeTerrainY = (std::max)(minSafeTerrainY, rightSurf.WorldY - 0.15f);
-
-				ringMinFloorY[i] = minSafeTerrainY + 0.05f;
+				// The river surface follows its bed, not the highest bank. Let terrain depth clip
+				// submerged rails instead of lifting the entire channel above its surroundings.
+				ringMinFloorY[i] = centerSurf.WorldY + 0.05f;
 				worldCenter.y = (std::max)(ringMinFloorY[i], centerSurf.WorldY + terrainSurfaceOffset);
 				ringCenters[i] = vec3(invSplineWorld * vec4(worldCenter, 1.0f));
 			}
@@ -770,7 +760,10 @@ Mesh* TerrainUtility::CreateRiverSplineMesh(const SplineComponent& spline, const
 
 	vec3 minBounds(FLT_MAX);
 	vec3 maxBounds(-FLT_MAX);
-	f32 accumulatedArc = 0.0f;
+	std::vector<f32> arcDistance(ringCount, 0.f);
+	for (uint32 i = 1u; i < ringCount; ++i)
+		arcDistance[i] = arcDistance[i - 1u] + glm::length(vec3(splineWorldMatrix * vec4(ringCenters[i], 1.f)) -
+			vec3(splineWorldMatrix * vec4(ringCenters[i - 1u], 1.f)));
 
 	// 급커브 내측 둑 정점 역전(자기 교차 삼각형 접힘)을 방지하기 위해 먼저 각 링의 접선을 부드럽게 정련하고
 	// 좌·우 둑 레일이 항상 유로 전방으로 단조 전진하도록 클램핑한다.
@@ -845,9 +838,6 @@ Mesh* TerrainUtility::CreateRiverSplineMesh(const SplineComponent& spline, const
 
 	for (uint32 i = 0; i < ringCount; ++i)
 	{
-		if (i > 0u)
-			accumulatedArc += glm::length(vec3(splineWorldMatrix * vec4(ringCenters[i], 1.0f)) - vec3(splineWorldMatrix * vec4(ringCenters[i - 1u], 1.0f)));
-
 		const vec3& localTangent = smoothLocalTangents[i];
 		const vec3 worldTangent3D = glm::length(rotWorld * localTangent) > 1e-5f
 			? glm::normalize(rotWorld * localTangent)
@@ -871,35 +861,50 @@ Mesh* TerrainUtility::CreateRiverSplineMesh(const SplineComponent& spline, const
 
 		const vec3& pLeft = leftRail[i];
 		const vec3& pRight = rightRail[i];
-		const std::size_t base = static_cast<std::size_t>(i) * 2u;
-		positions[base].position = pLeft;
-		positions[base + 1u].position = pRight;
-
-		const f32 vCoord = accumulatedArc / (std::max)(width, 1.0f);
-		const vec4 flowColor(worldTangentXZ.x * 0.5f + 0.5f, worldTangentXZ.z * 0.5f + 0.5f, encodedSpeed, 0.0f);
-		for (uint32 side = 0; side < 2u; ++side)
+		const std::size_t base = static_cast<std::size_t>(i) * crossCount;
+		const f32 vCoord = arcDistance[i] / (std::max)(width, 1.0f);
+		const f32 steep = glm::smoothstep(0.2f, 0.7f, std::abs(worldTangent3D.y));
+		// A convex cross-section keeps the centerline and width intact while settling
+		// steep water-sheet edges slightly into the cliff rather than floating as a plane.
+		const f32 edgeDrop = (std::min)(width * 0.04f, 0.18f) * steep;
+		const f32 capLength = (std::min)(width * 0.35f, arcDistance.back() * 0.25f);
+		const f32 endDistance = (std::min)(arcDistance[i], arcDistance.back() - arcDistance[i]);
+		const f32 capFade = !spline.Closed && capLength > 1e-4f
+			? (1.f - glm::smoothstep(0.f, capLength, endDistance)) * steep : 0.f;
+		const vec4 flowColor(worldTangentXZ.x * 0.5f + 0.5f, worldTangentXZ.z * 0.5f + 0.5f, encodedSpeed, capFade * 0.49f);
+		for (uint32 side = 0; side < crossCount; ++side)
 		{
+			const f32 u = static_cast<f32>(side) / static_cast<f32>(crossCount - 1u);
+			const f32 centeredU = 2.f * u - 1.f;
+			const vec3 across = u <= 0.5f ? glm::mix(pLeft, ringCenters[i], u * 2.f)
+				: glm::mix(ringCenters[i], pRight, u * 2.f - 1.f);
+			const vec3 pos = across - localNormal * (edgeDrop * centeredU * centeredU);
+			positions[base + side].position = pos;
 			auto& mat = materials[base + side];
-			mat.texCoord = vec2(static_cast<f32>(side), vCoord);
+			mat.texCoord = vec2(u, vCoord);
 			mat.texCoord1 = mat.texCoord;
-			mat.normal = localNormal;
-			mat.tangent = localRight;
+			mat.normal = glm::normalize(localNormal + localRight * (2.f * edgeDrop * centeredU / halfW));
+			mat.tangent = glm::normalize(glm::cross(mat.normal, localTangent));
+			if (glm::dot(mat.tangent, localRight) < 0.f) mat.tangent = -mat.tangent;
 			mat.binormal = localTangent;
 			mat.color = flowColor;
+			minBounds = glm::min(minBounds, pos);
+			maxBounds = glm::max(maxBounds, pos);
 		}
-		minBounds = glm::min(minBounds, glm::min(pLeft, pRight));
-		maxBounds = glm::max(maxBounds, glm::max(pLeft, pRight));
 
 		if (i < subdivisions)
 		{
-			const uint32 i0 = static_cast<uint32>(base);
-			const uint32 i1 = i0 + 1u;
-			const uint32 i2 = i0 + 2u;
-			const uint32 i3 = i0 + 3u;
+			for (uint32 side = 0u; side + 1u < crossCount; ++side)
+			{
+				const uint32 i0 = static_cast<uint32>(base) + side;
+				const uint32 i1 = i0 + 1u;
+				const uint32 i2 = i0 + crossCount;
+				const uint32 i3 = i2 + 1u;
 			// 위(+Y)에서 볼 때 앞면이 되게 감는다(CreateGridMesh·ShallowWaterSolver와 같음). 왼쪽 점이 +right 반대편이라
 			// 격자와 같은 (i0, i2, i1) 순서면 뒤집힌다. 새 물 셰이더는 보이는 면으로 물속 여부를 정한다(WaterVisibleFace).
-			indices.push_back(i0); indices.push_back(i1); indices.push_back(i2);
-			indices.push_back(i1); indices.push_back(i3); indices.push_back(i2);
+				indices.push_back(i0); indices.push_back(i1); indices.push_back(i2);
+				indices.push_back(i1); indices.push_back(i3); indices.push_back(i2);
+			}
 		}
 	}
 
@@ -922,8 +927,8 @@ Mesh* TerrainUtility::CreateRiverSplineMesh(const SplineComponent& spline, const
 		std::vector<vec3> right;
 		for (uint32 i = 0; i < ringCount; ++i)
 		{
-			left.push_back(positions[static_cast<std::size_t>(i) * 2u].position);
-			right.push_back(positions[static_cast<std::size_t>(i) * 2u + 1u].position);
+			left.push_back(positions[static_cast<std::size_t>(i) * crossCount].position);
+			right.push_back(positions[static_cast<std::size_t>(i) * crossCount + crossCount - 1u].position);
 		}
 		std::reverse(right.begin(), right.end());
 		if (spline.Closed)
@@ -934,7 +939,12 @@ Mesh* TerrainUtility::CreateRiverSplineMesh(const SplineComponent& spline, const
 		else
 		{
 			std::vector<vec3> loop = std::move(left);
+			const std::size_t endBase = static_cast<std::size_t>(ringCount - 1u) * crossCount;
+			for (uint32 side = 1u; side + 1u < crossCount; ++side)
+				loop.push_back(positions[endBase + side].position);
 			loop.insert(loop.end(), right.begin(), right.end());
+			for (uint32 side = crossCount - 2u; side > 0u; --side)
+				loop.push_back(positions[side].position);
 			outOutlines->push_back(std::move(loop));
 		}
 	}
