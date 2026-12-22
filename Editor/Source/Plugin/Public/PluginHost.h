@@ -15,6 +15,7 @@
 namespace Editor
 {
     class ImGuiManager;
+    class PluginBridgeSession;
     class PluginLifecycleSession;
     class PluginPanelModule;
 
@@ -97,6 +98,7 @@ namespace Editor
             PluginCatalogEntry Catalog;
             std::shared_ptr<PluginPanelModule> Module;
             std::shared_ptr<PluginLifecycleSession> Lifecycle;
+            std::shared_ptr<PluginBridgeSession> Bridge;
             bool HasModule() const { return Module || Lifecycle; }
             std::optional<EPluginHostAction> PendingAction;
             bool LastActionFailed = false;

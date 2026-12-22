@@ -2385,6 +2385,7 @@
         "PluginManager.ProvidedComponentsLabel": "제공 컴포넌트",
         "PluginManager.ProvidedSystemsLabel": "제공 런타임 시스템",
         "PluginManager.ProvidedPanelsLabel": "제공 에디터 패널",
+        "PluginManager.ProvidedMcpCommandsLabel": "제공 MCP 명령",
         "PostProcess.Active": "활성",
         "PostProcess.AppliedToScene": "후처리 설정을 씬에 반영했습니다. 씬을 저장하면 파일에 기록됩니다.",
         "PostProcess.ApplyFailed": "후처리 설정을 적용하지 못했습니다. 이전 실행 설정을 유지합니다.",

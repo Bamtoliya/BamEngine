@@ -85,6 +85,7 @@ if(BAMENGINE_WITH_AVATAR_MODULE)
     set(_bam_avatar_editor_sources
         "${_bam_avatar_editor_dir}/Private/AvatarEditorPanel.cpp"
         "${_bam_avatar_editor_dir}/Private/AvatarEditorViewModel.cpp"
+        "${_bam_avatar_editor_dir}/Private/AvatarBridgeCommands.cpp"
     )
     target_sources(Editor PRIVATE ${_bam_avatar_editor_headers} ${_bam_avatar_editor_sources})
     source_group(TREE "${_bam_avatar_editor_dir}" PREFIX "Plugins/BamAvatar/Editor" FILES ${_bam_avatar_editor_headers} ${_bam_avatar_editor_sources})
@@ -149,6 +150,8 @@ set_source_files_properties(
     "${EDITOR_SOURCE_DIR}/ImGui/ResourceEditor/Private/MaterialEditorDocument.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/ResourceEditor/Private/MaterialEditorCanvas.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/ResourceEditor/Private/MaterialEditorCanvasInteraction.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/ResourceEditor/Private/EffectEditorsBridgeCommands.cpp"
+    "${EDITOR_SOURCE_DIR}/ImGui/AnimatorGraphPanel/Private/AnimatorGraphBridgeCommands.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/MetricsPanel/Private/PerfCaptureRecorder.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/TerminalPanel/Private/TerminalPanel.cpp"
     "${EDITOR_SOURCE_DIR}/ImGui/ConsoleOverlay/Private/ConsoleOverlay.cpp"

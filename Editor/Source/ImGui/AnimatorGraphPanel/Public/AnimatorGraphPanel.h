@@ -23,6 +23,7 @@ BEGIN(Editor)
 
 class AnimatorGraphPanel : public ResourceEditorInterface, public GraphCommon::GraphCanvasCommands
 {
+	friend struct AnimatorBridgeAccess;
 public:
 	AnimatorGraphPanel();
 	bool PrepareAssetPathRelocation(AssetPathRelocation& relocation) override;

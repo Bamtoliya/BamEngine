@@ -114,18 +114,29 @@ namespace Editor
         {
             if (ownerPluginId.empty())
                 return true;
-            if (ProjectSessionManager::IsCreated() && !ProjectSessionManager::Get().IsPluginEnabled(ownerPluginId))
-                return false;
+
             if (ImGuiManager::IsCreated())
             {
                 const auto& host = ImGuiManager::Get().GetPluginHost();
-                if (const auto idx = host.FindEditorEntryIndexById(ownerPluginId))
+                for (std::size_t i = 0; i < host.GetCount(); ++i)
                 {
-                    const auto& entry = host.GetEntry(*idx);
-                    if (!entry.BinaryPath.empty() && !host.GetStatus(*idx).IsLoaded)
+                    const auto& entry = host.GetEntry(i);
+                    if (entry.Id != ownerPluginId)
+                        continue;
+
+                    // 단독 Editor 패널/라이프사이클 DLL(런타임 모듈 없음)은 PluginHost 로드 상태가 활성 기준이다.
+                    if (!entry.HasRuntimeModule)
+                        return host.GetStatus(i).IsLoaded;
+
+                    if (!entry.BinaryPath.empty() && !host.GetStatus(i).IsLoaded)
                         return false;
+                    break;
                 }
             }
+
+            if (ProjectSessionManager::IsCreated() && !ProjectSessionManager::Get().IsPluginEnabled(ownerPluginId))
+                return false;
+
             return true;
         }
 

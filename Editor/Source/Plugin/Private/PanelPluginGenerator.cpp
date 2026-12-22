@@ -172,7 +172,9 @@ namespace Editor
             "    const PluginApiV2 Api{sizeof(PluginApiV2), sizeof(PanelRegistrationV2), sizeof(PanelDrawContextV2),\n"
             "        sizeof(PanelHostServicesV2), 1, Panels};\n"
             "}\n\n"
-            "EXPORT_PLUGIN_API_ENTRY(BamGetPluginV2, Editor::PluginApiV2, Api)\n";
+            "EXPORT_PLUGIN_API_ENTRY(BamGetPluginV2, Editor::PluginApiV2, Api)\n"
+            "// Optional MCP live manipulation entry point (uncomment and declare in plugin.json provides.mcpCommands):\n"
+            "// EXPORT_PLUGIN_API_ENTRY(BamPlugin_GetBridgeApiV1, Editor::PluginBridgeApiV1, BridgeApi)\n";
         const std::string cmake =
             "cmake_minimum_required(VERSION 3.21)\n"
             "project(" + target + " LANGUAGES CXX)\n"

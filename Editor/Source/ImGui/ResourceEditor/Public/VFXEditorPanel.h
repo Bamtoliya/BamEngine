@@ -40,6 +40,7 @@ struct SelectedVFXTrack
 
 class VFXEditorPanel final : public ResourceEditorInterface, public IGizmoHost
 {
+	friend struct VFXBridgeAccess;
 public:
 	bool PrepareAssetPathRelocation(AssetPathRelocation& relocation) override
 	{

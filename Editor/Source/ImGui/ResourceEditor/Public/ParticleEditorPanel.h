@@ -20,6 +20,7 @@ BEGIN(Editor)
 
 class ParticleEditorPanel final : public ResourceEditorInterface
 {
+	friend struct ParticleBridgeAccess;
 public:
 	bool PrepareAssetPathRelocation(AssetPathRelocation& relocation) override
 	{

@@ -23,6 +23,12 @@
         ],
         "panels": [
             "Avatar Editor"
+        ],
+        "mcpCommands": [
+            "avatar.get_editor_state",
+            "avatar.apply_pose_preset",
+            "avatar.set_expression_preview",
+            "avatar.toggle_collider_gizmos"
         ]
     }
 }

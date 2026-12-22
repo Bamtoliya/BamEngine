@@ -7,6 +7,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { EditorBridgeClient } from "./bridgeClient.js";
 import { loadConfig } from "./config.js";
+import { DynamicToolSync, DynamicToolSyncOptions } from "./dynamicTools.js";
 import { startStreamableHttpServer } from "./httpServer.js";
 import { OfflineCliClient } from "./offlineClient.js";
 import { BamToolRouter, ToolResponsePayload } from "./router.js";
@@ -36,7 +37,72 @@ function toMcpToolResult(payload: ToolResponsePayload) {
   };
 }
 
-export function createBamMcpServer(router: BamToolRouter): McpServer {
+const STATIC_CORE_TOOL_NAMES: readonly string[] = [
+  "get_component_schema",
+  "list_assets",
+  "read_asset",
+  "write_asset",
+  "validate_asset",
+  "reload_asset",
+  "reimport_asset",
+  "import_assets",
+  "get_import_status",
+  "list_projects",
+  "select_project",
+  "check_shader",
+  "compile_shader_graph",
+  "get_editor_state",
+  "get_scene_hierarchy",
+  "inspect_entity",
+  "get_recent_logs",
+  "create_entity",
+  "delete_entity",
+  "reparent_entity",
+  "add_component",
+  "patch_component",
+  "remove_component",
+  "batch_scene_ops",
+  "instantiate_prefab",
+  "instantiate_model",
+  "save_scene",
+  "open_scene",
+  "validate_scene",
+  "capture_viewport",
+  "get_viewport_camera",
+  "set_viewport_camera",
+  "get_viewport_debug_options",
+  "set_viewport_debug_options",
+  "get_viewport_render_settings",
+  "set_viewport_render_settings",
+  "get_post_process_settings",
+  "set_post_process_settings",
+  "get_editor_stats",
+  "raycast_scene",
+  "get_entity_bounds",
+  "control_pie",
+  "inject_pie_input",
+  "set_time_scale",
+  "create_prefab",
+  "duplicate_entity",
+  "select_entities",
+  "undo_redo",
+  "terrain_get_info",
+  "terrain_sample_height",
+  "terrain_sculpt",
+  "terrain_paint_layer",
+  "start_perf_capture",
+  "get_perf_capture",
+  "get_runtime_info",
+  "get_render_graph_stats",
+  "exec_console",
+  "list_editor_commands",
+  "invoke_editor_command",
+];
+
+export function createBamMcpServerWithSync(
+  router: BamToolRouter,
+  dynamicOptions: DynamicToolSyncOptions = {}
+): { server: McpServer; dynamicSync: DynamicToolSync } {
   const server = new McpServer({
     name: "bamengine-mcp",
     version: "0.1.0",
@@ -710,9 +776,9 @@ export function createBamMcpServer(router: BamToolRouter): McpServer {
 
   server.tool(
     "list_editor_commands",
-    "Discover dynamically registered Editor UI, Resource Editor panel (e.g. timeline.*), and active Plugin MCP commands with their JSON Schemas and commandsRevision (live Editor only).",
+    "Discover dynamically registered Editor UI, Resource Editor panel (timeline.*, vfx.*, particle.*, animator.*), and active Plugin MCP commands with their JSON Schemas and commandsRevision (falls back to plugin.json provides.mcpCommands when offline).",
     {
-      prefix: z.string().optional().describe("Optional method prefix filter (e.g. 'editor.ui.', 'timeline.', 'avatar.')."),
+      prefix: z.string().optional().describe("Optional method prefix filter (e.g. 'editor.ui.', 'timeline.', 'avatar.', 'vfx.', 'particle.', 'animator.')."),
       ownerPluginId: z.string().optional().describe("Optional owning plugin ID filter (e.g. 'com.bam.timeline', 'com.bam.avatar')."),
       includeDisabled: z.boolean().optional().describe("Include commands whose owning plugin is currently disabled in the project (default false)."),
       readOnlyOnly: z.boolean().optional().describe("Return only read-only inspection/sampling commands (default false)."),
@@ -722,15 +788,33 @@ export function createBamMcpServer(router: BamToolRouter): McpServer {
 
   server.tool(
     "invoke_editor_command",
-    "Invoke any dynamically registered Editor UI (editor.ui.*), domain panel (timeline.*), or Plugin MCP command on the live Editor main thread with native Undo/preview support.",
+    "Invoke any dynamically registered Editor UI (editor.ui.*), domain panel (timeline.*, vfx.*, particle.*, animator.*), or Plugin MCP command on the live Editor main thread with native Undo/preview support.",
     {
-      method: z.string().min(3).describe("Registered bridge command method name (e.g. 'editor.ui.open_asset', 'timeline.edit_timing_pin', 'timeline.bake_timing_to_curve')."),
+      method: z.string().min(3).describe("Registered bridge command method name (e.g. 'editor.ui.open_asset', 'timeline.edit_timing_pin', 'avatar.apply_pose_preset')."),
       params: z.record(z.unknown()).optional().describe("JSON object parameters matching the command's inputSchema from list_editor_commands."),
     },
     async (args) => toMcpToolResult(await router.invokeEditorCommand(args))
   );
 
-  return server;
+  const dynamicSync = new DynamicToolSync(server, router, {
+    ...dynamicOptions,
+    reservedToolNames: [...STATIC_CORE_TOOL_NAMES, ...(dynamicOptions.reservedToolNames ?? [])],
+  });
+
+  const origClose = server.close.bind(server);
+  server.close = async () => {
+    dynamicSync.stop();
+    await origClose();
+  };
+
+  return { server, dynamicSync };
+}
+
+export function createBamMcpServer(
+  router: BamToolRouter,
+  dynamicOptions: DynamicToolSyncOptions = {}
+): McpServer {
+  return createBamMcpServerWithSync(router, dynamicOptions).server;
 }
 
 function isExecutedDirectly(metaUrl: string): boolean {
@@ -765,7 +849,11 @@ async function main() {
   const router = new BamToolRouter({ config, bridge, offline });
 
   if (config.transport === "http") {
-    const handle = await startStreamableHttpServer(config, () => createBamMcpServer(router));
+    const handle = await startStreamableHttpServer(config, () => {
+      const { server, dynamicSync } = createBamMcpServerWithSync(router, { pollIntervalMs: 2500 });
+      void dynamicSync.syncNow();
+      return server;
+    });
     const hasGoogleOAuth = Boolean(config.httpGoogleOAuthClientId);
     const oauthModeLabel = hasGoogleOAuth ? "google-oauth" : "oauth";
     const authLabel =
@@ -788,7 +876,8 @@ async function main() {
     return;
   }
 
-  const server = createBamMcpServer(router);
+  const { server, dynamicSync } = createBamMcpServerWithSync(router, { pollIntervalMs: 2500 });
+  await dynamicSync.syncNow();
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error(

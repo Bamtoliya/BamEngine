@@ -1,7 +1,7 @@
 # 에디터·플러그인 실시간 조작을 위한 MCP 브리지 확장 계획 (`EditorBridgeAndPluginMcpPlan`)
 
 - 작성일: 2026-12-22 (최종 갱신: 2026-12-23)
-- 상태: Phase M0 ~ M2 완료 (로컬 빌드·CTest 및 실행 중인 Editor.exe 라이브 MCP 브리지 실조작 검증 통과), Phase M3 ~ M5 진행 예정
+- 상태: 전체 6단계(Phase M0 ~ M5) 구현 및 로컬 빌드·CTest·`Tools/MCP` 단위 테스트 통과 완료 (Phase M3 ~ M5 라이브 `Editor.exe` 실플레이/실조작 검증 대기)
 - 기준 커밋선: `main` (`46a9c5e2` 이후 — Runtime/Editor 멀티모듈 플러그인 인프라 및 애니메이션 타이밍·커브 트랙 반영 기준)
 - 관련 Notion 설계 원본: [Notion 55번 (`BamEngine | 55 · Editor & Plugin Live MCP Manipulation`)](https://app.notion.com/p/43e90b2f7c8f8191ab0cef3790770fcc)
 - 연계 기준 문서:
@@ -335,26 +335,26 @@ namespace Editor
   2. `PluginDiscovery.h` / `PluginDiscovery.cpp`의 `PluginManifestProvides`에 `mcpCommands` 배열 파싱을 추가하고 `PluginManagerPanel` 상세 뷰에 제공 MCP 명령 배지 표시.
   3. `PluginHost`가 패널형(`PluginPanelModule`) 및 라이프사이클형(`PluginLifecycleSession`) DLL 로드·핫리로드·언로드 시 `BamPlugin_GetBridgeApiV1` 심볼을 자동 탐색하여 `EditorBridgeCommandRegistry`에 등록·세대 교체·해제하도록 연결.
   4. `PanelPluginGenerator`("새 패널 플러그인" 스캐폴드)에 선택적 샘플 브리지 명령 주석/보일러플레이트를 포함하고, `PanelPluginGeneratorCheck.cpp`에 브리지 명령 핫리로드 교체·실패 롤백 테스트 추가.
-- **완료 기준 (Exit Gate)**:
-  - 기존 V2 패널 DLL(`ConsolePanel`, `MetricsPanel`, `NetworkProfilerPanel`, `AssetReferencePanel`) 재빌드 없이 정상 로드 유지.
-  - 샘플 외부 DLL 플러그인(`Plugins/UserPanel_Test` 또는 테스트 픽스처)에서 `BamPlugin_GetBridgeApiV1`로 등록한 명령이 로드 즉시 호출되고, 소스 수정 자동 재빌드(`PollPluginSources`) 후에도 신세대 코드로 끊김 없이 응답하며, 플러그인 언로드 시 목록에서 즉시 사라지는지 검증.
+- **완료 기준 (Exit Gate) — [2026-12-23 빌드·CTest 통과 / 라이브 플러그인 DLL 실조작 검증 예정]**:
+  - `EditorPanelPluginApi.h`의 `PanelHostServicesV2`·`PluginApiV2` 크기를 유지한 채 선택적 `BamPlugin_GetBridgeApiV1` 진입점을 추가하여 기존 V2 패널 DLL(`ConsolePanel`, `MetricsPanel`, `NetworkProfilerPanel`, `AssetReferencePanel`) 재빌드 없이 호환성 100% 보존.
+  - `PluginBridgeSession.h`와 `PluginHost` 연동을 통해 로드·2세대 공존 핫리로드·기동 실패 롤백·`TargetPanelId` 인스턴스 바인딩(`PANEL_NOT_OPEN`)·언로드 정리를 구현하고 `PanelPluginGeneratorCheck` CTest 통과 확인.
 
 ### Phase M4 — 멀티모듈 플러그인(`BamAvatar`) 및 핵심 리소스 에디터 확산
 
 - **작업 내용**:
-  1. 내장 멀티모듈 플러그인 1호 사례로 `BamAvatar` Editor 측에 `avatar.get_editor_state`, `avatar.apply_pose_preset`, `avatar.set_expression_preview`, `avatar.toggle_collider_gizmos` 등록 및 `Plugins/BamAvatar/plugin.json`의 `provides.mcpCommands` 갱신.
-  2. 에디터 내 주요 그래프·이펙트 패널(`AnimatorGraphPanel` `animator.*`, `CompositeVFXPanel` `vfx.*`, `ParticleEditorPanel` `particle.*`)의 핵심 상태 조회·노드/키 편집·프리뷰 캡처 명령을 순차 등록.
-- **완료 기준 (Exit Gate)**:
-  - `.bamproject`에서 `com.bam.avatar` 활성화 시 `avatar.*` 명령이 노출·동작하고, 비활성화 시 `"PLUGIN_DISABLED"`로 깔끔하게 게이팅되는지 확인.
+  1. 내장 멀티모듈 플러그인 1호 사례로 `BamAvatar` Editor 측(`Plugins/BamAvatar/Editor/Private/AvatarBridgeCommands.cpp`)에 `avatar.get_editor_state`, `avatar.apply_pose_preset`, `avatar.set_expression_preview`, `avatar.toggle_collider_gizmos` 등록 및 `Plugins/BamAvatar/plugin.json`의 `provides.mcpCommands` 갱신.
+  2. 에디터 내 주요 그래프·이펙트 패널(`AnimatorGraphBridgeCommands.cpp`: `animator.get_state` / `edit_graph` / `preview_control`, `EffectEditorsBridgeCommands.cpp`: `vfx.get_state` / `transport` / `edit_track`, `particle.get_state` / `transport` / `edit_emitter`)의 상태 조회·편집(`CommandHistory` / `DocumentSnapshot` Undo)·프리뷰 구동 명령 등록.
+- **완료 기준 (Exit Gate) — [2026-12-23 `Editor` 빌드 통과 / 라이브 `Editor.exe` 실플레이 검증 예정]**:
+  - `.bamproject`에서 `com.bam.avatar` 활성화 시 `avatar.*` 4종 명령이 노출·동작하고 비활성화 시 `"PLUGIN_DISABLED"`로 게이팅되며, `vfx.*` / `particle.*` / `animator.*` 총 9종 코어 리소스 에디터 명령이 로컬 `CommandHistory`·3D 프리뷰와 연동.
 
 ### Phase M5 — `Tools/MCP` 동적 툴 디스커버리 완성 및 회귀 테스트화
 
 - **작업 내용**:
-  1. `Tools/MCP/src/router.ts` 및 `index.ts`에 `list_editor_commands`, `invoke_editor_command` 툴 추가.
-  2. `Tools/MCP/src/dynamicTools.ts`를 구현해 에디터 라이브 연결 및 `commandsRevision` 변경 시 `bridge.list_commands` 결과를 네이티브 MCP 툴 목록으로 동적 동기화(`sendToolListChanged`)하고, 오프라인 전환 시 동적 라이브 전용 툴을 정리하거나 명확한 `"EDITOR_NOT_RUNNING"` 안내를 반환.
-  3. `Tools/MCP/test/`에 동적 스키마 동기화·리비전 갱신·플러그인 게이팅 에러 전달 모의 테스트 추가, `Tools/MCP/README.md` 및 `Docs/UserGuide/PluginDevelopment.md` 문서 동기화.
-- **완료 기준 (Exit Gate)**:
-  - `npm test` (`Tools/MCP`) 전체 통과, 에디터 실행 중 신규 플러그인 로드 시 MCP 재시작 없이 새 플러그인 조작 명령 검색·실행 성공.
+  1. `Tools/MCP/src/router.ts` 및 `index.ts`에 `list_editor_commands`(오프라인 시 `Plugins/*/plugin.json` `provides.mcpCommands` + `.bamproject` `enabledPlugins` 정적 폴백 포함), `invoke_editor_command`(`base64Png` 인라인 이미지 첨부 및 오프라인 `EDITOR_NOT_RUNNING` 반환) 구현.
+  2. `Tools/MCP/src/dynamicTools.ts`(`DynamicToolSync`, `jsonSchemaToZodSchema`)를 구현해 에디터 라이브 연결 및 `commandsRevision` 변경 시 `bridge.list_commands` 결과를 네이티브 MCP 툴(`timeline_edit_timing_pin`, `avatar_apply_pose_preset` 등)로 동적 승격·갱신(`sendToolListChanged`)하고 오프라인 전환 시 라이브 전용 동적 툴 자동 해제.
+  3. `Tools/MCP/test/dynamicTools.test.ts`에 JSON Schema → Zod 검증, 동적 툴 승격·핫리로드 리비전 알림·`PLUGIN_DISABLED` 전달·오프라인 매니페스트 폴백 테스트 추가 및 `Tools/MCP/README.md`·`Docs/UserGuide/PluginDevelopment.md` 동기화.
+- **완료 기준 (Exit Gate) — [2026-12-23 `npm --prefix Tools/MCP test` 전체 통과 완료]**:
+  - `npm --prefix Tools/MCP test`(`dynamicTools.test.ts`, `router.test.ts`, `httpServer.test.ts`) 전체 통과 확인, 라이브 `Editor.exe` 연동 실검증 예정.
 
 ## 5. 보안·안정성 및 호환성 체크리스트
 

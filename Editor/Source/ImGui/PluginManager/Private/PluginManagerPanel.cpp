@@ -28,6 +28,9 @@
 #include <sstream>
 #include <unordered_set>
 #include "PluginResourceEditor.h"
+#if BAM_WITH_EDITOR_AUTOMATION
+#include "EditorBridgeCommandRegistry.h"
+#endif
 #if defined(_WIN32)
 #include <Windows.h>
 #include <shellapi.h>
@@ -1568,10 +1571,22 @@ void PluginManagerPanel::DrawProvidedFeatures(const PluginModuleItem& item)
 		}
 	};
 
-	// 1) 라이브 레지스트리(Reflection / RuntimeSystem / EditorPanel) 동적 조회
+	// 1) 라이브 레지스트리(Reflection / RuntimeSystem / EditorPanel / EditorBridgeCommand) 동적 조회
 	std::vector<std::string> associatedComponents = ProjectSessionManager::GetAssociatedComponentNames(item.Id);
 	std::vector<std::string> associatedSystems = ProjectSessionManager::GetAssociatedSystemNames(item.Id);
 	std::vector<std::wstring> associatedPanels = ProjectSessionManager::GetAssociatedEditorPanelNames(item.Id);
+	std::vector<std::string> associatedMcpCommands;
+#if BAM_WITH_EDITOR_AUTOMATION
+	if (!item.Id.empty())
+	{
+		const auto allBridgeCommands = EditorBridgeCommandRegistry::GetSnapshot({}, true);
+		for (const auto& cmd : allBridgeCommands)
+		{
+			if (cmd.OwnerPluginId == item.Id && std::ranges::find(associatedMcpCommands, cmd.Method) == associatedMcpCommands.end())
+				associatedMcpCommands.push_back(cmd.Method);
+		}
+	}
+#endif
 
 	// 2) 미로드 플러그인을 위한 매니페스트 provides 메타데이터 폴백 병합
 	if (item.RuntimeManifest)
@@ -1579,6 +1594,7 @@ void PluginManagerPanel::DrawProvidedFeatures(const PluginModuleItem& item)
 		appendUniqueStr(associatedComponents, item.RuntimeManifest->Provides.Components);
 		appendUniqueStr(associatedSystems, item.RuntimeManifest->Provides.Systems);
 		appendUniqueWstr(associatedPanels, item.RuntimeManifest->Provides.Panels);
+		appendUniqueStr(associatedMcpCommands, item.RuntimeManifest->Provides.McpCommands);
 	}
 	if (item.HostIndex)
 	{
@@ -1589,11 +1605,13 @@ void PluginManagerPanel::DrawProvidedFeatures(const PluginModuleItem& item)
 			appendUniqueStr(associatedComponents, entry.Provides.components);
 			appendUniqueStr(associatedSystems, entry.Provides.systems);
 			appendUniqueWstr(associatedPanels, entry.Provides.panels);
+			appendUniqueStr(associatedMcpCommands, entry.Provides.mcpCommands);
 		}
 	}
 
 	if (!item.HostIndex && !item.IsResourcePlugin &&
-		associatedPanels.empty() && associatedComponents.empty() && associatedSystems.empty())
+		associatedPanels.empty() && associatedComponents.empty() &&
+		associatedSystems.empty() && associatedMcpCommands.empty())
 		return;
 
 	if (!ImGui::CollapsingHeader(LOCAL_CSTR("PluginManager.FeaturesHeader"), ImGuiTreeNodeFlags_DefaultOpen))
@@ -1604,7 +1622,7 @@ void PluginManagerPanel::DrawProvidedFeatures(const PluginModuleItem& item)
 		ImGui::TextDisabled("%s", LOCAL_CSTR("PluginManager.ProvidedComponentsLabel"));
 		for (const auto& componentName : associatedComponents)
 			ImGui::BulletText("%s", componentName.c_str());
-		if (!associatedSystems.empty() || !associatedPanels.empty() || item.HostIndex || item.IsResourcePlugin)
+		if (!associatedSystems.empty() || !associatedPanels.empty() || !associatedMcpCommands.empty() || item.HostIndex || item.IsResourcePlugin)
 			ImGui::Spacing();
 	}
 
@@ -1613,6 +1631,15 @@ void PluginManagerPanel::DrawProvidedFeatures(const PluginModuleItem& item)
 		ImGui::TextDisabled("%s", LOCAL_CSTR("PluginManager.ProvidedSystemsLabel"));
 		for (const auto& systemName : associatedSystems)
 			ImGui::BulletText("%s", systemName.c_str());
+		if (!associatedPanels.empty() || !associatedMcpCommands.empty() || item.HostIndex || item.IsResourcePlugin)
+			ImGui::Spacing();
+	}
+
+	if (!associatedMcpCommands.empty())
+	{
+		ImGui::TextDisabled("%s", LOCAL_CSTR("PluginManager.ProvidedMcpCommandsLabel"));
+		for (const auto& mcpCommand : associatedMcpCommands)
+			ImGui::BulletText("%s", mcpCommand.c_str());
 		if (!associatedPanels.empty() || item.HostIndex || item.IsResourcePlugin)
 			ImGui::Spacing();
 	}
@@ -1652,7 +1679,7 @@ void PluginManagerPanel::DrawProvidedFeatures(const PluginModuleItem& item)
 		ImGui::Spacing();
 	}
 
-	if ((!associatedComponents.empty() || !associatedSystems.empty()) && !item.HostIndex && !item.IsResourcePlugin)
+	if ((!associatedComponents.empty() || !associatedSystems.empty() || !associatedMcpCommands.empty()) && !item.HostIndex && !item.IsResourcePlugin)
 		return;
 
 	if (item.HostIndex)

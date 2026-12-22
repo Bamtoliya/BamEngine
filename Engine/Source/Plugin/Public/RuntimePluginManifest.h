@@ -45,10 +45,11 @@ struct RuntimePluginProvidesDesc
     std::vector<std::string> Components;
     std::vector<std::string> Systems;
     std::vector<std::string> Panels;
+    std::vector<std::string> McpCommands;
 
     [[nodiscard]] bool Empty() const noexcept
     {
-        return Components.empty() && Systems.empty() && Panels.empty();
+        return Components.empty() && Systems.empty() && Panels.empty() && McpCommands.empty();
     }
 };
 

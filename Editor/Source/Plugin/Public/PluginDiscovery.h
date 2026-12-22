@@ -28,10 +28,11 @@ namespace Editor
         std::vector<std::string> components;
         std::vector<std::string> systems;
         std::vector<std::string> panels;
+        std::vector<std::string> mcpCommands;
 
         [[nodiscard]] bool Empty() const noexcept
         {
-            return components.empty() && systems.empty() && panels.empty();
+            return components.empty() && systems.empty() && panels.empty() && mcpCommands.empty();
         }
     };
 

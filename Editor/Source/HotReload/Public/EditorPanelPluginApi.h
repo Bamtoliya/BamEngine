@@ -93,6 +93,57 @@ namespace Editor
     inline constexpr const char* PluginLifecycleEntryPointName = "BamPlugin_GetLifecycleApiV1";
     using GetPluginLifecycleApiV1Fn = const PluginLifecycleApiV1* (*)();
 
+    // 외부 패널/라이프사이클 DLL이 V1/V2 ABI 크기를 바꾸지 않고 MCP 조작 명령을 노출하는 선택적 C ABI 계약.
+    // DLL 경계 밖으로 STL 컨테이너나 힙 포인터를 넘기지 않고 UTF-8 바이트 슬라이스 콜백만 사용한다.
+    using PluginBridgeWriteOkFn = void (*)(void* responseContext, const char* resultJsonUtf8, std::size_t resultLen);
+    using PluginBridgeWriteErrorFn = void (*)(
+        void* responseContext,
+        const char* appErrorCodeUtf8,
+        const char* messageUtf8,
+        std::int32_t jsonRpcCode);
+
+    struct PluginBridgeInvokeV1
+    {
+        std::uint32_t StructSize;          // sizeof(PluginBridgeInvokeV1)
+        const char* MethodUtf8;            // 호출된 메서드 이름
+        const char* ParamsJsonUtf8;        // 직렬화된 JSON object 문자열 ("{...}")
+        std::size_t ParamsJsonLen;
+        const wchar_t* ProjectRootWide;    // 현재 프로젝트 루트 경로
+        void* PanelInstance;               // TargetPanelId가 지정된 경우 해당 V2 패널의 CreatePanelV2 인스턴스 포인터 (없으면 nullptr)
+        void* UserData;                    // 명령 등록 시 플러그인이 넘긴 컨텍스트
+        void* ResponseContext;             // WriteOk / WriteError 호출 시 그대로 전달할 불투명 포인터
+        PluginBridgeWriteOkFn WriteOk;
+        PluginBridgeWriteErrorFn WriteError;
+    };
+
+    using InvokePluginBridgeCommandV1Fn = void (*)(const PluginBridgeInvokeV1* call);
+
+    inline constexpr std::uint32_t PluginBridgeFlagReadOnlyV1     = 1u << 0;
+    inline constexpr std::uint32_t PluginBridgeFlagSupportsUndoV1 = 1u << 1;
+
+    struct PluginBridgeCommandDescV1
+    {
+        const char* MethodUtf8;            // 예: "plugin.user_panel_test.set_filter"
+        const char* SummaryUtf8;           // MCP 툴 설명 (UTF-8)
+        const char* InputSchemaJsonUtf8;   // JSON Schema 문자열 (nullptr이면 빈 object 스키마)
+        const wchar_t* TargetPanelId;      // 특정 패널 인스턴스와 바인딩할 경우 PanelRegistrationV2::Id (모듈 전역이면 nullptr)
+        std::uint32_t Flags;               // PluginBridgeFlag* 비트마스크
+        InvokePluginBridgeCommandV1Fn Invoke;
+        void* UserData;
+    };
+
+    struct PluginBridgeApiV1
+    {
+        std::uint32_t ApiVersion;          // 1
+        std::uint32_t StructSize;          // sizeof(PluginBridgeApiV1)
+        std::uint32_t CommandDescSize;     // sizeof(PluginBridgeCommandDescV1)
+        std::uint32_t CommandCount;
+        const PluginBridgeCommandDescV1* Commands;
+    };
+
+    inline constexpr const char* PluginBridgeEntryPointName = "BamPlugin_GetBridgeApiV1";
+    using GetPluginBridgeApiV1Fn = const PluginBridgeApiV1* (*)() noexcept;
+
     struct PanelDrawContextV1
     {
         std::uint32_t FrameNumber;

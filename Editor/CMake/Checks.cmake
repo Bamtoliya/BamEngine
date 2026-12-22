@@ -47,6 +47,20 @@ if(WIN32)
     add_executable(PanelPluginGeneratorCheck examples/PanelPluginGeneratorCheck.cpp
         Source/Plugin/Private/PanelPluginGenerator.cpp Source/Plugin/Private/PluginDiscovery.cpp
         Source/HotReload/Private/PluginModule.cpp)
+    if(BAMENGINE_WITH_EDITOR_AUTOMATION)
+        target_sources(PanelPluginGeneratorCheck PRIVATE
+            "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeProtocol.cpp"
+            "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeCommandRegistry.cpp")
+        target_include_directories(PanelPluginGeneratorCheck PRIVATE
+            "${EDITOR_SOURCE_DIR}/Automation/Public")
+        target_compile_definitions(PanelPluginGeneratorCheck PRIVATE BAM_WITH_EDITOR_AUTOMATION=1)
+        set_source_files_properties(
+            "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeProtocol.cpp"
+            "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeCommandRegistry.cpp"
+            PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    else()
+        target_compile_definitions(PanelPluginGeneratorCheck PRIVATE BAM_WITH_EDITOR_AUTOMATION=0)
+    endif()
     target_include_directories(PanelPluginGeneratorCheck PRIVATE ${EDITOR_PUBLIC_INCLUDE_DIRS}
         "${EDITOR_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/ThirdParty")
     target_link_libraries(PanelPluginGeneratorCheck PRIVATE BamEngine bcrypt)

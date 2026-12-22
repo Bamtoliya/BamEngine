@@ -180,3 +180,4 @@ PluginManager,ModulesRuntimeAndEditor,Runtime + Editor,런타임 + 에디터
 PluginManager,ProvidedComponentsLabel,Provided Components,제공 컴포넌트
 PluginManager,ProvidedSystemsLabel,Provided Runtime Systems,제공 런타임 시스템
 PluginManager,ProvidedPanelsLabel,Provided Editor Panels,제공 에디터 패널
+PluginManager,ProvidedMcpCommandsLabel,Provided MCP Commands,제공 MCP 명령

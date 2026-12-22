@@ -118,3 +118,11 @@ OAuth 모드에서는 아래 표준 엔드포인트가 함께 노출되며, `401
 | 검증 | `validate_scene` | 씬 아카이브/누락 리소스 검증 |
 | 관찰 | `capture_viewport` | Scene/Game 뷰포트 PNG 캡처 + MCP 이미지 블록 반환 |
 | 제어 | `control_pie` | PIE `play` / `stop` / `pause` / `resume` / `step` (온라인 전용) |
+| 동적 확장 | `list_editor_commands` | 에디터 UI(`editor.ui.*`), 리소스 에디터(`timeline.*`, `vfx.*`, `particle.*`, `animator.*`), 활성 플러그인(`avatar.*`, `plugin.*`) 동적 조작 명령 및 JSON Schema 조회 (오프라인 시 `plugin.json` `provides.mcpCommands` 폴백) |
+| 동적 확장 | `invoke_editor_command` | 등록된 내장 패널·플러그인 동적 명령을 에디터 메인 스레드에서 실행 (`CommandHistory` Undo/Redo 및 비-PIE 3D 프리뷰 연동) |
+
+## 에디터 패널·플러그인 동적 네이티브 툴 승격 (`DynamicToolSync`)
+
+- 에디터가 라이브 연결(`editor-live`)되면 `Tools/MCP/src/dynamicTools.ts`가 `bridge.ping` / `bridge.list_commands`의 `commandsRevision`을 감시해 에디터 및 활성 플러그인이 등록한 동적 명령(예: `editor.ui.open_asset`, `timeline.edit_timing_pin`, `vfx.edit_track`, `particle.edit_emitter`, `animator.edit_graph`, `avatar.apply_pose_preset`, 외부 C ABI DLL `plugin.<id>.*`)을 `editor_ui_open_asset`, `timeline_edit_timing_pin`, `avatar_apply_pose_preset` 형태의 **네이티브 MCP 도구**로 자동 등록합니다.
+- 실행 중 플러그인이 로드·핫리로드·언로드되거나 `.bamproject`에서 활성화 상태가 바뀌어 `commandsRevision`이 증가하면, MCP 서버 재시작 없이 도구 스키마를 즉시 갱신하고 클라이언트에 `notifications/tools/list_changed` 알림을 전송합니다(동적 목록 알림을 지원하지 않는 호스트에서도 `list_editor_commands` + `invoke_editor_command` 2종으로 100% 동일하게 호출 가능).
+- 에디터가 종료되어 `offline-cli`로 전환되면 라이브 전용 동적 도구는 목록에서 자동 정리되며, 오프라인 중 `list_editor_commands` 호출 시 `Plugins/*/plugin.json`의 `provides.mcpCommands` 선언 목록을 정적 폴백으로 반환합니다.

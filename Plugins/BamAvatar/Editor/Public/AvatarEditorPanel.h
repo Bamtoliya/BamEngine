@@ -17,6 +17,7 @@ BEGIN(Editor)
 // Dedicated 3D/2D Avatar Authoring & Preview panel backed by pure C++ AvatarEditorViewModel.
 class AvatarEditorPanel final : public IImGui
 {
+    friend struct AvatarBridgeAccess;
 public:
     AvatarEditorPanel();
 

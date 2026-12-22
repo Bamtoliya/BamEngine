@@ -73,15 +73,50 @@ function classifyAssetKind(relativePath: string): string {
   return "unknown";
 }
 
+export type LiveBridgeObserver = (state: { connected: boolean; pid?: number; port?: number; commandsRevision?: number }) => void;
+
+export function methodToMcpToolName(method: string): string {
+  return method
+    .replace(/[^a-zA-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .toLowerCase();
+}
+
 export class BamToolRouter {
   private readonly config: McpRuntimeConfig;
   private readonly bridge: IBridgeClient;
   private readonly offline: IOfflineClient;
+  private readonly liveObservers = new Set<LiveBridgeObserver>();
 
   constructor(deps: { config: McpRuntimeConfig; bridge: IBridgeClient; offline: IOfflineClient }) {
     this.config = deps.config;
     this.bridge = deps.bridge;
     this.offline = deps.offline;
+  }
+
+  getBridgeClient(): IBridgeClient {
+    return this.bridge;
+  }
+
+  getProjectRoot(): string {
+    return this.config.projectRoot;
+  }
+
+  addLiveObserver(observer: LiveBridgeObserver): () => void {
+    this.liveObservers.add(observer);
+    return () => {
+      this.liveObservers.delete(observer);
+    };
+  }
+
+  private notifyLiveObservers(state: { connected: boolean; pid?: number; port?: number; commandsRevision?: number }): void {
+    for (const observer of this.liveObservers) {
+      try {
+        observer(state);
+      } catch {
+        // Observer callbacks must never break tool routing.
+      }
+    }
   }
 
   private syncProjectRoot(projectRoot: string): void {
@@ -95,6 +130,11 @@ export class BamToolRouter {
     if (info?.projectRoot) {
       this.syncProjectRoot(info.projectRoot);
     }
+    this.notifyLiveObservers(
+      info
+        ? { connected: true, pid: info.pid, port: info.port, commandsRevision: info.commandsRevision }
+        : { connected: false }
+    );
     return info !== null;
   }
 
@@ -443,7 +483,10 @@ export class BamToolRouter {
   async getEditorState(): Promise<ToolResponsePayload> {
     if (await this.isEditorLive()) {
       try {
-        const result = await this.bridge.callRpc("editor.get_state", {});
+        const result = await this.bridge.callRpc<Record<string, unknown>>("editor.get_state", {});
+        if (typeof result.commandsRevision === "number") {
+          this.notifyLiveObservers({ connected: true, commandsRevision: result.commandsRevision });
+        }
         return makeOk("editor-live", { connected: true, ...result });
       } catch (err) {
         return fromException("editor-live", err);
@@ -1098,28 +1141,176 @@ export class BamToolRouter {
     return this.callLiveOnly("telemetry.exec_console", payload, "exec_console");
   }
 
+  private async readProjectEnabledPlugins(): Promise<Set<string> | null> {
+    try {
+      const entries = await fs.readdir(this.config.projectRoot, { withFileTypes: true });
+      const projectFile = entries.find((e) => e.isFile() && e.name.toLowerCase().endsWith(".bamproject"));
+      if (!projectFile) return null;
+      const raw = await fs.readFile(path.join(this.config.projectRoot, projectFile.name), "utf8");
+      const parsed = JSON.parse(raw.replace(/^\uFEFF/, "")) as { enabledPlugins?: unknown };
+      if (!Array.isArray(parsed.enabledPlugins)) return null;
+      return new Set(parsed.enabledPlugins.filter((v): v is string => typeof v === "string" && v.length > 0));
+    } catch {
+      return null;
+    }
+  }
+
+  private async discoverOfflineManifestCommands(params: {
+    prefix?: string;
+    ownerPluginId?: string;
+    includeDisabled?: boolean;
+    readOnlyOnly?: boolean;
+  }): Promise<Array<Record<string, unknown>>> {
+    const enabledSet = await this.readProjectEnabledPlugins();
+    const candidatePluginRoots = Array.from(
+      new Set([
+        path.join(path.resolve(this.config.projectRoot), "Plugins"),
+        path.join(path.resolve(this.config.engineRoot), "Plugins"),
+        path.join(path.resolve(this.config.engineRoot), "Projects", "Plugins"),
+      ])
+    );
+
+    const seenPluginIds = new Set<string>();
+    const commands: Array<Record<string, unknown>> = [];
+    const prefixLower = params.prefix?.toLowerCase() ?? "";
+    const includeDisabled = Boolean(params.includeDisabled);
+
+    for (const pluginRoot of candidatePluginRoots) {
+      let dirs: Array<{ name: string; isDirectory: () => boolean }> = [];
+      try {
+        dirs = await fs.readdir(pluginRoot, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+
+      for (const dir of dirs) {
+        if (!dir.isDirectory() || dir.name.startsWith(".")) continue;
+        const pkgDir = path.join(pluginRoot, dir.name);
+        let manifestRaw: string | null = null;
+        for (const manifestName of ["plugin.json", ".bamplugin.json"]) {
+          try {
+            manifestRaw = await fs.readFile(path.join(pkgDir, manifestName), "utf8");
+            break;
+          } catch {
+            // try next candidate filename
+          }
+        }
+        if (!manifestRaw) continue;
+
+        try {
+          const doc = JSON.parse(manifestRaw.replace(/^\uFEFF/, "")) as {
+            id?: unknown;
+            name?: unknown;
+            provides?: { mcpCommands?: unknown; panels?: unknown };
+          };
+          const pluginId = typeof doc.id === "string" ? doc.id.trim() : "";
+          if (!pluginId || seenPluginIds.has(pluginId)) continue;
+          seenPluginIds.add(pluginId);
+
+          if (params.ownerPluginId && pluginId !== params.ownerPluginId) continue;
+          const enabled = enabledSet ? enabledSet.has(pluginId) : true;
+          if (!enabled && !includeDisabled) continue;
+
+          const mcpCommands = Array.isArray(doc.provides?.mcpCommands)
+            ? doc.provides!.mcpCommands.filter((c): c is string => typeof c === "string" && c.trim().length > 0)
+            : [];
+          const firstPanel =
+            Array.isArray(doc.provides?.panels) && typeof doc.provides?.panels[0] === "string"
+              ? (doc.provides!.panels[0] as string)
+              : "";
+          const pluginDisplayName = typeof doc.name === "string" && doc.name.length > 0 ? doc.name : pluginId;
+
+          for (const rawMethod of mcpCommands) {
+            const method = rawMethod.trim();
+            const methodLower = method.toLowerCase();
+            if (prefixLower && !methodLower.startsWith(prefixLower)) continue;
+            const inferredReadOnly = /(^|\.)(get_|list_|sample_|inspect_|is_|has_)/.test(methodLower);
+            if (params.readOnlyOnly && !inferredReadOnly) continue;
+
+            commands.push({
+              method,
+              mcpToolName: methodToMcpToolName(method),
+              summary: `${pluginDisplayName} plugin command (${method}) declared in plugin.json.`,
+              inputSchema: { type: "object" },
+              ownerPluginId: pluginId,
+              targetPanelId: firstPanel,
+              origin: pluginId.startsWith("com.bam.") ? "builtin" : "custom",
+              readOnly: inferredReadOnly,
+              supportsUndo: false,
+              enabled,
+              source: "plugin.json",
+            });
+          }
+        } catch {
+          // Ignore malformed manifest files during offline fallback scan.
+        }
+      }
+    }
+
+    commands.sort((a, b) => String(a.method).localeCompare(String(b.method)));
+    return commands;
+  }
+
   async listEditorCommands(params: {
     prefix?: string;
     ownerPluginId?: string;
     includeDisabled?: boolean;
     readOnlyOnly?: boolean;
   }): Promise<ToolResponsePayload> {
-    const payload: Record<string, unknown> = {};
-    if (params.prefix !== undefined) payload.prefix = params.prefix;
-    if (params.ownerPluginId !== undefined) payload.ownerPluginId = params.ownerPluginId;
-    if (params.includeDisabled !== undefined) payload.includeDisabled = params.includeDisabled;
-    if (params.readOnlyOnly !== undefined) payload.readOnlyOnly = params.readOnlyOnly;
-    return this.callLiveOnly("bridge.list_commands", payload, "list_editor_commands");
+    if (await this.isEditorLive()) {
+      const payload: Record<string, unknown> = {};
+      if (params.prefix !== undefined) payload.prefix = params.prefix;
+      if (params.ownerPluginId !== undefined) payload.ownerPluginId = params.ownerPluginId;
+      if (params.includeDisabled !== undefined) payload.includeDisabled = params.includeDisabled;
+      if (params.readOnlyOnly !== undefined) payload.readOnlyOnly = params.readOnlyOnly;
+      try {
+        const result = await this.bridge.callRpc<Record<string, unknown>>("bridge.list_commands", payload);
+        if (typeof result.commandsRevision === "number") {
+          this.notifyLiveObservers({ connected: true, commandsRevision: result.commandsRevision });
+        }
+        return makeOk("editor-live", result);
+      } catch (err) {
+        return fromException("editor-live", err);
+      }
+    }
+
+    const commands = await this.discoverOfflineManifestCommands(params);
+    return makeOk("offline-cli", {
+      ok: true,
+      connected: false,
+      commandsRevision: 0,
+      count: commands.length,
+      commands,
+      note: "Editor is offline; returning static provides.mcpCommands declared in plugin.json manifests.",
+    });
   }
 
   async invokeEditorCommand(params: {
     method: string;
     params?: Record<string, unknown>;
   }): Promise<ToolResponsePayload> {
-    return this.callLiveOnly(
-      "bridge.invoke",
-      { method: params.method, params: params.params ?? {} },
-      "invoke_editor_command"
+    if (await this.isEditorLive()) {
+      try {
+        const result = await this.bridge.callRpc<Record<string, unknown>>("bridge.invoke", {
+          method: params.method,
+          params: params.params ?? {},
+        });
+        const inlineBase64 =
+          typeof result.base64Png === "string" && result.base64Png.length > 0 ? result.base64Png : undefined;
+        return makeOk(
+          "editor-live",
+          result,
+          inlineBase64 ? { imageBase64: inlineBase64, imageMimeType: "image/png" } : undefined
+        );
+      } catch (err) {
+        return fromException("editor-live", err);
+      }
+    }
+
+    return makeError(
+      "offline-cli",
+      "EDITOR_NOT_RUNNING",
+      `Command '${params.method}' requires a running BamEngine Editor with AI Agent Bridge enabled.`
     );
   }
 

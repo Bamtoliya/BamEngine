@@ -89,6 +89,7 @@ namespace
         std::vector<std::string> components;
         std::vector<std::string> systems;
         std::vector<std::string> panels;
+        std::vector<std::string> mcpCommands;
     };
 
     struct PluginManifestDto
@@ -138,7 +139,8 @@ struct glz::meta<ProvidesManifestDto>
     static constexpr auto value = glz::object(
         "components", &T::components,
         "systems", &T::systems,
-        "panels", &T::panels
+        "panels", &T::panels,
+        "mcpCommands", &T::mcpCommands
     );
 };
 
@@ -300,6 +302,7 @@ bool RuntimePluginManifest::ParseJson(std::string_view jsonText, const std::file
     parsed.Provides.Components = SanitizeProvidesList(std::move(dto.provides.components));
     parsed.Provides.Systems = SanitizeProvidesList(std::move(dto.provides.systems));
     parsed.Provides.Panels = SanitizeProvidesList(std::move(dto.provides.panels));
+    parsed.Provides.McpCommands = SanitizeProvidesList(std::move(dto.provides.mcpCommands));
     parsed.RootDirectory = rootDirectory.empty() ? std::filesystem::path{} : PlatformPath::Normalize(rootDirectory);
 
     if (!parsed.RootDirectory.empty() && !parsed.ContentRoot.empty())

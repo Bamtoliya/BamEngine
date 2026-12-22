@@ -2385,6 +2385,7 @@
         "PluginManager.ProvidedComponentsLabel": "Provided Components",
         "PluginManager.ProvidedSystemsLabel": "Provided Runtime Systems",
         "PluginManager.ProvidedPanelsLabel": "Provided Editor Panels",
+        "PluginManager.ProvidedMcpCommandsLabel": "Provided MCP Commands",
         "PostProcess.Active": "Active",
         "PostProcess.AppliedToScene": "Post-processing settings applied to the scene. Save the scene to write them to disk.",
         "PostProcess.ApplyFailed": "Could not apply post-processing settings. Previous runtime settings were preserved.",

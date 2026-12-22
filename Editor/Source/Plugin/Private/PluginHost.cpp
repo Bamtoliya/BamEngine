@@ -1,4 +1,5 @@
 ﻿#include "PluginHost.h"
+#include "PluginBridgeSession.h"
 #include "PluginLifecycleSession.h"
 #include "Editor_Macros.h"
 #include "Functions.h"
@@ -138,6 +139,52 @@ namespace Editor
         {
             return userDataDirectory / "PluginAutoApprovals.json";
         }
+
+        bool TryBuildPluginBridgeSession(
+            const PluginModule& candidate,
+            const PluginCatalogEntry& catalog,
+            const std::shared_ptr<PluginPanelModule>& panelModule,
+            std::shared_ptr<PluginBridgeSession>& outSession)
+        {
+            outSession.reset();
+#if BAM_WITH_EDITOR_AUTOMATION
+            const EBridgeCommandOrigin origin = (catalog.Origin == EPluginOrigin::Custom)
+                ? EBridgeCommandOrigin::CustomPlugin
+                : EBridgeCommandOrigin::BuiltinPlugin;
+
+            auto panelResolver = [weakModule = std::weak_ptr<PluginPanelModule>(panelModule)](
+                std::wstring_view panelId, void*& outInstance) -> bool
+            {
+                outInstance = nullptr;
+                const auto mod = weakModule.lock();
+                if (!mod)
+                    return false;
+                const auto* modPanel = mod->FindPanel(panelId);
+                if (!modPanel || !modPanel->Instance)
+                    return false;
+                if (ImGuiManager::IsCreated())
+                {
+                    auto* uiPanel = ImGuiManager::Get().FindRegisteredPanel(std::wstring(panelId));
+                    if (!uiPanel || !uiPanel->IsOpen())
+                        return false;
+                }
+                outInstance = modPanel->Instance;
+                return true;
+            };
+
+            std::string bridgeError;
+            if (!PluginBridgeSession::TryCreateFromModule(candidate, catalog.Id, origin, std::move(panelResolver), outSession, &bridgeError))
+            {
+                EDITOR_LOG_ERROR("[PluginHost] Plugin '{}' bridge registration failed: {}", catalog.Id, bridgeError);
+                return false;
+            }
+#else
+            (void)candidate;
+            (void)catalog;
+            (void)panelModule;
+#endif
+            return true;
+        }
     }
 
     bool PluginHost::SupportsAutoApprove(std::size_t index) const
@@ -257,6 +304,7 @@ namespace Editor
             }
             else
             {
+                entry.Bridge.reset();
                 entry.Lifecycle.reset();
                 if (entry.IsContentMounted)
                 {
@@ -583,13 +631,22 @@ namespace Editor
         if (catalog.Status != EPluginCatalogStatus::Ready)
             return false;
 
+        PluginModule candidate;
+        if (!candidate.Open(catalog.BinaryPath.c_str()))
+            return false;
+
         auto module = std::make_shared<PluginPanelModule>(catalog.BinaryPath.c_str());
-        if (!module->Reload())
+        std::shared_ptr<PluginBridgeSession> nextBridge;
+        if (!TryBuildPluginBridgeSession(candidate, catalog, module, nextBridge))
+            return false;
+
+        if (!module->Adopt(candidate))
             return false;
 
         if (!RegisterPanels(entry, std::move(module), gui))
             return false;
 
+        entry.Bridge = std::move(nextBridge);
         if (TryMountPluginContent(catalog))
             entry.IsContentMounted = true;
 
@@ -652,11 +709,21 @@ namespace Editor
             return false;
 
         PluginModule candidate;
-        const bool adopted = candidate.Open(catalog.BinaryPath.c_str()) && entry.Module->Adopt(candidate);
-        if (adopted && TryMountPluginContent(catalog))
+        if (!candidate.Open(catalog.BinaryPath.c_str()))
+            return false;
+
+        std::shared_ptr<PluginBridgeSession> nextBridge;
+        if (!TryBuildPluginBridgeSession(candidate, catalog, entry.Module, nextBridge))
+            return false;
+
+        if (!entry.Module->Adopt(candidate))
+            return false;
+
+        entry.Bridge = std::move(nextBridge);
+        if (TryMountPluginContent(catalog))
             entry.IsContentMounted = true;
 
-        return adopted;
+        return true;
     }
 
     bool PluginHost::ActivateInstalled(std::size_t index, ImGuiManager& gui, const PluginApproval* confirmed)
@@ -754,11 +821,18 @@ namespace Editor
                 EDITOR_LOG_ERROR("[PluginHost] Unload panel plugin '{}' before changing its module type", catalog.Id);
                 return false;
             }
+            std::shared_ptr<PluginBridgeSession> nextBridge;
+            if (!TryBuildPluginBridgeSession(candidate, catalog, nullptr, nextBridge))
+                return false;
+
+            auto previousLifecycle = entry.Lifecycle;
             if (!PluginLifecycleSession::Replace(entry.Lifecycle, candidate, *api))
             {
                 EDITOR_LOG_ERROR("[PluginHost] Plugin '{}' lifecycle Startup() returned false", catalog.Id);
                 return false;
             }
+            entry.Bridge = std::move(nextBridge);
+            previousLifecycle.reset();
             EDITOR_LOG_INFO("[PluginHost] Loaded {} lifecycle module '{}'",
                 catalog.ModuleEnvironment.empty() ? "Editor" : catalog.ModuleEnvironment, catalog.Id);
         }
@@ -769,14 +843,22 @@ namespace Editor
         }
         else if (entry.Module)
         {
+            std::shared_ptr<PluginBridgeSession> nextBridge;
+            if (!TryBuildPluginBridgeSession(candidate, catalog, entry.Module, nextBridge))
+                return false;
             if (!entry.Module->Adopt(candidate))
                 return false;
+            entry.Bridge = std::move(nextBridge);
         }
         else
         {
             auto module = std::make_shared<PluginPanelModule>(catalog.BinaryPath.c_str());
+            std::shared_ptr<PluginBridgeSession> nextBridge;
+            if (!TryBuildPluginBridgeSession(candidate, catalog, module, nextBridge))
+                return false;
             if (!module->Adopt(candidate) || !RegisterPanels(entry, std::move(module), gui))
                 return false;
+            entry.Bridge = std::move(nextBridge);
         }
 
         if (TryMountPluginContent(catalog))
@@ -790,6 +872,7 @@ namespace Editor
 
     void PluginHost::Unload(Entry& entry, ImGuiManager& gui)
     {
+        entry.Bridge.reset();
         entry.Lifecycle.reset();
         if (entry.IsContentMounted)
         {

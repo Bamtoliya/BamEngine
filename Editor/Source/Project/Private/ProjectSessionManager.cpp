@@ -31,6 +31,9 @@
 #include "LocalizationManager.h"
 #include "Unicode.h"
 #include "Logger.h"
+#if BAM_WITH_EDITOR_AUTOMATION
+#include "EditorBridgeCommandRegistry.h"
+#endif
 #include <archive/JsonArchive.h>
 #include <SDL3/SDL.h>
 #include "ResourcePreloader.h"
@@ -1145,6 +1148,9 @@ bool ProjectSessionManager::SetPluginEnabled(std::string_view pluginId, bool ena
     }
 
     SyncEditorPanelsForActiveProject();
+#if BAM_WITH_EDITOR_AUTOMATION
+    EditorBridgeCommandRegistry::BumpCatalogRevision();
+#endif
     return true;
 }
 

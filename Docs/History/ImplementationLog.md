@@ -2,7 +2,24 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
-### [2026-12-23] 에디터·플러그인 실시간 MCP 브리지 확장 (Phase M0 ~ M2) 및 라이브 에디터 UI 실조작 검증
+### [2026-12-23] 플러그인 C ABI 브리지(`PluginBridgeApiV1`), 멀티모듈·리소스 에디터 조작 확산(`avatar.*`, `vfx.*`, `particle.*`, `animator.*`) 및 `Tools/MCP` 동적 네이티브 툴 승격 (Phase M3 ~ M5)
+
+- **Phase M3 · `PluginBridgeApiV1` 선택적 C ABI, `provides.mcpCommands` 매니페스트 및 `PluginHost` 2세대 핫리로드 연동 (`EditorPanelPluginApi.h`, `PluginBridgeSession.h`, `PluginDiscovery.h`, `RuntimePluginManifest.{h,cpp}`, `PluginHost.{h,cpp}`, `PluginManagerPanel.cpp`, `PanelPluginGenerator.cpp`, `PanelPluginGeneratorCheck.cpp`)**:
+  - 기존 V2 패널 DLL과의 바이너리 호환성(`sizeof(PanelHostServicesV2)` 불변)을 100% 보존하기 위해 직교 진입점 `BamPlugin_GetBridgeApiV1`(`PluginBridgeApiV1` / 할당자 독립 UTF-8 슬라이스 콜백 `WriteOk`/`WriteError`)을 추가했다.
+  - `PluginBridgeSession`과 `PluginHost`의 개발용·설치형 패널(`PluginPanelModule`) 및 라이프사이클(`PluginLifecycleSession`) 로드/핫리로드/언로드 경로를 연결해 신세대 등록 성공 후 구세대 핸들만 해제하고 기동 실패 시 직전 세대를 자동 복원하도록 구현했다(`TargetPanelId` 지정 명령은 열려 있는 패널의 `void* Instance`를 자동 주입, 미오픈 시 `PANEL_NOT_OPEN` 반환).
+  - 단독 Editor DLL 플러그인(런타임 모듈 없음)은 `PluginHost` 로드 여부를 활성 기준으로 삼도록 `EditorBridgeService`의 `IsBridgeOwnerPluginEnabled`를 보완하고 `ProjectSessionManager::SetPluginEnabled` 시 `BumpCatalogRevision()`을 호출하도록 연결했다.
+  - `PluginManifestProvides` 및 `RuntimePluginProvidesDesc`에 `mcpCommands` 파싱을 추가하고 `PluginManagerPanel::DrawProvidedFeatures()`에 **제공 MCP 명령**(`PluginManager.ProvidedMcpCommandsLabel`) 섹션을 추가했다.
+- **Phase M4 · `BamAvatar` 멀티모듈 플러그인(`avatar.*`) 및 코어 리소스 에디터 3종(`vfx.*`, `particle.*`, `animator.*`) 실시간 조작 (`AvatarBridgeCommands.cpp`, `EffectEditorsBridgeCommands.cpp`, `AnimatorGraphBridgeCommands.cpp`)**:
+  - `Plugins/BamAvatar/plugin.json`에 `provides.mcpCommands`를 선언하고 `OwnerPluginId = "com.bam.avatar"`로 `avatar.get_editor_state`, `avatar.apply_pose_preset`, `avatar.set_expression_preview`, `avatar.toggle_collider_gizmos` 4종을 등록했다.
+  - `VFXEditorPanel`(`vfx.get_state`, `vfx.transport`, `vfx.edit_track`), `ParticleEditorPanel`(`particle.get_state`, `particle.transport`, `particle.edit_emitter`), `AnimatorGraphPanel`(`animator.get_state`, `animator.edit_graph`, `animator.preview_control`) 총 9종의 실시간 조회·편집(`CommandHistory` / `DocumentSnapshot` Undo·Redo)·비-PIE 3D 프리뷰 구동 명령을 등록했다.
+- **Phase M5 · `Tools/MCP` 동적 네이티브 툴 승격(`DynamicToolSync`) 및 오프라인 매니페스트 폴백 (`Tools/MCP/src/{dynamicTools,bridgeClient,router,index}.ts`, `Tools/MCP/test/dynamicTools.test.ts`)**:
+  - `DynamicToolSync`와 `jsonSchemaToZodSchema`를 구현해 에디터 라이브 연결 및 `commandsRevision` 변경 시 `bridge.list_commands` 결과를 `McpServer.registerTool` 네이티브 툴로 동적 등록·교체·삭제하고 `notifications/tools/list_changed`를 전송하도록 연결했다(오프라인 전환 시 라이브 전용 동적 툴 정리 및 `EDITOR_NOT_RUNNING` 반환).
+  - 오프라인 상태에서 `list_editor_commands` 호출 시 프로젝트·엔진 `Plugins/*/plugin.json`의 `provides.mcpCommands`와 `.bamproject` `enabledPlugins`를 스캔해 정적 폴백 목록을 반환하도록 확장했다.
+- **검증 결과**:
+  - 정적 감사: `audit_localization.py --root . --strict`(**1,462파일 / 6,532키**, 누락·미번역·중복·하드코딩 **0건**), `audit_layer_boundaries.py`(`LAY-02/05/06/07` **0건**) 통과.
+  - 로컬 빌드 및 자동 테스트: CMake 빌드(`GenerateLocalization`, `PanelPluginGeneratorCheck`, `EditorBridgeCheck`, `Editor`), CTest(`PanelPluginGeneratorCheck`, `EditorBridgeCheck`), `npm --prefix Tools/MCP test`(`dynamicTools.test.ts` 포함 전체 테스트) 모두 통과 완료. 라이브 `Editor.exe` 실플레이/실조작 검증은 에디터 기동 후 이어서 수행 예정(현재 세션에 `@Notion MCP`가 분리되어 있어 로컬 Git 문서를 먼저 최신화 완료).
+
+### [2026-12-23] 에디터·플러그인 실시간 MCP 브리지 확장 (Phase M0 ~ M2) 및 라이브 에디터 UI 실조작 검증 (`f498eeae`)
 
 - **Phase M0 · 세대 안전 `EditorBridgeCommandRegistry` 및 코어 동적 디스패치 개방 (`EditorBridgeCommandRegistry.{h,cpp}`, `EditorBridgeService.{h,cpp}`, `EditorBridgeCheck.cpp`)**:
   - 단조 증가 64비트 `BridgeCommandHandle`과 메서드별 1단 `PreviousGeneration` 백업 슬롯을 도입해 `PluginLifecycleSession::Replace`의 2세대 공존 핫리로드(`신세대 Startup() → 구세대 Shutdown()`) 시 구세대 해제가 신세대 등록을 지우지 않고 후보 기동 실패 시 직전 세대로 자동 롤백되도록 구현했다.

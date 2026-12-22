@@ -12,7 +12,7 @@
 - **내장(Built-in) 및 서드파티(Third-Party) 통합**:
   - 내장 플러그인(`Plugins/BamAvatar` → `com.bam.avatar`, `Projects/Plugins/BamGameplay` → `com.bam.gameplay`)은 빌드 시 `BuiltinPlugins/<id>/`로 스테이징되며, 프로젝트 루트 `Plugins/` 및 외부 플러그인 폴더의 서드파티 플러그인과 동일한 발견·게이팅 규칙을 따른다.
   - 프로젝트별 활성 플러그인은 `.bamproject`의 `enabledPlugins`로 제어하며, 비활성 플러그인의 에디터 패널·컴포넌트 추가 메뉴는 `ReflectionRegistry`·`RuntimeSystemRegistry`·`EditorPanelRegistry` 소유자 메타데이터 기반으로 프로젝트 단위로 게이팅된다.
-  - `plugin.json`에 선택적 `"provides": { "components": [...], "systems": [...], "panels": [...] }`를 선언하면 플러그인이 언로드된 상태에서도 `PluginManagerPanel`에 제공 컴포넌트·런타임 시스템·에디터 패널 목록이 폴백 표시된다.
+  - `plugin.json`에 선택적 `"provides": { "components": [...], "systems": [...], "panels": [...], "mcpCommands": [...] }`를 선언하면 플러그인이 언로드된 상태에서도 `PluginManagerPanel`과 오프라인 `Tools/MCP`(`list_editor_commands`)에 제공 컴포넌트·런타임 시스템·에디터 패널·MCP 명령 목록이 폴백 표시된다.
   - 선택형 모듈·플러그인의 에디터 번역 CSV는 `Plugins/<Module>/Editor/Resources/Data/Localization/`에 배치하고 소유 `.cpp`에서 `Engine::ScopedLocalizationCatalogRegistrar`(`Plugins://...`)로 자가 등록한다.
   - `ClientPackage` 패키징 시 활성화된 런타임 플러그인 DLL과 매니페스트가 독립 `Client` 출력에 자동 스테이징된다.
 - **누락 플러그인·컴포넌트 및 미빌드 프로젝트 C++ 모듈 복구**:
@@ -28,9 +28,10 @@
 2. **Custom 승인 및 핫리로드**:
    - Custom 플러그인 DLL은 프로젝트 경로·패키지 ID·버전·DLL 경로·SHA-256을 `PluginApprovals.json`에 기록해 사용자 승인 후 섀도 복사로 로드한다.
    - 소스 수정 시 자동 재빌드·리로드를 켜면(`Auto-build on save`, `PollPluginSources`) 0.5초 폴링과 1회 디바운스를 거쳐 `BuildAndReloadPluginSource`를 실행한다.
-3. **패널 생성 및 경량 라이프사이클 모듈**:
+3. **패널 생성, 경량 라이프사이클 모듈 및 MCP 실시간 조작 C ABI (`BamPlugin_GetBridgeApiV1`)**:
    - 관리자 UI에서 설치형 Editor V2 패널 템플릿(`manifestVersion: 1`, `BamGetPluginV2`) 스캐폴드를 생성할 수 있다.
    - 패널 없는 Blank Editor 모듈이나 Runtime 모듈은 `EditorPanelPluginApi.h`의 경량 C ABI(`PluginLifecycleApiV1` / `BamPlugin_GetLifecycleApiV1`, `Startup`/`Shutdown`)로 연결할 수 있다.
+   - 외부 패널 DLL 또는 라이프사이클 DLL에서 기존 `PanelHostServicesV2` 바이너리 호환성을 깨지 않고 AI 에이전트(MCP)용 실시간 조작 도구를 노출하려면 `EditorPanelPluginApi.h`의 선택적 C ABI 진입점 `BamPlugin_GetBridgeApiV1`(`PluginBridgeApiV1`)을 함께 내보낸다. `PluginHost`(`PluginBridgeSession`)가 로드·핫리로드·언로드 시 64비트 세대 핸들 기반으로 `EditorBridgeCommandRegistry`에 자동 등록·무중단 교체·롤백·해제하며, `TargetPanelId` 지정 시 열려 있는 V2 패널 인스턴스 포인터(`void* PanelInstance`)를 콜백에 자동 주입한다(닫혀 있으면 `PANEL_NOT_OPEN` 반환). 내장 멀티모듈 플러그인(예: `BamAvatar` → `com.bam.avatar`)은 `ScopedEditorBridgeCommandRegistrar`로 자가 등록하며 `.bamproject` `enabledPlugins` 설정에 따라 프로젝트별로 게이팅(`PLUGIN_DISABLED`)된다.
 
 ## 패널 없는 DLL의 교체와 종료
 
@@ -53,6 +54,7 @@
 ## 관련 문서 및 소스
 
 - [EditorPluginArchitecturePlan.md](../Plans/Editor/EditorPluginArchitecturePlan.md)
+- [EditorBridgeAndPluginMcpPlan.md](../Plans/Editor/EditorBridgeAndPluginMcpPlan.md)
 - [Plugin API Reference](../APIReference/Editor/Plugin.md)
 - [EngineEditorClientGuidelines.md](../Guidelines/EngineEditorClientGuidelines.md)
 - [전체 근거 및 검토 범위](Sources.md)

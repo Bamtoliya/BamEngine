@@ -11,6 +11,7 @@ export interface BridgeDiscoveryInfo {
   startedAt?: string;
   startedAtUtc?: string;
   discoveryFile?: string;
+  commandsRevision?: number;
 }
 
 export interface BridgeDiscoveryOptions {
@@ -195,9 +196,13 @@ export class EditorBridgeClient implements IBridgeClient {
       const liveRoot = typeof pong.projectRoot === "string" && pong.projectRoot.length > 0
         ? path.resolve(pong.projectRoot)
         : info.projectRoot;
+      const commandsRevision = typeof pong.commandsRevision === "number"
+        ? pong.commandsRevision
+        : info.commandsRevision;
       return {
         ...info,
         projectRoot: liveRoot,
+        commandsRevision,
       };
     } catch {
       return null;
