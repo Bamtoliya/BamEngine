@@ -246,6 +246,20 @@ Claude Code, Codex, Cursor, Antigravity 등 stdio MCP를 지원하는 클라이�
 
 ---
 
+### 4.6 동적 패널·플러그인 명령 (2026-12-23 추가)
+
+기존 씬 편집뿐 아니라 리소스 에디터도 MCP에서 조작할 수 있다. 현재 명령 수와 이름은 연결된 에디터 및 활성 플러그인에 따라 달라진다.
+
+1. `get_editor_state`에서 `editor-live`인지 확인한다.
+2. `list_editor_commands`로 현재 명령과 JSON Schema를 확인한다. 예: `editor.ui.open_asset`, `editor.ui.history`, `editor.ui.capture_preview`, `timeline.edit_timing_pin`.
+3. `invoke_editor_command`에 조회한 `method`와 스키마에 맞는 `params`를 전달한다. 동적 도구 목록을 지원하는 클라이언트는 네이티브 도구 이름(예: `editor_ui_open_asset`)으로 직접 호출할 수도 있다.
+4. 복제한 타임라인 리소스를 열고 Timing Warp 키를 변경한 후 프리뷰를 캡처한다. 해당 패널의 이력(Undo/Redo)으로 원복하고 Dirty 상태를 확인한다. 씬 이력과 리소스 문서 이력은 구분한다.
+5. 저장은 결과를 검토한 뒤 명시적으로 요청한다. `PANEL_BUSY` 또는 `UNSAVED_CHANGES_BLOCK`이 반환되면 진행 중인 편집·저장 여부를 먼저 UI에서 해결한다.
+
+[2026-12-23 M0~M5 검증 기록](../Plans/Editor/EditorBridgeAndPluginMcpPlan.md)은 실제 Editor/MCP 연결에서 정적 59종과 동적 29종이 노출된 한 구성을 기록한다. 모든 프로젝트에서 88개로 고정된다는 뜻은 아니다. 오프라인에서는 라이브 명령 실행이 불가능하며 매니페스트의 요약만 조회될 수 있다. 연결 방법·보안 설정은 [MCP 서버 README](../../Tools/MCP/README.md)를 참조한다.
+
+**추가 실환경 시연 (2026-12-23, Windows Release)**: [파티클 에디터 방출률 변경·Undo](DemoAndTutorials.md#실제-시연-자료). 실제 stdio MCP 연결에서 76개 도구(정적 59, 동적 17)를 조회했다. 현재 프로젝트에서는 일부 타임라인·AI·Render Graph 패널이 비활성화되어 있어 해당 도구까지 이번 촬영으로 검증하지 않았다. 원본 리소스의 방출률을 65 → 195로 일시 변경하고 패널 이력으로 65, Dirty=false를 확인했다.
+
 ## 5. 제약 및 문제 해결
 
 | 증상 | 원인 | 해결 방법 |

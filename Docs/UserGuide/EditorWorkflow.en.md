@@ -15,13 +15,13 @@ Saving or loading is rejected when the current execution state does not allow sa
 3. Select an entity in the Hierarchy to edit its registered components and properties in the `Inspector`. Use the Scene View Transform gizmo to edit position, rotation, and scale.
 4. Save the changes from the `Scene` menu.
 
-Supported entity types and operations are grounded in the current source and existing design documents. Prefab engine APIs and the Editor workflow may have different completion states; check the [Prefab Scene Workflow Plan](../PrefabSceneWorkflowPlan.md).
+Supported entity types and operations are grounded in the current source and existing design documents. Prefab engine APIs and the Editor workflow may have different completion states; check the [Prefab Scene Workflow Plan](../Plans/Editor/PrefabSceneWorkflowPlan.md).
 
 ## Scene Undo/Redo
 
 Use Undo/Redo from the `Edit` menu, or use `Ctrl+Z` for Undo and `Ctrl+Y` or `Ctrl+Shift+Z` for Redo in a scene-editing context. Text-edit history takes precedence while editing text.
 
-The supported changes and constraints are listed in [Scene Undo/Redo scope](../EditorUndoRedo.md). Actions that do not modify scene data, such as selection, camera movement, and panel docking, are not part of scene history.
+The supported changes and constraints are listed in [Scene Undo/Redo scope](../Technical/Editor/EditorUndoRedo.md). Actions that do not modify scene data, such as selection, camera movement, and panel docking, are not part of scene history.
 
 ## Browse assets
 
@@ -29,11 +29,21 @@ Use the `Content Browser` to browse project assets and engine resources. Resourc
 
 File moves, renames, and deletion are connected to reference-impact checks and file history. Review the impact confirmation before applying a change; consult the Undo/Redo guide for recovery behavior and constraints.
 
+## Practice: create, edit and preview an entity
+
+1. Open a scratch scene and ensure PIE is stopped.
+2. Create a Cube in the Hierarchy and move it using the Transform gizmo.
+3. Undo the move and redo it. Selection and camera movement are not scene history.
+4. Assign a material using the Inspector and compare the Scene and Game views.
+5. Start PIE, inspect the Game View, stop PIE and save only the scratch scene.
+
+Expected result: the Hierarchy, Inspector and viewport identify the same entity; Undo/Redo restores its transform. See the [live entity creation and Undo recording](DemoAndTutorials.en.md#recorded-demonstrations) and the [demo and tutorial index](DemoAndTutorials.en.md) for additional examples.
+
 ## Verification scope
 
 - Scene Archive and Editor history have automated check paths.
 - On 2026-11-20, the user confirmed a full `x64-ninja-debug` build and 44/44 CTest pass.
-- This does not establish interactive validation of every panel, DPI/language layouts, GPU picking, PIE, or the latest uncommitted UI. Use the [Editor UX verification guidelines](../EditorUXTestGuidelines.md) for interactive acceptance criteria.
+- This does not establish interactive validation of every panel, DPI/language layouts, GPU picking, PIE, or the latest uncommitted UI. Use the [Editor UX verification guidelines](../Testing/EditorUXTestGuidelines.md) for interactive acceptance criteria.
 
 ## 한국어
 

@@ -17,7 +17,24 @@
 
 https://github.com/user-attachments/assets/905b768b-487f-4b3b-8b1d-44f6cb54f924
 
-> 메인 시연 영상 추가 예정.
+> 기존 시연 영상입니다. 최신 기능의 시연·사용법은 아래 가이드에서 기능별로 확인할 수 있습니다.
+
+| 처음 보는 분께 | 직접 사용해 보기 |
+| --- | --- |
+| [기술 개발기 및 포트폴리오](https://bamowl.com/dev) | [시작하기](Docs/UserGuide/GettingStarted.md) |
+| [기능별 시연·실습 안내](Docs/UserGuide/DemoAndTutorials.md) | [에디터 기본 작업](Docs/UserGuide/EditorWorkflow.md) |
+| [렌더링](Docs/UserGuide/Rendering.md) · [지형과 식생](Docs/UserGuide/TerrainAndLandscape.md) | [머티리얼 그래프](Docs/UserGuide/MaterialEditor.md) · [애니메이션](Docs/UserGuide/Animation.md) |
+| [AI 에이전트 MCP](Tools/MCP/README.md) | [콘솔·MCP 실습](Docs/UserGuide/TerminalConsoleAndAIGuide.md) |
+
+**실제 시연 — 2026-12-23 Windows DX12 Release**
+
+[![자연 씬 게임뷰 — 폭포와 호수](Docs/Images/Tutorials/nature-game-view.jpg)](Docs/UserGuide/DemoAndTutorials.md#실제-시연-자료)
+
+**에디터 + MCP: 파티클 에디터의 방출률 변경과 패널 Undo**
+
+![MCP 파티클 방출률 65에서 195, Undo로 65 복원](Docs/Images/Tutorials/mcp-particle-undo.gif)
+
+[기능별 영상·따라하기](Docs/UserGuide/DemoAndTutorials.md#실제-시연-자료)에서 게임뷰 영상, 씬 생성·Undo, 파티클 편집 및 머티리얼 프리뷰를 볼 수 있습니다. 촬영 조건과 제한은 [시연 자료 기록](Docs/Images/Tutorials/README.md)을 참고하세요.
 
 ## 주요 기능
 

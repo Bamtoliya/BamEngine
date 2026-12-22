@@ -17,7 +17,24 @@ The immediate goal is a shared foundation for creating and shipping games. Long-
 
 https://github.com/user-attachments/assets/905b768b-487f-4b3b-8b1d-44f6cb54f924
 
-> Main demo video will be added here.
+> This is an earlier demonstration. See the feature-specific guides below for current workflows and demonstrations.
+
+| Explore | Try it yourself |
+| --- | --- |
+| [Engineering blog and portfolio](https://bamowl.com/dev) | [Getting started](Docs/UserGuide/GettingStarted.en.md) |
+| [Demo and tutorial index](Docs/UserGuide/DemoAndTutorials.en.md) | [Basic editor workflow](Docs/UserGuide/EditorWorkflow.en.md) |
+| [Rendering](Docs/UserGuide/Rendering.md) · [Terrain and foliage](Docs/UserGuide/TerrainAndLandscape.md) (Korean) | [Material graph](Docs/UserGuide/MaterialEditor.md) · [Animation](Docs/UserGuide/Animation.md) (Korean) |
+| [AI agent MCP](Tools/MCP/README.md) (Korean) | [Console and MCP workflows](Docs/UserGuide/TerminalConsoleAndAIGuide.md) (Korean) |
+
+**Live demonstrations — Windows DX12 Release, 2026-12-23**
+
+[![Nature Game View — waterfall and lake](Docs/Images/Tutorials/nature-game-view.jpg)](Docs/UserGuide/DemoAndTutorials.en.md#recorded-demonstrations)
+
+**Editor + MCP: live particle emission editing and panel Undo**
+
+![MCP changes the emission rate from 65 to 195, then Undo restores 65](Docs/Images/Tutorials/mcp-particle-undo.gif)
+
+[Recorded clips and walkthroughs](Docs/UserGuide/DemoAndTutorials.en.md#recorded-demonstrations) include Game View, scene creation and Undo, particle editing and a material preview. See [capture notes](Docs/Images/Tutorials/README.md) for conditions and limitations.
 
 ## Features
 

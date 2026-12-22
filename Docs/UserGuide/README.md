@@ -10,6 +10,10 @@
 
 [시작하기](GettingStarted.md) → [프로젝트 관리](ProjectManagement.md) → [에디터 기본 작업](EditorWorkflow.md) → [에셋과 프리팹](AssetWorkflow.md) → [2D](GameDevelopment2D.md) / [3D](GameDevelopment3D.md) → [빌드 및 패키징](BuildAndPackaging.md)
 
+## 기능별 시연과 실습
+
+[기능별 시연·실습 안내](DemoAndTutorials.md)에서 공개 샘플과 별도 데모 프로젝트의 차이, 따라 할 수 있는 예시, 결과 확인 방법, 시연 자료를 찾을 수 있다. 새로 확인한 예시는 개별 문서에 반영하며 이전 조사 기준 전체를 임의로 갱신하지 않는다.
+
 ## 시스템별 문서
 
 | 문서 | 범위 |

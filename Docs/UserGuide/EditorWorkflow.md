@@ -60,6 +60,16 @@
 
 ECS에서 엔티티의 외형, 물리, 게임 동작은 별도 컴포넌트다. 메시가 존재한다고 충돌이 자동으로 생기는 것은 아니다. 부모/자식 계층의 Transform과 로컬/월드 좌표도 구분한다.
 
+## 실습: 엔티티 생성부터 실행 확인까지
+
+1. 테스트용 씬을 열고 PIE가 정지된 상태인지 확인한다.
+2. Hierarchy에서 Cube를 만든다. Inspector의 Transform을 확인하고 기즈모로 위치를 이동한다.
+3. Ctrl+Z로 이동만 취소하고 Ctrl+Y로 다시 적용한다. 선택이나 카메라 이동은 씬 Undo 대상이 아니다.
+4. Content Browser에서 재질을 선택해 Inspector의 재질 슬롯에 지정한다. Scene View와 Game View의 차이를 확인한다.
+5. PIE에서 Game View를 확인하고 Stop으로 편집 모드에 돌아온다. 테스트 씬에만 저장한다.
+
+기대 결과: 계층·Inspector·뷰포트가 같은 엔티티를 가리키고, Undo/Redo로 이동 상태가 복원되며, PIE와 편집 모드가 구분된다. [실제 임시 엔티티 생성·Undo 시연](DemoAndTutorials.md#실제-시연-자료) (2026-12-23, 씬 Dirty=false 원복 확인). 자세한 시연과 예시는 [기능별 시연·실습 안내](DemoAndTutorials.md)를 참고한다.
+
 ## 관련 문서 및 소스
 
 - [터레인 및 랜드스케이프](TerrainAndLandscape.md) — `Terrain Editor` 및 `World Landscape Map` 상세 사용법

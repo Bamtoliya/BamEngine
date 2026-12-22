@@ -10,7 +10,7 @@
 - **머티리얼 인스턴스**(`.bammatinst.json`): 원본 머티리얼의 그래프와 셰이더를 상속하고 매개변수·텍스처만 재정의한다.
 - **셰이더 그래프**(`.bamgraph.json`): 노드로 표면 값을 계산하는 그래프 파일. 머티리얼과 별도 파일이며 여러 머티리얼이 같은 그래프를 쓸 수 있다.
 
-내부 설계와 단계별 진행 기록은 [MaterialShaderGraphIntegrationPlan.md](../MaterialShaderGraphIntegrationPlan.md)를 본다.
+내부 설계와 단계별 진행 기록은 [MaterialShaderGraphIntegrationPlan.md](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md)를 본다.
 
 ## 2. 만들기와 열기
 
@@ -19,6 +19,10 @@
 3. 그래프가 연결되지 않은 머티리얼은 셰이더 그래프 탭에 **새 셰이더 그래프 생성 및 연결** 버튼이 보인다. 이미 있는 그래프를 쓰려면 셰이더 설정의 셰이더 그래프 필드에서 **찾아보기...**로 고른다. **연결 해제**로 떼어낼 수 있다.
 4. 인스턴스는 원본의 그래프를 보기 전용으로 보여 준다("원본에서 상속한 그래프"). 그래프를 고치려면 **원본 머티리얼 열기**를 누른다.
 5. 에디터 툴바의 **인스턴스 생성** 아이콘으로 지금 연 머티리얼의 인스턴스를 바로 만들 수 있다.
+
+![실제 머티리얼 에디터의 독립 프리뷰와 파이프라인 설정](../Images/Tutorials/material-preview.png)
+
+2026-12-23, 실제 Windows Release Editor에서 금속 재질을 열어 프리뷰와 설정을 관찰했다. 파일은 수정하지 않았다. [기능별 시연](DemoAndTutorials.md).
 
 ## 3. 화면 구성
 
@@ -134,7 +138,7 @@
 
 ### 8.1 프로젝트 셰이딩 모델(8~15)
 
-엔진 소스를 고치지 않고 셰이딩 모델을 추가하는 경로다. `Assets/Shader/hlsl/`(= `Project://Shader/hlsl`)에 `projectLightingPS.hlsl`과 `projectShadingModels.hlsli`를 두면(에디터 실행 중에도 된다) 셰이더 핫 리로드가 컴파일해 조명 패스에 바로 적용한다. 그 뒤 머티리얼 셰이딩 모델을 "프로젝트 모델 N"으로 고른다. 모델별 값은 재질 매개변수 `ShadingParams`(float3)로 넘긴다. 파일 형식과 제약은 [계획 문서 G13](../MaterialShaderGraphIntegrationPlan.md#g13-셰이딩-모델-등록-확장-지점), 예제는 `Assets/Samples/ShaderGraphLab/G13_ProjectShader`(2단 툰, 사용자 확인)를 본다.
+엔진 소스를 고치지 않고 셰이딩 모델을 추가하는 경로다. `Assets/Shader/hlsl/`(= `Project://Shader/hlsl`)에 `projectLightingPS.hlsl`과 `projectShadingModels.hlsli`를 두면(에디터 실행 중에도 된다) 셰이더 핫 리로드가 컴파일해 조명 패스에 바로 적용한다. 그 뒤 머티리얼 셰이딩 모델을 "프로젝트 모델 N"으로 고른다. 모델별 값은 재질 매개변수 `ShadingParams`(float3)로 넘긴다. 파일 형식과 제약은 [계획 문서 G13](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md#g13-셰이딩-모델-등록-확장-지점), 예제는 `Assets/Samples/ShaderGraphLab/G13_ProjectShader`(2단 툰, 사용자 확인)를 본다.
 
 툰처럼 밝기를 딱 끊는 모델에 레이트레이싱 그림자를 그대로 쓰면 명암 경계에 메시 삼각형 모양의 계단이 생긴다. 셰이딩은 보간 법선을 쓰는데 그림자 광선은 평평한 삼각형에서 출발하기 때문이다. 그림자 바이어스로는 없어지지 않는다. 예제는 경계를 N·L로만 정하고 경계 근처(N·L < 0.3)에서는 그림자를 무시한다(사용자 확인). 대가로 그 구간에 떨어지는 다른 물체의 그림자도 무시된다.
 

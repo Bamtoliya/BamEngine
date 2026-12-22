@@ -9,7 +9,7 @@ This guide targets the Windows development presets currently in the repository. 
 - vcpkg manifest mode and the packages declared by `vcpkg.json`
 - LLVM/Clang 20.1.8 development files and a Clang resource directory for the Reflection Generator
 - DXC and the Vulkan SDK for the shader toolchain
-- Qt6 Widgets, used by the current Editor configuration
+- Qt6 Widgets only when opting into the experimental Qt editor (BAM_ENABLE_QT_EDITOR=OFF by default)
 - FMOD SDK files: libraries and runtime DLLs excluded from the repository
 - GitHub access during the first configure to fetch imnodes
 
@@ -57,7 +57,7 @@ The implementation log records a user-confirmed `x64-ninja-debug` build and a fu
 
 ## Other executable targets
 
-The root CMake configuration also adds `Client` and `GameModule` for non-Emscripten builds. `Client` is a separate execution path that uses `Config/Project.json`, startup scene/resource paths, and a project module. Building the Editor does not verify Client packaging. Check the [Client build and packaging plan](../BuildAndPackagingPlan.md) for standalone package execution, Release configuration, and platform-specific rendering verification.
+The root CMake configuration also adds `Client` and `GameModule` for non-Emscripten builds. `Client` is a separate execution path that uses `Config/Project.json`, startup scene/resource paths, and a project module. Building the Editor does not verify Client packaging. Check the [Client build and packaging plan](../Build/BuildAndPackagingPlan.md) for standalone package execution, Release configuration, and platform-specific rendering verification.
 
 ## Troubleshooting
 
@@ -71,3 +71,5 @@ The environment-specific installation flow was not rerun as part of this documen
 ## 한국어
 
 [한국어 시작하기](GettingStarted.md)
+
+After opening your project, follow the [recorded demos and tutorials](DemoAndTutorials.en.md).

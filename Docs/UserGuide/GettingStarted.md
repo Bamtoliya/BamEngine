@@ -32,7 +32,7 @@
 - Visual Studio 2026 MSVC x64 도구, Windows SDK, CMake 3.21 이상(프로젝트 모듈 생성 CMake는 3.24 이상), Ninja, Git, Python 3
 - vcpkg manifest 및 저장소의 `vcpkg.json` 의존성
 - LLVM/Clang 20.1.8 개발 파일, Clang resource directory
-- DXC, Vulkan SDK 및 Qt6 Widgets
+- DXC, Vulkan SDK. Qt6 Widgets는 실험적 Qt 에디터를 활성화할 때만 필요(BAM_ENABLE_QT_EDITOR=OFF 기본값).
 - FMOD SDK(저장소에 포함되지 않는 바이너리), 최초 의존성 다운로드용 네트워크 연결
 
 ```powershell
@@ -81,6 +81,10 @@ ctest --preset x64-ninja-debug --output-on-failure --no-tests=error
 ```
 
 Ninja Release 및 Visual Studio 프리셋도 존재한다. Linux/macOS 프리셋의 존재만으로 모든 플랫폼 실행이 검증되었다고 보지 않는다.
+
+## 첫 실행 후 확인
+
+Project Hub에서 프로젝트를 열고 Content Browser와 시작 씬을 확인한다. [에디터 기본 작업](EditorWorkflow.md) → [기능별 실제 시연·실습](DemoAndTutorials.md) → [독립 Client 빌드](BuildAndPackaging.md) 순서로 진행한다.
 
 ## 관련 문서 및 소스
 
