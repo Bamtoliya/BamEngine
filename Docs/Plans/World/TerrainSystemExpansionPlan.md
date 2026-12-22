@@ -2,8 +2,8 @@
 
 - 작성일: 2026-11-23
 - 상태: T1·T2(a~e)·T3(a~c) 코드 반영(6.1~6.13절, 빌드·실행 미검증), T4 계획. 현재 코드 상태는 2절의 정적 분석 결과이며 실행 검증 결과가 아니다.
-- 상위 우선순위: [DevelopmentPriorities.md](DevelopmentPriorities.md) 11.7절
-- 관련 문서: [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md), [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md), [CrashHandlingAndRecoveryPlan.md](CrashHandlingAndRecoveryPlan.md), [DiskCacheDevelopmentPlan.md](DiskCacheDevelopmentPlan.md) 2.4절, [Utf8PathHandlingPlan.md](Utf8PathHandlingPlan.md), [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절
+- 상위 우선순위: [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md) 11.7절
+- 관련 문서: [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md), [MaterialShaderGraphIntegrationPlan.md](../Rendering/MaterialShaderGraphIntegrationPlan.md), [CrashHandlingAndRecoveryPlan.md](../../Testing/CrashHandlingAndRecoveryPlan.md), [DiskCacheDevelopmentPlan.md](../Resource/DiskCacheDevelopmentPlan.md) 2.4절, [Utf8PathHandlingPlan.md](../Core/Utf8PathHandlingPlan.md), [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md) 14·19절
 
 ## 1. 목표
 
@@ -55,7 +55,7 @@
 
 - 높이 변위·법선·그림자 VS는 엔진 템플릿으로 유지한다. 머티리얼 그래프는 픽셀 표면만 생성한다.
 - 새 머티리얼 도메인 `Terrain`과 노드 `Terrain.LayerWeights`, `Terrain.LayerSample(i)`, `Terrain.Slope`, `Terrain.Height`를 추가한다. 레이어 텍스처는 Texture2DArray로 묶는다.
-- heightmap·splat 바인딩을 머티리얼 텍스처 슬롯 공간에서 분리하고 [BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)를 갱신한다.
+- heightmap·splat 바인딩을 머티리얼 텍스처 슬롯 공간에서 분리하고 [BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md)를 갱신한다.
 - 기존 `terrainPS.hlsl`의 동작(경사 자동 암석 등)은 기본 지형 그래프로 이관한다.
 - 기각한 대안: 그래프가 VS까지 생성. 그림자·피킹·TAA 모션 벡터 경로마다 생성이 필요해 비용이 크다.
 
@@ -77,7 +77,7 @@
 
 ## 5. 검증 원칙
 
-- AI는 빌드·테스트를 실행하지 않는다. 각 단계 완료 시 사용자가 실행할 명령과 확인 기준을 [ImplementationLog.md](ImplementationLog.md)에 기록한다.
+- AI는 빌드·테스트를 실행하지 않는다. 각 단계 완료 시 사용자가 실행할 명령과 확인 기준을 [ImplementationLog.md](../../History/ImplementationLog.md)에 기록한다.
 - `TerrainDataCheck`에 저장 왕복·리샘플링·잘못된 크기 거부 사례를 추가한다.
 
 ## 6. 진행 기록
@@ -171,7 +171,7 @@
 ### 6.9 T2-e: 8레이어 렌더링 (2026-11-24, 코드 반영 / 빌드·실행 미검증)
 
 - **범위.** 머티리얼 그래프 도메인(T3) 전에, 고정 `terrainPS.hlsl`이 레이어 에셋과 8개 레이어를 그린다. 결과는 T3에서 기본 지형 그래프로 옮길 기준이 된다.
-- **바인딩.** 레이어 4~7 스플랫을 `t5`, 레이어 0~7 알베도를 `t8`~`t15, space1`에 묶는다. 레이어 반복 길이·색 배율은 지형 드로우만 `SceneUBO` 뒤에 붙인 `TerrainObjectData`(256바이트, `b0, space2`)로 보낸다. 지형 VS·그림자·모션 벡터 셰이더는 앞 96바이트만 읽어 바뀌지 않는다. 세부는 [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md) "지형 바인딩".
+- **바인딩.** 레이어 4~7 스플랫을 `t5`, 레이어 0~7 알베도를 `t8`~`t15, space1`에 묶는다. 레이어 반복 길이·색 배율은 지형 드로우만 `SceneUBO` 뒤에 붙인 `TerrainObjectData`(256바이트, `b0, space2`)로 보낸다. 지형 VS·그림자·모션 벡터 셰이더는 앞 96바이트만 읽어 바뀌지 않는다. 세부는 [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md) "지형 바인딩".
 - **데이터.** `TerrainSystem`이 `SplatmapExtraTexture`를 만들고 `IsSplatDirty`일 때 두 스플랫을 함께 올린다. 그리기 전에 `FillTerrainLayerDrawData`가 칸별 에셋에서 알베도 텍스처·반복 길이를 채운다. 에셋이나 알베도가 없으면 흰 텍스처와 기본 색(레이어 0~2는 이전 셰이더의 잔디·암석·흙 색), 반복 5m(이전 0.2배율)를 쓴다. 그래서 레이어 에셋이 없는 기존 지형은 이전과 같은 모양이어야 한다.
 - **셰이더.** 두 스플랫 가중치 합으로 다시 정규화하고, 가중치가 있는 레이어만 읽는다. 분기 안에서 읽으므로 분기 밖에서 구한 월드 XZ 기울기로 `SampleGrad`를 쓴다. 경사 자동 암석은 이전처럼 레이어 1이다. 팔레트의 "레이어 5~8은 그려지지 않음" 경고를 없앴다.
 - **위험·미확인.**
@@ -183,7 +183,7 @@
 ### 6.10 T3-a: 지형 바인딩을 머티리얼 범위에서 분리 (2026-11-24, 코드 반영 / 빌드·실행 미검증)
 
 - **이유.** 높이맵(`t1`)과 스플랫(`t4`·`t5`)이 머티리얼 텍스처 범위 `t0`~`t7, space1`에 있어, 셰이더 그래프의 `TextureSample` 슬롯 1·4·5와 충돌했다(2절). 그래프가 지형 표면을 만들게 하려면(T3-b) 먼저 분리해야 한다.
-- **배치.** 높이맵 `t8, space3`, 스플랫 `t9`·`t10, space3`, 레이어 알베도는 그대로 `t8`~`t15, space1`. `space3` 샘플러가 `s0`~`s7`뿐이라 슬롯 16 이상은 `BindTexture`로 텍스처만 묶고, 높이맵은 `Load`, 스플랫은 `s0, space1`로 읽는다. 슬롯 번호는 `RenderCommands.h`의 `TerrainHeightmapSlot`·`TerrainSplatSlot`·`TerrainSplatExtraSlot`. 세부는 [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md) "지형 바인딩".
+- **배치.** 높이맵 `t8, space3`, 스플랫 `t9`·`t10, space3`, 레이어 알베도는 그대로 `t8`~`t15, space1`. `space3` 샘플러가 `s0`~`s7`뿐이라 슬롯 16 이상은 `BindTexture`로 텍스처만 묶고, 높이맵은 `Load`, 스플랫은 `s0, space1`로 읽는다. 슬롯 번호는 `RenderCommands.h`의 `TerrainHeightmapSlot`·`TerrainSplatSlot`·`TerrainSplatExtraSlot`. 세부는 [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md) "지형 바인딩".
 - **바꾼 셰이더.** `terrainVS`, `terrainShadowDepthVS`, `motionVectorTerrainVS`, `terrainPS`. C++은 `Renderer.cpp`의 지형 드로우와 모션 벡터 지형 드로우.
 - **충돌 확인(정적 분석).** 지형이 그려지는 G-Buffer·그림자·모션 벡터 패스에서 `space3`의 `t8`~`t10`을 묶는 곳이 없다(`MAX_MATERIAL_TEXTURE_SLOTS +` 검색). 포워드 패스는 `t10`~`t12`를 쓰지만 지형은 불투명이라 포워드 패스에 제출되지 않는다.
 - **미확인.** D3D12 외 백엔드의 `space3` 슬롯 24~26 바인딩.

@@ -4,6 +4,8 @@
 
 > 기준: `b1deac22`, 2026-12-05 KST. 정적 조사 및 구현 기록 대조 기반이며 이번 문서 동기화에서 신규 빌드·실행 검증은 수행하지 않았다. [상태 표기](README.md#상태-표기)
 
+> **최신 동기화 (2026-12-23):** [현재 변경 대조 및 실습/검증 범위](#2026-12-23-최신-구현-대조-b75a19b5). 이 절이 변경된 부분에 우선하며 아래 원 작성 기준과 과거 검증 기록은 유지한다.
+
 ## PIE
 
 상단 Play Bar의 소스에서 확인한 조작:
@@ -21,7 +23,7 @@
 
 `File → Build Profile`에서 패널을 연다. `BuildTarget.h` 테이블을 통해 대상 플랫폼을 선택하며, `BuildProfileWorkspace`에 선택한 플랫폼과 `ShippingBuild` 설정을 저장·복원한다.
 
-- **빌드 대상(`BuildTarget`)**: `Windows x64 (D3D12)`(주력 빌드/내보내기 경로), `Web (WebGPU Preview)`(`Client/Web` CMake 구성 및 `.bam-web-preview` 마커 생성). `Linux x64 (Vulkan)`와 `macOS arm64`는 현재 호스트에서 미지원으로 표시된다.
+- **빌드 대상(`BuildTarget`)**: `Windows x64 (D3D12)`(주력 빌드/내보내기 경로), `Web (WebGPU Preview)`(`Client/Web` CMake 구성 및 `.bam-web-preview` 마커 생성). `Web (Wasm)`도 별도 대상 식별자로 존재하나 완전한 브라우저 런타임을 검증해야 한다. `Linux x64 (Vulkan)`와 `macOS arm64`는 현재 Windows 호스트에서 미지원으로 표시된다.
 - **증분 하드링크 스테이징**: 동일 출력 폴더로 재내보내기 시 크기·수정 시각이 일치하는 불변 리소스(셰이더·텍스처·모델·오디오·지형·폰트)는 `CreateHardLinkW`로 재사용하며(`.json` 설정은 항상 독립 복사), `[Package inventory]` 로그에 재사용/복사 통계를 출력한다. (증분 스테이징 적중률 및 `Web (Preview)` 로컬 HTTP 서버 구동은 실환경 수동 검증 대기 상태다.)
 
 1. General에서 빌드 대상 플랫폼·Shipping 여부·게임 이름 등의 설정을 확인한다.
@@ -45,11 +47,17 @@ Lua 파일은 전체 에셋 패키징에 포함된다. Only Referenced Assets에
 - 프로젝트에 사용한 동적 로드 에셋과 FMOD 등 필요한 런타임 의존성이 포함되어 있는지 확인한다.
 - 실패 시 패키지 실행 로그 및 Build Log를 보존한다.
 
+## 2026-12-23 최신 구현 대조 (b75a19b5)
+
+- `BuildTarget.h`의 현재 대상 표에는 Windows, Web Preview, Web Wasm, Linux, macOS가 별도 존재한다. **목록 존재 ≠ 실제 빌드/배포 지원 완료**. Windows DX12 독립 Client 기준으로 우선 검증하고 Web Preview와 전체 Wasm Client를 구분한다.
+- 멀티모듈 플러그인은 프로젝트의 활성 플러그인 및 Runtime 모듈을 확인한다. Editor 전용 DLL을 게임 배포에 섞지 않는다. [플러그인](PluginDevelopment.md).
+- `cbddee17`에 v0.1 Alpha 패키지 위생 검사 구현 및 ClientPackageHygieneCheck가 커밋되었다. LICENSE·THIRD_PARTY_NOTICES 동봉, PDB·Editor DLL·개인 절대 경로 혼입 검사, 패키지 밖 실행은 릴리즈 검증 항목으로 유지하며 새 테스트 통과는 확인되지 않았다. [릴리즈 노트](../ReleaseNotes_v0.1_Alpha.md).
+
 ## 관련 문서 및 소스
 
-- [MultiPlatformAndRHIExpansionPlan.md](../MultiPlatformAndRHIExpansionPlan.md)
-- [BuildAndPackagingPlan.md](../BuildAndPackagingPlan.md)
-- [MultiProjectArchitecturePlan.md](../MultiProjectArchitecturePlan.md)
+- [MultiPlatformAndRHIExpansionPlan.md](../Build/MultiPlatformAndRHIExpansionPlan.md)
+- [BuildAndPackagingPlan.md](../Build/BuildAndPackagingPlan.md)
+- [MultiProjectArchitecturePlan.md](../Plans/Core/MultiProjectArchitecturePlan.md)
 - [`BuildTarget.h`](../../Editor/Source/Build/Public/BuildTarget.h) · [`ToolBar.cpp`](../../Editor/Source/ImGui/ToolBar/Private/ToolBar.cpp) · [`BuildProfilePanel.cpp`](../../Editor/Source/ImGui/BuildProfilePanel/Private/BuildProfilePanel.cpp)
 - [전체 근거 및 검토 범위](Sources.md)
 

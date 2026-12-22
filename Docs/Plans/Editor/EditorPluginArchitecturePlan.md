@@ -3,7 +3,7 @@
 - 작성일: 2026-11-10 (최종 갱신: 2026-12-05)
 - 상태: Editor 공용 발견·수동 활성화·DLL 교체·Custom 승인 저장 및 Console/Metrics/Network Profiler V2 개발용 DLL 분리 구현에 이어, 2026-12-05(`f7202447`) 저장 시 자동 빌드(`SupportsAutoBuild`/`PollPluginSources`), 외부 플러그인 폴더 등록(`ExternalPluginDirectories.txt`), 패널 없는 Blank Editor/Runtime 라이프사이클 모듈(`PluginLifecycleApiV1` / `BamPlugin_GetLifecycleApiV1`) 진입점이 구현·기본 확인되었다. 외부 Blank/Runtime DLL의 실제 `Startup()`/`Shutdown()` 호출 시나리오·다국어 외부 경로 회귀·Metrics/Network Profiler 리로드 상태 보존은 실환경 검증 대기 중이다. [현재 진행 상태](#8-현재-진행-상태-2026-11-20)
 - 대상: Windows x64 네이티브 Editor·Runtime 확장과 코드 없는 콘텐츠 패키지. Builtin과 Custom을 같은 발견·활성화 경로에서 다룬다.
-- 관련 문서: [엔진·에디터·클라이언트 기준](EngineEditorClientGuidelines.md), [소스 구성 기준](SourceOrganizationGuidelines.md), [에디터 UI 계획](ImGuiDevelopmentPlan.md), [개발 우선순위](DevelopmentPriorities.md).
+- 관련 문서: [엔진·에디터·클라이언트 기준](../../Guidelines/EngineEditorClientGuidelines.md), [소스 구성 기준](../../Guidelines/SourceOrganizationGuidelines.md), [에디터 UI 계획](ImGuiDevelopmentPlan.md), [개발 우선순위](../Roadmap/DevelopmentPriorities.md).
 
 ## 1. 현재 구현과 전환 목표
 
@@ -117,7 +117,7 @@ cmake --build "$plugin\build" --config Debug
 - DLL 없는 생성 패널을 사용자가 승인한 뒤 관리자에서 구성·빌드·게시·로드할 수 있고, 소스 수정 후 Editor 재시작 없이 리로드된다. 기존 패널의 상태와 Workspace 복원이 유지된다.
 - CMake 구성·컴파일·복사/게시·승인·로드 실패를 구분한다. 기존 DLL과 활성 패널을 보존하고, 취소·종료·패키지 교체·빌드 중 재요청에서도 오래된 결과를 적용하지 않는다.
 - 소스 빌드 승인 전 구성되지 않으며, DLL 해시가 변경되면 기존 승인 정책을 따른다. 중복 ID, SDK 불일치, 경로 이탈, 누락된 도구·의존성과 잠긴 DLL/PDB를 명시적으로 처리한다.
-- 관리자 동작은 공용 아이콘 툴바와 기존 로캘·입력 기준을 따른다. 새 문구는 `Editor.PluginManager.csv`에 추가하고 생성 JSON은 직접 수정하지 않는다. 한·영, 좁은 폭과 배율별 상태·오류 표시를 [UI/UX 검증 기준](EditorUXTestGuidelines.md)에 따라 확인한다.
+- 관리자 동작은 공용 아이콘 툴바와 기존 로캘·입력 기준을 따른다. 새 문구는 `Editor.PluginManager.csv`에 추가하고 생성 JSON은 직접 수정하지 않는다. 한·영, 좁은 폭과 배율별 상태·오류 표시를 [UI/UX 검증 기준](../../Testing/EditorUXTestGuidelines.md)에 따라 확인한다.
 - `PanelPluginGeneratorCheck`와 관련 검사에 최초 빌드 정보, 경로·실패·기존 파일 보존 사례를 추가한다. 실제 CMake 구성·빌드, Editor 실행·승인·핫 리로드와 PDB 잠금은 사용자가 직접 검증한다. 자동 검사만으로 외부 프로세스와 실환경 동작을 완료로 판단하지 않는다.
 
 ### 새 플러그인 생성 템플릿
@@ -157,7 +157,7 @@ RegisterAction(창 없이 실행하는 명령)
 - **메뉴·단축키 액션** — 고정 액션 ID, 로캘 키, 문맥, 실행 조건과 함수를 등록한다. 호스트는 기존 `ShortcutManager`에서 충돌 검사와 사용자 바인딩을 처리한다. 다음 확장 후보로 창 없는 진단 명령을 사용한다. [ShortcutManager](../Editor/Source/Shortcut/Private/ShortcutManager.cpp)
 - **인스펙터 속성 편집기** — 지원하는 리플렉션 타입과 그리기 콜백을 등록한다. 편집 결과는 호스트의 편집·Undo 경로에 전달한다. DLL 함수 포인터가 Undo 이력에 남는 설계는 언로드를 제한하므로 값과 호스트 명령으로 기록한다. 기본 그리기와 동작이 다른 구체 사례를 고른 뒤 API를 확정한다. [속성 그리기 진입점](../Editor/Source/ImGui/InspectorPanel/Public/ReflectionPropertyDrawer.h)
 - **에셋 임포터** — 지원 형식과 변환 작업을 등록한다. 출력 검증과 게시 정책은 기존 임포트 경로에 연결한다. 실행 중인 작업은 DLL 세대를 참조한다. 해당 작업이 종료되거나 취소가 완료될 때까지 세대를 해제하지 않는다. [IImporter](../Editor/Source/AssetManager/Importer/Public/ImporterInterface.h)
-- **그래프 노드** — Editor에만 필요한 검색·표현 정보와 실행 시 필요한 노드 동작을 구분한다. 게임에서 실행되는 노드 함수는 런타임 확장 계약에서 제공한다. 에디터 플러그인 관리자에서 노드 실행 DLL을 임의로 교체하는 기능은 별도 설계로 다룬다. [GraphRegistry](../Engine/Source/Graph/Public/GraphRegistry.h) · [그래프 실행 기준](EngineEditorClientGuidelines.md#8-visual-scripting)
+- **그래프 노드** — Editor에만 필요한 검색·표현 정보와 실행 시 필요한 노드 동작을 구분한다. 게임에서 실행되는 노드 함수는 런타임 확장 계약에서 제공한다. 에디터 플러그인 관리자에서 노드 실행 DLL을 임의로 교체하는 기능은 별도 설계로 다룬다. [GraphRegistry](../Engine/Source/Graph/Public/GraphRegistry.h) · [그래프 실행 기준](../../Guidelines/EngineEditorClientGuidelines.md#8-visual-scripting)
 
 ## 5. 수명과 교체
 
@@ -171,7 +171,7 @@ RegisterAction(창 없이 실행하는 명령)
 ### 외부 라이브러리와 콘텐츠 패키지
 
 - **Third Party Library** — 래퍼와 외부 실행 DLL을 같은 후보 세대에 준비한다. 승인된 패키지 안에서 해석한 절대 경로와 제한된 DLL 탐색 경로를 사용한다. 헤더·라이브러리의 아키텍처, ABI와 빌드 구성이 맞는지 확인하고, 실행 의존성이 빠져 있으면 후보 활성화를 취소한다. 첫 버전의 핫리로드는 래퍼 코드 변경만 지원한다. 외부 라이브러리의 교체와 전역 상태 정리는 라이브러리별 조건을 확인한 뒤 지원한다.
-- **Content Only** — 활성화가 승인되면 콘텐츠 루트를 에셋 목록에 연결한다. 파일을 프로젝트 `Assets`에 덮어쓰지 않으며, 저장된 참조는 플러그인 ID와 루트 상대 경로로 식별한다. `Plugin://<id>/<path>`는 이 기능을 위한 제안이며, 현재 `PlatformPath`의 기존 가상 경로에 추가해야 한다. 콘텐츠 루트나 필수 데이터가 잘못됐으면 활성화를 취소한다. [현재 가상 경로 설계](ResourceAndAssetSeparationPlan.md#3-세부-설계)
+- **Content Only** — 활성화가 승인되면 콘텐츠 루트를 에셋 목록에 연결한다. 파일을 프로젝트 `Assets`에 덮어쓰지 않으며, 저장된 참조는 플러그인 ID와 루트 상대 경로로 식별한다. `Plugin://<id>/<path>`는 이 기능을 위한 제안이며, 현재 `PlatformPath`의 기존 가상 경로에 추가해야 한다. 콘텐츠 루트나 필수 데이터가 잘못됐으면 활성화를 취소한다. [현재 가상 경로 설계](../Resource/ResourceAndAssetSeparationPlan.md#3-세부-설계)
 - 콘텐츠 전용 패키지에서는 **빌드**, **DLL 다시 로드** 대신 **활성화**, **콘텐츠 새로고침**을 제공한다. 비활성화는 프로젝트의 활성 상태를 먼저 검사한다. 첫 버전은 열린 문서나 실행 중인 세션이 패키지 자원을 사용하는 동안 해제를 보류한다. 프로젝트를 다시 열 때 필요한 패키지가 빠져 있으면 누락된 플러그인 ID와 참조를 표시하고, 기존 참조는 유지한다.
 
 ## 6. 구현 순서와 완료 기준

@@ -2,7 +2,7 @@
 
 - 작성: 2026-12-07. 상태: **결정 완료(6절 추천안 전부), 0~3단계 구현·빌드·전체 테스트 통과(2026-12-07, 사용자 실행), 에디터 화면 비교 미검증.** 진행 기록은 7절.
 - 상위 계획: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 7.11절(G8).
-- 관련 문서: [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)(바인딩), [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md) L5(Visibility Buffer), [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md)(프로필 패스 출력), [ImplementationLog.md](ImplementationLog.md) 2026-12-06 Cavity·에너지 보정 항목(Specular Level 보류 기록).
+- 관련 문서: [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md)(바인딩), [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md) L5(Visibility Buffer), [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md)(프로필 패스 출력), [ImplementationLog.md](../../History/ImplementationLog.md) 2026-12-06 Cavity·에너지 보정 항목(Specular Level 보류 기록).
 
 ## 1. 목적과 범위
 

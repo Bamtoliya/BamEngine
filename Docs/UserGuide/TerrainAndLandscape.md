@@ -5,6 +5,8 @@
 - 기준 커밋: `3ee0735b` 이후 (2026-12-08 KST, 랜드스케이프 개편 R0~R6 · 근거리 POM · 드래그 최적화 반영)
 - 상태 표기: **코드 확인** (자동 단위 테스트 `TerrainDataCheck` / `ShaderGraphCheck` / `NavigationAICheck` 통과, 에디터 실환경 확인은 `LandScapeLab`에서 진행)
 
+> **최신 동기화 (2026-12-23):** [현재 변경 대조 및 실습/검증 범위](#2026-12-23-최신-구현-대조-b75a19b5). 이 절이 변경된 부분에 우선하며 아래 원 작성 기준과 과거 검증 기록은 유지한다.
+
 BamEngine의 터레인·랜드스케이프 시스템은 단일 고해상도 지형(최대 1024×1024, 16×16 청크 4단계 LOD)과 **`LandscapeComponent` 기반 멀티 타일 격자**를 중심으로 동작하며, PBR 8레이어 셰이딩, 근거리 POM, 절벽 규칙 통일, 스플라인 도로·강 변형, 프로시저럴 식생, 절차적 지형 제작, 비파괴 편집 레이어까지 지원한다.
 
 ---
@@ -176,3 +178,7 @@ BamEngine의 터레인·랜드스케이프 시스템은 단일 고해상도 지�
   ```
 - **로캘 문구가 키 이름 그대로 보일 때**: `GenerateLocalization` 타깃을 빌드해 `Engine.csv` / `Editor.TerrainEditor.csv` / `Editor.Action.csv`에서 JSON 번역본을 재생성한다.
 - **편집이 뷰포트에서 안 될 때**: (1) `Terrain Editor`에서 **편집 활성화** 버튼이 켜져 있는지, (2) 대상 지형 엔티티가 선택되어 있는지, (3) `TerrainComponent`가 활성화(`Enable`) 상태인지 확인한다.
+
+## 2026-12-23 최신 구현 대조 (b75a19b5)
+
+최신 강/폭포 경로는 스플라인 단면과 PBF/SSFR 표면 및 거품을 별도로 확인한다. `b75a19b5`의 변경은 TerrainUtility, UnifiedWaterPipeline, ParticleFluidSimulationManager, 관련 셰이더에 반영되어 있다. 상류/하류 이음부, 사면과 강변, 수면 아래 바닥을 동일 카메라/노출로 비교하고 지형·물 에셋 저장 전 Undo를 확인한다. [통합 물 설계](../Plans/Rendering/UnifiedWaterLiquidPipelinePlan.md) · [TerrainWater](../Plans/World/TerrainWaterPlan.md). 기존 테스트 통과 기록은 해당 실행 시점에만 적용한다.

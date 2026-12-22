@@ -24,7 +24,7 @@ flowchart LR
 
 - **PIE.** 툴바와 Play 액션이 `PIEManager::StartPlay()`를 호출한다. 입력 설정을 적용하고 현재 씬을 메모리 Archive에 캡처한다. 성공하면 프리뷰 소리와 선택을 정리하고 Game View의 포커스를 요청한다. 이후 현재 씬으로 게임 틱을 실행한다. Stop에서는 Archive로 복원 후보를 만든 뒤 씬과 문서를 다시 연결한다. [PIEManager](../Editor/Source/PIE/Private/PIEManager.cpp) · [에디터 프레임 루프](../Editor/Source/Application/Private/Application.cpp)
 - **배포.** 빌드 패널은 저장된 시작 씬을 선택하고 별도 `x64-client-release`에 `BAMENGINE_WITH_EDITOR=OFF`로 Client와 GameModule을 빌드한다. 패키저는 빌드 후 시작 씬 참조, 런타임 DLL, 매니페스트, 프로필과 셰이더를 검사하고 스테이징한 폴더를 게시한다. 패키지 표식이 있으면 실행 파일 옆을 루트로 사용한다. Client는 설정·리소스·시스템·모듈·시작 씬을 초기화한 후 게임 틱과 화면 제출을 시작한다. [빌드 작업](../Editor/Source/Build/Private/ClientBuildJob.cpp) · [패키저](../Editor/Source/Build/Private/ClientPackage.cpp) · [Client 호스트](../Client/Source/Main.cpp) · [ClientGameRuntime](../Client/Source/Execution/Private/ClientGameRuntime.cpp)
-- **검증 기록.** 기존 Windows 기준선에는 Release 빌드와 CTest, Game View의 프로필·리사이즈 확인이 있고, 해당 회차의 Stage 3 재시도와 UI 합성 확인은 기록이 비어 있다. 별도의 2026-11-18 S6-4 기록에는 파도 렌더링을 Game View와 독립 Client에서 비교한 사용자 확인이 있다. 새 기준 씬에서는 입력·오디오·UI·씬 복원까지 같은 빌드에서 다시 확인한다. [프로필 Stage 3 절차](RenderPipelineProfilePlan.md#3단계-수동-검증) · [파도 렌더링 확인 기록](ImplementationLog.md)
+- **검증 기록.** 기존 Windows 기준선에는 Release 빌드와 CTest, Game View의 프로필·리사이즈 확인이 있고, 해당 회차의 Stage 3 재시도와 UI 합성 확인은 기록이 비어 있다. 별도의 2026-11-18 S6-4 기록에는 파도 렌더링을 Game View와 독립 Client에서 비교한 사용자 확인이 있다. 새 기준 씬에서는 입력·오디오·UI·씬 복원까지 같은 빌드에서 다시 확인한다. [프로필 Stage 3 절차](../Rendering/RenderPipelineProfilePlan.md#3단계-수동-검증) · [파도 렌더링 확인 기록](../../History/ImplementationLog.md)
 
 ## 2. 첫 PIE 프리징 조사
 
@@ -44,7 +44,7 @@ flowchart LR
 ### 2.1 Play 입력 프레임의 동기 구간
 
 - 기존 Play는 엔티티·등록 컴포넌트·리소스 참조를 캡처한 뒤 같은 프레임에 JSON 인코딩과 임시 파일 쓰기·이름 변경까지 수행했다. 이 작업은 매번 발생했으므로 첫 시도에만 체감되는 현상의 단독 원인으로 판정할 수 없다. 변경 후에는 같은 `Scene::WriteArchive()`로 만든 Archive를 메모리에 보관하고 Stop에서 직접 읽는다. 현재 편집본을 캡처하므로 미저장 값도 복원 대상이다. 캡처와 입력 설정 적용은 여전히 메인 스레드에서 실행한다. [PIE 시작과 복원](../Editor/Source/PIE/Private/PIEManager.cpp) · [씬 직렬화](../Engine/Source/World/Scene/Private/SceneArchive.cpp)
-- Play → Stop → Play에서 미저장 위치나 속성, 문서 이력, 판정 초기화를 확인한다. 캡처가 실패하면 Edit 상태와 엔티티 선택 및 프리뷰가 유지되어야 한다. 메모리 Archive의 수명은 PIE 세션이며 프로세스 비정상 종료 복구는 기존 RecoveryManager 경로에 따른다. [입력 설정](../Editor/Source/Settings/Private/EditorSettingsService.cpp) · [크래시 복구](CrashHandlingAndRecoveryPlan.md)
+- Play → Stop → Play에서 미저장 위치나 속성, 문서 이력, 판정 초기화를 확인한다. 캡처가 실패하면 Edit 상태와 엔티티 선택 및 프리뷰가 유지되어야 한다. 메모리 Archive의 수명은 PIE 세션이며 프로세스 비정상 종료 복구는 기존 RecoveryManager 경로에 따른다. [입력 설정](../Editor/Source/Settings/Private/EditorSettingsService.cpp) · [크래시 복구](../../Testing/CrashHandlingAndRecoveryPlan.md)
 
 ### 2.2 첫 게임 틱과 렌더 전환의 후보
 
@@ -68,7 +68,7 @@ Animator는 첫 업데이트에서 `controllerPath`가 바뀌면 컨트롤러를
    - 일반 업데이트가 길면 같은 틱의 `[UpdateTiming]`을 확인한다. 첫 PIE 프레임에만 FMOD 갱신·활성 씬 조회 시간과 5ms 이상 걸린 시스템 이름·시간을 기록한다. [런타임 업데이트](../Engine/Source/Runtime/Private/Runtime.cpp) · [시스템 업데이트](../Engine/Source/World/System/Private/SystemManager.cpp)
 2. **보고된 조건을 기준으로 한 변수씩 비교한다.** 같은 저장 씬과 Editor 실행 파일, 도킹, 렌더 해상도를 사용한다. 오른쪽 Game View에 카메라 영상이 표시된 뒤 첫 Play → Stop → 두 번째 Play를 실행한다. 중간에 씬을 편집하거나 저장하지 않고, 첫 1초는 게임 입력을 주지 않는다. 각 비교 조건의 첫 Play는 새 Editor 프로세스에서 재현한다. Scene View 표시 여부, 작은 씬과 문제 씬, 에디터 시작 후 대기 시간, 측정에서 확인된 컴포넌트 하나를 각각 바꿔 비교한다. 요청 전 유휴 1초부터 첫 게임 화면 이후 1초까지 최장 프레임과 50ms 초과 횟수를 기록한다. Metrics 패널은 스파이크 확인에 쓰고, 개별 렌더 패스 판정에는 평활화 전 프레임 값을 사용한다. [Metrics 패스 통계](../Editor/Source/ImGui/MetricsPanel/Private/RenderMetricsWidget.cpp)
 3. **메모리 캡처가 길면 씬 크기별로 비교한다.** 현재 ECS의 일관성을 유지하면서 캡처를 여러 프레임에 나눌 수 있는지는 측정 결과에 따라 검토한다.
-4. **첫 제출이 무거우면 측정된 경로만 조정.** 실제 크기가 확정되기 전의 중복 타깃 조정을 줄인다. 동일 크기의 기존 타깃을 재사용한다. PSO가 병목이면 기존 D3D12 라이브러리와 공용 디스크립터를 재사용해 필요한 조합만 프레임에 나누어 준비한다. 첫 틱에서 의존 파일 로드가 크면 씬에 필요한 범위만 비차단 준비에 넣는다. GPU 객체 생성과 반영은 현재 RHI의 소유·수명 규칙을 확인해 배치한다. 프레임 예산보다 긴 단일 호출은 호출 안의 단계를 다시 나눈다. [디스크 캐시 계획](DiskCacheDevelopmentPlan.md) · [비동기 열기 계획](ResourceEditorAsyncOpenPlan.md)
+4. **첫 제출이 무거우면 측정된 경로만 조정.** 실제 크기가 확정되기 전의 중복 타깃 조정을 줄인다. 동일 크기의 기존 타깃을 재사용한다. PSO가 병목이면 기존 D3D12 라이브러리와 공용 디스크립터를 재사용해 필요한 조합만 프레임에 나누어 준비한다. 첫 틱에서 의존 파일 로드가 크면 씬에 필요한 범위만 비차단 준비에 넣는다. GPU 객체 생성과 반영은 현재 RHI의 소유·수명 규칙을 확인해 배치한다. 프레임 예산보다 긴 단일 호출은 호출 안의 단계를 다시 나눈다. [디스크 캐시 계획](../Resource/DiskCacheDevelopmentPlan.md) · [비동기 열기 계획](ResourceEditorAsyncOpenPlan.md)
 
 - [ ] **성능 판정.** 기준 씬에서 첫 Play·재진입·실패 경로의 최대 프레임과 첫 조작 가능한 화면까지의 시간을 각각 기록한다. 유휴 상태에서 60 FPS에 가까운 검증 환경은 시작 작업이 추가한 50ms 초과 프레임 0회를 초기 목표로 삼는다. 정상 플레이 구간과 첫 화면까지의 총 대기 시간도 전후 비교한다. 씬이 원래 느린 경우 유휴 대비 시작 단계의 추가 비용을 판정한다.
 - [ ] **그래프 준비 판정.** 새 Editor에서 `BaselineVerification`을 열 때 Rogue 그래프 로드 로그가 찍히고, 씬이나 그래프 수정 없이 첫 Play를 누르면 같은 파일을 다시 로드하지 않아야 한다. 씬을 연 뒤 그래프를 수정·저장한 별도 시도에서는 최신 동작을 실행해야 한다. 기존 977.34ms와 비교할 때 씬 열기 시간도 함께 기록한다.
@@ -85,7 +85,7 @@ Animator는 첫 업데이트에서 `controllerPath`가 바뀌면 컨트롤러를
 
 ### 3.2 배포 전 검증과 재현 정보
 
-- `현재 씬 사용`은 저장된 편집 문서를 선택할 때 미저장 상태를 검사한다. 이후 비교에서는 선택 후 씬이나 설정이 바뀌었는지도 확인한다. 빌드 전에 저장 씬·입력·프로필의 필수 항목을 빠르게 점검하고, 빌드 후 게시 전 검증은 생성 셰이더와 실제 스테이징 결과를 기준으로 유지한다. 저장 씬과 프로필, 입력 설정, 빌드 ID 및 런타임 DLL을 패키지 로그에서 식별할 수 있도록 한다. Editor 실행 파일 경로와 빌드 ID도 같이 기록해 이전 바이너리 실행과 구분한다. [빌드 패널](../Editor/Source/ImGui/BuildProfilePanel/Private/BuildProfilePanel.cpp) · [빌드·스테이징 절차](BuildAndPackagingPlan.md)
+- `현재 씬 사용`은 저장된 편집 문서를 선택할 때 미저장 상태를 검사한다. 이후 비교에서는 선택 후 씬이나 설정이 바뀌었는지도 확인한다. 빌드 전에 저장 씬·입력·프로필의 필수 항목을 빠르게 점검하고, 빌드 후 게시 전 검증은 생성 셰이더와 실제 스테이징 결과를 기준으로 유지한다. 저장 씬과 프로필, 입력 설정, 빌드 ID 및 런타임 DLL을 패키지 로그에서 식별할 수 있도록 한다. Editor 실행 파일 경로와 빌드 ID도 같이 기록해 이전 바이너리 실행과 구분한다. [빌드 패널](../Editor/Source/ImGui/BuildProfilePanel/Private/BuildProfilePanel.cpp) · [빌드·스테이징 절차](../../Build/BuildAndPackagingPlan.md)
 - 시작 씬 검사 결과와 배포 파일 목록의 범위를 명시한다. 기존 패키저는 허용 확장자의 전체 리소스와 알려진 참조를 복사한다. 우선 대표 씬에 실제 필요한 모델·머티리얼·텍스처·Controller·클립·타임라인·폰트·오디오의 사용처를 확인한다. 바이너리 내부와 동적 로드 참조를 검사하기 전에는 배포 파일을 줄이는 작업을 보류한다.
 - [ ] **동등성 판정.** 같은 저장 씬과 명시된 프로필, 카메라, 실제 렌더 픽셀 크기로 Game View와 배포 Client를 비교한다. 이동·점프·카메라 입력, Game View 밖 클릭, UI 버튼과 한글 폰트, FMOD 사운드, 불투명·반투명·그림자·ACES, 창 리사이즈를 각각 확인한다. 기준 씬에 스플라인이나 타임라인을 넣었다면 해당 동작도 확인한다. 그래픽과 입력·오디오를 개별 결과로 남긴다.
 - [ ] **독립 실행 판정.** 배포본을 저장소 밖에 게시하고 실행 파일 옆 설정·로그·에셋 루트가 사용되는지 확인한다. 원본 체크아웃에 의존하지 않는 환경에서도 재실행한다. 복사본에서 참조 에셋·입력 설정·필수 셰이더를 각각 누락시켜 진단 위치와 성공·실패 정책을 검증한다. 패키지 교체 취소 및 게시 실패에서는 이전 배포본이 유지된다.

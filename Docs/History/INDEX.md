@@ -22,4 +22,6 @@
 
 ## 문서 운영 기록
 
+- [최신 문서 동기화 (2026-12-23)](DocumentationSync-2026-12-23.md)
+
 - [문서 탐색 체계 정비](DocumentationNavigation-2026-12-10.md)

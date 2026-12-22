@@ -4,8 +4,8 @@
 - 상태: 지침 / 클라이언트 빌드 및 패키징 선행 기준
 - 관련 문서:
   - [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md) (빌드·패키징 순서 및 실행 계약)
-  - [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md)의 3절, 12절 (Engine/Editor/Client 책임 및 패키징)
-  - [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md) (의존성 및 소스 배치)
+  - [EngineEditorClientGuidelines.md](../Guidelines/EngineEditorClientGuidelines.md)의 3절, 12절 (Engine/Editor/Client 책임 및 패키징)
+  - [SourceOrganizationGuidelines.md](../Guidelines/SourceOrganizationGuidelines.md) (의존성 및 소스 배치)
 
 ---
 
@@ -161,7 +161,7 @@ flowchart TD
 - [ ] `DebugVertex` 등 다른 도구 코드의 제거 범위는 실제 소비자 기준으로 결정한다.
 
 2026-11-23 갱신은 소스·CMake 대조 및 정적 계약 정비다. 실빌드·테스트(`BAMENGINE_WITH_EDITOR=OFF`, `BAMENGINE_SHIPPING=ON` Client 빌드 포함) 및 최종 배포 바이너리 검사는 사용자 실행 검증을 따른다.
-관련 한계는 [코드·문서 점검](CodeDocumentationAudit-2026-11-02.md) 2.3절을 따른다.
+관련 한계는 [코드·문서 점검](../History/Audits/CodeDocumentationAudit-2026-11-02.md) 2.3절을 따른다.
 
 ---
 

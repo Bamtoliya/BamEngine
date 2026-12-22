@@ -1,6 +1,6 @@
 # GPU Driven Rendering M1 첫 단계 (2026-11-29)
 
-[RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md) M1의 "진행 방향 비교"에서 추천한 **B안(점진적 추가)의 "첫 단계 제안 범위"**를 구현한 기록이다.
+[RenderingDevelopmentPlan.md](../../Plans/Rendering/RenderingDevelopmentPlan.md) M1의 "진행 방향 비교"에서 추천한 **B안(점진적 추가)의 "첫 단계 제안 범위"**를 구현한 기록이다.
 CPU 제출 경로를 기준으로 남기고, 정적 메시의 Geometry 패스 하나에서만 GPU 프러스텀 컬링과 간접 그리기를 선택 옵션으로 추가했다.
 
 **검증 상태 요약:** 코드는 정적으로만 확인했다. 빌드·셰이더 컴파일·실행·D3D12 디버그 레이어 검증은 하지 않았다(AGENTS.md 2절). 아래 "사용자가 실행할 검증"을 모두 통과하기 전에는 동작을 확인했다고 볼 수 없다.
@@ -31,7 +31,7 @@ CPU 제출 경로를 기준으로 남기고, 정적 메시의 Geometry 패스 �
 
 | 파일 | 변경 |
 | --- | --- |
-| `Resources/Shader/hlsl/gpuDriven.hlsli`, `gpuDrivenArgsInitCS.hlsl`, `gpuDrivenFrustumCullCS.hlsl` | 인자 초기화 Compute와 컬링 Compute. 판정은 `FrustumCuller::TestBoundingBox`와 같은 positive-vertex 식이다. 바인딩은 [BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md) "GPU 드리븐 지오메트리 바인딩" |
+| `Resources/Shader/hlsl/gpuDriven.hlsli`, `gpuDrivenArgsInitCS.hlsl`, `gpuDrivenFrustumCullCS.hlsl` | 인자 초기화 Compute와 컬링 Compute. 판정은 `FrustumCuller::TestBoundingBox`와 같은 positive-vertex 식이다. 바인딩은 [BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md) "GPU 드리븐 지오메트리 바인딩" |
 | `Render/GpuDriven/Public·Private/GpuDrivenGeometry` | 정렬된 Geometry 명령에서 후보와 배치(메시·재질·mirrored 연속 구간)를 모으고, 후보 버퍼를 올려 `Dispatch`(인자 초기화) → UAV 배리어 → `Dispatch`(컬링) → 상태 전환 → 인자 복사를 기록한다. 실행(카메라 뷰)마다 버퍼 한 벌을 쓴다 |
 | 비교 | 후보를 모을 때 CPU도 같은 프러스텀으로 배치별 가시 수를 센다. GPU 인자(`InstanceCount`)는 읽기 버퍼로 복사해 **같은 프레임 슬롯을 다시 기록할 때** 비교한다(펜스 대기 뒤). 결과는 `GpuDrivenStats`와 불일치 시 `ENGINE_LOG_WARN`(처음 16회)으로만 남는다 |
 | `Engine/Resources/Config/Startup/02_Shaders.json`, `DeferredProfileShaders.cpp` | 두 셰이더 등록 |

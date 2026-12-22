@@ -4,17 +4,19 @@
 
 > 기준: [main / 770e3adb](https://github.com/Bamtoliya/BamEngine/commit/770e3adb81e3a4e9ea692996df09942e74587f28), 2026-11-28 KST. 정적 조사 기반이며 빌드·실행 검증은 별도다. [상태 표기](README.md#상태-표기)
 
+> **최신 동기화 (2026-12-23):** [현재 변경 대조 및 실습/검증 범위](#2026-12-23-최신-구현-대조-b75a19b5). 이 절이 변경된 부분에 우선하며 아래 원 작성 기준과 과거 검증 기록은 유지한다.
+
 **코드 확인:** `ProjectHubModal`, `ProjectSessionManager`, `ProjectDescriptor`.
 
 ## 새 프로젝트
 
 1. 시작 시 프로젝트 허브가 표시되면 사용하거나, 에디터의 `File` 메뉴에서 Project Hub를 연다.
 2. 프로젝트 이름(예: `Sandbox3D`)과 저장할 대상 폴더를 지정한다.
-3. 템플릿을 선택한다. 현재 UI에는 Empty / 3D / 2D가 존재한다.
+3. 템플릿을 선택한다. 현재 GameTemplateService의 기본 템플릿은 Empty / Default 3D / Default 2D / First Person 3D 네 종류다.
 4. C++로 게임을 개발할 경우 C++ 모듈 생성 체크박스를 켠다.
 5. 프로젝트를 생성하고 열린 프로젝트의 이름과 Content Browser의 루트를 확인한다.
 
-**주의:** 현재 `ProjectDescriptor::ScaffoldNewProject`는 `(void)projectTemplate;`로 템플릿 인자를 사용하지 않으며 `kEmptySceneJson`을 Main 씬에 쓴다. 따라서 2D/3D를 선택해도 카메라나 조명 등이 자동으로 구성된다고 기대하지 말고 직접 생성한다.
+**현재 코드 확인:** 저수준 `ProjectDescriptor::ScaffoldNewProject`는 빈 Main 씬을 만든다. 그러나 실제 Project Hub는 `ProjectSessionManager::CreateProjectFiles` → `GameTemplateService::CreateProjectFromTemplate`을 사용한다. 이 서비스는 템플릿별 Main 씬, Empty 제외 입력 액션, 템플릿 매니페스트와 선택적 C++ 샘플을 생성한다. 저장된 프로젝트에 템플릿 원본 변경이 자동 전파되지는 않는다. 생성 후 실제 카메라·조명·입력·PIE를 확인한다(이번 정적 검토에서는 새 프로젝트 생성 실행 미검증).
 
 생성되는 핵심 파일 및 선택적 폴더의 예:
 
@@ -55,6 +57,11 @@ Sandbox3D/
 | `Mount://<Alias>/` | 프로젝트에 등록한 외부 콘텐츠 폴더 |
 
 외부 텍스처/모델 라이브러리를 복사 없이 사용하려면 Content Browser의 External Mounts에서 외부 폴더 연결을 선택한다. Alias를 지정하고 가능하면 Read Only를 유지한다. `ShowUnderAssets` 옵션은 Assets 쪽 가상 노드 표시용이다. 참조는 마운트 URI를 사용하고 다른 PC에서 폴더 경로가 달라질 수 있음에 유의한다. 원본 폴더 삭제나 이름 변경 전에 참조 영향을 반드시 확인한다.
+
+## 2026-12-23 최신 구현 대조 (b75a19b5)
+
+- 구현 진입점: [GameTemplateService.cpp](../../Editor/Source/Project/Private/GameTemplateService.cpp), [ProjectSessionManager.cpp](../../Editor/Source/Project/Private/ProjectSessionManager.cpp).
+- 프로젝트 전환 시 누락 플러그인·미빌드 C++ 모듈 복구 모달을 확인한다. 원래 씬을 덮어쓰기 전에 복구/활성화 여부를 점검한다. [플러그인 사용법](PluginDevelopment.md).
 
 ## 관련 문서 및 소스
 

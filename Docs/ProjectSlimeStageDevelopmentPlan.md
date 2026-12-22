@@ -52,5 +52,5 @@
 
 Playground에 `Checkpoint_West`와 높이 기준점 `Stage_FallLimit`을 배치했다. 플레이어가 기준점의 월드 Y보다 낮아지면 복귀한다. 체크포인트마다 자식 `RespawnPoint`를 트리거 밖의 안전한 위치에 둔다. 서쪽 발판과 복귀 지점은 각각 월드 위치 `(-7, 0.09, 0)`과 `(-7, 0.65, 2)`에 있다. `R`은 체크포인트를 지우고 시작점으로 돌아간다. 씬 계층과 입력 경로를 정적으로 확인했으며 PIE와 Client 검증은 남아 있다. 별도 첫 코스 제작과 클리어 흐름은 다음 단계다.
 
-- [엔진 기능 재사용 기준](EngineEditorClientGuidelines.md#22-게임-콘텐츠-개발-시-엔진-내장-기능-우선-재활용-원칙-engine-first-content-development)
-- [빌드 및 패키징 계획](BuildAndPackagingPlan.md)
+- [엔진 기능 재사용 기준](Guidelines/EngineEditorClientGuidelines.md#22-게임-콘텐츠-개발-시-엔진-내장-기능-우선-재활용-원칙-engine-first-content-development)
+- [빌드 및 패키징 계획](Build/BuildAndPackagingPlan.md)

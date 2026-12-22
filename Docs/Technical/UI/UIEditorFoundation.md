@@ -2,7 +2,7 @@
 
 후속 UI 버튼·포인터 상호작용은 [UIInteraction.md](UIInteraction.md)를 따른다.
 Z-Index 편집과 그리기·선택 순서는 [UIRenderOrder.md](UIRenderOrder.md)를 따른다.
-자동 배치·기본 위젯·마스킹의 구현 순서는 [게임 UI 개발 계획](UIWidgetsAndLayoutPlan.md)을 따른다.
+자동 배치·기본 위젯·마스킹의 구현 순서는 [게임 UI 개발 계획](../../Plans/UI/UIWidgetsAndLayoutPlan.md)을 따른다.
 
 ## 프리팹 모드에서 사용
 
@@ -160,7 +160,7 @@ Client의 씬·리소스 로딩과 패스·시스템 등록까지 이 변경만�
 ## 검증 상태
 
 UI 생성·이동·크기·해상도와 Inspector 속성의 Undo/Redo 연결 및 그 검증은
-[EditorUndoRedo.md](EditorUndoRedo.md)를 따른다. 아래 내용은 UI 기반 작업 당시의 검증 기록이다.
+[EditorUndoRedo.md](../Editor/EditorUndoRedo.md)를 따른다. 아래 내용은 UI 기반 작업 당시의 검증 기록이다.
 
 구현과 호출부를 정적으로 점검했다. 빌드·테스트 실행과 GPU 검증은 수행하지 않았다.
 AGENTS.md에 따라 다음 명령은 사용자가 실행한다.

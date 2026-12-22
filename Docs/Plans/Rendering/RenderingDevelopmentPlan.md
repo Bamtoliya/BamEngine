@@ -1,13 +1,13 @@
 # 렌더링 개발 목표
 
 - 작성일: 2026-10-24 (최종 갱신: 2026-12-05)
-- 상태: 개발 계획 및 2026-11-14 정적 점검 이후 2026-11-18~12-05 주요 반영(S2-D 밉맵·BC1~7/DDS 오프라인 베이킹, S3 GPU 인스턴싱·다중 뷰포트 LOD, S4 Tiled Light Culling 256+ 폴백, S5 Karis BRDF LUT·HDR 포스트프로세스, M3 DXR 그림자/반사·M4 Probe GI, Render Graph 기본 ON 실실행·뷰어, Temporal Upscaling Phase 1~3 FidelityFX SDK 2.4.0 DX12 FSR·CAS·동적 해상도, FXAA, 볼류메트릭 포그·국소 안개, 지형 T1~T4·L0~L7, 식생 F1~F4·환경 E1~E4, GPU 파티클, `infiniteGridPS` 원거리 정밀도·`AutoExposure` Compute 상태 격리 수정) / 코드·단위 검사·일부 실환경 확인과 미검증 범위(DLSS, 다수 RHI 동등성, GPU 비용 비교)는 각 계획 및 [ImplementationLog.md](ImplementationLog.md)에서 구분한다.
+- 상태: 개발 계획 및 2026-11-14 정적 점검 이후 2026-11-18~12-05 주요 반영(S2-D 밉맵·BC1~7/DDS 오프라인 베이킹, S3 GPU 인스턴싱·다중 뷰포트 LOD, S4 Tiled Light Culling 256+ 폴백, S5 Karis BRDF LUT·HDR 포스트프로세스, M3 DXR 그림자/반사·M4 Probe GI, Render Graph 기본 ON 실실행·뷰어, Temporal Upscaling Phase 1~3 FidelityFX SDK 2.4.0 DX12 FSR·CAS·동적 해상도, FXAA, 볼류메트릭 포그·국소 안개, 지형 T1~T4·L0~L7, 식생 F1~F4·환경 E1~E4, GPU 파티클, `infiniteGridPS` 원거리 정밀도·`AutoExposure` Compute 상태 격리 수정) / 코드·단위 검사·일부 실환경 확인과 미검증 범위(DLSS, 다수 RHI 동등성, GPU 비용 비교)는 각 계획 및 [ImplementationLog.md](../../History/ImplementationLog.md)에서 구분한다.
 - 범위: 후처리 효과 추가보다 장면 제출, 가시성, 기하 처리, 재질, 조명과 GPU 자원 관리에 집중한다.
-- 관련 지침: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)
-- 연계 계획: [GraphicsQualityImprovementPlan.md](GraphicsQualityImprovementPlan.md), [RenderingQualityScorecard.md](RenderingQualityScorecard.md), [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md), [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md), [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md), [RenderGraphPlan.md](RenderGraphPlan.md), [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md), [AtmosphereAndLensEffectsPlan.md](AtmosphereAndLensEffectsPlan.md), [EnvironmentAndFoliageAdvancementPlan.md](EnvironmentAndFoliageAdvancementPlan.md), [TerrainLandscapeAdvancementPlan.md](TerrainLandscapeAdvancementPlan.md), [ShaderToolchainEvaluation.md](ShaderToolchainEvaluation.md)
-- 분류·이관 기준: [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)
-- 통합 우선순위: [DevelopmentPriorities.md](DevelopmentPriorities.md)
-- 최신 정적 대조: [2026-11-14 코드·원칙·계획 점검](CodeDocumentationAudit-2026-11-14.md) (B01~B03 해소 완료) 및 [2026-11-06 점검](CodeDocumentationAudit-2026-11-06.md) A06·A09 (타일 컬링 257개 초과 폴백 A06 본체 2026-11-15 해소 완료). GPU/WebGPU 실측 검증은 잔여 범위다.
+- 관련 지침: [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md), [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md)
+- 연계 계획: [GraphicsQualityImprovementPlan.md](GraphicsQualityImprovementPlan.md), [RenderingQualityScorecard.md](../../Testing/RenderingQualityScorecard.md), [ImGuiDevelopmentPlan.md](../Editor/ImGuiDevelopmentPlan.md), [BuildAndPackagingPlan.md](../../Build/BuildAndPackagingPlan.md), [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md), [RenderGraphPlan.md](RenderGraphPlan.md), [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md), [AtmosphereAndLensEffectsPlan.md](AtmosphereAndLensEffectsPlan.md), [EnvironmentAndFoliageAdvancementPlan.md](../World/EnvironmentAndFoliageAdvancementPlan.md), [TerrainLandscapeAdvancementPlan.md](../World/TerrainLandscapeAdvancementPlan.md), [ShaderToolchainEvaluation.md](../../Research/Shader/ShaderToolchainEvaluation.md)
+- 분류·이관 기준: [SourceOrganizationGuidelines.md](../../Guidelines/SourceOrganizationGuidelines.md)
+- 통합 우선순위: [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md)
+- 최신 정적 대조: [2026-11-14 코드·원칙·계획 점검](../../History/Audits/CodeDocumentationAudit-2026-11-14.md) (B01~B03 해소 완료) 및 [2026-11-06 점검](../../History/Audits/CodeDocumentationAudit-2026-11-06.md) A06·A09 (타일 컬링 257개 초과 폴백 A06 본체 2026-11-15 해소 완료). GPU/WebGPU 실측 검증은 잔여 범위다.
 - 검증 한계: 아래의 과거 시간·드로우콜 관찰을 최신 동일 조건 비교 실험으로 확대하지 않는다. 이번 갱신에서 새 빌드·GPU 실행·WebGPU 실행·성능 측정은 하지 않았다.
 
 ## 1. 목표와 우선순위
@@ -38,7 +38,7 @@ IBL처럼 비교적 독립적인 화질 개선은 측정·바인딩 기반이 �
   - `DirectX12RHI.cpp`에서 D3D12 Timestamp QueryHeap 및 ReadbackBuffer를 통한 패스별 GPU 시간 지연 회수와 VRAM 예산/사용량/디스크립터 통계 질의(`QueryMemoryStats`)가 구현되었고, 리소스 생성 실패 시 `std::terminate()` 대신 `BAM_LOG_ERROR` 및 `EResult::Fail`을 반환하도록 안정화되었다.
   - `MetricsPanel.cpp`에서 패스별 CPU/GPU 시간 테이블, VRAM/디스크립터 사용량, 하드웨어 기능 지원 여부를 시각화하며 실시간 110~116 FPS 환경에서 계측 동작이 확인되었다.
 - **S2 (바인딩 레이아웃 계약 및 텍스처 슬롯 상태 누수 방지)**:
-  - [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)를 `DirectX12RHI::CreateRootSignature()`의 실제 `space0`~`space3`(Root Parameter `[0]`~`[10]`) 구조와 일치하도록 갱신했다.
+  - [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md)를 `DirectX12RHI::CreateRootSignature()`의 실제 `space0`~`space3`(Root Parameter `[0]`~`[10]`) 구조와 일치하도록 갱신했다.
   - `MaterialInterface::Bind()`에서 G-Buffer 슬롯(0: Diffuse, 1: Normal, 2: PBR, 3: Emission) 점유 여부를 추적하고, 미지정 슬롯을 안전한 기본 더미 텍스처(`white1x1`, `blue1x1`, `black1x1`)로 리셋하여 이전 드로우콜의 텍스처 잔류 누수 현상을 즉시 차단했다 (후속으로 S2-C 플래그 기반 샘플링 분기 계획 수립).
   - `SDLGPURHI`는 `DrawIndexedInstanced`(`NotImplemented`), `BindInstanceBuffer`, Compute 인터페이스가 미구현 상태로, 미지원 시 안전 폴백 경로를 유지한다.
   - **텍스처 밉맵 상태 (2026-11-08 정적 반영):** `stb_image_resize2` 기반 CPU 밉맵 체인 생성, `DirectX12RHI` 다중 서브리소스 업로드 및 `TextureMipmapCheck` 테스트가 추가되었다(S2-D 1차 반영). 오프라인 BC7/DDS 텍스처 베이킹은 후속 범위이며, 실제 GPU 앨리어싱·프레임 비용 비교는 실측 확인이 필요하다.
@@ -56,7 +56,7 @@ IBL처럼 비교적 독립적인 화질 개선은 측정·바인딩 기반이 �
   - **(2026-11-18 검증 완결)**: 타일당 256개 초과 과부하 환경에서 조도 누락을 방지하는 전역 순회 폴백(`gTileLightGrid[tileIndex].y > 256u`), 절두체 평면 구면 교차 수치 정합성, 255/256개 경계값 패킹, 1,024개 광원 스트레스 및 Directional/Sky 광원 전역 포함 규칙을 포괄 검증하는 전용 단위 테스트 `TiledLightingCheck` CTest 등록 완료.
 - **S5 (IBL, 그림자 안정화 및 HDR·공통 디퍼드 파이프라인 일원화 — 구현 완료 및 고도화)**:
   - `lightingPS.hlsl`에 반구형 Sky Irradiance·거칠기 기반 수렴(`LIGHT_TYPE_SKY` + `EnvBRDFApprox`), 접촉 그림자 소프트닝, `ShadowStrength` 및 큐브맵 기반 Split-Sum PBR IBL(`gLightingData.HasIBLMaps != 0u`, `gIrradianceMap`, `gPrefilteredEnvMap`, `gBRDFLut`)이 반영되었다.
-  - **S5 고도화 (2026-11-18)**: Karis 2013 중요도 샘플링 기반 256x256 `R16G16_FLOAT` Split-Sum BRDF LUT 절차적 자동 생성 및 캐싱 파이프라인(`IBLManager`) 구축. 사용자 LUT 미지정 시 자동 주입 및 `PrefilteredMap` 단독 지정 시 폴백 지원. 큐브맵이 없는 기본 씬에서도 `SkyAtmosphereComponent`의 `ZenithColor`, `SkyIntensity` 기반 반구형 물리 IBL 연동. 직사광 완전 차폐 시 칠흑 현상(Pitch Black)을 방지하고 알베도를 보존하는 `ShadowAmbientFloor` 앰비언트 하한 밸런싱 도입 및 `IBLShadingCheck` 단위 검증 통과. 6,710만 회 적분 연산에 가용 CPU 스레드 기반 행 분할 병렬화(`std::thread`)를 적용하여 텍스처 베이킹 및 테스트 시간을 수 초대로 고속화 완료. [구현 기록](ImplementationLog.md)
+  - **S5 고도화 (2026-11-18)**: Karis 2013 중요도 샘플링 기반 256x256 `R16G16_FLOAT` Split-Sum BRDF LUT 절차적 자동 생성 및 캐싱 파이프라인(`IBLManager`) 구축. 사용자 LUT 미지정 시 자동 주입 및 `PrefilteredMap` 단독 지정 시 폴백 지원. 큐브맵이 없는 기본 씬에서도 `SkyAtmosphereComponent`의 `ZenithColor`, `SkyIntensity` 기반 반구형 물리 IBL 연동. 직사광 완전 차폐 시 칠흑 현상(Pitch Black)을 방지하고 알베도를 보존하는 `ShadowAmbientFloor` 앰비언트 하한 밸런싱 도입 및 `IBLShadingCheck` 단위 검증 통과. 6,710만 회 적분 연산에 가용 CPU 스레드 기반 행 분할 병렬화(`std::thread`)를 적용하여 텍스처 베이킹 및 테스트 시간을 수 초대로 고속화 완료. [구현 기록](../../History/ImplementationLog.md)
   - `DirectX12RHI`의 큐브맵 Null SRV 차원(`D3D12_SRV_DIMENSION_TEXTURECUBE`) 안전장치가 보강되었으며, `SceneViewportPanel`의 중복 디퍼드 패스 코드를 `ViewportDeferredPipeline`으로 통합하여 Scene View, Game View, Material Preview 전반의 렌더링 일관성을 확보했다.
   - **선형 HDR 및 포스트프로세스 일원화**: `lightingPS.hlsl`의 내장 Reinhard/감마 보정을 제거하고 `LightingColor` 렌더타깃을 `R16G16B16A16_FLOAT`로 승격하여 선형 HDR 광량을 보존하며, `PostProcessPipeline`(8종 효과 및 `PostProcessComponent` 부재 시 Default ACES 톤매핑 + 감마 2.2 자동 폴백)이 Scene View와 Game View 모두에 일관되게 적용된다.
   - **2026-11-08~15 추가 반영(정적 및 Windows `x64-debug` 검증 기준)**: `meshoptimizer` 기반 자동 메시 LOD 및 `ModelEditor` LOD 검사기(S5), `Engine/Resources/RenderPipelines/Deferred.bamrenderpipeline.json` 공용 프로필·Game View·`ClientRenderPipeline` 연결, 스키닝 그림자 및 하늘 앞 파티클 합성 보강, `Shader.h/.cpp`·`ShaderCompiler.cpp`·`ShaderBuild.cmake`의 `ERHIType::WebGPU` WGSL sidecar 변환 초안, `B01~B03` 셰이더·런타임 경계 정리, `B05` Client `CrashHandler` 연결 및 `A06 본체`(타일당 256개 초과 시 안전 전체 순회 폴백, `tiledLightCullingCS.hlsl` 누적 카운트 보존, `LightManager` 씬 광원 상한 1024 확장)가 반영되었고 `x64-debug` 빌드·CTest 36/36 통과를 확인했다. GPU/WebGPU 실측 검증은 남아 있다.
@@ -132,7 +132,7 @@ IBL처럼 비교적 독립적인 화질 개선은 측정·바인딩 기반이 �
 실행 순서: 현재 기본 텍스처 확보/바인딩 실패(F08)와 관련 리소스 오류를 정리한 뒤,
 유효성 플래그·기본값 분기(3-A) → 그래프 상수/채널 입력(3-B)을 별도 작업으로 진행한다.
 타일 용량 초과(F10)는 해당 장면을 사용하기 전에 해결하며 전체 배포 완료를 이 기능의 필수 조건으로 두지 않는다.
-통합 선택·검증 기준은 [DevelopmentPriorities.md 10절](DevelopmentPriorities.md)을 따른다.
+통합 선택·검증 기준은 [DevelopmentPriorities.md 10절](../Roadmap/DevelopmentPriorities.md)을 따른다.
 
 **목적:** 텍스처를 무조건 샘플링하는 고정 파이프라인에서 탈피하여, 슬롯 미지정 시의 상태 누수(오염) 방지 및 머티리얼 그래프를 통한 유연한 상수/벡터/채널 분리 입력을 지원한다.
 
@@ -150,7 +150,7 @@ IBL처럼 비교적 독립적인 화질 개선은 측정·바인딩 기반이 �
 
 ### S2-D. 텍스처 밉맵(Mipmap) 체인 구축 및 GPU 블록 압축(BC7/DDS) 파이프라인
 
-2026-11-06 순서 보완: RT 진단의 입력 차원 보호(A04)를 먼저 처리한다. 밉맵은 다중 서브리소스 계약·업로드와 품질 검증을 먼저 완성하고 압축 베이킹을 다음 단계로 둔다. 실제 병목이 기하 처리인지 텍스처 품질인지 확인해 자동 LOD와 독립적으로 선택한다. 근거는 [이번 점검](CodeDocumentationAudit-2026-11-06.md)과 통합 계획 11절이다.
+2026-11-06 순서 보완: RT 진단의 입력 차원 보호(A04)를 먼저 처리한다. 밉맵은 다중 서브리소스 계약·업로드와 품질 검증을 먼저 완성하고 압축 베이킹을 다음 단계로 둔다. 실제 병목이 기하 처리인지 텍스처 품질인지 확인해 자동 LOD와 독립적으로 선택한다. 근거는 [이번 점검](../../History/Audits/CodeDocumentationAudit-2026-11-06.md)과 통합 계획 11절이다.
 
 **목적:** 원본 해상도(Mip 0) 단일 텍스처 사용으로 인한 원거리 텍스처 앨리어싱(자글거림) 및 텍스처 캐시 미스를 해결하고, VRAM 대역폭과 렌더링 성능을 최적화한다.
 
@@ -225,7 +225,7 @@ IBL처럼 비교적 독립적인 화질 개선은 측정·바인딩 기반이 �
 
 ### S5. 환경맵 기반 IBL과 기존 그림자 안정화
 
-**상태** — 2026-11-18 Karis 2013 중요도 샘플링 기반 256x256 `R16G16_FLOAT` Split-Sum BRDF LUT 절차적 자동 생성 및 캐싱 파이프라인(`IBLManager`) 구축. 사용자 LUT 미지정 시 엔진 기본 LUT 자동 주입 및 `PrefilteredMap` 단독 지정 시 폴백 지원. 큐브맵 부재 씬에서도 `SkyAtmosphereComponent`의 `ZenithColor`, `SkyIntensity` 기반 반구형 물리 IBL 연동. 직사광 완전 차폐 시 칠흑 현상(Pitch Black)을 방지하고 알베도를 보존하는 `ShadowAmbientFloor` 앰비언트 하한 밸런싱 도입 및 `IBLShadingCheck` 단위 검증 통과. [구현 기록](ImplementationLog.md)
+**상태** — 2026-11-18 Karis 2013 중요도 샘플링 기반 256x256 `R16G16_FLOAT` Split-Sum BRDF LUT 절차적 자동 생성 및 캐싱 파이프라인(`IBLManager`) 구축. 사용자 LUT 미지정 시 엔진 기본 LUT 자동 주입 및 `PrefilteredMap` 단독 지정 시 폴백 지원. 큐브맵 부재 씬에서도 `SkyAtmosphereComponent`의 `ZenithColor`, `SkyIntensity` 기반 반구형 물리 IBL 연동. 직사광 완전 차폐 시 칠흑 현상(Pitch Black)을 방지하고 알베도를 보존하는 `ShadowAmbientFloor` 앰비언트 하한 밸런싱 도입 및 `IBLShadingCheck` 단위 검증 통과. [구현 기록](../../History/ImplementationLog.md)
 
 **목적:** 동적 GI 전에 재질의 환경광 응답과 기본 그림자 품질을 확보하고, 다중 광원 환경에서의 그림자 농도·조도 밸런스를 개선한다.
 
@@ -245,26 +245,26 @@ IBL처럼 비교적 독립적인 화질 개선은 측정·바인딩 기반이 �
 
 ### S6. 래스터 반투명 재질과 수면
 
-**상태** — 2026-11-18 1단계(정적 반투명 메시 카메라 정렬), 2단계(씬 컬러 복사 및 얇은 유리 굴절), 3단계(평평한 수면 셰이더, 잔물결 노멀 스크롤, Depth Fade 깊이 색상 그라데이션), 4단계(움직이는 파도 Gerstner Wave 정점 변위, 64x64 WaterGridMesh 격자 메시, 파도 머티리얼 에셋, 월드 공간 XZ 정렬 World-Aligned UV) 구현 완료. Editor Game View 및 독립 Windows 배포 Client(`Client.exe`) 환경에서 동일 카메라/해상도 렌더링 동등성 확인 완료. [구현 기록](ImplementationLog.md)
+**상태** — 2026-11-18 1단계(정적 반투명 메시 카메라 정렬), 2단계(씬 컬러 복사 및 얇은 유리 굴절), 3단계(평평한 수면 셰이더, 잔물결 노멀 스크롤, Depth Fade 깊이 색상 그라데이션), 4단계(움직이는 파도 Gerstner Wave 정점 변위, 64x64 WaterGridMesh 격자 메시, 파도 머티리얼 에셋, 월드 공간 XZ 정렬 World-Aligned UV) 구현 완료. Editor Game View 및 독립 Windows 배포 Client(`Client.exe`) 환경에서 동일 카메라/해상도 렌더링 동등성 확인 완료. [구현 기록](../../History/ImplementationLog.md)
 
-**출발점** — 공용 Deferred 프로필에서 `ForwardTransparent`는 `ForwardOpaque`의 HDR 색상과 깊이 타깃을 이어받는다. 반투명 VFX에는 알파 합성, G-Buffer 위치 기반 Depth Fade와 시선 각도에 따른 프레넬 림이 있다. 패스는 `BackToFront`로 설정되어 있지만, 현재 `Renderer::Render()`의 정적 메시 경로는 이 경우 머티리얼·메시 정렬을 건너뛰며 카메라 기준 거리 정렬은 확인되지 않았다. [패스 등록 코드](../Engine/Source/Render/Pipeline/Private/DeferredProfilePasses.cpp) · [정적 메시 제출 처리](../Engine/Source/Render/Private/Renderer.cpp) · [반투명 VFX 구현 기록](CompositeVisualEffectPlan.md#95-phase-5-step-1-구현-반영-내역-2026-11-16-커밋-기준)
+**출발점** — 공용 Deferred 프로필에서 `ForwardTransparent`는 `ForwardOpaque`의 HDR 색상과 깊이 타깃을 이어받는다. 반투명 VFX에는 알파 합성, G-Buffer 위치 기반 Depth Fade와 시선 각도에 따른 프레넬 림이 있다. 패스는 `BackToFront`로 설정되어 있지만, 현재 `Renderer::Render()`의 정적 메시 경로는 이 경우 머티리얼·메시 정렬을 건너뛰며 카메라 기준 거리 정렬은 확인되지 않았다. [패스 등록 코드](../Engine/Source/Render/Pipeline/Private/DeferredProfilePasses.cpp) · [정적 메시 제출 처리](../Engine/Source/Render/Private/Renderer.cpp) · [반투명 VFX 구현 기록](../VFX/CompositeVisualEffectPlan.md#95-phase-5-step-1-구현-반영-내역-2026-11-16-커밋-기준)
 
 작업 전 [Render Pipeline Profile 2·3단계](RenderPipelineProfilePlan.md#2단계-수동-검증)에서 같은 카메라·해상도의 Editor Game View와 저장소 밖 Windows Client 화면을 확보한다. 기존 투명 오브젝트, 그림자, HDR 톤매핑을 비교 기준으로 남긴다. 아래 네 단계를 차례로 검증하며 DXR(M3)과 패스 트레이싱(L4)은 독립적으로 진행할 수 있다.
 
 1. **반투명 판 두 장으로 합성 확인.** 서로 다른 색의 판을 깊이 간격을 두고 겹친다. 카메라를 반대편으로 옮기거나 메시 제출 순서를 바꿔도 각 카메라에서 먼 판부터 합성되는지 확인한다. 불투명 물체 뒤의 판은 가려져야 한다. 깊이 검사는 사용하고 일반 알파 블렌드 판의 깊이 쓰기는 끈다. 정렬 수정이 필요하면 우선 정적 반투명 메시를 각 뷰포트 카메라 기준으로 처리하고, 기존 파티클·스프라이트 합성을 회귀 확인한다.
-2. **얇은 유리 한 장에 굴절과 환경맵 반사를 적용.** 불투명 패스가 끝난 뒤 톤매핑 전 HDR 장면 색을 별도 읽기용 텍스처로 확보한다. 반투명 패스는 그 텍스처를 샘플링하고 기존 HDR 색상 타깃에 출력한다. 동일 타깃을 동시에 읽고 쓰는 바인딩을 피하고, 패스 입력·출력과 자원 상태 전환은 [바인딩 규약](Shader/BINDING_LAYOUT.md)에 맞춘다. 격자나 기둥을 배경으로 두고 굴절 강도 0에서는 왜곡이 사라지고, 비스듬히 볼수록 환경맵 반사가 강해지는지 확인한다. 왜곡된 샘플 좌표가 화면 밖이면 왜곡 전 배경을 사용한다. 첫 범위는 화면에 보이는 불투명 배경을 통과해 보는 단일 유리 표면이다.
+2. **얇은 유리 한 장에 굴절과 환경맵 반사를 적용.** 불투명 패스가 끝난 뒤 톤매핑 전 HDR 장면 색을 별도 읽기용 텍스처로 확보한다. 반투명 패스는 그 텍스처를 샘플링하고 기존 HDR 색상 타깃에 출력한다. 동일 타깃을 동시에 읽고 쓰는 바인딩을 피하고, 패스 입력·출력과 자원 상태 전환은 [바인딩 규약](../../Shader/BINDING_LAYOUT.md)에 맞춘다. 격자나 기둥을 배경으로 두고 굴절 강도 0에서는 왜곡이 사라지고, 비스듬히 볼수록 환경맵 반사가 강해지는지 확인한다. 왜곡된 샘플 좌표가 화면 밖이면 왜곡 전 배경을 사용한다. 첫 범위는 화면에 보이는 불투명 배경을 통과해 보는 단일 유리 표면이다.
 3. **평평한 수면에 잔물결과 깊이에 따른 색을 추가.** 유리에서 검증한 장면 색·반사 입력을 재사용한다. 시간에 따라 표면 법선을 바꿔 잔물결을 만들고, 수면과 뒤쪽 불투명 표면의 거리를 근사해 얕은 곳과 깊은 곳의 색을 구분한다. 경사진 바닥으로 깊이 변화를 확인하고 물 앞에 놓은 불투명 물체의 모습과 가림이 유지되는지 확인한다.
 4. **수면 메시를 움직여 파도를 만든다.** 작은 격자 메시에서 정점 높이와 셰이딩에 쓰는 법선을 함께 움직인다. 낮은 시점에서 수면 실루엣이 바뀌고 반사·굴절도 파도에 맞춰 이동하면 첫 예제를 통과한 것으로 본다. 넓은 바다, 쇄파, 부력, 다층 굴절은 콘텐츠가 요구할 때 별도 범위로 잡는다.
 
-**순서 무관 투명·다층 굴절 (2026-12-01, 코드만 — 빌드·실행 전).** `DeferredSceneRenderer::SetOrderIndependentTransparency`로 알파 반투명 정적·스킨드 메시를 가중 평균 OIT(누적 패스 + 합성 패스)로 합성한다. 켜기: 씬 뷰 그래픽 메뉴(저장 안 함), Client는 코드. 끈 기본 경로에서는 굴절 머티리얼 앞에서 씬 색 복사본을 다시 만들어(최대 3번) 앞 층까지 굴절한다. 한계와 미검증은 [구현 기록](ImplementationLog.md) 참고.
+**순서 무관 투명·다층 굴절 (2026-12-01, 코드만 — 빌드·실행 전).** `DeferredSceneRenderer::SetOrderIndependentTransparency`로 알파 반투명 정적·스킨드 메시를 가중 평균 OIT(누적 패스 + 합성 패스)로 합성한다. 켜기: 씬 뷰 그래픽 메뉴(저장 안 함), Client는 코드. 끈 기본 경로에서는 굴절 머티리얼 앞에서 씬 색 복사본을 다시 만들어(최대 3번) 앞 층까지 굴절한다. 한계와 미검증은 [구현 기록](../../History/ImplementationLog.md) 참고.
 
-**넓은 바다·쇄파·부력 (2026-12-01, 코드만 — 빌드·실행 전).** 새 셰이더 `oceanVS/PS`와 `OceanMaterial`이 6개 거스트너 파도(파장 96~4.2m)로 넓은 수면을 만들고, 파도 야코비안이 작은 마루와 얕은 해안(수직 수심 1.6m 미만)에 거품을 낸다. 같은 파도 표를 CPU(`WaterSurface.h`)가 평가해 `BuoyancyComponent`·`BuoyancySystem`이 폰툰 8점의 부력·항력을 `RigidBodyComponent`에 준다. 한계와 미검증은 [구현 기록](ImplementationLog.md) 참고. 클립맵 같은 카메라 추적 수면 메시, 파도가 얕은 곳에서 솟는 지오메트리, 회전하는 수면은 만들지 않았다.
+**넓은 바다·쇄파·부력 (2026-12-01, 코드만 — 빌드·실행 전).** 새 셰이더 `oceanVS/PS`와 `OceanMaterial`이 6개 거스트너 파도(파장 96~4.2m)로 넓은 수면을 만들고, 파도 야코비안이 작은 마루와 얕은 해안(수직 수심 1.6m 미만)에 거품을 낸다. 같은 파도 표를 CPU(`WaterSurface.h`)가 평가해 `BuoyancyComponent`·`BuoyancySystem`이 폰툰 8점의 부력·항력을 `RigidBodyComponent`에 준다. 한계와 미검증은 [구현 기록](../../History/ImplementationLog.md) 참고. 클립맵 같은 카메라 추적 수면 메시, 파도가 얕은 곳에서 솟는 지오메트리, 회전하는 수면은 만들지 않았다.
 
-**1차 검증 (2026-12-01).** 통과: 반투명 DoF, 판자 그림자, OIT 순서 무관. 문제: 파티클 미표시, 유리 그림자 과농도, 부력 튐. 판단 불가: 바다 거품, 다층 굴절, 반투명 TAA. 상세는 [ImplementationLog.md](ImplementationLog.md)의 "1차 실행 검증 결과와 열린 문제".
+**1차 검증 (2026-12-01).** 통과: 반투명 DoF, 판자 그림자, OIT 순서 무관. 문제: 파티클 미표시, 유리 그림자 과농도, 부력 튐. 판단 불가: 바다 거품, 다층 굴절, 반투명 TAA. 상세는 [ImplementationLog.md](../../History/ImplementationLog.md)의 "1차 실행 검증 결과와 열린 문제".
 
 **반투명 그림자 (2026-12-01, 1차 검증 완료, 유리 그림자 문제).** 정적·스킨드 메시의 `AlphaBlend`·`NonPremultiplied` 재질이 방향·스포트·포인트 섀도맵에 알파만큼 옅은 그림자를 드리운다. 기존 Masked 그림자 셰이더(`shadowDepthMaskedVS/PS`)를 재사용하고, 알파 기준값 비트가 0인 재질(= Masked가 아닌 반투명)은 알파와 Interleaved Gradient Noise를 비교해 픽셀을 버린다(디더링). 섀도 필터(PCF)가 평균을 내므로 알파 0.3이면 그림자가 대략 30% 어둡다. 그림자 패스의 허용 블렌드 모드는 바꾸지 않고(파티클·스프라이트가 섀도맵에 섞이지 않게) `MeshRenderSystem`이 불투명을 받는 그림자 패스에 반투명 메시를 디더링 캐스터로 따로 제출한다(`IsDitheredShadowCaster`). `StaticMeshRendererComponent`·`SkinnedMeshRendererComponent`의 `castShadow`를 끄면 제외된다. **기존 반투명 메시도 `castShadow`가 켜져 있으면 이제 그림자를 드리운다.** 한계: 색이 있는 그림자(스테인드글라스) 없음, 셰이더 그래프 재질·사용자 그림자 셰이더 재질·스플라인 메시·파티클·스프라이트는 제외, 레이트레이싱 그림자(TLAS)에는 반투명이 없고 섀도맵 쪽에만 반영되어 `min(RT 마스크, 섀도맵)`으로 합쳐진다, 알파를 `baseColor.a × 정점색 a × 기본 색 텍스처 a`로 계산하므로 다른 식을 쓰는 재질과 어긋날 수 있다, 디더링 노이즈는 낮은 해상도 섀도맵·좁은 PCF에서 보일 수 있다.
 
-**반투명 투과율 섀도맵 (2026-12-01, 코드만 — 빌드·실행 전).** 디더링 노이즈를 없애려고 방향·스포트 섀도맵 아틀라스와 같은 배치의 별도 RGBA16 맵에 알파 반투명 캐스터의 투과율과 가장 앞 깊이를 기록하고, 조명이 섀도맵 필터에 곱한다. 포인트 라이트와 맵을 쓸 수 없는 경우는 기존 디더링을 유지한다. 한계는 무채색, 포인트 미지원, 메모리 증가이며 상세는 [ImplementationLog.md](ImplementationLog.md)의 "반투명 투과율 섀도맵".
+**반투명 투과율 섀도맵 (2026-12-01, 코드만 — 빌드·실행 전).** 디더링 노이즈를 없애려고 방향·스포트 섀도맵 아틀라스와 같은 배치의 별도 RGBA16 맵에 알파 반투명 캐스터의 투과율과 가장 앞 깊이를 기록하고, 조명이 섀도맵 필터에 곱한다. 포인트 라이트와 맵을 쓸 수 없는 경우는 기존 디더링을 유지한다. 한계는 무채색, 포인트 미지원, 메모리 증가이며 상세는 [ImplementationLog.md](../../History/ImplementationLog.md)의 "반투명 투과율 섀도맵".
 
 **공통 완료 기준** — Game View와 Windows 배포 Client에서 같은 카메라로 단계별 예제를 비교한다. 리사이즈 후 읽기용 색 텍스처와 깊이 타깃의 크기가 맞는지, 굴절 재질이 없는 씬의 출력이 유지되는지 확인한다. 굴절을 켜고 끈 경우의 장면 색 복사와 반투명 패스 GPU 시간을 동일 조건에서 기록한다.
 
@@ -283,8 +283,8 @@ IBL처럼 비교적 독립적인 화질 개선은 측정·바인딩 기반이 �
 - **반사 누적.** 레이트레이싱 반사 시간 누적은 TAA가 켜져 있으면 모션 벡터 타깃을 번호(`ReflectionDenoiseParams.MotionTexture`)로 읽는다. 움직인 면은 그 이동량으로 이전 화면을 찾고 이전 카메라 거리 비교는 생략하며(이전 월드 위치를 모른다, 법선 비교는 유지), 카메라가 멈춰도 움직이는 카메라와 같이 이력을 짧게 쌓고 주변 범위로 자른다. 거울 뒤 가상 위치로 찾는 경로는 면이 움직이면 쓰지 않는다. TAA가 꺼져 있으면 이전과 같다.
 - **반투명 모션 벡터 (2026-12-01, 코드만).** 반투명 패스 뒤의 `_TranslucentMotionVectorPass`가 움직인 반투명 정적·스킨드 메시를 같은 모션 벡터 타깃에 덧그린다. 반투명 패스 깊이로 불투명 물체에 가려진 곳을 거르고, 이력은 불투명 단계가 반투명 명령도 별도 키로 기록한다. 움직인 메시의 전체 실루엣에 쓰므로 알파가 낮은 부분도 반투명 표면의 이동량을 따른다. 정지한 반투명 메시는 이전과 같다. 빌드·화면 확인 전이다.
 - **남은 한계.** 파티클·스프라이트·트레일과 정지한 반투명 표면은 자신의 모션 벡터가 없고 카메라 이동만 반영한다. 정점이 매 프레임 바뀌는 메시(CPU 변형), 높이맵을 편집하는 프레임의 지형, 스킨드 동적 메시, 삼각형 목록이 아닌 메시는 카메라 이동만 반영한다. 반사에 비친 물체의 이동(반사 내용의 변화)은 모션 벡터가 알려주지 않아 기존 범위 자르기로만 줄인다. 앰비언트 오클루전·레이트레이싱 그림자 누적은 아직 물체별 모션 벡터를 쓰지 않는다. 씬 뷰 격자는 물체 윤곽에 가려지는 경계가 프레임마다 최대 반 픽셀 흔들릴 수 있다(디버그 선은 깊이 검사를 하지 않는다). 섞는 비율은 측정 전 시작값이다.
-- 2026-11-29 Debug Editor 1차 측정: [ImplementationLog](ImplementationLog.md)의 같은 날짜 항목. 값 편차가 커서 기준값으로 확정하지 않았다.
-- 2026-11-30 Release 측정(RTX 4090, 100프레임 평균, 상태당 1회): `TemporalAAPass` 0.48ms, 장면 GPU 증가는 반복 BASE 대비 약 +0.23ms. 메모리는 TAA 단독 2046MB로 증가를 분리하지 못했다([기록](ImplementationLog.md)). 반복 측정과 움직이는 물체 잔상 확인은 남아 있다.
+- 2026-11-29 Debug Editor 1차 측정: [ImplementationLog](../../History/ImplementationLog.md)의 같은 날짜 항목. 값 편차가 커서 기준값으로 확정하지 않았다.
+- 2026-11-30 Release 측정(RTX 4090, 100프레임 평균, 상태당 1회): `TemporalAAPass` 0.48ms, 장면 GPU 증가는 반복 BASE 대비 약 +0.23ms. 메모리는 TAA 단독 2046MB로 증가를 분리하지 못했다([기록](../../History/ImplementationLog.md)). 반복 측정과 움직이는 물체 잔상 확인은 남아 있다.
 - **검사.** `TemporalAACheck`는 지터, 카메라, 이동 이력(스킨드 뼈, 모호한 번호, 건너뛴 프레임)에 더해 형상 값 비교, 인스턴스별 번호(`subId`)와 한도를 확인한다. 패스 순서, 지형·스플라인 셰이더, 반사 누적은 화면으로 확인해야 한다.
 
 #### FXAA
@@ -307,8 +307,8 @@ IBL처럼 비교적 독립적인 화질 개선은 측정·바인딩 기반이 �
 - **합성.** 결과를 재질 AO와 곱해 환경광(확산·정반사 IBL)에만 적용한다. 직접광과 레이트레이싱 반사에는 곱하지 않는다. G-Buffer 플래그 `FLAG_APPLY_SSAO`가 없는 재질은 받지 않는다(기본 G-Buffer·지형·셰이더 그래프는 켠다). 차폐하는 쪽은 플래그와 무관하다.
 - **검사.** `AmbientOcclusionCheck`는 설정 덮어쓰기, 레이트레이싱 → 화면 공간 → 끄기 선택, 화면 축(LH·RH·y 뒤집은 투영), 반경 픽셀 환산, 지터 보정 좌표를 확인한다. 셰이더 적분과 누적은 화면으로 확인해야 한다.
 - **남은 항목.** 켜고 끈 화면 비교, 패스별 GPU 시간(`_ScreenSpaceAOPass`, `_RaytracedAOPass`, `_AmbientOcclusionTemporalPass`)과 메모리(전체 해상도 R32F 1장 + RGBA16F 2장) 기록, 반경·표본 수 조정, 움직이는 물체의 잔상 확인, 레이트레이싱과 화면 공간의 결합 여부 판단, 반 해상도 계산 검토.
-- 2026-11-29 Debug Editor 1차 측정: [ImplementationLog](ImplementationLog.md)의 같은 날짜 항목. 값 편차가 커서 기준값으로 확정하지 않았다.
-- 2026-11-30 Release 측정(RTX 4090, 100프레임 평균, 상태당 1회): 레이트레이싱 AO는 `RaytracedAOPass` 0.24 + `AmbientOcclusionTemporalPass` 0.52ms, 장면 GPU 증가 약 +0.98ms. 화면 공간은 `ScreenSpaceAOPass` 0.70 + 누적 0.59ms, 약 +1.09ms. 두 방식 모두 `LightingPass`에 중첩되어 보인다. AO 단독 메모리는 2046MB로 증가를 분리하지 못했다([기록](ImplementationLog.md)). 반복 측정, 화질 비교, 반 해상도 검토는 남아 있다.
+- 2026-11-29 Debug Editor 1차 측정: [ImplementationLog](../../History/ImplementationLog.md)의 같은 날짜 항목. 값 편차가 커서 기준값으로 확정하지 않았다.
+- 2026-11-30 Release 측정(RTX 4090, 100프레임 평균, 상태당 1회): 레이트레이싱 AO는 `RaytracedAOPass` 0.24 + `AmbientOcclusionTemporalPass` 0.52ms, 장면 GPU 증가 약 +0.98ms. 화면 공간은 `ScreenSpaceAOPass` 0.70 + 누적 0.59ms, 약 +1.09ms. 두 방식 모두 `LightingPass`에 중첩되어 보인다. AO 단독 메모리는 2046MB로 증가를 분리하지 못했다([기록](../../History/ImplementationLog.md)). 반복 측정, 화질 비교, 반 해상도 검토는 남아 있다.
 
 **완료 기준:** 물체가 바닥·벽과 맞닿은 곳에 접촉 음영이 생기고, 직접광이 닿는 면의 밝기는 바뀌지 않는다. 카메라가 멈추면 노이즈가 사라지고 움직여도 잔상이 남지 않는다. 두 방식의 화면과 GPU 시간을 같은 조건에서 기록한다.
 
@@ -425,7 +425,7 @@ IBL처럼 비교적 독립적인 화질 개선은 측정·바인딩 기반이 �
 
 #### 1단계 구현·측정 결과 (2026-11-29)
 
-**상태: 구현됨(기본 꺼짐), 측정 후 보류.** DX12 `ExecuteIndirect`, GPU 프러스텀 컬링 Compute, Geometry 패스 간접 그리기 옵션을 구현했고 CPU 가시 수와 일치함을 확인했다(불일치 0). 후보 5000개 씬 2개(가림 많음·적음)에서 켜면 총 CPU가 약 +4ms, Geometry 패스 GPU가 약 2배로 늘고 드로우 수는 줄지 않았다. 배치가 3개뿐이라 CPU 경로도 이미 7~10개 드로우로 합친다. 자세한 수치와 한계는 [GpuDrivenM1Stage1.md](GpuDrivenM1Stage1.md). Hi-Z·GPU LOD·그림자 뷰는 시작하지 않았고, 배치·드로우 수가 많은 씬에서 제출이 병목으로 측정될 때 다시 판단한다.
+**상태: 구현됨(기본 꺼짐), 측정 후 보류.** DX12 `ExecuteIndirect`, GPU 프러스텀 컬링 Compute, Geometry 패스 간접 그리기 옵션을 구현했고 CPU 가시 수와 일치함을 확인했다(불일치 0). 후보 5000개 씬 2개(가림 많음·적음)에서 켜면 총 CPU가 약 +4ms, Geometry 패스 GPU가 약 2배로 늘고 드로우 수는 줄지 않았다. 배치가 3개뿐이라 CPU 경로도 이미 7~10개 드로우로 합친다. 자세한 수치와 한계는 [GpuDrivenM1Stage1.md](../../Technical/Render/GpuDrivenM1Stage1.md). Hi-Z·GPU LOD·그림자 뷰는 시작하지 않았고, 배치·드로우 수가 많은 씬에서 제출이 병목으로 측정될 때 다시 판단한다.
 
 ### M2. 선택적 Bindless 리소스 접근
 
@@ -461,7 +461,7 @@ IBL처럼 비교적 독립적인 화질 개선은 측정·바인딩 기반이 �
 
 **선행 조건:** 기능 지원 조회, 자원 수명·배리어 관리와 패스 계측. M1·M2 완료는 필수가 아니다.
 
-**그림자 2차 상태 (2026-11-22):** 방향광·스포트·점광원 최대 4개의 하드 섀도를 코드에 반영했다. 반사는 아래 반사 상태, 광원 크기에 따른 부드러운 그림자는 아래 부드러운 그림자 상태를 따른다. [구현 기록](ImplementationLog.md)
+**그림자 2차 상태 (2026-11-22):** 방향광·스포트·점광원 최대 4개의 하드 섀도를 코드에 반영했다. 반사는 아래 반사 상태, 광원 크기에 따른 부드러운 그림자는 아래 부드러운 그림자 상태를 따른다. [구현 기록](../../History/ImplementationLog.md)
 
 - **경로 선택.** 차폐 여부만 필요하므로 셰이더 테이블과 히트 그룹이 필요한 DXR 파이프라인 대신 Compute 인라인 RayQuery(Tier 1.1, SM 6.5)를 쓴다. 마스크를 별도 텍스처로 만들어 조명과 분리해 보고 잴 수 있게 했다.
 - **가속 구조.** 메시별 BLAS를 캐시하고, 렌더되는 씬과 뷰의 조합마다 TLAS를 매 프레임 다시 빌드한다. LOD는 그 뷰의 GBuffer가 고른 LOD를 따른다. 새 BLAS는 프레임당 16개 또는 삼각형 100만 개까지 빌드한다(측정 전 시작값).
@@ -471,7 +471,7 @@ IBL처럼 비교적 독립적인 화질 개선은 측정·바인딩 기반이 �
 - **대기와 실패.** 이번 프레임 TLAS에 들어간 캐스터(정적·스킨드)만 레이트레이싱하는 광원의 섀도맵(캐스케이드·스포트 사분면·점광원 큐브맵)에서 제외한다. BLAS 대기·실패 캐스터와 TLAS 빌드에 실패한 씬은 섀도맵이 담당한다.
 - **사용 여부.** 조명(기본 꺼짐) → 프로젝트 → 그래픽 → 뷰포트 순서로 뒤의 설정이 앞을 덮어쓴다. Client는 조명과 프로젝트 설정만 쓴다.
 - **확인 (2026-11-30, 사용자 화면 확인).** 화면 밖 물체의 그림자가 나온다. 알파 테스트(Masked) 재질의 반사와 그림자가 정상이다(알파가 없는 곳은 반사하지 않아 뒤의 물체가 보인다). 부드러운 그림자도 확인했다. 인스턴스 이동·삭제·씬 교체를 모두 해 보았고 잔여 기하(남은 그림자·반사)는 찾지 못했다(사용자 확인, 씬·스크린샷은 기록하지 않았다).
-- **성능 (2026-11-30, 릴리스 RTX 4090, 같은 씬 100~300프레임 평균):** 가속 구조 갱신 0.21~0.25ms, 그림자 마스크 0.49~0.65ms(추적 0.13 + 누적 0.28 + 필터 0.13 포함), 반사 0.10~0.14ms(추적·누적·필터 포함). 다른 씬의 한 기록(`capture_20261130_013835`)은 반사가 1.12ms였다. 씬을 기록하지 않아 씬 내용에 따른 차이인지는 확인하지 못했다. 기능별 증가량과 메모리는 분리하지 못했다([기록](ImplementationLog.md)).
+- **성능 (2026-11-30, 릴리스 RTX 4090, 같은 씬 100~300프레임 평균):** 가속 구조 갱신 0.21~0.25ms, 그림자 마스크 0.49~0.65ms(추적 0.13 + 누적 0.28 + 필터 0.13 포함), 반사 0.10~0.14ms(추적·누적·필터 포함). 다른 씬의 한 기록(`capture_20261130_013835`)은 반사가 1.12ms였다. 씬을 기록하지 않아 씬 내용에 따른 차이인지는 확인하지 못했다. 기능별 증가량과 메모리는 분리하지 못했다([기록](../../History/ImplementationLog.md)).
 - **남은 항목.** 성능·메모리 통제 비교, Windows 패키지 실행, 다른 GPU와 미지원 장치 확인, BLAS 빌드 예산 실측과 강제 실패 화면 확인, 마스크 생성·Dispatch 실패 시 섀도맵 복귀, 스킨드 메시의 스키닝·refit 비용 측정과 한도·재빌드 주기 조정, 카메라 거리 기준의 스킨드 메시 선택.
 
 **부드러운 그림자 상태 (2026-11-23, 화면 확인 2026-11-30):** 광원 크기에 따라 경계가 흐려지는 그림자를 코드에 반영했다.
@@ -540,7 +540,7 @@ IBL처럼 비교적 독립적인 화질 개선은 측정·바인딩 기반이 �
   - 볼륨 선택: 뷰마다 카메라를 담은 볼륨, 없으면 카메라에서 가장 가까운 볼륨 하나를 쓴다. 볼륨이 바뀌면 아틀라스를 처음부터 채운다(기본값에서 전체 한 바퀴 약 4프레임). 이전에는 씬에서 처음 찾은 볼륨을 써서 볼륨이 여럿인 씬에서 어느 것이 쓰일지 정해지지 않았다.
 - **4단계의 한계.** 벽 두께가 간격의 0.45배보다 두꺼운 곳의 프로브는 꺼진 채로 남는다. 양면 재질 정보가 없어 한쪽 면만 있는 판 근처 프로브는 벽 속으로 판단될 수 있다. 여러 볼륨을 동시에 쓰지 않는다. 임계값은 모두 측정 전 값이다.
 - **기록(5단계, 측정 대기).** 다음 값을 같은 GPU·Debug/Release 구성·카메라에서 남긴다. 성능 지표의 `_ProbeGIUpdate`(전체), `_ProbeGITracePass`, `_ProbeGIRelocatePass`, `_ProbeGIIrradiancePass`, `_ProbeGIDistancePass` GPU 시간과 GI를 끈 조명 패스와의 차이, 성능 지표의 VRAM 사용량 차이(계산값 약 7.1MB/뷰), 광원을 껐다 켤 때 상자 벽 색이 안정될 때까지의 프레임 수, 갱신 수(`ProbesPerFrame` 128·512·전체)와 간격(8·16개)에 따른 시간과 얼룩.
-- 2026-11-29 Debug Editor 1차 측정: [ImplementationLog](ImplementationLog.md)의 같은 날짜 항목. 값 편차가 커서 기준값으로 확정하지 않았고, Release와 구간 평균은 남아 있다.
+- 2026-11-29 Debug Editor 1차 측정: [ImplementationLog](../../History/ImplementationLog.md)의 같은 날짜 항목. 값 편차가 커서 기준값으로 확정하지 않았고, Release와 구간 평균은 남아 있다.
 - **빛샘 관찰(사용자, 2026-11-29, 빨강·초록 벽 방).** `ProbeCountX`를 올릴수록 빛샘이 줄었다. 천장 높이만 낮춘 경우에는 줄지 않았다. 이전·현재 개수, `Size`, 벽 두께는 기록하지 않았다. 프로브 간격이 좁을수록 빛샘이 줄어든다는 정황이며 원인은 확인하지 않았다. 개수 증가에 따른 `_ProbeGIUpdate` 시간, VRAM, 수렴 프레임 수는 측정하지 않았다.
 - **후속 후보.** 얇은 벽을 위한 바이어스 값 조정(체비쇼프 최소 가중치 0.05는 코드에서 이미 제거했고 바이어스 파라미터도 노출했으며, 측정·화면 확인은 남아 있다), 여러 볼륨 동시 사용, 정반사 환경광의 방향별 가림(반사 방향 가시성 또는 프로브 반사 캡처).
 - **에디터 표시(2026-11-24).** 씬 뷰에서 볼륨 중심의 아이콘으로 고르고(데칼과 같은 방식, 꺼진 볼륨은 회색), 고른 볼륨은 상자와 프로브 위치(2048개 이하일 때, 벽 밖으로 옮기기 전 위치)를 그린다. 상자를 끌어 크기를 바꾸는 손잡이는 없다.
@@ -636,7 +636,7 @@ Nanite는 참고할 시스템이다. 첫 목표는 제한된 가상화 지오메
 - 단순 조명 기준 씬: 금속·거칠기 구체, 얇은 벽과 색상 벽으로 반사·GI 오차 확인.
 - 렌더링 기능 시험 씬(`Assets/Scenes/RenderingFeatureLab.bamscene.json`, 2026-11-23): 영역마다 한 기능을 본다. 1 GI 상자(빨강·초록 벽, 채광창, 프로브 볼륨), 2 얇은 벽의 어두운 방(자동 노출·빛샘·모서리 AO, 프로브 볼륨), 3 AO·접촉 음영(계단, 쌓은 상자, 5cm 틈, 2cm 띄운 판), 4 부드러운 그림자(6m 기둥, 높이가 다른 상자, Masked 판, 반지름 있는 스포트), 5 반사·거칠기 구체·HDR 발광, 6 애니메이션 스킨드 메시(Fox), 7 데칼(바닥·계단·원기둥·벽, 정렬 순서, Receive Decals 끔, PBR만 바꾸는 젖은 자국), 8 피사계 심도 거리 표지(-18~110m), 9 TAA용 얇은 막대·비스듬한 체커 바닥, 10 카메라 뒤 색 물체. 태양은 광원 크기 1도와 레이트레이싱 그림자를 켜 두었고, 안개·구름·자동 노출·피사계 심도는 꺼 두었다. 기존 `RL_*` 재질과 `DXRShadowLab`의 Fox를 쓴다.
 
-- 화질 판정: [RenderingQualityScorecard.md](RenderingQualityScorecard.md)의 샷·조명 조건·평가 항목으로 같은 조건의 캡처를 비교한다(Game View `F11` 스크린샷).
+- 화질 판정: [RenderingQualityScorecard.md](../../Testing/RenderingQualityScorecard.md)의 샷·조명 조건·평가 항목으로 같은 조건의 캡처를 비교한다(Game View `F11` 스크린샷).
 
 위 물체 수는 검증용 예시이며 달성 성능이나 지원 한도를 뜻하지 않는다.
 같은 GPU·드라이버·빌드 구성·내부 해상도·카메라·광원·품질로 비교한다.

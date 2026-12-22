@@ -4,6 +4,8 @@
 
 > 기준: [main / 770e3adb](https://github.com/Bamtoliya/BamEngine/commit/770e3adb81e3a4e9ea692996df09942e74587f28), 2026-11-28 KST. 정적 조사 기반이며 빌드·실행 검증은 별도다. [상태 표기](README.md#상태-표기)
 
+> **최신 동기화 (2026-12-23):** [현재 변경 대조 및 실습/검증 범위](#2026-12-23-최신-구현-대조-b75a19b5). 이 절이 변경된 부분에 우선하며 아래 원 작성 기준과 과거 검증 기록은 유지한다.
+
 아래 링크는 작성 시점의 커밋으로 고정했다. 현재 main과 달라진 경우 새 코드와 비교한다.
 
 ## 기존 사용자/기술 문서
@@ -48,3 +50,7 @@
 - [`BamEngineConfig.cmake`](https://github.com/Bamtoliya/BamEngine/blob/770e3adb81e3a4e9ea692996df09942e74587f28/Engine/CMake/BamEngineConfig.cmake) — `Engine/CMake/BamEngineConfig.cmake`
 
 기능 목록은 동일 커밋의 [Git 트리](https://api.github.com/repos/Bamtoliya/BamEngine/git/trees/ff9c1f8ed3b7f8e14dcbce7bcc725d9213f4212b?recursive=1)에서 확인했다. 전체 파일 2,188개 트리 항목을 열거한 뒤 사용 흐름에 필요한 위 소스를 선별하여 읽었다. 모든 파일의 구현을 검토한 것은 아니다.
+
+## 2026-12-23 최신 구현 대조 (b75a19b5)
+
+현재 진입점은 [문서 색인](../INDEX.md), [Technical](../Technical/INDEX.md), [Plans](../Plans/INDEX.md), [Testing](../Testing/INDEX.md)이며 위 770e3adb 고정 링크는 최초 증빙으로만 보존한다. 최신 변경 대조 기록은 [DocumentationSync](../History/DocumentationSync-2026-12-23.md).

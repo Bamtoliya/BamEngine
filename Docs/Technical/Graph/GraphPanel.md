@@ -2,7 +2,7 @@
 
 2026-10-24 보완: 현재 GraphPanel에는 GraphFile JSON 저장/로드와 제한된 HLSL 생성·컴파일 호출이 있다.
 이 문서의 초기 패널 작성 범위와 최신 코드의 존재, 실제 Editor·GPU 검증을 구분한다.
-후속 선택은 [DevelopmentPriorities.md](DevelopmentPriorities.md), 책임 분류는 [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)를 따른다.
+후속 선택은 [DevelopmentPriorities.md](../../Plans/Roadmap/DevelopmentPriorities.md), 책임 분류는 [SourceOrganizationGuidelines.md](../../Guidelines/SourceOrganizationGuidelines.md)를 따른다.
 
 ## 구현 범위와 검증 상태
 

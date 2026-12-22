@@ -23,9 +23,9 @@ flowchart LR
     Links --> Reopen[재시작 후 씬 · 프리팹 · 모델 재열기]
 ```
 
-1. **임포트.** `AssetManager`가 요청을 만들고 모델 변환을 `BamAssetWorker`에 맡긴다. 워커를 사용할 수 없으면 기존 백그라운드 준비 경로를 사용한다. `ModelImporter::FinalizeStep()`은 에디터에서 리소스와 파일을 확정한다. 모델은 프로젝트 안 원본의 URI와 생성물 하위 폴더 설정을 보유한다. [AssetManager](../Editor/Source/AssetManager/Private/AssetManager.cpp) · [에셋 워커 계획](OutOfProcessAssetPipelinePlan.md) · [임포트 계획 Phase 6](InteractiveModelImportPreviewPlan.md)
-2. **재임포트.** 모델의 콘텐츠 브라우저 메뉴는 로드된 `ImportSourceUri` 또는 동명 원본을 찾고 임포트 모달을 연다. 현재 출력 경로에서 기존 리소스를 찾으면 파일·메모리 갱신에서 해당 핸들을 재사용한다. 기존 머티리얼 인스턴스는 출력 키와 타입이 맞을 때 기본적으로 재사용하며, 머티리얼 덮어쓰기는 별도 옵션이다. 도끼의 머티리얼 보존·덮어쓰기와 분리된 원본에서의 재임포트는 기존 사용자 확인 기록이 있다. [콘텐츠 브라우저 재임포트](../Editor/Source/ImGui/ContentBrowserPanel/Private/ContentBrowserGridItem.cpp) · [ModelImporter](../Editor/Source/AssetManager/Importer/Private/ModelImporter.cpp) · [사용자 확인 기록](InteractiveModelImportPreviewPlan.md#2026-11-17-검증-기록)
-3. **이동·이름 변경.** 콘텐츠 브라우저는 프로젝트 문서의 지원하는 참조를 조사하고 실행 직전 사용처와 원문을 다시 검사한다. 파일 이동과 참조 기록이 성공한 뒤 로드된 리소스의 검색 키·경로, 지원하는 문서·씬 이력을 갱신한다. 파일 작업의 Undo/Redo도 같은 경계를 사용한다. [콘텐츠 브라우저 파일 작업](ImGuiDevelopmentPlan.md) · [파일 이동 실행](../Editor/Source/ImGui/ContentBrowserPanel/Private/ContentBrowserPanel.cpp) · [리소스 경로 갱신](../Engine/Source/Resource/Private/ResourceRelocation.cpp)
+1. **임포트.** `AssetManager`가 요청을 만들고 모델 변환을 `BamAssetWorker`에 맡긴다. 워커를 사용할 수 없으면 기존 백그라운드 준비 경로를 사용한다. `ModelImporter::FinalizeStep()`은 에디터에서 리소스와 파일을 확정한다. 모델은 프로젝트 안 원본의 URI와 생성물 하위 폴더 설정을 보유한다. [AssetManager](../Editor/Source/AssetManager/Private/AssetManager.cpp) · [에셋 워커 계획](OutOfProcessAssetPipelinePlan.md) · [임포트 계획 Phase 6](../Editor/InteractiveModelImportPreviewPlan.md)
+2. **재임포트.** 모델의 콘텐츠 브라우저 메뉴는 로드된 `ImportSourceUri` 또는 동명 원본을 찾고 임포트 모달을 연다. 현재 출력 경로에서 기존 리소스를 찾으면 파일·메모리 갱신에서 해당 핸들을 재사용한다. 기존 머티리얼 인스턴스는 출력 키와 타입이 맞을 때 기본적으로 재사용하며, 머티리얼 덮어쓰기는 별도 옵션이다. 도끼의 머티리얼 보존·덮어쓰기와 분리된 원본에서의 재임포트는 기존 사용자 확인 기록이 있다. [콘텐츠 브라우저 재임포트](../Editor/Source/ImGui/ContentBrowserPanel/Private/ContentBrowserGridItem.cpp) · [ModelImporter](../Editor/Source/AssetManager/Importer/Private/ModelImporter.cpp) · [사용자 확인 기록](../Editor/InteractiveModelImportPreviewPlan.md#2026-11-17-검증-기록)
+3. **이동·이름 변경.** 콘텐츠 브라우저는 프로젝트 문서의 지원하는 참조를 조사하고 실행 직전 사용처와 원문을 다시 검사한다. 파일 이동과 참조 기록이 성공한 뒤 로드된 리소스의 검색 키·경로, 지원하는 문서·씬 이력을 갱신한다. 파일 작업의 Undo/Redo도 같은 경계를 사용한다. [콘텐츠 브라우저 파일 작업](../Editor/ImGuiDevelopmentPlan.md) · [파일 이동 실행](../Editor/Source/ImGui/ContentBrowserPanel/Private/ContentBrowserPanel.cpp) · [리소스 경로 갱신](../Engine/Source/Resource/Private/ResourceRelocation.cpp)
 
 ## 2. 결함과 개선 순서
 
@@ -76,7 +76,7 @@ flowchart LR
 1. **준비.** 임베디드 텍스처가 있는 스킨드 모델과 외부 동반 파일을 쓰는 모델을 하나씩 사용한다. 모델을 씬에 배치하고 프리팹으로 저장하며, Controller 클립과 머티리얼 인스턴스에 직접 참조를 둔다. 변경 전 파일 해시, 원본·생성물 URI, 핸들, 씬·프리팹의 편집값을 기록한다.
 2. **성공 경로.** 임포트 → 사용자 머티리얼 수정 → 재임포트 → 생성물 이동·이름 변경 → 씬과 프리팹 저장·재열기 → 에디터 재시작 → 재임포트를 이어서 확인한다. 원본과 출력을 다른 폴더에 두는 경우와 폴더 전체 이동을 포함한다. 열린 상태와 재시작 후 결과를 비교한다.
 3. **실패 경로.** 출력 이름 충돌, 읽기 전용, 중간 저장 실패, 원본 누락·변경, 다른 작업과의 경로 충돌을 각각 확인한다. 취소·실패 후 원래 파일과 핸들·이력·실제 씬이 유지되는지 본다. 이동과 파일 Undo/Redo를 별도로 검증한다.
-4. **확인 기록.** `AssetWorkerModelCheck`는 워커 변환 경로의 확인에 쓰고, `SceneArchiveCheck`는 모델 파트와 리소스 왕복, `AssetReferenceCheck`와 `EditorHistoryCheck`는 참조 이동과 이력 회귀에 사용한다. 묶음 복구, URI·상대 경로로 같은 핸들 갱신, 콜드 스타트의 바이너리 참조 검사에는 별도 회귀 사례가 필요하다. 에디터에서 열린 씬의 시각·조작 검증은 아래 기존 검사와 별도로 수행한다. [에디터 UX 검증](EditorUXTestGuidelines.md)
+4. **확인 기록.** `AssetWorkerModelCheck`는 워커 변환 경로의 확인에 쓰고, `SceneArchiveCheck`는 모델 파트와 리소스 왕복, `AssetReferenceCheck`와 `EditorHistoryCheck`는 참조 이동과 이력 회귀에 사용한다. 묶음 복구, URI·상대 경로로 같은 핸들 갱신, 콜드 스타트의 바이너리 참조 검사에는 별도 회귀 사례가 필요하다. 에디터에서 열린 씬의 시각·조작 검증은 아래 기존 검사와 별도로 수행한다. [에디터 UX 검증](../../Testing/EditorUXTestGuidelines.md)
 
 구현 후 사용자가 저장소 루트에서 실행할 기존 검사 명령이다.
 
@@ -86,6 +86,6 @@ cmake --build --preset x64-debug --config Debug --target Editor BamAssetWorker A
 ctest --preset x64-debug --output-on-failure -R "AssetWorkerModelCheck|SceneArchiveCheck|AssetReferenceCheck|EditorHistoryCheck|LocalizationAuditUtility"
 ```
 
-추가 문구는 기존 `Editor.ModelImport.csv`·`Editor.ContentBrowser.csv`의 관련 키를 우선 사용하고 새 키에는 한·영 원본 값을 등록한다. 이동 확인과 취소, 파일 작업 단축키는 기존 `EditorUI`·`InputManager`·`ShortcutManager` 경로를 따른다. [에디터·클라이언트 지침](EngineEditorClientGuidelines.md)
+추가 문구는 기존 `Editor.ModelImport.csv`·`Editor.ContentBrowser.csv`의 관련 키를 우선 사용하고 새 키에는 한·영 원본 값을 등록한다. 이동 확인과 취소, 파일 작업 단축키는 기존 `EditorUI`·`InputManager`·`ShortcutManager` 경로를 따른다. [에디터·클라이언트 지침](../../Guidelines/EngineEditorClientGuidelines.md)
 
 이번 점검에서는 코드, 현재 검사 범위와 기존 재임포트 확인 기록을 대조했다. 변경 적용·빌드·CTest·실환경 재현과 성능 측정은 이후 단계에 남아 있다.

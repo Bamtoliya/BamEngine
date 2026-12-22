@@ -1,5 +1,9 @@
 # 물·파도·거품·3D 액체 파이프라인 통합 재설계 계획 (UnifiedWaterLiquidPipelinePlan)
 
+## 2026-12-23 현재 코드 동기화
+
+2026-12-23 로컬 커밋 `b75a19b5`: 경사 강 단면, SSFR 가장자리 복원, PBF 고체 접촉 결합, 수면 및 거품 셰이더와 ParticleFluidCheck/TerrainDataCheck/UnifiedWaterCheck 수정이 반영되었다. 최신 SHA 테스트 재실행 및 동일 조건 캡처는 이 문서 갱신에서 수행하지 않았다. 앞 단계의 기존 확인 기록과 분리하며 추가 히어로 확장·GPU 예산 검증은 유지한다.
+
 - **작성일**: 2026-12-19 (최종 갱신: 2026-12-22 · 기준 커밋: `5e443484`)
 - **상태**: **1차 통합 파이프라인(`UnifiedWaterPipeline` · `OceanFFTSolver` · `ShallowWater2DSolver`) 및 `U2-4.1~4.3` 코드 반영 · `UnifiedWaterCheck` 통과 / 재빌드 검증·실환경 GPU 예산 계측 및 히어로 확장(`WaterSplashManager` · `U2-4.4~4.6` · `OceanClipmapMesh` · 이방성 SSFR · `3D FLIP` · `128³` SDF) 잔여**
 - **상위 색인**: [Rendering 개발 계획 색인](INDEX.md) · [World 개발 계획 색인](../World/INDEX.md) · [통합 개발 우선순위](../Roadmap/DevelopmentPriorities.md)

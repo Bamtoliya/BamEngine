@@ -19,6 +19,8 @@ AI 에이전트와 개발자를 위한 로컬 우선 탐색 경로. 먼저 작�
 | ProjectSlime 개발 | [Stage plan](ProjectSlimeStageDevelopmentPlan.md) |
 | v0.1 Alpha 릴리즈 노트·제약 | [ReleaseNotes_v0.1_Alpha.md](ReleaseNotes_v0.1_Alpha.md) |
 
+- [문서 최신화·검증 범위 기록 (2026-12-23)](History/DocumentationSync-2026-12-23.md)
+
 ## 탐색 규칙
 
 - 구현·버그·리뷰: 관련 지침 → 기술 명세/활성 계획 → API/코드 → 검증 기준.

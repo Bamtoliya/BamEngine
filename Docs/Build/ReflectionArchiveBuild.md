@@ -1,14 +1,14 @@
 # Reflection·Archive 빌드와 설치
 
 Reflection, Archive, ReflectionArchive의 독립 모듈을 빌드하고 설치 패키지로 검증하는 안내다.
-설계 목표는 [개발 지침](ReflectionArchiveGuidelines.md), 실제 수행 결과는 [구현 기록](ImplementationLog.md)을 따른다.
-엔진의 ECS 연결과 컴포넌트 저장·복원은 [엔진 ReflectionRegistry 안내](EngineReflectionIntegration.md)를 참조한다.
+설계 목표는 [개발 지침](../Guidelines/ReflectionArchiveGuidelines.md), 실제 수행 결과는 [구현 기록](../History/ImplementationLog.md)을 따른다.
+엔진의 ECS 연결과 컴포넌트 저장·복원은 [엔진 ReflectionRegistry 안내](../Technical/Core/EngineReflectionIntegration.md)를 참조한다.
 
 ## 사용할 모듈 선택
 
-- [Reflection](../Projects/Reflection/README.md): 타입 등록·조회·멤버 접근. C++20과 RTTI가 필요하다.
-- [Archive](../Projects/Archive/README.md): JSON·BEVE의 값·객체·파일 처리. C++23과 Glaze가 필요하다.
-- [ReflectionArchive](../Projects/ReflectionArchive/README.md): 등록한 멤버를 공통 API로 저장·복원하는 연결 계층이다.
+- [Reflection](../../Projects/Reflection/README.md): 타입 등록·조회·멤버 접근. C++20과 RTTI가 필요하다.
+- [Archive](../../Projects/Archive/README.md): JSON·BEVE의 값·객체·파일 처리. C++23과 Glaze가 필요하다.
+- [ReflectionArchive](../../Projects/ReflectionArchive/README.md): 등록한 멤버를 공통 API로 저장·복원하는 연결 계층이다.
 
 Reflection Runtime과 수동 등록에는 LLVM이 필요하지 않다.
 어노테이션에서 등록 코드를 만들 때 Generator와 대응하는 Clang resource 디렉터리가 필요하다.

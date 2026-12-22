@@ -3,7 +3,7 @@
 - 작성일: 2026-12-08
 - 목적: 물·랜드스케이프·머티리얼 등 대분류마다 전용 비교 씬을 두고, 같은 조건의 캡처를 회차별로 쌓아 회귀·개선을 판정한다.
 - 상태: 2026-12-08 `BL_Material`·`BL_Water`·`BL_Terrain` 씬과 라벨(UI·3D) 구현, `BL_Material` 일부 확인. R0 미촬영. 진행 기록은 7절.
-- 관련: [RenderingQualityScorecard.md](RenderingQualityScorecard.md)(고정 조건·판정 척도 상속), [TerrainWaterPlan.md](TerrainWaterPlan.md), [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md), [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md)
+- 관련: [RenderingQualityScorecard.md](RenderingQualityScorecard.md)(고정 조건·판정 척도 상속), [TerrainWaterPlan.md](../Plans/World/TerrainWaterPlan.md), [LandscapeRestructurePlan.md](../Plans/World/LandscapeRestructurePlan.md), [MaterialShaderGraphIntegrationPlan.md](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md)
 
 ## 1. 씬 구성
 

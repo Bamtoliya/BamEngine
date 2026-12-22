@@ -3,13 +3,13 @@
 
 - **작성일**: 2026-11-16 (최종 갱신: 2026-11-17)
 - **상태**: Phase 1, 2, 3, 4 (썸네일, 셰이더/PSO, 에셋 DDC, 지형 그리드 및 통합 디스크 캐시 관리 UI) 구현 및 검증 완료 (2026-11-17)
-- **우선순위**: [DevelopmentPriorities.md](DevelopmentPriorities.md) P1 (에셋 파이프라인 및 런타임/에디터 성능 최적화)
+- **우선순위**: [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md) P1 (에셋 파이프라인 및 런타임/에디터 성능 최적화)
 - **관련 문서**:
   - [AssetPipelineAndRenderingOptimizationPlan.md](AssetPipelineAndRenderingOptimizationPlan.md) (조치 3: 썸네일 비동기화 및 디스크 캐시 연계)
   - [OutOfProcessAssetPipelinePlan.md](OutOfProcessAssetPipelinePlan.md) (대용량 에셋 임포트 격리 파이프라인)
-  - [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md) (Cook 캐시 및 배포 파이프라인)
-  - [VisualScriptingBlueprintPlan.md](VisualScriptingBlueprintPlan.md) (바이트코드 베이킹 캐시)
-  - [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) (에디터/엔진 공통 개발 기준)
+  - [BuildAndPackagingPlan.md](../../Build/BuildAndPackagingPlan.md) (Cook 캐시 및 배포 파이프라인)
+  - [VisualScriptingBlueprintPlan.md](../Graph/VisualScriptingBlueprintPlan.md) (바이트코드 베이킹 캐시)
+  - [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md) (에디터/엔진 공통 개발 기준)
 
 ---
 

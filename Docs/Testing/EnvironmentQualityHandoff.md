@@ -36,7 +36,7 @@
 
 - 확인 시 로컬 `main`의 HEAD는 `eee245b4`였다. 환경 코드·문서의 작업 트리 변경에 별개 AI Graph 변경도 섞여 있다. 새 세션에서 먼저 `git status --short --branch`와 관련 파일의 diff를 확인한다.
 - 비교 씬은 `Assets/Samples/EnvironmentLab/`의 `EnvironmentSkinnedWetnessStudy`, `EnvironmentRainStudy`, `EnvironmentRainImpactStudy`, `EnvironmentCloudCumulusStudy`다. 확인 시 네 씬 모두 로컬에 있고 Git에서 무시되어 있었다. 새 에이전트가 별도 체크아웃을 쓰면 로컬 씬과 에셋에 접근 가능한지 먼저 확인한다.
-- `AGENTS.md`에 따라 빌드·CTest·Editor 화면 확인은 사용자가 실행한다. 셰이더를 바꿀 때는 [바인딩 규약](Shader/BINDING_LAYOUT.md)과 기본·생성 G-Buffer 경로를 함께 확인한다.
+- `AGENTS.md`에 따라 빌드·CTest·Editor 화면 확인은 사용자가 실행한다. 셰이더를 바꿀 때는 [바인딩 규약](../Shader/BINDING_LAYOUT.md)과 기본·생성 G-Buffer 경로를 함께 확인한다.
 
 ```powershell
 cmake --build --preset x64-ninja-debug --target GenerateLocalization CompileShaders Editor SceneReflectionCheck SkyLightDirectionCheck ShaderGraphCheck

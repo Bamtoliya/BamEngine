@@ -124,11 +124,11 @@ EventBinding
 - **그래프와 스크립트의 이중 수신**. 트리거 이벤트는 이미 스크립트와 그래프가 따로 받는다. 같은 엔티티에서 바인딩과 가상 함수가 모두 동작하면 의도와 다른 중복이 생길 수 있다. 인스펙터에서 이 점을 안내한다.
 - **함수 이름 충돌과 모듈 순서**. 다른 모듈이 같은 id를 등록하면 어느 쪽이 호출되는지 정해야 한다.
 - **상대 필터 없음**. 바인딩은 상대 엔티티를 거르지 않아 레이어·마스크로만 제한한다(플레이어 layer 2, 트리거 mask 2). 이름·태그 필터가 필요한지는 사용처가 늘 때 판단한다.
-- **관찰된 미해결 현상**(2026-12-01). 트리거 함수가 의도와 달리 반복 호출된다는 보고가 있었으나 로그로 재현되지 않았다. 레이어·마스크 변경 중 슬라임 데칼이 간헐적으로 사라진 현상도 있었다(원인 미확정, [ImplementationLog.md](ImplementationLog.md) 참고). 재현되면 `Dispatch`에 호출 로그(event, self, other, target)를 먼저 넣는다.
+- **관찰된 미해결 현상**(2026-12-01). 트리거 함수가 의도와 달리 반복 호출된다는 보고가 있었으나 로그로 재현되지 않았다. 레이어·마스크 변경 중 슬라임 데칼이 간헐적으로 사라진 현상도 있었다(원인 미확정, [ImplementationLog.md](../../History/ImplementationLog.md) 참고). 재현되면 `Dispatch`에 호출 로그(event, self, other, target)를 먼저 넣는다.
 - 위 "현재 구조"의 UI·그래프 항목은 코드 읽기만으로 확인했다. 단계 1을 시작하기 전에 `NativeScriptSystem::DispatchTrigger`와 `GraphSystem` 태그 발행 경로를 한 번 더 읽는다.
 
 ## 관련 문서
 
-- [그래프 리플렉션](GraphReflection.md), [그래프 실행](GraphExecution.md)
-- [ProjectSlime 첫 스테이지 개발 계획](ProjectSlimeStageDevelopmentPlan.md): 결과 패널이 이 구조의 첫 사용처다.
-- [엔진 기능 재사용 기준](EngineEditorClientGuidelines.md#22-게임-콘텐츠-개발-시-엔진-내장-기능-우선-재활용-원칙-engine-first-content-development)
+- [그래프 리플렉션](../../Technical/Graph/GraphReflection.md), [그래프 실행](../../Technical/Graph/GraphExecution.md)
+- [ProjectSlime 첫 스테이지 개발 계획](../../ProjectSlimeStageDevelopmentPlan.md): 결과 패널이 이 구조의 첫 사용처다.
+- [엔진 기능 재사용 기준](../../Guidelines/EngineEditorClientGuidelines.md#22-게임-콘텐츠-개발-시-엔진-내장-기능-우선-재활용-원칙-engine-first-content-development)

@@ -2,9 +2,9 @@
 
 - 작성일: 2026-12-07
 - 상태: Gate 0 일부 + Phase 1~5 전 코드 과제(1~22차) 구현 완료 (9절 참조; 사용자 실행 잔여: Release 단일 뷰 `R0` 전 샷 촬영 및 300프레임 GPU ms 계측)
-- 기준 평가표: [RenderingQualityScorecard.md](RenderingQualityScorecard.md)
-- 관련 문서: [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md), [EnvironmentLightingReference.md](EnvironmentLightingReference.md), [EnvironmentQualityHandoff.md](EnvironmentQualityHandoff.md), [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md), [AtmosphereAndLensEffectsPlan.md](AtmosphereAndLensEffectsPlan.md), [RenderGraphPlan.md](RenderGraphPlan.md), [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)
-- 통합 우선순위: [DevelopmentPriorities.md](DevelopmentPriorities.md)
+- 기준 평가표: [RenderingQualityScorecard.md](../../Testing/RenderingQualityScorecard.md)
+- 관련 문서: [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md), [EnvironmentLightingReference.md](../World/EnvironmentLightingReference.md), [EnvironmentQualityHandoff.md](../../Testing/EnvironmentQualityHandoff.md), [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md), [AtmosphereAndLensEffectsPlan.md](AtmosphereAndLensEffectsPlan.md), [RenderGraphPlan.md](RenderGraphPlan.md), [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md)
+- 통합 우선순위: [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md)
 - 검증 한계: 이 문서의 코드 진단은 2026-12-06~07 작업 트리 기준 정적 분석 결과이며, GPU/메모리 비용 수치는 구조 기반 추정치다. 각 개선의 실제 화질 효과와 성능 손익은 `R0` 기준선 이후 동일 조건 캡처와 패스별 GPU ms 실측으로 확정한다.
 
 ---
@@ -13,7 +13,7 @@
 
 [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md)가 RHI·제출·가시성·DXR·GI 같은 렌더링 기능 확장 경로를 다룬다면, 이 문서는 **이미 구현된 렌더링 파이프라인의 화면 품질을 측정 가능한 단계로 끌어올리는 실행 계획**을 정의한다.
 
-1. **기능 존재가 아닌 화면 결과로 판정한다.** 모든 단계는 [RenderingQualityScorecard.md](RenderingQualityScorecard.md)의 평가 항목(`A`·`L`·`S`·`G`·`M`·`T`·`E`·`X`)과 고정 촬영 조건(Game View FHD 100%, `F11` 캡처)으로 `R0 → R5` 회차별 비교를 수행한다.
+1. **기능 존재가 아닌 화면 결과로 판정한다.** 모든 단계는 [RenderingQualityScorecard.md](../../Testing/RenderingQualityScorecard.md)의 평가 항목(`A`·`L`·`S`·`G`·`M`·`T`·`E`·`X`)과 고정 촬영 조건(Game View FHD 100%, `F11` 캡처)으로 `R0 → R5` 회차별 비교를 수행한다.
 2. **측정 기반을 먼저 고정한다.** 기준 장면(`RenderingFeatureLab`)과 DX12 타임스탬프 쿼리 풀 정합성을 먼저 확보(Gate 0)한 뒤 셰이더·파이프라인 변경에 들어간다.
 3. **정적 확인 사실과 미확인 가설을 분리한다.** 코드상 명백한 수학적·계약적 결함(이중 톤매핑, Wrap 샘플러, Near 클리핑, 뒷면 거리 미복원 등)과, 실제 화면에서 지배 비중을 R0 캡처로 확인해야 할 가설(6절)을 구분해 기록한다.
 4. **비용·회귀를 동반 기록한다.** 회차마다 샷별 이미지와 함께 단일 뷰 Release 기준 `TotalGPUMs` 및 핵심 패스 GPU ms, VRAM 변화를 남긴다.
@@ -153,7 +153,7 @@
 
 ## 5. Gate 0 (R0 기준선 확보) 실행 체크리스트
 
-`R0` 촬영 전 아래 6단계를 순서대로 고정하고 확정 값을 [RenderingQualityScorecard.md](RenderingQualityScorecard.md) 1절·4절에 기입한다.
+`R0` 촬영 전 아래 6단계를 순서대로 고정하고 확정 값을 [RenderingQualityScorecard.md](../../Testing/RenderingQualityScorecard.md) 1절·4절에 기입한다.
 
 - [ ] **1. 기준 장면 자립화 및 Git 추적 확인**
   - `Assets/Scenes/RenderingFeatureLab.bamscene.json`의 외부 절대 경로(`I:/Assets/...`, `Mount://KennyPack/...`) 제거 및 누락 에셋 경고 로그 `0건` 확인
@@ -218,18 +218,18 @@ Phase 2 이후 코드 변경에 들어가기 전에 다음 3가지를 확정하�
 ## 8. 작업·검증·기록 규칙
 
 - 이 계획의 각 단계 구현과 검증은 루트 `AGENTS.md` 2절을 따른다. 빌드(`cmake`, `msbuild`), CTest, 에디터 화면 캡처 및 성능 측정은 사용자가 직접 실행한다.
-- 셰이더 바인딩 슬롯·상수 버퍼·루트 시그니처를 변경하는 과제(`P1-2`, `P1-3`, `P3-3`, `P4-4`)는 반드시 [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)의 변경 체크리스트와 C++ `static_assert`를 함께 갱신한다.
+- 셰이더 바인딩 슬롯·상수 버퍼·루트 시그니처를 변경하는 과제(`P1-2`, `P1-3`, `P3-3`, `P4-4`)는 반드시 [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md)의 변경 체크리스트와 C++ `static_assert`를 함께 갱신한다.
 - 신규 에디터 옵션·디버그 뷰 문구는 생성 JSON이 아닌 원본 CSV(`Engine/Resources/Data/Localization/Engine.csv`, `Editor/Resources/Data/Localization/*.csv`)에 한·영 동시 등록한다.
-- 회차별 화질 판정과 GPU ms 기록은 [RenderingQualityScorecard.md](RenderingQualityScorecard.md) 4절에, 코드 변경과 검증·미검증 범위는 [ImplementationLog.md](ImplementationLog.md)에 남긴다.
+- 회차별 화질 판정과 GPU ms 기록은 [RenderingQualityScorecard.md](../../Testing/RenderingQualityScorecard.md) 4절에, 코드 변경과 검증·미검증 범위는 [ImplementationLog.md](../../History/ImplementationLog.md)에 남긴다.
 
 ## 9. 진행 기록 (2026-12-09)
 
 - **P1-1:** `atmosphereSkyPS.hlsl`의 자체 ACES·`saturate` 제거 코드 작성. 사용자 캡처로 하늘 Bloom 문제를 확인했고 하늘 복사 배율 `×20`이 원인임을 확인해 `SKY_RADIANCE_SCALE`(현재 `3.0`)로 낮췄다.
 - **P2-2 일부:** `ShadowAmbientFloor` 셰이더 하한 `0.02`를 `0`으로 해제. 물리 광량 단위·EV100·`AutoSyncDirectionalLight`의 단일 상수 파생은 미착수.
-- 진단과 실제 확인 범위는 [ImplementationLog.md](ImplementationLog.md)의 같은 날짜 항목에 있다. 이 환경(동적 IBL 켬, Sky Light 끔)에서의 캡처 확인이며 R0 기준선과의 비교는 아니다.
+- 진단과 실제 확인 범위는 [ImplementationLog.md](../../History/ImplementationLog.md)의 같은 날짜 항목에 있다. 이 환경(동적 IBL 켬, Sky Light 끔)에서의 캡처 확인이며 R0 기준선과의 비교는 아니다.
 - **P2-1 일부(2026-12-09):** 톤매핑 머티리얼에 정수 `Mode`(0 기존 ACES, 1 ACES Fitted AP1, 2 PBR Neutral, 3 없음)와 `Srgb`(0 감마, 1 sRGB)를 추가. 기본은 기존 동작이다. AgX와 3D LUT는 미구현이고 SDL GPU 경로는 미동기화.
 - **P2-2 추가:** `SkyRadianceScale`(컴포넌트 속성), `SkyFollowsSunIntensity`(방향광 세기가 하늘·환경광에 곱해질지), Scene 뷰의 환경광 경로 표시. 물리 광량 단위와 EV100은 미착수.
-- 변경은 모두 컴파일·화면 확인 전이다. 자세한 내용과 미검증 항목은 [ImplementationLog.md](ImplementationLog.md)의 같은 날짜 두 번째 항목에 있다.
+- 변경은 모두 컴파일·화면 확인 전이다. 자세한 내용과 미검증 항목은 [ImplementationLog.md](../../History/ImplementationLog.md)의 같은 날짜 두 번째 항목에 있다.
 - **2026-12-17 1차 반영 및 실환경 검증 완료 (`G0-2`, `G0-3`, `P1-2` 일부, `P1-4`, `P1-5` 3종, FSR 정적 모션 리졸브)**:
   - `MAX_TIMESTAMP_QUERIES` `128 → 512`, `PerfCaptureRecorder`에 `LightingPass`/`ForwardOpaquePass` 요약 추가, `DeferredProfilePasses::SyncTransientPool` 유령 VRAM 할당 중단, `SceneViewportPanel` FSR 타깃 조회 복구.
   - `lightingPS.hlsl`·`waterLighting.hlsli` 동적 밉 수 조회(`GetDimensions`), `probeGIBlend.hlsli` 뒷면 거리 5배 복원, `probeGISample.hlsli` 시선 바이어스 코사인 감쇠, `postprocess_tonemappingPS.hlsl` IGN TPDF 디더링, `bloomPrefilterPS.hlsl` 4-tap Karis + NaN 가드, `sharpenPS.hlsl` 5-tap CAS 클램핑.

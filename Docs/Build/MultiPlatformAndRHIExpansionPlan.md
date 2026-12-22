@@ -3,7 +3,7 @@
 - 작성일: 2026-11-29 (최종 갱신: 2026-12-19)
 - 상태: **3절 1a~2단계(`BuildTarget` 표, `ClientBuildJob`/`ClientPackage`/`ProjectDescriptor` 치환, `BuildProfileWorkspace` 플랫폼·Shipping 영속화 및 패널 콤보박스), 5절 `Web (Preview)` 내보내기 패널 배관, 4절 순서 2~5·4d 및 Vulkan 1.3 에디터 실험 도입(`StartupProjectHub` 시작 설정 탭, `ImGuiManager` Vulkan 1.3 백엔드, DX12/Vulkan 시각 동등성, Material Graph DXIL+SPIR-V 동시 발행, Dynamic UBO, `[VulkanValidation] ERROR` 0건) 완료.** 나머지(Vulkan 정식 승격/성능 최적화 — Release/`BAM_VK_VALIDATION=0` 계측·`VkPipelineCache` 영속화, Linux 패키징, Wasm Client, Slang PoC)는 후속/미구현이다.
 - 근거: 4개 조사(Slang, Web 빌드, 멀티 플랫폼 패키징, RHI 확장)와 2026-11-29 사용자 결정.
-- 관련 문서: [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md), [ShaderToolchainEvaluation.md](ShaderToolchainEvaluation.md), [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md), [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md), [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md), [DevelopmentPriorities.md](DevelopmentPriorities.md)
+- 관련 문서: [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md), [ShaderToolchainEvaluation.md](../Research/Shader/ShaderToolchainEvaluation.md), [RenderingDevelopmentPlan.md](../Plans/Rendering/RenderingDevelopmentPlan.md), [Shader/BINDING_LAYOUT.md](../Shader/BINDING_LAYOUT.md), [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md), [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md)
 
 > 주의: 이 문서의 `파일:줄` 표기는 조사 시점 값이며 조사자의 보고를 그대로 옮겼다. 구현 시작 전 해당 줄을 다시 확인한다.
 

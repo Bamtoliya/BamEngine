@@ -3,13 +3,13 @@
 - 작성일: 2026-10-24 (최종 갱신: 2026-12-05)
 - 상태: 개발 계획 및 2026-11-15~12-05 UI·에디터 반영(`ResourceEditorInterface` 3줄 편집기 전환·`EditorUI` 공용 위젯·`ContentBrowser` 분리·`PluginManagerPanel` 자동 빌드/외부 폴더·`RecoveryManager` 모달·`BuildProfilePanel` `BuildTarget`/증분 스테이징/`Web (Preview)`·`RenderGraphViewerPanel`·`AIGraphEditor` E1/E2-1·`GraphCommon` G1/G2·뷰포트 업스케일링/CAS/동적 해상도 UI·누락 리소스 복구 모달) / 항목별 실제 UI·GPU·재실행 검증 상태는 별도 확인
 - 우선 목표: `UnifiedSettingsPanel`, 프리팹 편집, 콘텐츠 브라우저·리소스 선택, 그래프 편집기 공용 층 및 제작 작업 흐름 보완
-- 관련 지침: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [ReflectionArchiveGuidelines.md](ReflectionArchiveGuidelines.md)
-- Client 후속 범위: [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md)
-- Engine 실행 기능 계획: [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md)
-- 애니메이터·그래프 계획: [AnimatorGraphPlan.md](AnimatorGraphPlan.md), [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md)
-- 분류·이관 기준: [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)
-- 통합 우선순위: [DevelopmentPriorities.md](DevelopmentPriorities.md)
-- 최신 정적 대조: [2026-11-14 코드·원칙·계획 점검](CodeDocumentationAudit-2026-11-14.md) (B02·B04·B06) 및 [2026-11-06 점검](CodeDocumentationAudit-2026-11-06.md). 공용 `EditorUI`/`ResourceEditorInterface`, `PluginManagerPanel`, `RecoveryManager` 모달, `BuildProfilePanel`의 반영 범위와 실 UI·GPU 미검증 상태를 구분한다.
+- 관련 지침: [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md), [EditorUXTestGuidelines.md](../../Testing/EditorUXTestGuidelines.md), [ReflectionArchiveGuidelines.md](../../Guidelines/ReflectionArchiveGuidelines.md)
+- Client 후속 범위: [BuildAndPackagingPlan.md](../../Build/BuildAndPackagingPlan.md)
+- Engine 실행 기능 계획: [EngineDevelopmentPlan.md](../Roadmap/EngineDevelopmentPlan.md)
+- 애니메이터·그래프 계획: [AnimatorGraphPlan.md](../Animation/AnimatorGraphPlan.md), [GraphEditorCommonPlan.md](../Graph/GraphEditorCommonPlan.md)
+- 분류·이관 기준: [SourceOrganizationGuidelines.md](../../Guidelines/SourceOrganizationGuidelines.md)
+- 통합 우선순위: [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md)
+- 최신 정적 대조: [2026-11-14 코드·원칙·계획 점검](../../History/Audits/CodeDocumentationAudit-2026-11-14.md) (B02·B04·B06) 및 [2026-11-06 점검](../../History/Audits/CodeDocumentationAudit-2026-11-06.md). 공용 `EditorUI`/`ResourceEditorInterface`, `PluginManagerPanel`, `RecoveryManager` 모달, `BuildProfilePanel`의 반영 범위와 실 UI·GPU 미검증 상태를 구분한다.
 
 ## 1. 목표
 
@@ -208,7 +208,7 @@
 
 아래는 **통합 설정 패널 내부**의 구현 순서다. 프로젝트 전체의 첫 작업을 뜻하지 않는다.
 현재는 애니메이터 문서 보호·입력 일원화, 리소스 피커 정확성, 썸네일 예산·참조 검증을 먼저 진행한다.
-전역 선택과 완료 기준은 [DevelopmentPriorities.md 10절](DevelopmentPriorities.md)을 따른다.
+전역 선택과 완료 기준은 [DevelopmentPriorities.md 10절](../Roadmap/DevelopmentPriorities.md)을 따른다.
 
 1. **1단계 (통합 패널 프레임워크 구축):**
    - `UnifiedSettingsPanel`을 생성하고 좌측 카테고리 네비게이션(사이드바) 및 우측 콘텐츠 영역 2열 레이아웃을 구축한다.
@@ -295,7 +295,7 @@
 - `HasUnsavedChanges()`는 현재 프리팹을 대상으로 하는 편집 이력의 저장 기준점과 현재 상태를 비교한다. 별표와 종료 확인은 같은 조회 결과를 사용한다.
 - 프리팹 진입 전 메인 씬의 미저장 여부를 보관하고, 전환이 확인되면 `ResetDocument()`로 프리팹의 시작 기준점을 설정한다.
 - 저장 성공 시 기존 `MarkSaved()` 경로를 사용한다. 메인 씬 복귀가 성공하면 이력 대상을 되돌리고, 진입 전에 미저장 상태였다면 그 사실을 복원한다.
-- 메인 씬의 이전 Undo/Redo 명령 목록을 복원하는 기능은 포함하지 않는다. 코드 및 검증 범위는 [ImplementationLog.md](ImplementationLog.md)의 2026-11-01 기록을 따른다.
+- 메인 씬의 이전 Undo/Redo 명령 목록을 복원하는 기능은 포함하지 않는다. 코드 및 검증 범위는 [ImplementationLog.md](../../History/ImplementationLog.md)의 2026-11-01 기록을 따른다.
 
 Visual Studio F5 수동 확인 항목:
 
@@ -351,7 +351,7 @@ Visual Studio F5 수동 확인 항목:
 
 ### B. `AssetReferencePanel`과 에셋 검증 — 우선순위 높음
 
-**전환 계획:** 아래는 현재 구현의 기록이다. 참조 검사와 로드에서 고유 ID를 해석하고 이동 시 전체 참조 검색을 없애는 후속 작업은 [에셋 고유 ID와 지연 참조 해석 계획](AssetIdentityAndDeferredReferencesPlan.md)을 따른다. 이관과 검증 전에는 기존 보호를 유지한다.
+**전환 계획:** 아래는 현재 구현의 기록이다. 참조 검사와 로드에서 고유 ID를 해석하고 이동 시 전체 참조 검색을 없애는 후속 작업은 [에셋 고유 ID와 지연 참조 해석 계획](../Resource/AssetIdentityAndDeferredReferencesPlan.md)을 따른다. 이관과 검증 전에는 기존 보호를 유지한다.
 
 - 콘텐츠 브라우저에서 파일 하나를 우클릭하고 **에셋 참조 보기**를 선택한다. 참조 관계 탭의 사용처와 의존성 트리에서 화살표로 간접 관계를 펼치고, 행을 클릭해 해당 파일을 새 조회 대상으로 삼을 수 있다. 현재 가지에 같은 파일이 반복되면 순환 참조를 표시하고 펼치기를 멈춘다. 같은 파일을 여러 가지에서 사용하면 각 위치에 표시한다. 깊이 24에 도달한 가지는 해당 행을 선택해 이어서 조회할 수 있다.
 - 참조 관계 탭에서 파일명·표시 URI·절대 경로의 일부를 검색할 수 있다. 검색은 현재 대상을 기준으로 펼침 상태와 관계없이 직접·간접 관계를 찾고, 순환이나 공유 관계에서도 한 방향에 같은 경로를 한 번 표시한다. 검색 결과에서 대상 전환과 우클릭 메뉴를 사용할 수 있다. 검색어는 대상 전환 후에도 유지되며, X 또는 Escape로 지우면 기존 트리로 돌아간다. 검색어·대상·스캔 결과가 바뀔 때 기존 관계 데이터로 결과를 갱신한다.
@@ -365,7 +365,7 @@ Visual Studio F5 수동 확인 항목:
 - 엔진 통계에 자동 전체 검사와 변경 문서 검사를 각각 기록한다. 변경 문서 검사의 폴더 수는 0이고 문서 수는 다시 읽은 문서 수다. 결과 갱신 시간에는 이전 검사 결과 병합과 패널 색인·필터 갱신이 포함된다.
 - 이동·이름 변경에서는 선택한 파일과 상위 폴더의 경로를 따라간다. 선택한 파일 또는 상위 폴더를 삭제하면 참조 탭에 마지막 경로와 대상 파일 누락 안내를 표시한다. 삭제 Undo는 같은 경로의 관계 트리를 복원하고 Redo는 누락 안내를 다시 표시한다. 복사본에 저장된 참조는 갱신한 사용처·의존성과 문제 목록에 반영한다.
 - 검사 범위는 `PlatformPath::GetProjectAssetRoot()`의 저장된 JSON 문서와 JSON 형식 Animator 컨트롤러다. 패키징 검사와 구조 기반 참조 수집·해석을 공유하며 `Project://`·`Asset://`·`Engine://` 및 기존 상대 경로를 해석한다. 같은 문서에서 같은 경로를 여러 번 참조해도 링크는 한 번 표시한다.
-- 검증 기준은 씬 → 머티리얼 → 텍스처에서 각 관계를 양방향으로 펼치고, 같은 조회 대상을 유지한 채 이동과 Undo/Redo를 확인하는 것이다. 누락 참조와 읽을 수 없는 문서는 참조 문제 탭에서 확인한다. `AssetReferenceCheck`는 별도 `Assets` 루트, 한글 파일명, 중복 참조 및 패키징 탐색 회귀를 다룬다. 패널 동작은 [에디터 UX 점검 F](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)에서 확인한다.
+- 검증 기준은 씬 → 머티리얼 → 텍스처에서 각 관계를 양방향으로 펼치고, 같은 조회 대상을 유지한 채 이동과 Undo/Redo를 확인하는 것이다. 누락 참조와 읽을 수 없는 문서는 참조 문제 탭에서 확인한다. `AssetReferenceCheck`는 별도 `Assets` 루트, 한글 파일명, 중복 참조 및 패키징 탐색 회귀를 다룬다. 패널 동작은 [에디터 UX 점검 F](../../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)에서 확인한다.
 - 참조 문제 탭의 유형 필터에서 누락·외부 절대 경로·잘못된 확장자·읽을 수 없는 문서·에셋 루트 외부 문제의 건수를 볼 수 있다. 원본 경로·대상 참조·속성명을 검색해 유형과 함께 좁혀 본다. 표의 표시 건수와 전체 검사 건수를 함께 표시하고, 전체 문제가 0건일 때와 필터 일치가 0건일 때 안내를 구분한다. 일괄 자동 복구는 전체 검사 결과의 복구 후보를 대상으로 한다.
 - 참조 문제 탭의 **원본 에셋** 열에서 더블클릭으로 원본 문서를 열고, 우클릭 메뉴에서 파일을 열거나 콘텐츠 브라우저에서 찾을 수 있다. 검사하지 못한 폴더 행은 더블클릭하면 브라우저에서 폴더 위치를 찾는다. 파일 동작은 참조 트리와 같은 경로를 사용한다.
 - 자동 복구는 파일에서 현재 활성 리소스 핸들을 다시 읽고, 검사 결과와 일치하는 경로만 바꾼다. 같은 값을 사용하는 일반 문자열·다른 속성·Null 핸들과 서로 다른 보조 키 값은 보존한다. 유효한 대체 경로가 하나일 때만 제안하며, 열린 문서나 편집기가 보관 중인 원본은 건너뛴다.
@@ -377,7 +377,7 @@ Visual Studio F5 수동 확인 항목:
 
 - 현재 기반: TextureInspector에 임포트 설정 UI 코드가 있지만 현재 등록·호출 경로는 확인되지 않았다. ModelImportDesc와 Content Browser의 모델 재임포트 경로가 있다.
   임포트 기능 전체가 없는 것으로 취급하지 않는다.
-- 텍스처 변환 UI의 접근성과 스프라이트 편집 흐름은 [텍스처·스프라이트 편집기 작업 흐름 계획](TextureSpriteEditorIntegrationPlan.md)에서 다룬다. 별도 패널 연결은 아래의 설정 영속화 완료를 의미하지 않는다.
+- 텍스처 변환 UI의 접근성과 스프라이트 편집 흐름은 [텍스처·스프라이트 편집기 작업 흐름 계획](../2D/TextureSpriteEditorIntegrationPlan.md)에서 다룬다. 별도 패널 연결은 아래의 설정 영속화 완료를 의미하지 않는다.
 - 목표: 원본 파일·출력 에셋·실제로 적용한 임포트 옵션을 연결해 보여주고, 저장한 옵션으로 재임포트한다.
 - 모델·텍스처부터 적용하며, 타입별 미지원 옵션은 실제 지원 범위를 표시한다.
 - 기반 작업: 원본과 생성 파일의 연결, 옵션 메타데이터 저장, 출력 충돌과 실패 시 보존을 정한다.
@@ -420,7 +420,7 @@ Visual Studio F5 수동 확인 항목:
 
 ### G. `BuildProfilePanel` — 설정, Client 빌드와 폴더 내보내기 연결
 
-- 현재 목표 문서: [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md).
+- 현재 목표 문서: [BuildAndPackagingPlan.md](../../Build/BuildAndPackagingPlan.md).
 - 대상 구성·시작 씬·출력 폴더·필수 에셋과 포함 모듈을 선택하고 진행 단계·로그·실패 원인을 보여준다.
 - `파일 > 빌드 및 패키징…`에서 설정, 씬 참조 검사와 Windows Release Client 빌드를 진행한다. 시작 씬과 출력 폴더 다이얼로그는 서로 다른 문자열 이력 키를 사용한다.
 - Client 빌드와 폴더 내보내기는 Editor 내부 작업에서 실행하며, 패널에 최종 배포 경로, 진행 상태, 완료 로그를 표시한다. 기존 출력과 충돌하면 오류를 표시한다. 변경 후 실제 UI와 독립 실행은 검증해야 한다.
@@ -428,7 +428,7 @@ Visual Studio F5 수동 확인 항목:
 
 ### H. `AnimatorGraphPanel` (애니메이터 그래프 및 상태 머신 에디터) — 구현 완료 (2026-11-01) / 3D 프리뷰 뷰포트 후속
 
-- 상세 계획: [AnimatorGraphPlan.md](AnimatorGraphPlan.md) Phase 4.
+- 상세 계획: [AnimatorGraphPlan.md](../Animation/AnimatorGraphPlan.md) Phase 4.
 - **2026-11-01 구현 완료 내역:**
   1. **18절 표준 메뉴바 및 1줄 퀵툴바:** `File`, `Edit`, `View` 풀다운 메뉴바와 `New`, `Open`, `Save` 및 현재 파일 배지 툴바 구축.
   2. **상태 머신 캔버스:** `Entry`, 상태 노드(`AnimState`) 자유 드래그 배치 및 "Make Transition" 베지어 곡선 화살표 연결선 생성.
@@ -571,14 +571,14 @@ Visual Studio F5 수동 확인 항목:
 
 - 2026-11-09에는 썸네일이 많은 폴더를 열어둔 동안에도 프레임 차이가 지속됐다. 이후 `Assets/kenney_desert-shooter-pack_1.0/PNG/Tiles/Tilemap`의 공유 시트 스프라이트 234개로 Release Editor에서 경로 조회와 캐시 핸들 재사용을 교차 비교했다. 이 폴더의 그리드 CPU p50은 0.498–0.502 ms에서 0.314–0.318 ms로 줄었다.
 - `ContentBrowserPanel`은 표시할 타일에 대해 `AssetCache`에서 텍스처와 스프라이트 핸들을 함께 받는다. `ContentBrowserGridItem::DrawThumbnail()`은 핸들로 현재 스프라이트의 UV를 읽고, 핸들로 찾지 못했을 때 파일 경로와 리소스 키를 조회한다. 교차 비교에 사용한 임시 계측 모드와 로그는 제거했다.
-- 사용자는 계측 제거 전 일반 실행에서 스프라이트 영역 표시와 수정 후 썸네일 갱신을 확인했다. 제거 후 Release 빌드·실행과 텍스처 교체, 파일 추가·삭제, 검색·범위 선택의 회귀 확인은 별도로 기록한다. [구현 로그](ImplementationLog.md#2026-11-11-콘텐츠-브라우저-스프라이트-썸네일-조회-재사용)
+- 사용자는 계측 제거 전 일반 실행에서 스프라이트 영역 표시와 수정 후 썸네일 갱신을 확인했다. 제거 후 Release 빌드·실행과 텍스처 교체, 파일 추가·삭제, 검색·범위 선택의 회귀 확인은 별도로 기록한다. [구현 로그](../../History/ImplementationLog.md#2026-11-11-콘텐츠-브라우저-스프라이트-썸네일-조회-재사용)
 - 남은 프레임 비용을 조사할 때는 씬·카메라·패널 크기·타일 크기·VSync·FPS 제한을 맞추고, 썸네일이 채워진 뒤 스크롤 없이 비교한다. 보이는 타일 수, 캐시 미스·업로드 건수, `DrawGrid()`와 ImGui 렌더 제출 시간을 구분한다. 약 60 FPS에 고정되면 VSync 및 FPS 제한을 해제한 비교를 별도로 기록한다.
 
 #### 콘텐츠 브라우저 썸네일 드로우콜 최적화
 
-- `ContentBrowserGridItem::DrawThumbnail()`은 배경·이미지·액센트·잠금 배지를 ImGui 그리기 목록에 추가한다. 텍스처를 공유해도 배경·글꼴 명령이 사이에 들어가거나 클립 영역이 다르면 이미지 명령이 나뉠 수 있다. `Tilemap`의 스프라이트 234개는 이미 같은 시트를 참조하므로 새 아틀라스 생성 전의 비교 기준으로 사용한다. 씬·PIE의 인스턴싱은 [스프라이트 계획 Phase 5](SpriteAnd2DSystemPlan.md#phase-5-스프라이트-아틀라스-및-드로우콜-배칭)를 따른다.
+- `ContentBrowserGridItem::DrawThumbnail()`은 배경·이미지·액센트·잠금 배지를 ImGui 그리기 목록에 추가한다. 텍스처를 공유해도 배경·글꼴 명령이 사이에 들어가거나 클립 영역이 다르면 이미지 명령이 나뉠 수 있다. `Tilemap`의 스프라이트 234개는 이미 같은 시트를 참조하므로 새 아틀라스 생성 전의 비교 기준으로 사용한다. 씬·PIE의 인스턴싱은 [스프라이트 계획 Phase 5](../2D/SpriteAnd2DSystemPlan.md#phase-5-스프라이트-아틀라스-및-드로우콜-배칭)를 따른다.
 - 썸네일 캐시가 채워진 같은 화면에서 `DrawGrid()` CPU 시간, 보이는 타일 수, ImGui 명령 수·텍스처 전환·클립 영역, ImGui 렌더 비용을 비교한다. ImGui DX12 백엔드는 자체 명령을 기록하므로 엔진 `RHIFrameMetrics`의 드로우 수와 별도로 확인한다. 타입 아이콘 대조군과 위 절의 재현 조건을 사용한다.
-- 명령 분리 비용이 크면 타일의 입력 처리를 유지하면서 배경 → 이미지 → 배지·텍스트 순서로 레이어를 나눈다. 현재 그리드의 행·열 클리핑과 겹침 순서, 툴팁과 선택 강조를 보존하면서 동일 텍스처와 호환 클립 영역의 이미지 명령을 인접하게 배치한다. 버튼과 배지의 크기·정렬은 [에디터 UI 지침 18절](EngineEditorClientGuidelines.md#5-글꼴과-ui-배율에-맞춘-버튼배지-크기)을 따른다.
+- 명령 분리 비용이 크면 타일의 입력 처리를 유지하면서 배경 → 이미지 → 배지·텍스트 순서로 레이어를 나눈다. 현재 그리드의 행·열 클리핑과 겹침 순서, 툴팁과 선택 강조를 보존하면서 동일 텍스처와 호환 클립 영역의 이미지 명령을 인접하게 배치한다. 버튼과 배지의 크기·정렬은 [에디터 UI 지침 18절](../../Guidelines/EngineEditorClientGuidelines.md#5-글꼴과-ui-배율에-맞춘-버튼배지-크기)을 따른다.
 - 서로 다른 썸네일 텍스처 전환이 주요 비용일 때 `AssetCache`의 생성 결과를 에디터 전용 아틀라스 페이지에 모으는 안을 검토한다. 기존 캐시 요청·무효화·LRU를 사용하고, 항목은 페이지와 UV를 함께 가리킨다. 패딩, 페이지·업로드 예산과 슬롯 재사용 시 GPU 완료 시점을 다룬다. 준비 중에는 기존 타입 아이콘을 표시한다. 공유 시트 폴더와 서로 다른 썸네일이 많은 폴더에서 각각 전후 드로우 수와 프레임 시간을 기록한다.
 
 ### E. 콘텐츠 브라우저 검색 범위 선택
@@ -606,9 +606,9 @@ Visual Studio F5 수동 확인 항목:
 
 ### G. 콘텐츠 브라우저 파일 작업과 계층 선택
 
-모델 재임포트와 파일 이동이 겹치는 경로, 바이너리 참조와 에디터 재시작 후의 검증은 [모델 임포트·재임포트·에셋 이동 개선 계획](AssetReimportRelocationWorkflowPlan.md)을 따른다.
+모델 재임포트와 파일 이동이 겹치는 경로, 바이너리 참조와 에디터 재시작 후의 검증은 [모델 임포트·재임포트·에셋 이동 개선 계획](../Resource/AssetReimportRelocationWorkflowPlan.md)을 따른다.
 
-**새 목표:** [고유 ID 전환 계획](AssetIdentityAndDeferredReferencesPlan.md)에 따라 이관과 참조 해석을 완성한 뒤 이동·이름 변경 및 Undo/Redo의 전체 참조 검색과 문서 재기록을 제거한다. 아래 항목은 전환 전 현재 동작과 검증 기록이다.
+**새 목표:** [고유 ID 전환 계획](../Resource/AssetIdentityAndDeferredReferencesPlan.md)에 따라 이관과 참조 해석을 완성한 뒤 이동·이름 변경 및 Undo/Redo의 전체 참조 검색과 문서 재기록을 제거한다. 아래 항목은 전환 전 현재 동작과 검증 기록이다.
 
 - 새 폴더·빈 머티리얼/인스턴스·씬·프리팹·그래프·타임라인·파티클 에셋 생성과 머티리얼/텍스처 컨텍스트의 인스턴스·스프라이트 생성 후에는 다음 프레임에 새 항목을 선택·스크롤하고 인라인 이름 입력에 포커스를 준다. 트리에서 만든 폴더도 부모 폴더의 그리드에서 이름을 입력한다. 숨겨진 검색/타입 필터는 해제한다. 파생 인스턴스·스프라이트는 파일을 먼저 저장하고 실제 리소스 등록은 열기 때 수행한다.
 - 이름 입력은 확장자를 제외한 부분을 선택하며 `.bam*.json`·`.bam*.beve` 같은 복합 확장자를 유지한다. Enter로 확정하고 Escape·다른 곳 클릭은 원래 이름을 유지한다. 생성 직후 취소하면 기본 이름의 파일이 남으며 생성 자체를 취소하지 않는다. 빈 이름·경로 구분자·Windows 예약 이름·중복 이름은 오류로 알리고 입력을 유지한다.
@@ -631,7 +631,7 @@ Visual Studio F5 수동 확인 항목:
 - 검증 상태: 프리팹·그래프 이동(`aef4f4fd`) 이후 Windows Ninja Debug의 `AssetReferenceCheck`·`EditorHistoryCheck`·`GraphExecutionCheck`가 통과했다. 실제 Editor에서 프리팹 원본 작업·그래프 중단점·파일과 씬 이력의 연동 확인은 남아 있다.
 - 변경 대상 문서는 파일을 잠근 상태에서 원문 일치를 다시 검사한다. 실행과 Undo/Redo 직전에도 사용처를 재검사해 새로 생긴 참조 문서가 있으면 거부한다. 변경 전후 원문과 경로표를 `.bam/content-browser-history/`에 보관하며, 복원까지 실패하면 이력을 비우고 로그에 복구 위치를 남긴다. 바이너리 내부·동적 로드·미저장 참조와 외부 프로세스 동시 편집 전체를 포괄하는 트랜잭션은 아니다.
 
-- 파일 복사·잘라내기·붙여넣기와 삭제는 그리드 선택 및 우클릭 대상 묶음을 사용한다. 삭제는 확인 후 프로젝트의 복구 폴더로 옮긴다. 파일 작업 Undo/Redo는 [EditorUndoRedo.md](EditorUndoRedo.md)를 따른다.
+- 파일 복사·잘라내기·붙여넣기와 삭제는 그리드 선택 및 우클릭 대상 묶음을 사용한다. 삭제는 확인 후 프로젝트의 복구 폴더로 옮긴다. 파일 작업 Undo/Redo는 [EditorUndoRedo.md](../../Technical/Editor/EditorUndoRedo.md)를 따른다.
 - 마우스 X1/X2는 콘텐츠 브라우저에 커서가 있을 때 방문한 폴더를 뒤로·앞으로 탐색한다. 상위 폴더 버튼은 부모 폴더를 연다. 폴더를 새로 열면 앞으로 가기 목록을 비운다.
 - 계층 패널에서 트리 왼쪽 여백 드래그로 박스 선택한다. Ctrl·Shift 선택과 박스 선택을 같은 씬 선택에 적용하며 복사·복제·삭제가 이 선택 묶음을 처리한다. 복제는 각 루트의 원래 부모를 사용한다. 프리팹 편집기는 단일 선택을 사용한다.
 - 선택된 행을 다른 엔티티나 씬 루트에 드롭하면 드래그 시작 시의 선택을 함께 옮긴다. 선택 밖에서 시작하면 해당 엔티티 하나를 옮기며 선택은 바꾸지 않는다. 부모와 자식을 함께 잡은 경우 자식은 기존 하위 트리에 남는다. 순환, 최대 깊이, 잠금, 잘못된 드래그 데이터 또는 월드 변환 유지 실패에는 묶음 전체를 거부한다. 성공하면 파일 이력과 독립된 씬 Undo/Redo 한 건을 기록한다.
@@ -683,7 +683,7 @@ Visual Studio F5 수동 확인 항목:
 ## 15. 파티클·스플라인 제작 기능
 
 Engine의 파티클·스플라인·레이캐스트·트레일·애니메이션·상태 그래프·스크립트 실행 계획은
-[EngineDevelopmentPlan.md](EngineDevelopmentPlan.md)에서 관리한다. 이 절은 해당 기반을 사용하는 편집·미리보기 목표와 연결한다.
+[EngineDevelopmentPlan.md](../Roadmap/EngineDevelopmentPlan.md)에서 관리한다. 이 절은 해당 기반을 사용하는 편집·미리보기 목표와 연결한다.
 
 2026-10-24의 `Engine/Source`·`Editor/Source` 파일 및 심볼 검색에서는 파티클·스플라인의 전용 데이터·실행 시스템·편집기를 확인하지 못했다.
 스프라이트 빌보드 관련 주석은 파티클 시스템의 구현 근거로 삼지 않는다. 별도 이름이나 외부 모듈의 구현 여부는 재개 시 다시 확인한다.
@@ -713,7 +713,7 @@ Engine의 파티클·스플라인·레이캐스트·트레일·애니메이션·
   완료 기준: 저장·복원과 편집·실행 평가가 일치하고, 관련 변경 시 캐시·기즈모·정적 썸네일이 함께 갱신된다.
 - 1차 구현에서 Inspector와 뷰포트의 제어점 선택을 연결했다. 제어점 위치·접선 축 롤은 기즈모로 조작할 수 있고, 드래그 한 번을 편집 이력 한 건으로 기록한다. 열린 경로의 새 점은 끝 구간을 연장하고, 닫힌 경로에서는 이음 구간의 중간에 점을 추가한다.
 - 원본 메시와 머티리얼은 `StaticMeshRendererComponent`에서 선택한다. `SplineMeshComponent`는 반복 배치와 곡선 변형에 해당하는 설정만 표시하며, 마지막 생성 상태와 생성된 조각 수를 보여 준다. 변형의 진행축은 원본 메시 로컬 Z다.
-- 후속 범위는 전방 축 선택, 생성 비용 표시, 독립 에셋과 정적 썸네일이다. 구현과 에디터 검증 범위는 [Engine 계획 5절](EngineDevelopmentPlan.md#5-스플라인-데이터평가경로-활용)에 기록한다.
+- 후속 범위는 전방 축 선택, 생성 비용 표시, 독립 에셋과 정적 썸네일이다. 구현과 에디터 검증 범위는 [Engine 계획 5절](../Roadmap/EngineDevelopmentPlan.md#5-스플라인-데이터평가경로-활용)에 기록한다.
 
 ## 16. 빠진 기능을 판단하는 우선순위
 
@@ -726,7 +726,7 @@ BamEngine의 우선 기준은 작은 게임의 제작·저장·실행·배포 �
 2. **에셋 참조와 제작 흐름:** 기존 로더·핸들·임포트를 활용하면서, 11절 B·C와 14절의 참조 색인·누락 검사·재임포트·타입별 탐색을 보완한다.
    특히 현재 브라우저의 직접 삭제·이름 변경은 참조 영향 조회와 함께 검토한다.
 3. **실제 배포:** Client 시작 씬은 현재 코드에서 고정 경로를 사용하며, 프로젝트 설정 연결과 저장소 밖 실행은 별도 검증이 필요하다.
-   기존 결정대로 [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md)의 작업 단계에서 진행한다.
+   기존 결정대로 [BuildAndPackagingPlan.md](../../Build/BuildAndPackagingPlan.md)의 작업 단계에서 진행한다.
 4. **게임 제작 기반의 연결:** 프리팹 제작 UI·안정된 인스턴스 연결, 게임 입력 액션과 CPU·GPU 시간 측정을 기존 계획에 따라 보완한다.
    기반 데이터나 호출 횟수가 존재한다는 이유만으로 편집·실행·측정 흐름의 완료로 판단하지 않는다.
 5. **콘텐츠 표현:** 파티클·스플라인과 애니메이션 재생·편집은 대상 게임의 요구에 맞춰 진행한다.
@@ -777,7 +777,7 @@ BamEngine의 우선 기준은 작은 게임의 제작·저장·실행·배포 �
 - 추가일: 2026-10-31 (2026-11-01 윈도우 메뉴바 + 1줄 퀵툴바 코드 리팩터링 반영 완료).
 - 상태: 코드 반영 완료 (`GraphPanel::DrawMenuBar` 및 1줄 `DrawToolbar`) / 좁은 폭 대응 및 UI 회귀 검증 대기.
 - 목표: 자주 쓰는 작업을 찾기 쉽게 묶고 캔버스 공간을 확보한다. Logic 실행 미리보기·PIE 관찰·Shader 제작의 조작 대상을 명확히 구분한다.
-- 관련 문서: [GraphPanel.md](GraphPanel.md), [GraphExecution.md](GraphExecution.md), [VisualScriptingBlueprintPlan.md](VisualScriptingBlueprintPlan.md) Phase 4.2.
+- 관련 문서: [GraphPanel.md](../../Technical/Graph/GraphPanel.md), [GraphExecution.md](../../Technical/Graph/GraphExecution.md), [VisualScriptingBlueprintPlan.md](../Graph/VisualScriptingBlueprintPlan.md) Phase 4.2.
 
 ### 현재 코드에서 확인한 문제
 
@@ -1160,14 +1160,14 @@ BamEngine의 우선 기준은 작은 게임의 제작·저장·실행·배포 �
 
 ### 리소스 편집기 기본 기능 현황 (2026-11-19 정적 점검)
 
-[EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 19절 7항을 기준으로 한다. 내장 쓰기 가능 리소스 편집기 9종의 파일 메뉴와 퀵액세스 저장은 로컬 액션을 공유한다. 닫기는 제목 표시줄 X, 파일 메뉴, 창 메뉴, Ctrl+W에 동일하게 적용한다. 빈 창으로 다시 열면 이전 파일명, 프리뷰, 문서 편집 이력이 없어야 한다.
+[EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md) 19절 7항을 기준으로 한다. 내장 쓰기 가능 리소스 편집기 9종의 파일 메뉴와 퀵액세스 저장은 로컬 액션을 공유한다. 닫기는 제목 표시줄 X, 파일 메뉴, 창 메뉴, Ctrl+W에 동일하게 적용한다. 빈 창으로 다시 열면 이전 파일명, 프리뷰, 문서 편집 이력이 없어야 한다.
 
 - **애니메이션 타임라인·파티클·VFX**는 문서 이력과 로컬 Undo/Redo를 메뉴·퀵액세스·단축키에서 사용한다. 타임라인은 저장한 문서 값과 비교한다. 파티클과 VFX는 저장 시점의 이력 상태 ID를 비교한다. VFX 루프, 트랙 활성화, 커브 모달의 실제 변경도 이력에 기록한다.
 - **Animator Graph·Graph·머티리얼·모델·Sprite·독립 Prefab Editor**도 편집 메뉴, 퀵액세스 및 Ctrl+Z·Ctrl+Y를 연결했다. Animator Graph는 컨트롤러 데이터와 노드 위치, Graph는 활성 도메인, Material은 리소스 속성, Model은 슬롯 할당, Sprite는 슬라이스 초안, Prefab은 독립 프리팹 씬을 복원한다. 저장 시점의 이력 상태를 기준으로 미저장을 판정한다.
 - **Texture·Shader**는 보기 전용이다. **Sprite Animation 플러그인**은 편집 중인 프레임·FPS·재생 모드를 자체 이력으로 복원하며 리소스 패널 ABI V3로 로컬 액션을 제공한다.
 - 앱 종료에서 설정과 프리팹 모드의 미저장 변경을 확인한다. 메인 씬의 미저장 확인은 프리팹 모드에서 복귀한 뒤에 수행한다. 종료 모달에서 명시적으로 폐기한 리소스 문서는 이후 씬 종료 취소 시에도 닫힌 상태를 유지한다.
 
-소스 연결 확인을 완료했다. 사용자 실행 검증은 [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md) 5.2절을 따른다.
+소스 연결 확인을 완료했다. 사용자 실행 검증은 [EditorUXTestGuidelines.md](../../Testing/EditorUXTestGuidelines.md) 5.2절을 따른다.
 
 편집기 창을 먼저 표시하고 문서 읽기와 프리뷰 생성을 분할하는 후속 작업은 [리소스 편집기 비동기 열기 계획](ResourceEditorAsyncOpenPlan.md)에 정리했다.
 
@@ -1264,13 +1264,13 @@ BamEngine의 우선 기준은 작은 게임의 제작·저장·실행·배포 �
 ### Inspector 컴포넌트 추가 검색 (2026-11-19)
 
 - `컴포넌트 추가` 팝업에 공통 `DrawSearchBar`를 사용한다. 열 때 검색어를 초기화하고 입력창에 포커스를 둔다. 검색어가 비어 있으면 카테고리 메뉴를, 입력하면 현재 언어의 표시 이름이나 컴포넌트 타입 이름이 부분 일치하는 항목을 스크롤 목록으로 표시한다.
-- 두 목록은 Reflection의 추가 가능 여부와 가시성 조건을 공유한다. 이미 붙어 있는 항목은 비활성화하고, 추가 시 기존 씬 편집 이력·프리팹 변경 표시를 사용한다. 실환경 확인 항목은 [에디터 UX 테스트 지침](EditorUXTestGuidelines.md)의 공통 검색 바 항목에 기록한다.
+- 두 목록은 Reflection의 추가 가능 여부와 가시성 조건을 공유한다. 이미 붙어 있는 항목은 비활성화하고, 추가 시 기존 씬 편집 이력·프리팹 변경 표시를 사용한다. 실환경 확인 항목은 [에디터 UX 테스트 지침](../../Testing/EditorUXTestGuidelines.md)의 공통 검색 바 항목에 기록한다.
 
 ### Inspector 컴포넌트 활성화와 메뉴 (2026-11-21)
 
 - 단일 선택 인스펙터에서는 접힌 헤더에서도 체크박스로 실행 상태를 바꾼다. 컴포넌트 값은 인스펙터에 표시되며 설정을 계속 편집할 수 있다. Transform, 씬 계층 및 엔티티 식별에 필요한 상태는 항상 활성이다.
 - 제목과 우측 컨트롤은 한 헤더 배경을 공유한다. 체크박스와 테두리 없는 ⋮를 헤더 안에서 수직 중앙에 놓고, 폰트와 스타일 여백을 기준으로 크기를 정한다. ⋮와 헤더 우클릭에서 동일한 순서 이동·제거 메뉴를 연다. 독립 프리팹 편집기에도 활성 체크박스를 표시한다.
-- 사용자가 좁은 도킹 폭과 200% 배율에서 배치가 정상이라고 확인했다. PIE와 Client에서 컴포넌트별 실행 효과 검증이 남아 있다. [구현 로그](ImplementationLog.md#2026-11-21-컴포넌트-공통-활성화와-인스펙터-메뉴)
+- 사용자가 좁은 도킹 폭과 200% 배율에서 배치가 정상이라고 확인했다. PIE와 Client에서 컴포넌트별 실행 효과 검증이 남아 있다. [구현 로그](../../History/ImplementationLog.md#2026-11-21-컴포넌트-공통-활성화와-인스펙터-메뉴)
 
 ### 공통 검색 바 확장과 패널 적용 (2026-11-09)
 
@@ -1313,7 +1313,7 @@ BamEngine의 우선 기준은 작은 게임의 제작·저장·실행·배포 �
 - 정적 확인 대상은 공통 테이블 시작·종료 짝, 라벨 전환, 입력 너비와 기존 요청 경로다. 빌드 및 UI 실행 검증은 미실시다.
 - 사용자 검증: 창 폭과 열 경계 조절, 한국어·영어 및 UI 배율 변경, Free/Preset/Custom 모드 전환, 폭·높이 입력과 클램프, 종횡비 선택, 뷰포트 적용·재조회 및 처리 중 비활성화, 썸네일 슬라이더 표시를 확인한다. 매우 좁은 값 열에서 숫자 입력과 단계 버튼의 사용성도 확인한다.
 
-2026-11-06 우선순위: 아래 구조 분리는 [통합 계획 11절](DevelopmentPriorities.md)의 RT 진단 타입 보호(A04)·splitter 저장값 보존(A05) 이후에 진행한다. 기존 위젯·서비스를 재사용하고 분리 자체를 성능 개선으로 간주하지 않는다.
+2026-11-06 우선순위: 아래 구조 분리는 [통합 계획 11절](../Roadmap/DevelopmentPriorities.md)의 RT 진단 타입 보호(A04)·splitter 저장값 보존(A05) 이후에 진행한다. 기존 위젯·서비스를 재사용하고 분리 자체를 성능 개선으로 간주하지 않는다.
 
 - [ ] `ConsolePanel`의 로그 상세 보기를 분리한다. 선택한 로그의 전문 표시와 복사·닫기를 위젯으로 묶는다. 분리 후 마지막 행 스크롤과 상세 높이 복원을 확인한다.
 - [ ] `NetworkProfilerPanel`의 송수신량, RTT 그래프, 접속자 표를 분리한다. 세션 제어는 패널이 맡고, 재접속 시 계측 기준값을 초기화한 뒤 엔진 통계와 공유하는 방안을 검토한다.
@@ -1326,7 +1326,7 @@ BamEngine의 우선 기준은 작은 게임의 제작·저장·실행·배포 �
 - **A05 분할 복원.** `ModelEditor`와 `ModelImportModal`은 통합 설정의 `DrawSidebarLayout`을 재사용해 표시 폭과 workspace 선호 폭을 분리한다. `ConsolePanel`은 `activeDetailHeight`를 표시용으로만 쓰고 실제 드래그로 높이가 바뀔 때 선호값을 갱신한다. 창 축소·복원, 재열기, 재시작을 확인한다.
 - **A07 썸네일**: 원본 디코드 뒤 축소와 워커/메모리 상한을 구분한다. 캐시 전면 재작성보다 실제 탐색의 CPU 피크·업로드·프레임 시간을 측정한다.
 - 새 안내는 기존 키 재사용 또는 Editor.csv에 영어/한국어를 추가한다. 명령 단축키는 EditorActionRegistry와 동적 힌트에 연결한다. 정적 감사는 실제 언어 전환·UI/GPU 검증을 대신하지 않는다.
-- 근거·완료 조건: [이번 점검 A04·A05·A07](CodeDocumentationAudit-2026-11-06.md). 소스 수정 및 실행 검증은 별도다.
+- 근거·완료 조건: [이번 점검 A04·A05·A07](../../History/Audits/CodeDocumentationAudit-2026-11-06.md). 소스 수정 및 실행 검증은 별도다.
 
 ## 26. 플러그인 및 모듈 관리 패널(PluginManagerPanel) [구현 완료]
 

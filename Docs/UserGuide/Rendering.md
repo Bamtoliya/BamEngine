@@ -4,6 +4,8 @@
 
 > 기준: `b1deac22`, 2026-12-05 KST. 정적 조사 및 구현 기록 대조 기반이며 이번 문서 동기화에서 신규 빌드·실행 검증은 수행하지 않았다. [상태 표기](README.md#상태-표기)
 
+> **최신 동기화 (2026-12-23):** [현재 변경 대조 및 실습/검증 범위](#2026-12-23-최신-구현-대조-b75a19b5). 이 절이 변경된 부분에 우선하며 아래 원 작성 기준과 과거 검증 기록은 유지한다.
+
 ## 재질 및 조명
 
 콘텐츠 브라우저에서 Material 또는 Material Instance를 생성하고 Material Editor에서 현재 지원되는 셰이더와 파라미터를 선택한다. StaticMeshRenderer/SkinnedMeshRenderer에 메시 및 재질을 할당한다. Texture 리소스 로드 및 색 공간 등 실제 제공 옵션을 확인한다. 재질 편집 후 Preview와 Scene/Game View를 비교한다. 머티리얼 에디터와 셰이더 그래프의 조작법은 [머티리얼 에디터와 셰이더 그래프](MaterialEditor.md)를 본다.
@@ -31,7 +33,7 @@ RHI 클래스 파일의 존재는 해당 백엔드가 완성되었음을 의미�
 
 ## 현재 표현 한계 (2026-12-08 기록)
 
-재질·조명에서 지금 엔진이 근사로만 처리하거나 아직 없는 것이다. 근거는 코드 확인과 `Assets/Samples/ShaderGraphLab` 확인 결과이며, 렌더링 품질 평가표([RenderingQualityScorecard.md](../RenderingQualityScorecard.md))의 점수 기록은 아직 없다.
+재질·조명에서 지금 엔진이 근사로만 처리하거나 아직 없는 것이다. 근거는 코드 확인과 `Assets/Samples/ShaderGraphLab` 확인 결과이며, 렌더링 품질 평가표([RenderingQualityScorecard.md](../Testing/RenderingQualityScorecard.md))의 점수 기록은 아직 없다.
 
 | 영역 | 현재 상태 | 영향 |
 |---|---|---|
@@ -47,10 +49,16 @@ RHI 클래스 파일의 존재는 해당 백엔드가 완성되었음을 의미�
 
 재질 편집 중의 제약은 [머티리얼 에디터와 셰이더 그래프](MaterialEditor.md)의 8~9절을 본다.
 
+## 2026-12-23 최신 구현 대조 (b75a19b5)
+
+- 최신 Explicit RHI 경계([RHICommandList.h](../../Engine/Source/Render/RHI/Public/RHICommandList.h))와 [Render Graph 코드 지도](../Technical/Core/RenderCodeMap.md)를 기준으로 DX12·Vulkan 1.3을 주력 구현으로 구분한다. SDL GPU/Web/Metal의 기능 동등성은 보증하지 않으며 전 프레임 패스가 Graph 관리라고 단정하지 않는다.
+- 간헐 밝기/그림자 깜빡임은 미해결 진단 과제다. `r.LightingDebug` 0~26, `r.DX12SerializeFrame true/false`를 이용해 raw LightingColor와 실제 FPS를 비교한다. SerializeFrame은 진단용으로만 사용하고 기본 false로 복원한다. PIX/GPU 검증은 프레임 타이밍을 바꿀 수 있다. [진단 절차](../Testing/RenderingFlickerDiagnostics.md).
+- 통합 물: `b75a19b5`에서 경사 강 단면, SSFR 가장자리 복원, PBF 고체 접촉 결합 및 수면/거품 셰이더 개선과 테스트 코드가 반영됐다. [물 설계](../Plans/Rendering/UnifiedWaterLiquidPipelinePlan.md) · [지형과 물 조작](TerrainAndLandscape.md). 최신 빌드의 물 전체 검증이나 깜빡임 해결을 주장하지 않는다.
+
 ## 관련 문서 및 소스
 
-- [Render Graph 도입 설계·로드맵](../RenderGraphPlan.md)
-- [Temporal Upscaling 개발 계획](../TemporalUpscalingPlan.md)
-- [볼류메트릭 포그·갓레이·렌즈 플레어 계획](../AtmosphereAndLensEffectsPlan.md)
+- [Render Graph 도입 설계·로드맵](../Plans/Rendering/RenderGraphPlan.md)
+- [Temporal Upscaling 개발 계획](../Plans/Rendering/TemporalUpscalingPlan.md)
+- [볼류메트릭 포그·갓레이·렌즈 플레어 계획](../Plans/Rendering/AtmosphereAndLensEffectsPlan.md)
 - [전체 근거 및 검토 범위](Sources.md)
 

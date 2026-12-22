@@ -2,9 +2,9 @@
 
 - 작성일: 2026-11-01 (최종 갱신: 2026-12-05)
 - 상태: 2026-11-03 Phase 1~5 기본 구축 완료에 이어, 2026-12-05 1차(엔티티 스폰·파괴 리플리케이션, 신뢰성 UDP ACK/재전송, `Net.IsLocallyControlled` 노드) 및 2차(범용 컴포넌트 `DirtyMask` 델타 동기화, `NetworkPredictionBuffer` 실연동, 로비·세션/씬 전환 동기화) 구현 및 `NetworkRpcCheck` 통과 확인 완료.
-- 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)
-- 선행 기반: [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md) 14절 M, [GraphFoundation.md](GraphFoundation.md), [VisualScriptingBlueprintPlan.md](VisualScriptingBlueprintPlan.md)
-- 통합 우선순위 연결: [DevelopmentPriorities.md](DevelopmentPriorities.md) (P3/P4 네트워크 기반 및 규모 확장)
+- 공통 기준: [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](../../Guidelines/SourceOrganizationGuidelines.md)
+- 선행 기반: [EngineDevelopmentPlan.md](../Roadmap/EngineDevelopmentPlan.md) 14절 M, [GraphFoundation.md](../../Technical/Graph/GraphFoundation.md), [VisualScriptingBlueprintPlan.md](../Graph/VisualScriptingBlueprintPlan.md)
+- 통합 우선순위 연결: [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md) (P3/P4 네트워크 기반 및 규모 확장)
 
 ---
 
@@ -33,7 +33,7 @@ BamEngine이 멀티플레이어 게임, 강화학습 시뮬레이터(Python 어�
 ## 2. 현재 상태와 갭 분석 (Gap Analysis)
 
 ### 2.1 이미 구축된 기반 (Ready)
-- **RL 전용 loopback 통신:** `Simulation/RLServer`에 Winsock TCP listen/accept와 개행 요청/응답, `Client --rl`과 Python 어댑터가 있다(2026-11-02 정적 대조). 일반 전송 추상화·게임 세션·리플리케이션 완료를 의미하지 않으며 프로토콜 잔여는 [점검 F09](CodeDocumentationAudit-2026-11-02.md)를 따른다.
+- **RL 전용 loopback 통신:** `Simulation/RLServer`에 Winsock TCP listen/accept와 개행 요청/응답, `Client --rl`과 Python 어댑터가 있다(2026-11-02 정적 대조). 일반 전송 추상화·게임 세션·리플리케이션 완료를 의미하지 않으며 프로토콜 잔여는 [점검 F09](../../History/Audits/CodeDocumentationAudit-2026-11-02.md)를 따른다.
 - **리플렉션 및 직렬화 기반:** `Engine/Source/Core/Public/Reflection/` 및 `ReflectionArchive`를 통해 C++ 구조체 및 기본 자료형의 직렬화/역직렬화 인프라 구비.
 - **ECS 월드 아키텍처:** EnTT 기반 `World`, `Scene`, `Entity` 구조를 통해 컴포넌트 단위의 상태 조회 및 순회가 용이함.
 - **비주얼 스크립팅 이벤트 디스패치:** `GraphSystem` 및 `GraphGameplayLibrary`가 구축되어 있어 네트워크 이벤트/RPC의 노드 노출이 용이함.

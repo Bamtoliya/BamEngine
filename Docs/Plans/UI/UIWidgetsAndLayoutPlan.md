@@ -2,7 +2,7 @@
 
 - 범위 · BamEngine의 게임용 Screen Space Canvas, UI 뷰, 관련 프리팹과 독립 Windows Client
 - 상태 · 1~3단계와 4단계의 타원·이미지 마스크를 구현했다. 실제 편집·게임 실행은 검증 대기다.
-- 기존 계약 · [UI 편집기](UIEditorFoundation.md) · [입력](UIInteraction.md) · [렌더 순서](UIRenderOrder.md) · [엔진 개발 계획](EngineDevelopmentPlan.md)
+- 기존 계약 · [UI 편집기](../../Technical/UI/UIEditorFoundation.md) · [입력](../../Technical/UI/UIInteraction.md) · [렌더 순서](../../Technical/UI/UIRenderOrder.md) · [엔진 개발 계획](../Roadmap/EngineDevelopmentPlan.md)
 
 ## 1. 기본 제공 기능 조사
 
@@ -53,4 +53,4 @@
 - 생성 도구는 기존 Canvas와 SceneEditHistory를 사용한다. 한 번의 생성은 Undo 한 번으로 복원하고, 저장·재열기와 프리팹 재배치에서 참조를 유지한다.
 - 새 컴포넌트는 공통 Enable 상태를 따른다. 기존 씬을 보존해야 하는 신규 직렬화 필드는 빠진 경우의 기본값을 정한다.
 - 고정 메뉴·인스펙터 문구는 로캘 CSV를 사용한다. UI 뷰 단축키는 기존 ShortcutManager 액션에 연결하며, 게임 입력은 InputManager를 거친다.
-- 헤드리스 검사는 배치·클립·이벤트의 수치 조건을, 실제 Editor·PIE·Client는 해상도·DPI·글꼴·입력과 출력 합성을 확인한다. [에디터 UX 검증](EditorUXTestGuidelines.md)
+- 헤드리스 검사는 배치·클립·이벤트의 수치 조건을, 실제 Editor·PIE·Client는 해상도·DPI·글꼴·입력과 출력 합성을 확인한다. [에디터 UX 검증](../../Testing/EditorUXTestGuidelines.md)

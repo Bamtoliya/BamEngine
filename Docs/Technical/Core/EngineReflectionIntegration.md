@@ -2,8 +2,8 @@
 
 Engine::ReflectionRegistry는 엔진 타입 정보와 ECS 컴포넌트 작업의 소유자다.
 내부의 reflection::Registry는 독립 모듈의 타입·멤버 정보를 그대로 사용한다.
-일반 모듈의 빌드·설치 방법은 [공통 가이드](ReflectionArchiveBuild.md), 설계 기준은
-[엔진 지침](EngineEditorClientGuidelines.md)과 [리플렉션·아카이브 지침](ReflectionArchiveGuidelines.md)을 따른다.
+일반 모듈의 빌드·설치 방법은 [공통 가이드](../../Build/ReflectionArchiveBuild.md), 설계 기준은
+[엔진 지침](../../Guidelines/EngineEditorClientGuidelines.md)과 [리플렉션·아카이브 지침](../../Guidelines/ReflectionArchiveGuidelines.md)을 따른다.
 
 ## 소유권과 초기화
 
@@ -153,7 +153,7 @@ JSON과 BEVE는 같은 씬 형식과 리플렉션 처리 경로를 사용한다.
 
 Inspector는 컴포넌트마다 멤버를 다시 나열하지 않고 ReflectionPropertyDrawer를 사용한다.
 `PROPERTY`의 `CATEGORY`는 Inspector의 접이식 트리 그룹으로 표시한다. `CATEGORY`가 없는 속성은 머리글 없이 먼저 표시한다.
-`STRUCT`의 `CATEGORY`는 컴포넌트 추가 메뉴의 분류로 사용한다. 속성 그룹과 표시 이름은 [공용 속성 UI 지침](EngineEditorClientGuidelines.md#19-에디터-ui-패턴-및-스타일-통일성-기준-ui-uniformity--style-consistency)을 따른다.
+`STRUCT`의 `CATEGORY`는 컴포넌트 추가 메뉴의 분류로 사용한다. 속성 그룹과 표시 이름은 [공용 속성 UI 지침](../../Guidelines/EngineEditorClientGuidelines.md#19-에디터-ui-패턴-및-스타일-통일성-기준-ui-uniformity--style-consistency)을 따른다.
 컴포넌트는 배경이 있는 헤더로 구분한다. 속성·값의 제목 행과 표 배경·구분선은 표시하지 않고 2열 정렬만 유지한다.
 AddComponent 버튼은 패널의 사용 가능한 가로 너비를 채운다.
 그룹 ID는 번역 전 키와 타입·프로퍼티 경로로 구분한다. 언어를 바꾸어도 접힘 상태를 유지한다.
@@ -191,7 +191,7 @@ PROPERTY의 HIDDEN은 해당 속성만 숨긴다. UI 표시 정책과 NOSERIALIZ
 추가 타입의 일반 멤버 편집에는 PROPERTY 등록을 사용한다.
 엔진 특유의 리소스 해석과 Collider 검증은 Editor에서 처리하며 독립 Reflection 모듈은 Editor에 의존하지 않는다.
 현재 일반 컨테이너는 크기 표시만 지원하며, 모든 컨테이너 요소 편집은 구현하지 않았다.
-속성·기즈모·구조 편집의 Undo/Redo 범위와 제약은 [EditorUndoRedo.md](EditorUndoRedo.md)를 따른다.
+속성·기즈모·구조 편집의 Undo/Redo 범위와 제약은 [EditorUndoRedo.md](../Editor/EditorUndoRedo.md)를 따른다.
 편집 가능해진 물리 타입이 모두 씬 저장 가능한 것은 아니다.
 특히 Joint의 ConnectedEntity를 NOSERIALIZE로 감추지 않으며 참조 처리가 준비되지 않은 저장은 오류로 처리한다.
 

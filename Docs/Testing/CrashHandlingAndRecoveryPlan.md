@@ -4,9 +4,9 @@
 - **작성일**: 2026-11-08
 - **상태**: Windows 핸들러, Editor 2단계 복원 경로, 독립 Client 진입점, 프로젝트 루트 기준 경로 일원화(`PlatformPath::GetProjectRoot()`) 및 실환경 크래시 진단·무손실 씬 복원 검증 완료 (2026-11-15).
 - **연계 문서**:
-  - [엔진·에디터·클라이언트 개발 지침 (EngineEditorClientGuidelines.md)](EngineEditorClientGuidelines.md) 3절, 12절
-  - [빌드 구성 및 전처리기 지침 (BuildConfigurationAndPreprocessing.md)](BuildConfigurationAndPreprocessing.md) 3.1절
-  - [개발 우선순위 (DevelopmentPriorities.md)](DevelopmentPriorities.md) 11절
+  - [엔진·에디터·클라이언트 개발 지침 (../Guidelines/EngineEditorClientGuidelines.md)](../Guidelines/EngineEditorClientGuidelines.md) 3절, 12절
+  - [빌드 구성 및 전처리기 지침 (../Build/BuildConfigurationAndPreprocessing.md)](../Build/BuildConfigurationAndPreprocessing.md) 3.1절
+  - [개발 우선순위 (../Plans/Roadmap/DevelopmentPriorities.md)](../Plans/Roadmap/DevelopmentPriorities.md) 11절
 - **목표**: 에디터 및 독립 클라이언트의 비정상 종료(Crash/Panic) 시 정확한 진단 데이터(미니덤프, 심볼릭 콜스택, 크래시 리포트)를 영속화하고, 에디터 재시작 시 손실된 작업을 안전하게 복원하는 2단계 방어 체계를 구축한다.
 
 ---

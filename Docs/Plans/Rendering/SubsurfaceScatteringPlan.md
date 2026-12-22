@@ -8,7 +8,7 @@
 
 - 대상: 디퍼드 `DeferredLighting` 결과 중 Subsurface 픽셀의 확산광.
 - 범위 밖: 두께 텍스처 기반 투과(그래프 재질의 `subsurfaceColor` 핀으로 우회 가능), 반투명·포워드 재질의 SSS, 레이트레이싱 SSS.
-- 평가 씬: [RenderingBaselineScenes.md](RenderingBaselineScenes.md)의 `MA-S1`(Subsurface 구)과 이후 추가할 눈·피부 섹션.
+- 평가 씬: [RenderingBaselineScenes.md](../../Testing/RenderingBaselineScenes.md)의 `MA-S1`(Subsurface 구)과 이후 추가할 눈·피부 섹션.
 
 ## 2. 방식(표준 SSSS)
 
@@ -67,7 +67,7 @@
 
 ## 8. 첫 실행 확인에서 나온 문제와 수정(2026-12-08)
 
-상세 기록은 [ImplementationLog.md](ImplementationLog.md)의 "SSSS 첫 확인에서 나온 문제의 진단과 수정" 항목에 있다.
+상세 기록은 [ImplementationLog.md](../../History/ImplementationLog.md)의 "SSSS 첫 확인에서 나온 문제의 진단과 수정" 항목에 있다.
 
 - 프로젝트 조명 셰이더가 옛 컴파일 결과를 써서 `_SssDiffuse`가 비어 있었다 → `ShaderCompiler::IsUpToDate`가 `#include`한 `.hlsl`까지 비교하도록 수정.
 - Scene 뷰의 설정은 Game 뷰에 전달되지 않는다(뷰마다 별도 파이프라인). 미해결.

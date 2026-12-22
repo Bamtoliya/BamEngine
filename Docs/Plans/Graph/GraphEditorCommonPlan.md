@@ -1,9 +1,9 @@
 # 그래프 편집기 공용 층(GraphCommon)과 AI 그래프 편집기 계획
 
 - 작성일: 2026-12-05
-- 상태: 계획 확정. G1 구현·빌드·CTest·실환경 확인(2026-12-05, 정렬 Undo 수정 포함). G2 구현·CTest·실환경 확인(커밋 `194ba8b6`). B2 완료(커밋 `32c7d3d0`). E1 구현·실환경 확인. E2 완료(커밋 `71952b2c`·`11fe0760`). G3 보류 유지, 복합 편집기는 채택하지 않음(6절, 2026-12-06). 진행 순서는 [AIDecisionPlan.md](AIDecisionPlan.md) 3절과 함께 본다.
-- 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절, [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [EditorUndoRedo.md](EditorUndoRedo.md)
-- 이전 설계: [MaterialGraphSynchronizationAndStageDesign.md](MaterialGraphSynchronizationAndStageDesign.md) 3.2절(`Editor::GraphCommon`, 2026-11-20 설계, 미구현). 이 문서가 그 범위를 이어받고 AI 편집기 요구를 더한다.
+- 상태: 계획 확정. G1 구현·빌드·CTest·실환경 확인(2026-12-05, 정렬 Undo 수정 포함). G2 구현·CTest·실환경 확인(커밋 `194ba8b6`). B2 완료(커밋 `32c7d3d0`). E1 구현·실환경 확인. E2 완료(커밋 `71952b2c`·`11fe0760`). G3 보류 유지, 복합 편집기는 채택하지 않음(6절, 2026-12-06). 진행 순서는 [AIDecisionPlan.md](../AI/AIDecisionPlan.md) 3절과 함께 본다.
+- 공통 기준: [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md) 14·19절, [EditorUXTestGuidelines.md](../../Testing/EditorUXTestGuidelines.md), [EditorUndoRedo.md](../../Technical/Editor/EditorUndoRedo.md)
+- 이전 설계: [MaterialGraphSynchronizationAndStageDesign.md](../../Technical/Render/MaterialGraphSynchronizationAndStageDesign.md) 3.2절(`Editor::GraphCommon`, 2026-11-20 설계, 미구현). 이 문서가 그 범위를 이어받고 AI 편집기 요구를 더한다.
 
 ## 1. 배경과 결정
 
@@ -176,7 +176,7 @@ AI 단계(A·B)와 섞어 진행한다. 각 단계는 별도로 검증·커밋�
 
 ### 6.1 결과
 
-- 계획한 단계(A4·B1·G1·G2·B2·E1·E2·B3)를 모두 마쳤다. AI 쪽 결과와 B3 결정, 추가 단계 B5(로직 그래프로 Task 작성, `GraphEvent`)는 [AIDecisionPlan.md](AIDecisionPlan.md) 3.1·3.2절에 있다.
+- 계획한 단계(A4·B1·G1·G2·B2·E1·E2·B3)를 모두 마쳤다. AI 쪽 결과와 B3 결정, 추가 단계 B5(로직 그래프로 Task 작성, `GraphEvent`)는 [AIDecisionPlan.md](../AI/AIDecisionPlan.md) 3.1·3.2절에 있다.
 - 그래프 편집기 4개(GraphPanel, MaterialEditor, AnimatorGraphPanel, AIGraphEditor)는 모두 `ResourceEditorInterface`와 `GraphCommon::GraphCanvasCommands`를 상속한다. 정렬·주석·화면 맞춤·선택 읽기·컨텍스트 전환(G1)과 공통 단축키(G2)는 공유하고, 데이터 반영·연결 규칙·Undo·속성 패널은 편집기별로 둔다(1절 결정 그대로).
 
 ### 6.2 G3 1차 측정 (정적 비교, 2026-12-06)

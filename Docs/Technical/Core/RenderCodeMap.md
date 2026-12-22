@@ -1,5 +1,9 @@
 # 렌더 패스와 GPU 자원 코드 지도
 
+## 2026-12-23 최신 렌더 진단 경로
+
+`46e69d63`에서 Renderer/RendererPasses의 생성 Shadow output 추적, DeferredSceneLighting 소비 경로 및 Lighting shader 진단을 보강했다. DX12의 SerializeFrame은 EndFrame에서 제출·Present 뒤 신호한 펜스를 기다리는 진단 경로다. 이를 Render Graph 전면 이전/수명 오류 해결로 해석하지 않는다. `b75a19b5`의 물 패스 변경은 [통합 물 계획](../../Plans/Rendering/UnifiedWaterLiquidPipelinePlan.md), 재현·모드 표는 [RenderingFlickerDiagnostics](../../Testing/RenderingFlickerDiagnostics.md).
+
 화면에 특정 패스가 빠졌다면 **프로필의 패스 이름 → 등록된 패스 ID → 출력 타깃 이름 → 실제 텍스처** 순서로 추적한다. 프레임 진입과 종료 순서는 [Runtime 코드 지도](RuntimeCodeMap.md)에서 이어진다.
 
 ## 화면 크기가 달라졌을 때

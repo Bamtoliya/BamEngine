@@ -4,9 +4,9 @@
 - 상태: 초기 분석 및 후속 계획 / PCH·200ms 디바운스·의존 빌드 생략 옵션 반영 (2026-11-02 정적 대조)
 - 대상: `Projects/GameModule`, `Editor/Source/HotReload`, `Projects/Reflection`
 - 관련 문서:
-  - [VisualScriptingBlueprintPlan.md](VisualScriptingBlueprintPlan.md) (4.1절 라이브 노드 핫리로드 파이프라인)
-  - [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md) (빌드 구성 표준)
-  - [DevelopmentPriorities.md](DevelopmentPriorities.md) (개발 우선순위)
+  - [VisualScriptingBlueprintPlan.md](../Graph/VisualScriptingBlueprintPlan.md) (4.1절 라이브 노드 핫리로드 파이프라인)
+  - [BuildConfigurationAndPreprocessing.md](../../Build/BuildConfigurationAndPreprocessing.md) (빌드 구성 표준)
+  - [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md) (개발 우선순위)
 
 ---
 
@@ -29,7 +29,7 @@
 - `Projects/GameModule/CMakeLists.txt`에 PCH가 있다.
 - `ModuleBuildManager::Update`의 디바운스는 200ms이며 실행 명령에 `/p:BuildProjectReferences=false /m`을 붙인다.
 - 현재 명령은 `cmake.exe --build`다. 아래 방안 A의 MSBuild 직접 실행 제안 전체가 적용된 것으로 기록하지 않는다.
-- HotReloadManager의 빌드 디렉터리는 x64-debug로 고정되어 Release 구성과 맞지 않을 수 있다([점검 F13](CodeDocumentationAudit-2026-11-02.md)).
+- HotReloadManager의 빌드 디렉터리는 x64-debug로 고정되어 Release 구성과 맞지 않을 수 있다([점검 F13](../../History/Audits/CodeDocumentationAudit-2026-11-02.md)).
 - 기존 구현 기록의 1.5초대 관찰은 보존하되 이번에 같은 조건으로 재측정하지 않았다. API/헤더 변경 시 의존 빌드 생략의 안전 범위도 별도로 확인한다.
 
 ### 1.4 에디터 백그라운드 빌드 시간 측정

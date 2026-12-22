@@ -2,7 +2,7 @@
 
 - 작성일 2026-11-19
 - 상태 · 1~3절의 코드 변경과 헤드리스 회귀 사례를 반영했다. 빌드·CTest·로캘 생성·PIE·독립 Client 검증은 실행하지 않았으므로 통합 완료 판정은 대기 중이다.
-- 관련 기준 · [에디터·클라이언트 지침](EngineEditorClientGuidelines.md) · [에디터 UX 검증](EditorUXTestGuidelines.md) · [Reflection·Archive 지침](ReflectionArchiveGuidelines.md)
+- 관련 기준 · [에디터·클라이언트 지침](../../Guidelines/EngineEditorClientGuidelines.md) · [에디터 UX 검증](../../Testing/EditorUXTestGuidelines.md) · [Reflection·Archive 지침](../../Guidelines/ReflectionArchiveGuidelines.md)
 
 ## 1. 목표와 현재 흐름
 
@@ -23,7 +23,7 @@ flowchart LR
     Graph --> Restore
 ```
 
-- 모델 임포트가 모델·스켈레톤·클립을 각각 저장하고, Animator Graph와 Action Timeline이 임포트 결과를 소비한다. Animator Graph의 상태 Notify는 시간·이름·페이로드를 담고 `AnimatorComponent` 콜백으로 전달된다. Action Timeline의 Notify는 VFX·사운드·게임 이벤트의 시간과 소켓을 지정한다. 복합 VFX 에셋은 그 안에서 재생할 개별 연출을 소유한다. 이 책임 분리를 유지한다. [모델 임포트](InteractiveModelImportPreviewPlan.md) · [Animator Graph](AnimatorGraphPlan.md) · [Action Timeline](AnimationTimelineEditorPlan.md) · [Composite VFX](CompositeVisualEffectPlan.md)
+- 모델 임포트가 모델·스켈레톤·클립을 각각 저장하고, Animator Graph와 Action Timeline이 임포트 결과를 소비한다. Animator Graph의 상태 Notify는 시간·이름·페이로드를 담고 `AnimatorComponent` 콜백으로 전달된다. Action Timeline의 Notify는 VFX·사운드·게임 이벤트의 시간과 소켓을 지정한다. 복합 VFX 에셋은 그 안에서 재생할 개별 연출을 소유한다. 이 책임 분리를 유지한다. [모델 임포트](../Editor/InteractiveModelImportPreviewPlan.md) · [Animator Graph](AnimatorGraphPlan.md) · [Action Timeline](AnimationTimelineEditorPlan.md) · [Composite VFX](../VFX/CompositeVisualEffectPlan.md)
 - `BaselineVerification`의 Rogue는 Controller 경로를 `BaselineVerification_Simple.animator`에 연결한다. 타임라인은 자동 재생하지 않으며 인스펙터에서 재생할 수 있다. 이전 구성에서 PIE의 `OnAttackHit` 수신 및 핫리로드 후 단일 구독을 확인했으나 새 구성은 실환경 검증 전이다. `GameModule` 예제는 받은 이벤트를 로그로 남긴다. [대표 씬](../Assets/Scenes/BaselineVerification.bamscene.json) · [C++ 예제](../Projects/GameModule/Source/GameModule.cpp) · [기존 검증 기록](AnimationTimelineEditorPlan.md#85-1단계-c-게임-모듈-수신-2026-11-19)
 
 ### Baseline 점프와 이동 변주 예시
@@ -79,7 +79,7 @@ flowchart LR
 
 `BaselineVerification` 씬에서 Rogue를 이동·점프시키고 Q로 타임라인을 재생한다. `BaselineChallengeSystem`은 `OnAttackHit`가 발생했을 때 Rogue와 표적의 거리를 확인하고 재생 한 번에 적중을 최대 한 번 기록한다. 수평 2.5m와 수직 2m 이내에서 적중하며 HUD 세 칸이 차면 완료된다. R로 점수를 초기화한다. 점수와 HUD는 씬에 귀속되며 모듈 언로드 시 이벤트 구독과 함께 정리한다. [샘플 시스템](../Projects/GameModule/Source/BaselineChallengeSystem.cpp) · [입력 설정](../Config/InputActions.json)
 
-다른 씬에서는 캐릭터에 활성 `ActionTimelineComponent`와 **공격 챌린지** 컴포넌트를 추가하고, 같은 씬의 표적과 목표 적중 횟수(1~12), 수평·수직 거리를 지정한다. 씬마다 유효한 활성 챌린지 한 개를 사용한다. 타임라인에는 `OnAttackHit` Custom Event를 배치한다. 기본 공격 입력은 `Gameplay/Attack`이다. **그래프 공격 입력 사용**을 켜면 그래프의 입력 이벤트를 `Play Action Timeline`에 연결하고, 챌린지는 타임라인에서 발행한 적중만 처리한다. 초기화는 두 모드 모두 `Gameplay/Restart`를 사용한다. 설정은 씬 데이터로 저장되며, 게임 판정과 HUD는 GameModule에서 처리한다. [공격 챌린지 컴포넌트](../Engine/Source/Gameplay/Public/AttackChallengeComponent.h) · [타임라인 그래프 노드](GraphExecution.md#액션-타임라인-노드)
+다른 씬에서는 캐릭터에 활성 `ActionTimelineComponent`와 **공격 챌린지** 컴포넌트를 추가하고, 같은 씬의 표적과 목표 적중 횟수(1~12), 수평·수직 거리를 지정한다. 씬마다 유효한 활성 챌린지 한 개를 사용한다. 타임라인에는 `OnAttackHit` Custom Event를 배치한다. 기본 공격 입력은 `Gameplay/Attack`이다. **그래프 공격 입력 사용**을 켜면 그래프의 입력 이벤트를 `Play Action Timeline`에 연결하고, 챌린지는 타임라인에서 발행한 적중만 처리한다. 초기화는 두 모드 모두 `Gameplay/Restart`를 사용한다. 설정은 씬 데이터로 저장되며, 게임 판정과 HUD는 GameModule에서 처리한다. [공격 챌린지 컴포넌트](../Engine/Source/Gameplay/Public/AttackChallengeComponent.h) · [타임라인 그래프 노드](../../Technical/Graph/GraphExecution.md#액션-타임라인-노드)
 
 표적은 씬의 영속 엔티티 ID로 저장한다. 프리팹 저장, 복제 또는 붙여넣기는 씬 간에 같은 ID가 다른 엔티티를 가리키지 않도록 표적을 비우고, 인스펙터에서 다시 지정하도록 한다. 일반 씬에서 표적을 삭제하면 속성이 비워지고, 외부 챌린지가 참조하는 프리팹 하위 엔티티는 Revert All의 기존 참조 검사에 포함된다.
 
@@ -94,7 +94,7 @@ flowchart LR
 - [ ] **Notify 경계.** 시작 0초, 프레임 구간 끝, 클립/타임라인 마지막 시각, 루프 0초 및 여러 루프를 한 프레임에 넘기는 조건에서 패널과 PIE의 발동 횟수를 비교한다. Pause/Resume은 중복 발동하지 않고 스크럽은 게임 이벤트·오디오를 발행하지 않아야 한다.
 - [ ] **패널·참조.** 클립을 선택하고 본 선택기에서 소켓을 정한 뒤 VFX·사운드·`CustomEvent`를 배치한다. 저장·재열기와 한·영 언어 전환 후 클립·시간·소켓 선택이 유지되는지 확인한다. 기존 절대 경로 타임라인을 열어 URI로 다시 저장하고, 모델·클립 누락·동명 클립·없는 본·범위 밖 마커 진단을 확인한다. 기본 스프라이트·파티클 머티리얼이 다른 체크아웃에서도 `Engine://` 셰이더를 찾는지 확인한다.
 - [ ] **PIE.** 표적 범위 밖과 안에서 Q를 각각 눌러 점수가 유지되거나 한 칸만 올라가는지 확인한다. 이동 중 액션을 시작해 포즈, 손 소켓 VFX, 소리, Animator 복귀를 확인한다. 세 칸이 차면 완료 색상이 표시되고 R 또는 PIE 재진입 후 점수가 초기화된다. 중도 정지·삭제·재생 반복과 모듈 핫리로드에서 복원과 구독이 중복되지 않는다.
-- [ ] **Windows Client.** 같은 씬을 시작 씬으로 지정해 Release를 내보낸다. 원본 체크아웃에 기대지 않는 다른 위치나 머신에서 Client를 실행해 같은 입력·클립·연출·이벤트·복귀를 확인한다. 에디터 및 Client 버전·설정과 사용한 에셋을 기록한다. [빌드 및 패키징 계획](BuildAndPackagingPlan.md)
+- [ ] **Windows Client.** 같은 씬을 시작 씬으로 지정해 Release를 내보낸다. 원본 체크아웃에 기대지 않는 다른 위치나 머신에서 Client를 실행해 같은 입력·클립·연출·이벤트·복귀를 확인한다. 에디터 및 Client 버전·설정과 사용한 에셋을 기록한다. [빌드 및 패키징 계획](../../Build/BuildAndPackagingPlan.md)
 
 ### 첫 액션에서 발생한 프레임 지연
 
@@ -108,7 +108,7 @@ flowchart LR
 ## 6. 통합 검증 후 다룰 항목
 
 - **제작 도구 사이 이동.** `SpawnCompositeVFX` Notify에서 참조 VFX를 편집하려면 에셋 필드의 컨텍스트 메뉴에서 **편집기에서 열기**를 선택한다. 모델·클립 선택에서 타임라인으로 이동하는 연결은 제작 중 왕복 비용을 확인한 뒤 다룬다.
-- **게임플레이 그래프.** `Play Action Timeline`으로 그래프 소유 엔티티의 타임라인을 재생하고 `On Action Timeline Event`에 태그를 지정해 같은 엔티티의 Notify에 연결한다. [그래프 실행 순서와 사용법](GraphExecution.md#액션-타임라인-노드)
+- **게임플레이 그래프.** `Play Action Timeline`으로 그래프 소유 엔티티의 타임라인을 재생하고 `On Action Timeline Event`에 태그를 지정해 같은 엔티티의 Notify에 연결한다. [그래프 실행 순서와 사용법](../../Technical/Graph/GraphExecution.md#액션-타임라인-노드)
 - **미완성 연출.** (2026-11-22 확장 · 정적 구현 완료, 빌드/CTest 실행 검증 대기) 직접 `Particle` Notify는 소켓 월드 위치를 계산해 `ResourceManager`에 캐싱된 단발 버스트 `ParticleEffect`/`CompositeEffect`를 스폰하고 `ActionVFXLifecycleComponent`로 자동 소멸하도록 `ActionTimelineSystem`에 연결했다. `ActionTimelinePlaybackCheck`에는 `Particle` 노티파이 버스트 스폰/캐시 재사용/자동 소멸, `Animator` 오버라이드 복원 수명(자연 종료·컴포넌트 제거 훅·소유권 인계 시 중복 복원 차단), `ActionVFXHoldComponent` 일시정지/만료/소유자 제거 해제 회귀 테스트를 추가했다. 기본 카메라 샷 경로는 FOV를 갱신하며 대표 샘플의 연출은 Composite VFX·사운드·이벤트를 사용한다. [런타임 처리](../Engine/Source/Animation/Timeline/Private/ActionTimelineSystem.cpp) · [회귀 테스트](../Engine/examples/ActionTimelinePlaybackCheck.cpp)
 
 ## 7. 빌드와 회귀 검사

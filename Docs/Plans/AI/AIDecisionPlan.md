@@ -2,9 +2,9 @@
 
 ## 0. 상태
 
-- 계획 확정(2026-12-05). A1~A3 구현·`AIDecisionCheck` 통과, A1~A4 구현·CTest 통과·Lab 씬 확인(커밋 `fd2edfb3`). B1 구현·`AIDecisionCheck` 통과([ImplementationLog.md](ImplementationLog.md) 2026-12-05 항목). B2 구현·`AIDecisionCheck` 통과·Lab 씬 BT 적 확인(커밋 `32c7d3d0`). E1 구현·실환경 확인([GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 'E1 구현 결과'). E2 1~4단계 사용자 확인(`71952b2c`·`11fe0760`). B3 측정·결정(`86c75348`). B5 Logic Graph Task(GraphEvent) 1·2단계 사용자 확인(3.2절).
-- 2026-12-05 방향 변경: 그래프 편집기는 [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md)를 따른다(공용 캔버스 층 G1·G2 후 AI 그래프 편집기 E1·E2). AI 에셋은 `Engine::Graph`가 아닌 전용 에셋을 유지한다.
-- 근거 문서: [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md) F절, [ExpansionPlan FP-11](ExpansionPlan/BamEngineFeatureExpansionPlans-2026-11-26.md)(StateTree 제안, 비교 참고만), [DevelopmentPriorities.md](DevelopmentPriorities.md)의 게임 AI 항목.
+- 계획 확정(2026-12-05). A1~A3 구현·`AIDecisionCheck` 통과, A1~A4 구현·CTest 통과·Lab 씬 확인(커밋 `fd2edfb3`). B1 구현·`AIDecisionCheck` 통과([ImplementationLog.md](../../History/ImplementationLog.md) 2026-12-05 항목). B2 구현·`AIDecisionCheck` 통과·Lab 씬 BT 적 확인(커밋 `32c7d3d0`). E1 구현·실환경 확인([GraphEditorCommonPlan.md](../Graph/GraphEditorCommonPlan.md) 'E1 구현 결과'). E2 1~4단계 사용자 확인(`71952b2c`·`11fe0760`). B3 측정·결정(`86c75348`). B5 Logic Graph Task(GraphEvent) 1·2단계 사용자 확인(3.2절).
+- 2026-12-05 방향 변경: 그래프 편집기는 [GraphEditorCommonPlan.md](../Graph/GraphEditorCommonPlan.md)를 따른다(공용 캔버스 층 G1·G2 후 AI 그래프 편집기 E1·E2). AI 에셋은 `Engine::Graph`가 아닌 전용 에셋을 유지한다.
+- 근거 문서: [EngineDevelopmentPlan.md](../Roadmap/EngineDevelopmentPlan.md) F절, [ExpansionPlan FP-11](../../Research/ExpansionPlan/BamEngineFeatureExpansionPlans-2026-11-26.md)(StateTree 제안, 비교 참고만), [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md)의 게임 AI 항목.
 
 ### 현재 기반 (2026-12-05 코드 확인)
 
@@ -44,7 +44,7 @@
 
 의존 방향: AI → Navigation, World(Scene/Registry). Navigation은 AI에 의존하지 않는다. 위 클래스 이름은 설계 제안이며 확정 API가 아니다.
 
-`Engine/Source/AI/Public|Private` 새 기능 폴더로 확정(2026-12-05). Navigation(경로·인지)과 의사결정은 상태 소유자가 달라 분리한다([SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md) 4·5절). `Engine/CMakeLists.txt`가 `Engine/Source`를 `GLOB_RECURSE CONFIGURE_DEPENDS`로 수집하고 `/Public` 폴더를 include 경로에 자동 추가하므로 CMake 수정 없이 재구성만 필요하며, PCH는 기존 `Core/Public/Engine_Includes.h`를 사용한다.
+`Engine/Source/AI/Public|Private` 새 기능 폴더로 확정(2026-12-05). Navigation(경로·인지)과 의사결정은 상태 소유자가 달라 분리한다([SourceOrganizationGuidelines.md](../../Guidelines/SourceOrganizationGuidelines.md) 4·5절). `Engine/CMakeLists.txt`가 `Engine/Source`를 `GLOB_RECURSE CONFIGURE_DEPENDS`로 수집하고 `/Public` 폴더를 include 경로에 자동 추가하므로 CMake 수정 없이 재구성만 필요하며, PCH는 기존 `Core/Public/Engine_Includes.h`를 사용한다.
 
 ### 2.1 Blackboard
 
@@ -95,7 +95,7 @@
 
 ### 2.5 컴포넌트와 시스템
 
-- `AIControllerComponent`: `enabled`(`ComponentEnableMember`, [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 5.1절), `tickInterval`, `decisionAsset`(FSM 또는 BT 경로, A4에서 추가). 런타임 인스턴스는 직렬화하지 않는다.
+- `AIControllerComponent`: `enabled`(`ComponentEnableMember`, [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md) 5.1절), `tickInterval`, `decisionAsset`(FSM 또는 BT 경로, A4에서 추가). 런타임 인스턴스는 직렬화하지 않는다.
   - A3 구현: 런타임은 컴포넌트 안의 비리플렉션 멤버 `AIControllerRuntime`(Blackboard·상태 머신·누적 시간)이다. 별도 런타임 컴포넌트를 엔티티에 붙이면 `SceneArchive::CollectComponents`가 리플렉션되지 않은 저장소를 `UnsupportedType`으로 거부해 씬 저장이 실패하기 때문이다(`CompositeVFXComponent`의 `VFXSoundTrackRuntime`과 같은 방식).
   - 복사 생성(씬·프리팹 복제)은 빈 실행 상태로 시작하고, 복사 대입(인스펙터 편집·Undo)은 대상의 실행 상태를 유지한다.
   - A3에서는 `AIDecisionSystem::AssignStateMachine`으로 코드에서 상태 머신을 연결한다. 예약 키 4종을 준비하며, 같은 이름이 다른 타입으로 있으면 거부한다. A4의 에셋 로드도 같은 경로를 사용한다.
@@ -108,7 +108,7 @@
 
 ### 2.6 에셋
 
-- ReflectionArchive(JSON)로 저장하고 `schemaVersion`을 포함한다([ReflectionArchiveGuidelines.md](ReflectionArchiveGuidelines.md)).
+- ReflectionArchive(JSON)로 저장하고 `schemaVersion`을 포함한다([ReflectionArchiveGuidelines.md](../../Guidelines/ReflectionArchiveGuidelines.md)).
 - 확장자(2026-12-05 확정): FSM `.bamaifsm.json`, BT `.bamaibt.json`. 로캘 키는 기존 `STRUCT_`·`PROP_`·`CATEGORY_AI` 규칙을 따른다.
 - A4 FSM 에셋 구현(2026-12-05): `AIStateMachineAsset`(루트 키 `AIStateMachine`, `schemaVersion` 1).
   - 상태와 전환은 이름으로 참조하며 Any 전환은 `from: "*"`이다. Task·Condition은 공용 매개변수 구조체(`AITaskDesc`·`AIConditionDesc`)와 문자열 `type`으로 저장한다.
@@ -136,9 +136,9 @@
 | A3 | AIControllerComponent + AIDecisionSystem + 인지 동기화 | CTest: 비활성화/재활성화, Dead, 컴포넌트 제거·복사, 대상 기억 시간, tickInterval. (PIE 예제 씬은 에셋 연결이 필요하므로 A4로 이동) |
 | A4 | FSM 에셋 저장/로드 + 인스펙터의 현재 상태·Blackboard 표시 + PIE 예제 | CTest: 저장·로드 왕복(한글 경로), 검증 실패 8종, 타입 등록·해제, 경로 변경·잘못된 에셋·복제 재로드. 실환경: Test 프로젝트 `Assets/Samples/AI/AIDecisionLab` 씬(B3에서 BT 적 추가)의 PIE에서 순찰→추적→복귀, 씬 저장·재열기, 패키징 Client |
 | B1 | BT 런타임(코드 정의), A1 Task 재사용 | CTest: 구성 규칙·경로 이탈 Abort, Selector 분기 전환 시 Abort→Enter 순서, Sequence 진행 유지·초기화(완료·끼어들기·실패), FSM과 같은 순찰·추적 |
-| G1·G2 | 그래프 편집기 공용 층과 공통 단축키 ([GraphEditorCommonPlan.md](GraphEditorCommonPlan.md)) | 해당 문서 4절 |
+| G1·G2 | 그래프 편집기 공용 층과 공통 단축키 ([GraphEditorCommonPlan.md](../Graph/GraphEditorCommonPlan.md)) | 해당 문서 4절 |
 | B2 | BT 에셋 `.bamaibt.json` + 컨트롤러 BT 연결 + FSM·BT Desc 노드 위치 + 인스펙터 디버그(실행 경로) | A4와 같은 기준, Lab 씬 BT 적 |
-| E1·E2 | AI 그래프 편집기 보기(PIE 실행 강조) → 편집(조건 속성 패널, Undo, 저장) | [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 |
+| E1·E2 | AI 그래프 편집기 보기(PIE 실행 강조) → 편집(조건 속성 패널, Undo, 저장) | [GraphEditorCommonPlan.md](../Graph/GraphEditorCommonPlan.md) 4절 |
 | B3 | 같은 예제를 FSM·BT로 작성해 비교 기록 | 저작 편의, 디버깅, 실행 비용(에이전트 N개, p50/p95) 기록 |
 
 각 단계는 별도로 검증·커밋한다. 진행 순서: A4 마무리 → B1 → G1 → G2 → B2 → E1 → E2 → B3. Logic Graph Task(로직 그래프에서 AI Task 호출)는 B3 결과를 보고 결정한다.
@@ -170,7 +170,7 @@
 4. 결정(2026-12-06):
    - 매 Tick 재평가: 유지(추천안). 판단 비용이 내비게이션보다 한 자릿수 작다. 다시 검토할 조건: 실제 게임 트리에서 판단 p95가 1ms를 넘을 때(제안 기준, 사용자 확정 필요). 에이전트가 많으면 `tickInterval`로 줄인다.
    - Task 저작 방식: **A+B 병행(사용자 결정)**. A = 범용 내장 Task 추가(B4), B = 엔티티 로직 그래프로 Task 동작 작성(B5). 게임 고유 C++ Task 등록 경로는 그대로 둔다.
-   - 병목인 내비게이션 개선은 [DevelopmentPriorities.md](DevelopmentPriorities.md) 11절 게임 AI 항목에 후속 작업으로 등록했다.
+   - 병목인 내비게이션 개선은 [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md) 11절 게임 AI 항목에 후속 작업으로 등록했다.
 
 ### 3.2 B4·B5 (계획, 2026-12-06)
 

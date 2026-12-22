@@ -1,7 +1,7 @@
 ﻿# Shader Resource Binding Layout
 
 - 최종 갱신: 2026-12-18 (G-Buffer RT5 `_ShadingData`·조명 `t17`, `MaterialConstants` 64바이트, `CommonData` 1,776바이트 및 강우·젖음 Bindless 분리 반영, Pass SRV 테이블 `t0-t23, space3` 24슬롯 정합화, `TemporalAAParams` 240바이트(CAS `Sharpness` 포함), 지형 `TerrainObjectData` 416바이트·ORMH `t16-t23, space3`·평면 타일 반복 완화, `LightingPassData` 656바이트, `DecalParams` 240바이트, `RaytracedShadowDenoiseParams`/`RaytracedReflectionParams` 144바이트, BC5 노멀 플래그, GPU 파티클·식생 GPU 컬링·수면 픽셀 파도 법선·그래픽스 `space4` Bindless 바인딩 반영)
-- 관련 문서: [BuiltInResourcesAndShaders.md](../BuiltInResourcesAndShaders.md) (기본 리소스 및 셰이더 전체 명세서)
+- 관련 문서: [BuiltInResourcesAndShaders.md](../Technical/Render/BuiltInResourcesAndShaders.md) (기본 리소스 및 셰이더 전체 명세서)
 
 This document defines the shared resource-group order for HLSL/D3D12 and
 GLSL/Vulkan shaders.

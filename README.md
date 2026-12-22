@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows-informational.svg)](CMakePresets.json)
 [![Status](https://img.shields.io/badge/Status-WIP-orange.svg)](Docs/Plans/Roadmap/DevelopmentPriorities.md)
 
-**BamEngine**은 C++ 기반의 자체 개발 2D·3D 게임 엔진 및 에디터입니다. DirectX 12 렌더링, EnTT 기반 ECS, 자체 Reflection·Archive 라이브러리, 콘텐츠 제작 도구와 독립 실행 Client를 하나의 개발 환경으로 연결합니다.
+**BamEngine**은 C++ 기반의 자체 개발 2D·3D 게임 엔진 및 에디터입니다. DirectX 12·Vulkan 1.3 렌더링 구현, EnTT 기반 ECS, 자체 Reflection·Archive 라이브러리, 콘텐츠 제작 도구와 독립 실행 Client를 하나의 개발 환경으로 연결합니다.
 
 게임을 제작하고 배포할 수 있는 공통 기반을 먼저 구축하고, 장기적으로 AI 강화학습 시뮬레이션과 2D·3D 아바타 실행·제작 도구까지 확장하는 것을 목표로 합니다.
 
@@ -35,6 +35,8 @@ https://github.com/user-attachments/assets/905b768b-487f-4b3b-8b1d-44f6cb54f924
 ![MCP 파티클 방출률 65에서 195, Undo로 65 복원](Docs/Images/Tutorials/mcp-particle-undo.gif)
 
 [기능별 영상·따라하기](Docs/UserGuide/DemoAndTutorials.md#실제-시연-자료)에서 게임뷰 영상, 씬 생성·Undo, 파티클 편집 및 머티리얼 프리뷰를 볼 수 있습니다. 촬영 조건과 제한은 [시연 자료 기록](Docs/Images/Tutorials/README.md)을 참고하세요.
+
+[현재 문서 동기화 및 검증 범위](Docs/History/DocumentationSync-2026-12-23.md) · MCP 도구 수는 활성 플러그인에 따라 다릅니다.
 
 ## 주요 기능
 
@@ -70,7 +72,7 @@ https://github.com/user-attachments/assets/905b768b-487f-4b3b-8b1d-44f6cb54f924
 | 편집 데이터 | Property-Diff 통합 Undo/Redo(10K 엔티티 p95 `< 1.0ms`), 5대 패널 순수 C++ ViewModel, 누락 플러그인/컴포넌트 복구 모달, Prefab 격리 편집·오버라이드(`PrefabOverrideDiff`) |
 | 콘텐츠 제작 | Out-of-Process `BamAssetWorker`, 모델·VRM·텍스처 배열(`TextureArrayBuilder`) 임포트·프리뷰, 스프라이트 슬라이싱, Tile Palette |
 | 그래프 및 타임라인 | Logic·Animator·Shader·AI(FSM/BT) 공용 그래프(`GraphCommon`), 통합 커브 캔버스(`CurveCanvasWidget`), 액션 타임라인, 파티클·Composite VFX 편집기 |
-| 개발 도구 & 라이브 MCP | FreeType/Per-Monitor DPI/한글 IME, 개발자 콘솔(CVar)·ConPTY 터미널, 멀티모듈 `PluginManager` 및 C ABI(`BamGetPluginV2`·`BamPlugin_GetBridgeApiV1`), **`Tools/MCP` 실시간 브리지(정적 59 + 동적 네이티브 승격 29 = 88종 도구)** |
+| 개발 도구 & 라이브 MCP | FreeType/Per-Monitor DPI/한글 IME, 개발자 콘솔(CVar)·ConPTY 터미널, 멀티모듈 `PluginManager` 및 C ABI(`BamGetPluginV2`·`BamPlugin_GetBridgeApiV1`), **`Tools/MCP` 실시간 브리지(특정 검증 구성: 정적 59 + 동적 29 = 88종 도구)** |
 | 빌드 및 배포 | `BuildTarget`, Windows Client 빌드·내보내기, 증분 하드링크 스테이징, `.bampak`, `LICENSE`/`THIRD_PARTY_NOTICES.txt` 자동 동봉 및 `.pdb`/Editor DLL/절대 경로 누수 자동 차단(`ClientPackageHygiene`) |
 
 ### Reflection 및 데이터 파이프라인
@@ -172,14 +174,14 @@ ctest --test-dir out/build/x64-debug -C Debug -R '^(SceneReflection|SceneArchive
 
 ## 현재 개발 상태
 
-**2026-12-23 기준 · `v0.1.0-alpha` (Developer Preview)** — 상세 사양과 제약은 [v0.1.0-alpha 릴리즈 노트](Docs/ReleaseNotes_v0.1_Alpha.md) 참조
+**2026-12-23 기준 · `v0.1.0-alpha` (Developer Preview 릴리즈 준비)** — 상세 사양과 제약은 [v0.1.0-alpha 릴리즈 노트](Docs/ReleaseNotes_v0.1_Alpha.md) 참조
 
 | 구분 | 상태 |
 | --- | --- |
 | Windows / DirectX 12 | **Alpha Core** — 주력 제작·PIE·독립 Shipping Client 패키징 경로 |
 | Vulkan 1.3 RHI | **Preview** — Explicit RHI 2.0·Sync2·Bindless·`DrawIndexedInstancedIndirect`·Slang SPIR-V 160/160 및 Release 벤치마크 검증 완료 |
 | 아키텍처 · 플러그인 SDK | 26개 모듈 전체(`.cpp`/헤더) 순환 SCC **0**, Engine 싱글턴 `23→4`, 12B `EntityHandle`, Runtime/Editor 멀티모듈 플러그인 SDK(`P0~P4`) 완료 |
-| 에디터 · 실시간 MCP (`Tools/MCP`) | FreeType/DPI/한글 IME, Property-Diff Undo, 5대 패널 ViewModel, 동적 `EditorBridgeCommandRegistry` + `PluginBridgeApiV1` + **88종 네이티브 MCP 도구**([M0~M5 검증 기록](Docs/Plans/Editor/EditorBridgeAndPluginMcpPlan.md)) 완료 |
+| 에디터 · 실시간 MCP (`Tools/MCP`) | FreeType/DPI/한글 IME, Property-Diff Undo, 5대 패널 ViewModel, 동적 `EditorBridgeCommandRegistry` + `PluginBridgeApiV1` + **특정 구성에서 88종 네이티브 MCP 도구 확인**([M0~M5 검증 기록](Docs/Plans/Editor/EditorBridgeAndPluginMcpPlan.md)) 완료 |
 | 물리 · 애니메이션 · 게임플레이 | Jolt 5.7.0(3D) + Box2D v3(2D), 이중 시간축 타임라인 워프·커브 트랙(`T1~T4`), `BamGameplay`(GAS/SmartObject/RPG/대화), 2D Lit Sprite 구현 |
 | 그래픽 품질 · 수면 · 진단 | UR-11 1~22차, `UnifiedWaterPipeline`(FFT Ocean·2D SWE·PBF 액체/SSFR·하천 단면), WeatherMap 적설/젖음; 야외 간헐적 조명 변동은 `r.LightingDebug`([진단 문서](Docs/Testing/RenderingFlickerDiagnostics.md))로 조사 중 |
 | Windows 독립 Client 패키징 | `.bampak` 2-팩·증분 하드링크 스테이징·`LICENSE`/`THIRD_PARTY_NOTICES.txt` 자동 동봉 및 `.pdb`/Editor DLL/절대 경로 누수 자동 차단(`ClientPackageHygiene`) 반영 |

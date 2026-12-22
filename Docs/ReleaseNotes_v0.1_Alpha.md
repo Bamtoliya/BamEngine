@@ -4,6 +4,8 @@
 - **기준일**: 2026-12-23 (`main`)
 - **문서 범위**: 바이너리/소스 프리뷰 사용자용 최소 사양, 3분 빠른 시작(Quickstart), 검증 완료 범위 vs `[Experimental]` 구분, 배포·라이선스 주의사항 및 알려진 제약(Known Issues).
 
+> 릴리즈 준비 문서: 현재 소스/로컬 작업 트리 기준. 실제 릴리즈 태그·배포 및 패키지 위생 검증 성공은 별도 확인해야 한다.
+
 ## 1. 릴리즈 요약
 
 `v0.1.0-alpha`는 대규모 아키텍처 개편(`Phase 0~4`), 모듈형 플러그인 인프라(`Phase P0~P4`), 애니메이션 타이밍 워프·커브 트랙(`Phase T1~T4`), 에디터·플러그인 실시간 MCP 조작 브리지(`Phase M0~M5`)를 통합한 첫 개발자 프리뷰 기준선입니다.
@@ -11,7 +13,7 @@
 - **코어 & 동시성**: `enkiTS` 공용 `JobSystem`, 12B 값 타입 `EntityHandle`, 다중 `World` 격리(편집·PIE·3D 리소스 프리뷰·RL), 26개 모듈 전체 `.cpp`/헤더 순환 SCC `0`, `BinaryDDC`(LZ4+CRC32+BEVE) 및 타임슬라이싱 스트리밍.
 - **렌더링 & 셰이더**: DirectX 12 + Vulkan 1.3 Explicit RHI 2.0(`RHICommandList`, Enhanced Barriers / Sync2, 전면 Bindless, `RGTransientHeapAllocator` 물리 힙 에일리어싱, `RenderThread`), Slang 단일 셰이더 툴체인(DXIL/SPIR-V/WGSL), Deferred PBR/IBL, DXR 그림자·반사, Probe GI, Volumetric Cloud/Fog/Fluid Smoke, GPU-Driven Foliage, 통합 수면·PBF 유체(`UnifiedWaterPipeline`), 자체 TSR / AMD FSR 2.4.0.
 - **물리 & 게임플레이**: 3D **Jolt Physics 5.7.0** + 2D **Box2D v3**, KCC 경사로/계단 이동, 계층형 `GameplayTag`, `BamGameplay`(`SmartObject`, `GameplayAbility`, RPG 인벤토리/퀘스트, `DialogueRuntime`), FSM/BT AI 의사결정, 2D Lit Sprite / Tilemap.
-- **에디터 & 라이브 AI 협업 (`Tools/MCP`)**: FreeType 고해상도 폰트·Per-Monitor DPI·한글 IME, Property-Diff 통합 Undo/Redo(10K 엔티티 p95 `< 1.0ms`), 5대 패널 순수 C++ ViewModel, `PluginHost` 멀티모듈(Runtime+Editor) 및 C ABI(`BamGetPluginV2`, `BamPlugin_GetBridgeApiV1`), 정적 59종 + 동적 승격 29종(**총 88종**) 실시간 MCP 도구.
+- **에디터 & 라이브 AI 협업 (`Tools/MCP`)**: FreeType 고해상도 폰트·Per-Monitor DPI·한글 IME, Property-Diff 통합 Undo/Redo(10K 엔티티 p95 `< 1.0ms`), 5대 패널 순수 C++ ViewModel, `PluginHost` 멀티모듈(Runtime+Editor) 및 C ABI(`BamGetPluginV2`, `BamPlugin_GetBridgeApiV1`), 정적 59종 + 동적 승격 29종(**총 88종**, 특정 활성 플러그인 검증 구성) 실시간 MCP 도구.
 - **독립 Client 패키징**: 의존성 기반 선택적 스테이징, 증분 하드링크 재사용, 2-팩 `.bampak`, `LICENSE`/`THIRD_PARTY_NOTICES.txt` 자동 동봉 및 `.pdb`·Editor DLL·개인 절대 경로(`I:\...`) 혼입 차단 게이트(`ClientPackageHygiene`).
 
 ## 2. 시스템 요구 사양 (Windows x64)
@@ -53,6 +55,6 @@
 2. **FMOD 오디오 바이너리 재배포 제약**:
    - FMOD SDK 라이브러리(`fmod.dll`, `fmodL.dll`, `fmod_vc.lib`)는 라이선스 정책상 Git 저장소에 포함되지 않습니다. 패키징된 게임을 제3자에게 공개·상업 배포할 경우 Firelight Technologies의 FMOD 라이선스 등록 및 크레딧 표기 의무를 별도로 준수해야 합니다(`LICENSE` 및 `THIRD_PARTY_NOTICES.txt` 참조).
 3. **간헐적 야외 조명 점멸 조사 도구 (`r.LightingDebug`)**:
-   - `03_NatureAndWater` 등 일부 복합 조명·수면 장면에서 간헐적 그림자/노출 변동을 진단하기 위해 개발자 콘솔 `r.LightingDebug 0~12`가 포함되어 있습니다([RenderingFlickerDiagnostics.md](Testing/RenderingFlickerDiagnostics.md)).
+   - `03_NatureAndWater` 등 일부 복합 조명·수면 장면에서 간헐적 그림자/노출 변동을 진단하기 위해 개발자 콘솔 `r.LightingDebug 0~26`가 포함되어 있습니다([RenderingFlickerDiagnostics.md](Testing/RenderingFlickerDiagnostics.md)).
 4. **Qt 에디터 하이브리드 경로 보류**:
    - `BAM_ENABLE_QT_EDITOR`는 DX12 리사이즈 동기화 이슈로 기본 `OFF` 보류 상태이며([QtEditorMigrationPlan.md](Plans/Editor/QtEditorMigrationPlan.md)), 공식 에디터 UI는 FreeType·DPI·ViewModel 기반 Dear ImGui 경로입니다.

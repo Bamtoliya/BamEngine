@@ -104,7 +104,7 @@
 ## 5. 2026-11-05 로캘·입력·단축키 보완 상태
 
 이번 보완은 코드 반영과 자동 검증까지 수행했다. 4절의 조작 시나리오를 이번 변경에서 다시 통과한 것으로 해석하지 않는다.
-자세한 변경·검증 명령·범위는 [ImplementationLog.md](ImplementationLog.md)의 같은 날짜 로캘·입력·단축키 기록을 따른다.
+자세한 변경·검증 명령·범위는 [ImplementationLog.md](../../History/ImplementationLog.md)의 같은 날짜 로캘·입력·단축키 기록을 따른다.
 
 - 중앙 등록: 액션 68개를 대조했다. `Graph.AddNode`(기본 Space), `Graph.Validate`(기본 F7)를 등록하고 그래프 메뉴의 고정 키 문자열을 제거했다.
 - 노드 에디터: `EnableShortcuts(false)`로 기본 Delete·F 등 재바인딩 우회를 차단한다. 삭제·정렬·복제·코멘트 액션은 자기 문서의 에디터 문맥으로 실행한다.

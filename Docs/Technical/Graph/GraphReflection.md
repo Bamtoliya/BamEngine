@@ -2,7 +2,7 @@
 
 2026-10-24 보완: 현재 GraphFile 저장/로드와 제한된 ShaderGraphCompiler·Editor 컴파일 호출을 정적으로 확인했다.
 아래의 과거 단계 범위와 실제 실행 검증 결과를 구분한다.
-후속 순서는 [DevelopmentPriorities.md](DevelopmentPriorities.md), 분류는 [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)를 따른다.
+후속 순서는 [DevelopmentPriorities.md](../../Plans/Roadmap/DevelopmentPriorities.md), 분류는 [SourceOrganizationGuidelines.md](../../Guidelines/SourceOrganizationGuidelines.md)를 따른다.
 
 ## 현재 범위와 책임
 

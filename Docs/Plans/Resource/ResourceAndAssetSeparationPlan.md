@@ -2,8 +2,8 @@
 
 - 작성일: 2026-11-05
 - 상태: 계획 수립 (차기 개발 목표)
-- 관련 지침: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md), [BuiltInResourcesAndShaders.md](BuiltInResourcesAndShaders.md)
-- 우선순위: [DevelopmentPriorities.md](DevelopmentPriorities.md) P3 / 에셋 아키텍처
+- 관련 지침: [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md), [BuildAndPackagingPlan.md](../../Build/BuildAndPackagingPlan.md), [BuiltInResourcesAndShaders.md](../../Technical/Render/BuiltInResourcesAndShaders.md)
+- 우선순위: [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md) P3 / 에셋 아키텍처
 
 ---
 
@@ -152,7 +152,7 @@ std::filesystem::path ResolvePath(const std::wstring& virtualKey)
 - [x] Step 3 (배치 2): `Engine/Resources/Fonts/`, `Data/Localization/` 원본/JSON 및 도구 체인 이관 및 로캘 감사 통과. [완료: 2026-11-08]
 - [x] Step 4 (배치 3): 엔진 빌트인 리소스 대폭 보강 및 사용자 프로젝트 에셋(`Assets/`) 완전 물리 이관 완료. [완료: 2026-11-08]
 
-이 순서는 [통합 계획 11절](DevelopmentPriorities.md)의 안전성 작업 이후에 적용한다. 전체 물리 이관을 다른 기능의 필수 선행 조건으로 두지 않는다. 근거는 [이번 점검 A10](CodeDocumentationAudit-2026-11-06.md)이다.
+이 순서는 [통합 계획 11절](../Roadmap/DevelopmentPriorities.md)의 안전성 작업 이후에 적용한다. 전체 물리 이관을 다른 기능의 필수 선행 조건으로 두지 않는다. 근거는 [이번 점검 A10](../../History/Audits/CodeDocumentationAudit-2026-11-06.md)이다.
 
 ### Phase 4: 배포 스크립트 및 패키징 연동 검증 [최대한 뒤로 보류]
 

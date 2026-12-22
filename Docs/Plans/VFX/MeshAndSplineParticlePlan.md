@@ -3,8 +3,8 @@
 - **작성일:** 2026-12-01 (최종 갱신: 2026-12-02)
 - **상태:** 진행 중 — **P2-c(`MeshToParticles` 노티파이, 소스 디졸브 구동, 디졸브 샘플 그래프)** 코드 작성 완료(빌드·실행 전). **P1(`MeshSurfaceSampler`, `Sphere`/`Box`)·P2-a(`MeshSurface`)·P2-b(`Spline SpawnAlong`)** 사용자 빌드·실행 확인 완료, **`SplinePointEditor` 기즈모** 사용자 빌드 후 "잘 된다"고 보고(세부 항목은 개별 확인 전). C(디졸브)·D(스킨드 분해)·GPU 파티클은 미착수.
 - **방향 결정(2026-12-01, 사용자):** 대량 입자가 필요한 변환 이펙트(C, D)를 위해 **GPU 파티클을 도입**한다. CPU 파티클은 기준 구현이자 폴백으로 유지한다. 11절에 설계와 단계를 적었고, 7절의 단계표는 이 결정을 반영해 다시 짰다.
-- **공통 기준:** [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md), [ReflectionArchiveGuidelines.md](ReflectionArchiveGuidelines.md)
-- **연계 계획:** [ParticleAndEffectSystemPlan.md](ParticleAndEffectSystemPlan.md)(파티클 런타임·에디터), [CompositeVisualEffectPlan.md](CompositeVisualEffectPlan.md)(복합 이펙트·`VFXMeshTrack`), [AnimationTimelineEditorPlan.md](AnimationTimelineEditorPlan.md)(타임라인 노티파이), [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md) 4·5·7절, [DevelopmentPriorities.md](DevelopmentPriorities.md) 6절(P3)
+- **공통 기준:** [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](../../Guidelines/SourceOrganizationGuidelines.md), [ReflectionArchiveGuidelines.md](../../Guidelines/ReflectionArchiveGuidelines.md)
+- **연계 계획:** [ParticleAndEffectSystemPlan.md](ParticleAndEffectSystemPlan.md)(파티클 런타임·에디터), [CompositeVisualEffectPlan.md](CompositeVisualEffectPlan.md)(복합 이펙트·`VFXMeshTrack`), [AnimationTimelineEditorPlan.md](../Animation/AnimationTimelineEditorPlan.md)(타임라인 노티파이), [EngineDevelopmentPlan.md](../Roadmap/EngineDevelopmentPlan.md) 4·5·7절, [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md) 6절(P3)
 - **작업 방식:** 구현은 단계별로 나눠 진행하고, 단계마다 코드 작성, 사용자 빌드·실행 검증, 문서 갱신을 구분해 기록한다.
 
 ---
@@ -235,7 +235,7 @@ GPU 파티클 도입(2026-12-01 결정)에 맞춰 순서를 다시 잡았다. �
 | DX12 외 장치와 WASM에서 동작하지 않음 | `SupportsCompute` 확인 뒤 자동으로 CPU 백엔드로 되돌림. 에디터에 현재 실제 백엔드를 표시. |
 | GPU 컬링 전례처럼 이득이 없을 수 있음(`GpuDrivenM1Stage1.md`) | G0에서 입자 1만·10만·100만 기준 측정표를 만들고, 이득이 확인되지 않으면 보류. |
 | 디버깅이 어려움(AI는 실행할 수 없고 사용자가 D3D12 디버그 레이어로 확인해야 함) | 단계를 작게 나누고, CPU 구현과 값을 비교하는 읽기 검사(`CopyBufferToReadback`)를 개발용으로 둠. |
-| 셰이더 바인딩 규약 위반 | [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)를 따르고 `GpuDrivenGeometry`의 레지스터 배치를 참고. |
+| 셰이더 바인딩 규약 위반 | [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md)를 따르고 `GpuDrivenGeometry`의 레지스터 배치를 참고. |
 | VRAM 사용량 증가 | 이미터당 최대 입자 수에 상한을 두고, 메모리 사용량을 이미터 정보로 표시. |
 | 패키징된 Client에서 셰이더 누락 | 새 셰이더를 `Engine/Resources/Config/Startup/02_Shaders.json` 등록 목록과 패키징 목록에 추가. |
 | 에디터 프리뷰의 되감기 비용 | 11.3의 시간 항목 참조. |
@@ -270,7 +270,7 @@ GPU 파티클 도입(2026-12-01 결정)에 맞춰 순서를 다시 잡았다. �
 - **C. GPU(G1 → G2 → G4):** 시뮬레이션·간접 그리기 → 표면 표·노이즈 순서·텍스처 색 GPU → 본 행렬 버퍼 스냅샷과 추종.
   - 2026-12-03 B2 결과(사용자 측정): Release 2만 입자에서 CPU 시뮬레이션 6ms(Debug 40ms 이상, 제출 6ms 이상). 여러 객체가 동시에 변환될 수 있어 5만 이상을 위해 GPU를 확정했다.
   - 2026-12-03 구현(사용자 요청: G1·G2·G4 모두): 상태·사망 목록·간접 인자 대신 칸 버퍼를 둔다. 생성 Compute가 칸마다 생성값을 쓰고(연속 방출은 칸 주인이 바뀔 때, 즉시 교체는 풀리기 전까지 매 프레임 지금 본 행렬로), 같은 Compute가 위치·속도를 CPU와 같은 식으로 단계마다 적분하며(컬 노이즈 포함, 사용자 승인 B안), 정점 셰이더는 저장 위치와 나이로 크기·색·방향만 계산해 이미터당 인스턴스 그리기 한 번으로 낸다. 표면 표(바인드 포즈 면적 분포)와 노이즈·알베도 텍스처를 GPU에서 읽어 CPU 시작 비용을 없앴다. 응집(`attractorTarget`)과 바닥 '지우기'가 아닌 충돌은 GPU에 없다(CPU로 돈다). 칸이 모자라면 오래된 입자를 덮어쓴다. 2026-12-03 사용자 확인: 시뮬레이션 시간이 줄었고 렌더링 정상(수치 미수령, ImplementationLog 참고).
-  - 2026-12-04 E4 코드 반영: 이미터별 씬 바람 옵션으로 `WindComponent`의 기본 흐름을 CPU·GPU 공기 속도에 더한다. 회전한 로컬 이미터와 GPU 컬링 경계의 실제 동작은 검증 대기 상태다. [환경 E4](EnvironmentAndFoliageAdvancementPlan.md#phase-e4-전역-환경날씨-통합-wetness--다중-local-fog-volume)
+  - 2026-12-04 E4 코드 반영: 이미터별 씬 바람 옵션으로 `WindComponent`의 기본 흐름을 CPU·GPU 공기 속도에 더한다. 회전한 로컬 이미터와 GPU 컬링 경계의 실제 동작은 검증 대기 상태다. [환경 E4](../World/EnvironmentAndFoliageAdvancementPlan.md#phase-e4-전역-환경날씨-통합-wetness--다중-local-fog-volume)
 
 ## 13. 갱신 기록
 

@@ -21,6 +21,10 @@
 | Console / Metrics / History | 로그, 성능, 편집 이력 |
 | Asset Reference / Build Profile | 참조 확인, 빌드 대상 및 패키징 설정 |
 
+## 최신 편집 환경 (2026-12-23)
+
+최근 코드에서 멀티모듈 Plugin Manager, 씬 누락 플러그인 복구, 미빌드 모듈 컴파일 모달 및 사용자 도킹 레이아웃이 연결되었다. 우클릭 패널/뷰포트 포커스와 채널 필터 정리도 반영되었다. 실제 MCP 씬 생성/Undo와 Particle Editor 방출률 수정/원복을 별도 촬영했다. [시연 및 검증](DemoAndTutorials.md). 모든 패널 조합을 최신 실행 검증한 것은 아니다.
+
 ## Scene 카메라
 
 `EditorCameraController`에서 확인한 Perspective 조작:
@@ -59,6 +63,16 @@
 5. 씬 저장 후 다시 열어 데이터와 참조가 유지되는지 확인한다.
 
 ECS에서 엔티티의 외형, 물리, 게임 동작은 별도 컴포넌트다. 메시가 존재한다고 충돌이 자동으로 생기는 것은 아니다. 부모/자식 계층의 Transform과 로컬/월드 좌표도 구분한다.
+
+## 실습: 엔티티 생성부터 실행 확인까지
+
+1. 테스트용 씬을 열고 PIE가 정지된 상태인지 확인한다.
+2. Hierarchy에서 Cube를 만든다. Inspector의 Transform을 확인하고 기즈모로 위치를 이동한다.
+3. Ctrl+Z로 이동만 취소하고 Ctrl+Y로 다시 적용한다. 선택이나 카메라 이동은 씬 Undo 대상이 아니다.
+4. Content Browser에서 재질을 선택해 Inspector의 재질 슬롯에 지정한다. Scene View와 Game View의 차이를 확인한다.
+5. PIE에서 Game View를 확인하고 Stop으로 편집 모드에 돌아온다. 테스트 씬에만 저장한다.
+
+기대 결과: 계층·Inspector·뷰포트가 같은 엔티티를 가리키고, Undo/Redo로 이동 상태가 복원되며, PIE와 편집 모드가 구분된다. [실제 임시 엔티티 생성·Undo 시연](DemoAndTutorials.md#실제-시연-자료) (2026-12-23, 씬 Dirty=false 원복 확인). 자세한 시연과 예시는 [기능별 시연·실습 안내](DemoAndTutorials.md)를 참고한다.
 
 ## 관련 문서 및 소스
 

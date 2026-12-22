@@ -4,6 +4,8 @@
 
 > 기준: [main / 770e3adb](https://github.com/Bamtoliya/BamEngine/commit/770e3adb81e3a4e9ea692996df09942e74587f28), 2026-11-28 KST. 정적 조사 기반이며 빌드·실행 검증은 별도다. [상태 표기](README.md#상태-표기)
 
+> **최신 동기화 (2026-12-23):** [현재 변경 대조 및 실습/검증 범위](#2026-12-23-최신-구현-대조-b75a19b5). 이 절이 변경된 부분에 우선하며 아래 원 작성 기준과 과거 검증 기록은 유지한다.
+
 ## 임포트
 
 `File → Import Asset`을 이용해 모델 및 텍스처를 가져온다. ToolBar 소스에서 FBX, OBJ, glTF, GLB 모델 분기와 PNG, JPG/JPEG 등 텍스처 분기를 확인했다. 나머지 포맷은 현재 파일 선택 필터 및 importer에서 확인한다.
@@ -44,6 +46,10 @@
 5. Apply All / Revert All / Unpack을 사용하기 전 원본과 씬을 저장한다.
 
 현재 프리팹 워크플로 문서는 원본 경로를 가진 복제 스냅샷 방식을 설명한다. 기존 인스턴스 모두가 원본 저장 즉시 자동 갱신되는 Unity식 동작을 전제로 하지 않는다. 외부 엔티티 참조가 있는 Revert 작업은 안전 검사가 필요하며, 원본 및 인스턴스 동기화는 복사본 씬에서 검증한다. 최근 프리팹 열기 문제 및 드롭다운 겹침 문제가 최신 커밋에서 완전히 해소되었는지는 이번 검토에서 실행 확인하지 못했다.
+
+## 2026-12-23 최신 구현 대조 (b75a19b5)
+
+에셋 경로/ID와 실제 파일 위치는 분리해 확인한다. 프로젝트·Plugin·Mount URI를 사용하며 이동 후 Asset Reference Checker, 저장·재열기, 참조 기반 Client 패키징을 각각 확인한다. 원본 파일을 직접 지우기 전에 참조를 점검한다. [Asset Identity 설계](../Plans/Resource/AssetIdentityAndDeferredReferencesPlan.md) · [패키징](BuildAndPackaging.md).
 
 ## 관련 문서 및 소스
 

@@ -2,11 +2,11 @@
 
 - 작성일: 2026-11-01 (갱신: 2026-12-04)
 - 상태: 2D 사각·Freeform(Gradient Band) 블렌드, `imgui-node-editor` 기반 캔버스 전환, IK·리타게팅·루트 모션·본 마스크·레이어 합성, 조건 그룹과 `Any State` 저작 기능 구현. `BlendTree2DCheck` 통과. 에디터에서 저장·재열기와 레이어 합성의 시각 확인은 후속이다.
-- 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)
-- 선행 기반: [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md) 9·10절, [GraphFoundation.md](GraphFoundation.md), [GraphPanel.md](GraphPanel.md), [VisualScriptingBlueprintPlan.md](VisualScriptingBlueprintPlan.md)
-- 통합 우선순위 연결: [DevelopmentPriorities.md](DevelopmentPriorities.md) (P2-D 및 P3/P4 애니메이션 및 콘텐츠 확장)
+- 공통 기준: [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](../../Guidelines/SourceOrganizationGuidelines.md)
+- 선행 기반: [EngineDevelopmentPlan.md](../Roadmap/EngineDevelopmentPlan.md) 9·10절, [GraphFoundation.md](../../Technical/Graph/GraphFoundation.md), [GraphPanel.md](../../Technical/Graph/GraphPanel.md), [VisualScriptingBlueprintPlan.md](../Graph/VisualScriptingBlueprintPlan.md)
+- 통합 우선순위 연결: [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md) (P2-D 및 P3/P4 애니메이션 및 콘텐츠 확장)
 - 액션 타임라인 연계와 이동 상태 복귀 검증 · [애니메이션 제작·실행 파이프라인 개선 계획](AnimationPipelineIntegrationPlan.md)
-- 근거: [코드·문서 점검](CodeDocumentationAudit-2026-11-02.md) F01·F06·F07·F11 및 [구현 기록](ImplementationLog.md).
+- 근거: [코드·문서 점검](../../History/Audits/CodeDocumentationAudit-2026-11-02.md) F01·F06·F07·F11 및 [구현 기록](../../History/ImplementationLog.md).
 
 ---
 
@@ -51,7 +51,7 @@
 
 2026-11-02 실행 순서 조정: 파일 저장 결과/미저장 교체 보호 → 상대 경로·재시도 → 비반복/부분 트랙·ASM 제어 → 다중 인스턴스/지원 실행 경로 확인 → 고급 기능으로 진행한다.
 로캘·InputManager는 해당 패널 수정과 함께 적용한다. 이미 있는 계층 연결을 다시 구현하지 않으며,
-전체 배포·머티리얼 그래프 완성을 이 경로의 필수 조건으로 두지 않는다. 전역 선택은 [통합 우선순위 10절](DevelopmentPriorities.md)을 따른다.
+전체 배포·머티리얼 그래프 완성을 이 경로의 필수 조건으로 두지 않는다. 전역 선택은 [통합 우선순위 10절](../Roadmap/DevelopmentPriorities.md)을 따른다.
 
 ```mermaid
 flowchart TD

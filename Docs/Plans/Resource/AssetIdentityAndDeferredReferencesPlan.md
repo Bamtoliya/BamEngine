@@ -4,7 +4,7 @@
 - 상태(2026-12-15 코드 대조 갱신): ID·메타데이터·색인, 핸들/직접 경로 직렬화·해석, **2단계**(기반 클래스·중첩 반사 객체·`Vector`/`Array` 컨테이너 원소 재귀 탐색), **3단계**(`PlanSceneMigration`·`PlanProjectReferenceMigration` 단일 스냅샷 통합), **4단계**(`ApplyProjectReferenceMigration` 미저장 문서 차단·백업·롤백·`journal.txt`), **5단계**(`CanSkipMoveReferenceScan` 기반 이동/이름 변경/Undo·Redo 전체 검색 생략 빠른 경로)까지 모두 코드에 반영되어 있다. 레거시(비-ID) 에셋을 위한 전체 검색 폴백은 호환성 유지를 위해 남아 있으며, 컨테이너 원소·`journal.txt` 빌드·테스트 및 독립 Client 패키징 재검증이 대기다.
 - 범위: 프로젝트 에셋의 파일·폴더 이동 및 이름 변경, 저장된 참조와 열린 상태, 참조 검사, 런타임 로드와 배포.
 - 결정: 이동할 때마다 프로젝트 전체의 참조 문서를 검색하거나 재기록하지 않는다. 참조 검사와 씬·에셋 로드에서 고유 ID로 현재 위치를 해석한다.
-- 기존 동작과 검증 기록은 [파일 작업 계획](ImGuiDevelopmentPlan.md#g-콘텐츠-브라우저-파일-작업과-계층-선택)과 [파일 이력](EditorUndoRedo.md#콘텐츠-브라우저-파일-이력)에 남긴다. 이 문서는 전환 목표이지 현재 동작의 설명이 아니다.
+- 기존 동작과 검증 기록은 [파일 작업 계획](../Editor/ImGuiDevelopmentPlan.md#g-콘텐츠-브라우저-파일-작업과-계층-선택)과 [파일 이력](../../Technical/Editor/EditorUndoRedo.md#콘텐츠-브라우저-파일-이력)에 남긴다. 이 문서는 전환 목표이지 현재 동작의 설명이 아니다.
 
 ## 이어받기: 2026-12-07
 
@@ -12,7 +12,7 @@
 
 ### 현재 경계
 
-- 에셋 ID·사이드카·색인과 일부 핸들·직접 경로의 ID 직렬화·해석, 참조 검사 및 빌드 의존성 해석은 구현돼 있다. 지원 소비자와 검증 근거는 1~3단계 기록 및 [구현 로그](ImplementationLog.md)를 참조한다. Shader 임포트의 실제 바이너리 사이드카 발급은 수동 확인이 남았다.
+- 에셋 ID·사이드카·색인과 일부 핸들·직접 경로의 ID 직렬화·해석, 참조 검사 및 빌드 의존성 해석은 구현돼 있다. 지원 소비자와 검증 근거는 1~3단계 기록 및 [구현 로그](../../History/ImplementationLog.md)를 참조한다. Shader 임포트의 실제 바이너리 사이드카 발급은 수동 확인이 남았다.
 - `PreviewLegacyReferenceMigration()`은 지원 문서를 읽어 참조를 분류하고 패널에서 표시한다. `Ready`는 대상 ID의 시점별 확인이지 **전체 이관 가능 판정이 아니다**. UI 실환경 확인과 로캘 감사 결과는 별도 보고되지 않았다.
 - `PlanResourcePathMigration()`, `PlanScenePathMigration()`, `PlanSceneResourceReferencesMigration()`, `PlanSceneDirectHandleMigration()`은 각각 다른 JSON 하위 범위의 원문 보존 메모리 제안이다. `PlanSpriteRendererHandleMigration()`은 이전 SpriteRenderer 한정 API다. 같은 원문에서 만든 별도 제안은 그대로 결합할 수 없으며 어떤 제안도 `ApplyMoveReferences()`에 전달하면 안 된다.
 - 직접 핸들 제안은 등록된 컴포넌트의 직접 프로퍼티만 검사한다. 기반 클래스·중첩 객체·컨테이너·미등록 컴포넌트, 사용자 지정 읽기 코덱 및 대상 파일의 리소스 타입은 완료로 간주하지 않는다. `NoChanges` 역시 해당 API의 부분 범위에 대한 결과다.
@@ -94,7 +94,7 @@
 - 폴더 이동은 하위 에셋의 ID를 유지하고 색인의 경로 접두사를 갱신한다. 하위 대상 열거는 참조 문서 전체 검색과 다르지만 비용은 계측한다. 파일 Undo/Redo도 ID와 충돌을 검증하며 전체 사용처를 재검색하지 않는다.
 - 로드된 객체·핸들·재생 상태, 씬 Undo/Redo 및 엔티티 복사 버퍼의 보호는 현재 동작을 기준으로 유지한다. ID 전환으로 불필요해진 개별 보호는 해당 소비자의 저장·복원 및 실패 경로 검증 후에만 제거한다. 진행 중 임포트·저장 작업과의 경로 충돌도 보호한다.
 - 참조 검사 결과는 ID를 기준으로 현재 대상과 사용처를 표시한다. 누락·중복·불일치·미이관을 구분하며 지원하지 않는 문서와 읽기 실패를 검사 성공과 구분한다. 수동 검사와 관계 조회는 프로젝트를 조사할 수 있다.
-- 빌드 의존성 수집은 ID에서 현재 URI로 해석한 결과를 포함하고 누락·중복·미지원 필수 참조를 게시 전에 보고한다. 배포 대상이 실제 사용하는 ID 색인 또는 매니페스트를 함께 생성한다. Client는 에디터 메타데이터나 원본 프로젝트에 의존하지 않고 개별 파일과 팩 마운트의 해당 항목을 해석해야 한다. 기존 URI 기반 동적 로드와 명시적 포함 목록도 유지한다. [쿠킹·팩 계획](ClientAssetCookingAndPackingPlan.md)
+- 빌드 의존성 수집은 ID에서 현재 URI로 해석한 결과를 포함하고 누락·중복·미지원 필수 참조를 게시 전에 보고한다. 배포 대상이 실제 사용하는 ID 색인 또는 매니페스트를 함께 생성한다. Client는 에디터 메타데이터나 원본 프로젝트에 의존하지 않고 개별 파일과 팩 마운트의 해당 항목을 해석해야 한다. 기존 URI 기반 동적 로드와 명시적 포함 목록도 유지한다. [쿠킹·팩 계획](../../Build/ClientAssetCookingAndPackingPlan.md)
 
 ## 6. 단계별 작업과 완료 기준
 
@@ -218,7 +218,7 @@
 | 런타임 | 개별 파일과 팩, 독립 Client, 개발 경로 제거 | 필요한 대상 포함; 누락·중복 시 게시 또는 로드 오류 |
 | UX·성능 | 한·영, 한글/공백 경로, 열린 편집기, 대규모 프로젝트 | 이동 전·직후·Undo/Redo에 전체 참조 검색 없음; UI 막힘과 시간은 실측 기록 |
 
-기존 `AssetReferenceCheck`, `EditorHistoryCheck`, `SceneArchiveCheck`, `GraphExecutionCheck`와 패키징 관련 검사에 해당 단계의 회귀 사례를 추가한다. 에디터의 입력·로캘·공통 UI는 [지침 14·19절](EngineEditorClientGuidelines.md), 정적·헤드리스·실환경 판정은 [UX 검증](EditorUXTestGuidelines.md)을 따른다. 새 문구는 기존 키를 우선하고 필요한 경우 CSV 원본에 한·영을 추가하며 생성 JSON은 직접 수정하지 않는다.
+기존 `AssetReferenceCheck`, `EditorHistoryCheck`, `SceneArchiveCheck`, `GraphExecutionCheck`와 패키징 관련 검사에 해당 단계의 회귀 사례를 추가한다. 에디터의 입력·로캘·공통 UI는 [지침 14·19절](../../Guidelines/EngineEditorClientGuidelines.md), 정적·헤드리스·실환경 판정은 [UX 검증](../../Testing/EditorUXTestGuidelines.md)을 따른다. 새 문구는 기존 키를 우선하고 필요한 경우 CSV 원본에 한·영을 추가하며 생성 JSON은 직접 수정하지 않는다.
 
 구현 후 사용자가 기존 검사와 추가한 검사 대상을 확인하여 실행한다.
 

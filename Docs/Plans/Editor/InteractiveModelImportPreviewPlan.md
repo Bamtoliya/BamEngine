@@ -3,9 +3,9 @@
 - 작성일 2026-11-04 · 최종 갱신 2026-11-17
 - Phase 1·2에 이어 배치 회전, 재임포트 머티리얼 보존, 원본 URI 추적, 생성물별 폴더 분류를 반영했다. 사용자 실행 결과와 남은 검증은 Phase 6에 기록한다.
 - 연계 문서:
-  - [통합 개발 우선순위 (DevelopmentPriorities.md)](DevelopmentPriorities.md)
-  - [엔진·에디터·클라이언트 개발 지침 (EngineEditorClientGuidelines.md)](EngineEditorClientGuidelines.md) 16절(3D 뷰포트 일원화), 17절(가변 스플리터)
-  - [리소스 및 직렬화 가이드라인 (ReflectionArchiveGuidelines.md)](ReflectionArchiveGuidelines.md)
+  - [통합 개발 우선순위 (../Roadmap/DevelopmentPriorities.md)](../Roadmap/DevelopmentPriorities.md)
+  - [엔진·에디터·클라이언트 개발 지침 (../../Guidelines/EngineEditorClientGuidelines.md)](../../Guidelines/EngineEditorClientGuidelines.md) 16절(3D 뷰포트 일원화), 17절(가변 스플리터)
+  - [리소스 및 직렬화 가이드라인 (../../Guidelines/ReflectionArchiveGuidelines.md)](../../Guidelines/ReflectionArchiveGuidelines.md)
 
 ---
 
@@ -145,7 +145,7 @@
 
 ### Phase 6: 하이브리드 모델 에셋 정리 파이프라인 (Hybrid Source-to-Asset Pipeline)
 
-선택 모델 기준의 재임포트, 생성물 전체 복구와 이동 후 참조 검증은 [모델 임포트·재임포트·에셋 이동 개선 계획](AssetReimportRelocationWorkflowPlan.md)에 정리했다.
+선택 모델 기준의 재임포트, 생성물 전체 복구와 이동 후 참조 검증은 [모델 임포트·재임포트·에셋 이동 개선 계획](../Resource/AssetReimportRelocationWorkflowPlan.md)에 정리했다.
 
 새로 임포트한 모델은 콘텐츠 브라우저에서 선택한 출력 폴더에 대표 모델과 스켈레톤을 저장한다. 생성물이 있을 때 메시(LOD 포함), 머티리얼 인스턴스, 임베디드 텍스처, 애니메이션 클립을 각각 하위 폴더에 저장한다.
 

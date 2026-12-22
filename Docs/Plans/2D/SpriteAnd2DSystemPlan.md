@@ -4,7 +4,7 @@
 - 상태는 단계별 로드맵을 따른다. Phase 5는 아틀라스 배치 계산과 CPU 버킷 기반이 있으며, 실제 렌더 제출 연결과 성능 검증을 계획한다.
 - 선행 조건: `Sprite`, `SpriteAnimation`, `SpriteRendererComponent`, `SpriteAnimationSystem` 기본 구조 기구축 완료
 - 대상 모듈은 `Engine/Source/Sprite`, `Engine/Source/Tilemap`, `Engine/Source/Render`, `Editor/Source/ImGui/ResourceEditor`, `Editor/Source/ImGui/TilemapEditor`다.
-- 연관 문서: [EngineDevelopmentPlan.md 14절 L](EngineDevelopmentPlan.md), [DevelopmentPriorities.md](DevelopmentPriorities.md), [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [텍스처·스프라이트 편집기 작업 흐름 계획](TextureSpriteEditorIntegrationPlan.md)
+- 연관 문서: [EngineDevelopmentPlan.md 14절 L](../Roadmap/EngineDevelopmentPlan.md), [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md), [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md), [텍스처·스프라이트 편집기 작업 흐름 계획](TextureSpriteEditorIntegrationPlan.md)
 
 ---
 
@@ -180,12 +180,12 @@ flowchart TD
 
 - `SpriteRenderSystem`과 `TilemapRenderSystem`은 뷰포트 패스별로 `SpriteDrawCommand`를 제출한다. `Renderer::RenderSprite()`는 연속된 머티리얼·메시·텍스처의 일부 바인딩을 재사용하고, 각 명령의 상수 버퍼와 `DrawIndexed()`를 개별 제출한다. 타일 청크는 저장과 순회 단위로 쓰인다.
 - `SpriteAtlas::PackMaxRects()`는 사각형 배치와 UV를 계산한다. `Initialize()`에서 조회용 인덱스를 구성하며, 픽셀 합성·텍스처 생성·스프라이트 제출 연동은 남아 있다. `SpriteBatcher`는 머티리얼·텍스처·패스별 CPU 정점·인덱스 버킷을 만들고, `Flush()`에서 이를 정리한다. `SpriteAtlasCheck`의 100개 쿼드 → 2개 버킷은 CPU 검사 시나리오의 기대값이다. 실제 RHI 드로우 절감은 미측정이다.
-- 먼저 이미 한 시트를 공유하는 쿼드를 묶어 제출한다. 이후 여러 텍스처가 같은 상태의 배치를 자주 끊는 경우에 아틀라스로 그 경계를 줄인다. 3D 반복 메시는 기존 `Renderer::RenderMeshes()`의 메시·머티리얼 인스턴싱과 [렌더링 계획 S3](RenderingDevelopmentPlan.md#s3-정적-메시-인스턴싱과-기본-lod)를 따른다.
+- 먼저 이미 한 시트를 공유하는 쿼드를 묶어 제출한다. 이후 여러 텍스처가 같은 상태의 배치를 자주 끊는 경우에 아틀라스로 그 경계를 줄인다. 3D 반복 메시는 기존 `Renderer::RenderMeshes()`의 메시·머티리얼 인스턴싱과 [렌더링 계획 S3](../Rendering/RenderingDevelopmentPlan.md#s3-정적-메시-인스턴싱과-기본-lod)를 따른다.
 
 #### 5.2 패스별 스프라이트 인스턴싱
 
 1. **기준 계측.** 한 뷰포트에서 같은 시트·머티리얼의 기본 쿼드, 텍스처만 다른 쿼드, 머티리얼·블렌드가 다른 쿼드, 밀집 타일맵을 각각 측정한다. `RenderSprite()` 호출마다 입력 명령 수, 실제 드로우 수와 업로드 바이트를 기록한다. 패스 CPU·GPU 시간은 기존 `RHIFrameMetrics`로 함께 비교한다.
-2. **기본 쿼드부터 연결.** `RenderSprite()` 안에서 현재 제출 순서를 유지하면서 동일한 패스·뷰포트, 호환 파이프라인, 머티리얼 인스턴스, 메시·인덱스 범위, 텍스처·샘플러 상태가 연속된 명령을 묶는다. 최초에는 DX12 Geometry 패스의 기본 쿼드와 불투명·마스크 스프라이트 셰이더 조합을 대상으로 한다. 인스턴스마다 월드 행렬·틴트·UV·피킹 ID를 전달하고, 기존 `BindInstanceBuffer()`와 `DrawIndexedInstanced()`로 한 번에 그린다. 스프라이트용 인스턴스 레이아웃과 stride는 C++과 셰이더에서 맞추고, 슬롯은 기존 `t0, space2` 계약을 따른다. [셰이더 바인딩 레이아웃](Shader/BINDING_LAYOUT.md)
+2. **기본 쿼드부터 연결.** `RenderSprite()` 안에서 현재 제출 순서를 유지하면서 동일한 패스·뷰포트, 호환 파이프라인, 머티리얼 인스턴스, 메시·인덱스 범위, 텍스처·샘플러 상태가 연속된 명령을 묶는다. 최초에는 DX12 Geometry 패스의 기본 쿼드와 불투명·마스크 스프라이트 셰이더 조합을 대상으로 한다. 인스턴스마다 월드 행렬·틴트·UV·피킹 ID를 전달하고, 기존 `BindInstanceBuffer()`와 `DrawIndexedInstanced()`로 한 번에 그린다. 스프라이트용 인스턴스 레이아웃과 stride는 C++과 셰이더에서 맞추고, 슬롯은 기존 `t0, space2` 계약을 따른다. [셰이더 바인딩 레이아웃](../../Shader/BINDING_LAYOUT.md)
 3. **순서와 실패 처리.** 겹치는 투명 스프라이트는 기존 개별 경로에 둔다. 확장 전 레이어·Order in Layer와 카메라별 깊이 순서 및 동률 처리 규칙을 확정하고, 정렬된 순서 안에서 연속 구간만 묶는다. `A → B → A`에서 B가 다른 블렌드 상태라면 A 두 구간을 합치기 위해 순서를 바꾸지 않는다. 다른 머티리얼 인스턴스는 같은 베이스 머티리얼을 사용해도 상수와 상태가 다를 수 있으므로 분리한다. 미지원 백엔드·셰이더·메시와 업로드 용량 부족 시에는 드로우 기록 전에 기존 경로로 전환한다. 큰 배치는 업로드 용량에 맞춰 나누고, 이미 기록한 구간은 다시 그리지 않는다.
 4. **타일맵·기타 모드 확인.** 타일맵도 같은 명령 제출 경로를 쓰므로 기본 쿼드 배칭을 먼저 확인한다. CPU 타일 순회·재제출 비용이 남을 때만 화면 밖 청크 제외나 변경된 청크 데이터의 재생성을 검토한다. Sliced·Tiled·Filled와 사용자 셰이더는 개별 경로에서 화면을 보존하고, 기존 검증을 통과한 조합부터 배칭 대상에 넣는다.
 
@@ -199,7 +199,7 @@ flowchart TD
 
 - 같은 패스·뷰포트에서 N개가 한 번의 업로드에 들어가고 상태가 같으면 실제 스프라이트 드로우 1회를 목표로 한다. 상태가 달라지거나 용량을 초과하면 연속 구간 또는 업로드 단위로 분리한다. 아틀라스의 추가 효과는 배칭만 적용한 기준과 따로 비교한다.
 - 동일 씬·카메라·해상도에서 전후 드로우 수, CPU 제출·GPU 패스 시간, 프레임 시간 p50·p95·p99, 업로드량·메모리를 기록한다. Editor Scene/Game View, PIE, Client의 지원 경로와 폴백을 확인한다. 드로우 감소가 CPU 작업이나 업로드 비용을 과도하게 늘리는지도 확인한다.
-- `SpriteAtlasCheck`로 배치·UV·버킷과 용량 경계를 검사하고, 실제 화면에서 위치·틴트·피킹·투명 겹침·타일 편집·재임포트 결과를 비교한다. 콘텐츠 브라우저의 ImGui 드로우는 [ImGui 계획 14-D](ImGuiDevelopmentPlan.md#콘텐츠-브라우저-썸네일-드로우콜-최적화)에서 별도로 검증한다.
+- `SpriteAtlasCheck`로 배치·UV·버킷과 용량 경계를 검사하고, 실제 화면에서 위치·틴트·피킹·투명 겹침·타일 편집·재임포트 결과를 비교한다. 콘텐츠 브라우저의 ImGui 드로우는 [ImGui 계획 14-D](../Editor/ImGuiDevelopmentPlan.md#콘텐츠-브라우저-썸네일-드로우콜-최적화)에서 별도로 검증한다.
 
 ---
 

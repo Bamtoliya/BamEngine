@@ -2,7 +2,7 @@
 
 - 작성일: 2026-11-24
 - 상태: Phase 1~5 구현 완료 (정적 검증 완료, 사용자 빌드·실행 검증 대기)
-- 관련 문서: [ResourceAndAssetSeparationPlan.md](ResourceAndAssetSeparationPlan.md), [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md), [DiskCacheDevelopmentPlan.md](DiskCacheDevelopmentPlan.md), [EditorPluginArchitecturePlan.md](EditorPluginArchitecturePlan.md)
+- 관련 문서: [ResourceAndAssetSeparationPlan.md](../Resource/ResourceAndAssetSeparationPlan.md), [BuildAndPackagingPlan.md](../../Build/BuildAndPackagingPlan.md), [DiskCacheDevelopmentPlan.md](../Resource/DiskCacheDevelopmentPlan.md), [EditorPluginArchitecturePlan.md](../Editor/EditorPluginArchitecturePlan.md)
 - 관련 코드: `Engine/Source/Core/Path/Public/PlatformPath.h`, `Engine/Source/Core/Path/Public/ProjectDescriptor.h`, `Engine/Source/Resource/Public/ResourceManager.h`, `Editor/Source/Settings/Public/EditorSettingsService.h`, `Editor/Source/Project/Public/ProjectSessionManager.h`, `Editor/Source/ImGui/ProjectHub/Public/ProjectHubModal.h`, `Editor/Source/ImGui/ContentBrowserPanel/Public/ContentBrowserPanel.h`, `Engine/Source/Resource/Public/PakFormat.h`, `Editor/Source/AssetManager/Private/AssetReferenceValidator.cpp`, `Editor/Source/Build/Private/ClientPackage.cpp`, `Engine/examples/VirtualPathCheck.cpp`
 
 ---

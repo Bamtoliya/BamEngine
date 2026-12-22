@@ -5,8 +5,8 @@
 - 대상: BamEngine Engine / Editor / Client (우선 Windows·DirectX 12)
 - 조사 기준: `main` 커밋 [`2a9a7e09`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 권장 위치: `Docs/StylizedRenderingAndSpriteBakingPlan.md`
-- 연계 계획: [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md), [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md), [SpriteAnd2DSystemPlan.md](SpriteAnd2DSystemPlan.md), [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md), [MaterialPrimaryPassTypeDesign.md](MaterialPrimaryPassTypeDesign.md), [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md), [DevelopmentPriorities.md](DevelopmentPriorities.md)
-- 공통 지침: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)
+- 연계 계획: [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md), [EngineDevelopmentPlan.md](../Roadmap/EngineDevelopmentPlan.md), [SpriteAnd2DSystemPlan.md](../2D/SpriteAnd2DSystemPlan.md), [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md), [MaterialPrimaryPassTypeDesign.md](../../Technical/Render/MaterialPrimaryPassTypeDesign.md), [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md), [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md)
+- 공통 지침: [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md), [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md)
 
 > 본 문서는 기존 PBR 렌더러를 대체하거나 모든 게임에 동일한 스타일을 강제하기 위한 계획이 아니다. 기존 3D 모델·애니메이션·2D Sprite·머티리얼 시스템을 재사용하여 서로 다른 표현 방식과 제작 방식을 선택할 수 있도록 확장한다. 아래의 신규 타입, 패스, 파일 확장자, 수치 및 우선순위는 설계 후보이며 현행 구현으로 오인하지 않는다.
 
@@ -56,7 +56,7 @@ NPR은 비사실적 표현 전체를 포괄하는 개념이고 Cel Shading은 �
 | 기존 기반 | 확인 내용 | 추가 개발 범위 |
 | --- | --- | --- |
 | [DeferredSceneRenderer.cpp](../Engine/Source/Render/Pipeline/Private/DeferredSceneRenderer.cpp) | 기존 공용 디퍼드 렌더러 | Toon 조명 분기, NPR 합성, 픽셀화 패스 |
-| [MaterialInterface.h](../Engine/Source/Render/Material/Public/MaterialInterface.h) / [PrimaryPassType](MaterialPrimaryPassTypeDesign.md) | 머티리얼·주 패스·패스 오버라이드 설계 | ShadingModel 식별자 및 스타일 파라미터 |
+| [MaterialInterface.h](../Engine/Source/Render/Material/Public/MaterialInterface.h) / [PrimaryPassType](../../Technical/Render/MaterialPrimaryPassTypeDesign.md) | 머티리얼·주 패스·패스 오버라이드 설계 | ShadingModel 식별자 및 스타일 파라미터 |
 | [ShaderGraphCompiler.cpp](../Engine/Source/Graph/Shader/Private/ShaderGraphCompiler.cpp) | 셰이더 그래프 컴파일러 | Toon 출력·Ramp·Mask 등 도메인 검증 |
 | [RenderPipelineProfile.h](../Engine/Source/Render/Pipeline/Public/RenderPipelineProfile.h) | 버전 1, 패스 ID/Type/Inputs, 단일 선택적 Resolution, Output | 명시적 저해상도 정책 및 패스 입력/출력 계약 |
 | [PostProcessPipeline.cpp](../Engine/Source/Render/PostProcess/Private/PostProcessPipeline.cpp) | 기존 후처리 파이프라인 | AA·톤매핑·스타일 패스 순서 제어 |
@@ -466,7 +466,7 @@ Engine/Resources/RenderPipelines/ # opt-in pixel-art profile
 - 제안 프리셋: `PBRDefault`, `Toon`, `PixelArt3D`, `SpriteCapture`. 별도 엔진을 만들지 않고 동일 RenderPipeline 기반의 구성 및 패스 조합을 이용한다.
 - 기존 `RenderPipelinePassProfile.Resolution`이 단일 uint32인 상태에서는 가로·세로 픽셀 정책을 추정해 덮어쓰지 않는다. 필요하면 `ReferenceWidth/Height`, scale mode와 버전 마이그레이션을 명시적으로 추가한다.
 - Profile validation은 해상도, 형식, pass dependency, missing resource, unsupported backend를 검증한다. 순환·호환 불가·누락 입력은 명확히 실패하거나 문서화된 기본 프로필로 폴백한다.
-- 신규 GPU 바인딩과 Material Buffer는 [BINDING_LAYOUT](Shader/BINDING_LAYOUT.md)을 함께 갱신한다. PSO 캐시 키에는 영향을 주는 포맷·shader·depth/cull/배합 상태가 포함되어야 한다.
+- 신규 GPU 바인딩과 Material Buffer는 [BINDING_LAYOUT](../../Shader/BINDING_LAYOUT.md)을 함께 갱신한다. PSO 캐시 키에는 영향을 주는 포맷·shader·depth/cull/배합 상태가 포함되어야 한다.
 - ShaderGraph, Scene/Game View, Material Preview, Client, Sprite Capture는 동일 재질 평가와 색 공간 계약을 공유한다.
 - 초기 DX12 검증이 끝나기 전 SDL GPU/WebGPU/Native Vulkan/Metal 기능 동등성을 주장하지 않는다. 미지원 backend에는 capability 검사와 명시적 폴백을 둔다.
 

@@ -5,15 +5,15 @@
 - 최종 결과물: 2D·3D 게임, AI 강화학습 시뮬레이터, 2D·3D V-Tuber 실행·방송 및 모델·리깅 제작 도구
 - 범위: 공통 실행 기반, 게임 제작 모듈, 학습 환경·외부 학습 연동, 아바타 제작·추적·표현·출력
 - 조사 갱신: 2026-11-01 / 공식 규격·제품 문서를 기능과 경계의 근거로 사용하며 구현 시 의존성 버전을 다시 확정
-- 공통 지침: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [ReflectionArchiveGuidelines.md](ReflectionArchiveGuidelines.md)
-- 연계 계획: [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md), [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md), [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md), [AIDecisionPlan.md](AIDecisionPlan.md), [EventBindingPlan.md](EventBindingPlan.md), [TerrainLandscapeAdvancementPlan.md](TerrainLandscapeAdvancementPlan.md), [EnvironmentAndFoliageAdvancementPlan.md](EnvironmentAndFoliageAdvancementPlan.md)
-- 그래프 기반: [GraphFoundation.md](GraphFoundation.md), [GraphExecution.md](GraphExecution.md), [GraphReflection.md](GraphReflection.md), [VisualScriptingBlueprintPlan.md](VisualScriptingBlueprintPlan.md)
-- 애니메이터 그래프 계획: [AnimatorGraphPlan.md](AnimatorGraphPlan.md)
-- 네트워크 기반 계획: [NetworkFoundationPlan.md](NetworkFoundationPlan.md)
-- GPU 연결 지침: [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)
-- 분류·이관 기준: [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)
+- 공통 지침: [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md), [ReflectionArchiveGuidelines.md](../../Guidelines/ReflectionArchiveGuidelines.md)
+- 연계 계획: [ImGuiDevelopmentPlan.md](../Editor/ImGuiDevelopmentPlan.md), [RenderingDevelopmentPlan.md](../Rendering/RenderingDevelopmentPlan.md), [BuildAndPackagingPlan.md](../../Build/BuildAndPackagingPlan.md), [AIDecisionPlan.md](../AI/AIDecisionPlan.md), [EventBindingPlan.md](../Graph/EventBindingPlan.md), [TerrainLandscapeAdvancementPlan.md](../World/TerrainLandscapeAdvancementPlan.md), [EnvironmentAndFoliageAdvancementPlan.md](../World/EnvironmentAndFoliageAdvancementPlan.md)
+- 그래프 기반: [GraphFoundation.md](../../Technical/Graph/GraphFoundation.md), [GraphExecution.md](../../Technical/Graph/GraphExecution.md), [GraphReflection.md](../../Technical/Graph/GraphReflection.md), [VisualScriptingBlueprintPlan.md](../Graph/VisualScriptingBlueprintPlan.md)
+- 애니메이터 그래프 계획: [AnimatorGraphPlan.md](../Animation/AnimatorGraphPlan.md)
+- 네트워크 기반 계획: [NetworkFoundationPlan.md](../Network/NetworkFoundationPlan.md)
+- GPU 연결 지침: [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md)
+- 분류·이관 기준: [SourceOrganizationGuidelines.md](../../Guidelines/SourceOrganizationGuidelines.md)
 - 통합 우선순위: [DevelopmentPriorities.md](DevelopmentPriorities.md)
-- 최신 대조: [2026-11-14 코드·원칙·계획 점검](CodeDocumentationAudit-2026-11-14.md) (B01~B05 2026-11-14 해소 반영) 및 [2026-11-06 점검](CodeDocumentationAudit-2026-11-06.md) (A01~A10). `StartupResourceLoader` 공용화, `ClientGameRuntime` 분리(비 Emscripten 기준 19종 + 조건부 `LightSystem`), FMOD 2.03.15·Emscripten/WGSL 경계 정리 후 `x64-debug` CTest 36/36 통과를 확인했고, 독립 Client `CrashHandler` 연결 및 `PackageClient.ps1` 현행화(`B05`)까지 반영했으며 Emscripten·`x64-release`·실 크래시 실측 검증 범위를 구분한다.
+- 최신 대조: [2026-11-14 코드·원칙·계획 점검](../../History/Audits/CodeDocumentationAudit-2026-11-14.md) (B01~B05 2026-11-14 해소 반영) 및 [2026-11-06 점검](../../History/Audits/CodeDocumentationAudit-2026-11-06.md) (A01~A10). `StartupResourceLoader` 공용화, `ClientGameRuntime` 분리(비 Emscripten 기준 19종 + 조건부 `LightSystem`), FMOD 2.03.15·Emscripten/WGSL 경계 정리 후 `x64-debug` CTest 36/36 통과를 확인했고, 독립 Client `CrashHandler` 연결 및 `PackageClient.ps1` 현행화(`B05`)까지 반영했으며 Emscripten·`x64-release`·실 크래시 실측 검증 범위를 구분한다.
 
 ## 1. 목표와 문서의 역할
 
@@ -43,7 +43,7 @@ Inspector·전용 패널·콘텐츠 브라우저의 열기·검색·썸네일은
 
 - **레이캐스트 및 씬 충돌 질의 (구현 완료):** `Collision`에 Rect·Box·Sphere·Triangle·Mesh·Terrain 대상 `Raycast()`와 일부 `Sweep()`가 있으며, `PhysicsSystem::Raycast()` / `RaycastAll()` 및 `RaycastQuery`(최대 거리, 레이어마스크, 트리거 포함 여부, 무시 엔티티, 활성 플래그 검사, 거리 컷오프 조기 탈출)가 구현되어 `PickingManager`의 화면 가시성과 무관한 씬 레벨 충돌체 질의 및 블루프린트 노드(`Physics.Raycast`) 연동이 완료되었다.
 - **스프라이트 표시 및 Flipbook 애니메이션 (구현 완료):** `SpriteRendererComponent`/`SpriteRenderSystem` 기반 위에 독립 `SpriteAnimation` 리소스 에셋(`.spriteanim`), `SpriteAnimationComponent`, `SpriteAnimationSystem`(에셋 우선/로컬 폴백, 가중치 지속 시간 평가), 전용 `SpriteAnimationEditor` 패널 및 비주얼 스크립팅 제어 노드가 구축 완료되었다.
-- **3D 스켈레탈 애니메이션 및 상태 머신 (기본 구현 반영 / 정확성·저장 보호 잔여):** `AnimationEvaluator`, `AnimatorStateMachine`, `BlendTree1D`, `AnimatorComponent`, `AnimationSystem`, `AnimatorGraphPanel` 및 GPU 스키닝 제출이 있다. 2026-11-02 정적 대조에서 루트 Animator↔하위 SkinnedMeshRenderer의 계층 조회와 `controllerPath` 자동 로드 진입점도 확인했다. 비반복 종료·부분 트랙·ASM 제어·상대 경로와 편집기 저장/로드 실패 보호는 [점검 F01·F06·F07](CodeDocumentationAudit-2026-11-02.md)의 미완료 범위다. 기본 코드 존재를 Phase 전체의 실행 검증 통과로 해석하지 않는다.
+- **3D 스켈레탈 애니메이션 및 상태 머신 (기본 구현 반영 / 정확성·저장 보호 잔여):** `AnimationEvaluator`, `AnimatorStateMachine`, `BlendTree1D`, `AnimatorComponent`, `AnimationSystem`, `AnimatorGraphPanel` 및 GPU 스키닝 제출이 있다. 2026-11-02 정적 대조에서 루트 Animator↔하위 SkinnedMeshRenderer의 계층 조회와 `controllerPath` 자동 로드 진입점도 확인했다. 비반복 종료·부분 트랙·ASM 제어·상대 경로와 편집기 저장/로드 실패 보호는 [점검 F01·F06·F07](../../History/Audits/CodeDocumentationAudit-2026-11-02.md)의 미완료 범위다. 기본 코드 존재를 Phase 전체의 실행 검증 통과로 해석하지 않는다.
 - **로직 그래프 실행 및 씬/PIE 연결 (구현 완료):** `GraphSystem`이 `Editor`와 `Client` 모두에 등록되어 `GraphBindingComponent` 엔티티마다 `Event.Start`/`Event.Update`를 자동 구동한다. 사용자 정의 변수(`GraphVariable`), `EGraphPinType::String` 문자열 핀, 리플렉션 기반 `GraphActorLibrary`/`GraphGameplayLibrary` 노드, 그리고 C++ 모듈 핫리로드 시 엔티티 변수를 보존하며 런타임 인스턴스를 교체하는 `ReloadReflectedNodes`(Phase 4.3)가 구축 완료되었다.
 - **그래프 파일 저장 API (구현 완료):** `GraphFile.h/.cpp`의 JSON 저장·로드와 `GraphPanel`, `GraphSystem`의 캐시/문서 연동이 동작한다.
 - **Script 리소스 틀은 있다.** `Resource/Script`의 `Script`는 생성·초기화·해제 기반이며, 확인한 파일에는 텍스트 소스 실행·VM·객체별 인스턴스·엔진 이벤트 바인딩이 없다. C++ 프로젝트 모듈·리플렉션 함수·Visual Scripting과 텍스트 스크립트 실행을 같은 완료 항목으로 묶지 않는다.
@@ -51,7 +51,7 @@ Inspector·전용 패널·콘텐츠 브라우저의 열기·검색·썸네일은
 - **파티클·트레일:** 각 작업은 4·7절의 기준을 따른다.
 - **SystemManager 실행 루프 (2026-11-14 반영):** `FixedUpdate`·`Update`·`LateUpdate`·`OnSubmit` 단계가 있으며, 독립 Client는 `ClientGameRuntime::InitializeSystems()`에서 `TransformSystem`, `SpringArmSystem`, `CameraSystem`, `MeshRenderSystem`, `SpriteRenderSystem`, `SpriteAnimationSystem`, `TilemapRenderSystem`, `AnimationSystem`, `ParticleSystem`, `ActionTimelineSystem`, `CompositeVFXSystem`, `ThirdPersonControllerSystem`, `KinematicCharacterSystem`, `UIRenderSystem`, `AudioSystem`, `TerrainSystem`, `PhysicsSystem`, `GraphSystem`(공통 18종)과 비 Emscripten(`#if !defined(__EMSCRIPTEN__)`) 기준 `NetworkSystem` 1종, 그리고 `!m_RenderPipeline.UsesDeferredProfile()` 조건부 `LightSystem`을 등록해 구동한다. (`Systems.h`·`ClientGameRuntime.cpp` `NetworkSystem` 가드 및 `Engine/CMakeLists.txt`의 Emscripten FMOD Wasm 링크 추가로 `B03` 경계 불일치를 해소했다.)
 - **2026-11-07~14 추가 구현(정적 확인 기준):** `Engine://`·`Editor://`·`Project://` 가상 URI(`PlatformPath::ResolveUri`) 및 `Engine/Source/Resource/` 공용 `StartupResourceLoader`, 키네마틱 캐릭터 컨트롤러(KCC) 및 3인칭 로코모션, 파티클 물리 충돌/컬 노이즈·`CompositeEffect` Phase 1~4, 2D 3대 슬라이서·9-Slice·픽셀 퍼펙트 카메라·16×16 타일맵·4방향 자동 타일(실제 드로우 배칭 Phase 5 잔여), Windows `CrashHandler`(Editor 및 독립 `Client/Source/Main.cpp`·`ClientGameRuntime.cpp` 연결 완료, `B05` 해소), `ThirdParty/FMOD` 2.03.15 갱신 및 Emscripten 빌드 경계(`B01~B03` 코드 반영)가 반영되었다. (`B01~B03` 기준 `x64-debug` CTest 36/36 통과 외 `B05` 포함 재빌드·FMOD 재생·실 크래시·Emscripten 툴체인 검증은 미수행 상태다.)
-- **강화학습 첫 헤드리스 환경 (P2-C 기본 예제 반영):** `Engine/Source/Simulation/`의 `IRLEnvironment`, 수치 CartPole(50Hz), loopback TCP `RLServer`, `Client.exe --rl`, Python 어댑터가 있다. 과거 에피소드 실행 기록은 유지하되 전체 계약 검증 완료로 확대하지 않는다. seed=0·요청 파싱/송신·Gymnasium 미설치 폴백은 [점검 F09](CodeDocumentationAudit-2026-11-02.md)의 잔여 문제다. 씬 물리·벡터화·영상 센서·ONNX는 15절 후속 범위다.
+- **강화학습 첫 헤드리스 환경 (P2-C 기본 예제 반영):** `Engine/Source/Simulation/`의 `IRLEnvironment`, 수치 CartPole(50Hz), loopback TCP `RLServer`, `Client.exe --rl`, Python 어댑터가 있다. 과거 에피소드 실행 기록은 유지하되 전체 계약 검증 완료로 확대하지 않는다. seed=0·요청 파싱/송신·Gymnasium 미설치 폴백은 [점검 F09](../../History/Audits/CodeDocumentationAudit-2026-11-02.md)의 잔여 문제다. 씬 물리·벡터화·영상 센서·ONNX는 15절 후속 범위다.
 - **V-Tuber 및 아바타 확장:** RHI의 `ReadTexturePixel()`이나 기본 골격 임포트만으로 전체 비동기 센서 읽기·방송 공유 텍스처·VRM·표정 모프·2D 변형·추적 입력을 지원한다고 판단하지 않으며 16·17절 단계에서 진행한다.
 
 현재 주요 확인 파일:
@@ -157,7 +157,7 @@ Niagara 에셋 호환이나 같은 수준의 기능 전체 구현을 초기 완�
 - `SplineComponent`는 엔티티 로컬 좌표의 제어점과 점별 롤을 저장한다. `SplineCurve`, `SplineDistanceTable`, `SplineFrameTable`은 각각 Catmull–Rom 위치·접선, 월드 거리 근사, 접선 방향의 회전 프레임을 계산한다.
 - `SplineFollowerComponent`는 직접 부모의 스플라인을 따른다. 속도·시작 거리·반복을 설정할 수 있으며, 방향 정렬을 켜면 로컬 `+Z`가 이동 방향을 따른다. 점별 롤도 적용하고 음수 속도에서는 전방을 반전한다.
 - `SplineMeshComponent`는 기존 정적 메시의 반복 배치와 CPU 곡선 변형을 지원한다. 변형은 원본의 로컬 Z를 경로 거리에 매핑하며, 원본 인덱스를 재사용한다. 렌더 제출과 피킹은 생성 결과를 사용한다.
-- 2026-11-05 작업 트리의 Editor Debug 빌드에서 `SplineCurveCheck`, `SceneArchiveCheck`, `EditorHistoryCheck`가 통과했다. 실제 뷰포트의 기즈모·그림자·피킹, 씬 재열기와 PIE를 한 흐름에서 확인하는 검증은 남아 있다. [구현 및 검증 기록](ImplementationLog.md#2026-11-05-스플라인-경로-편집-및-메시-생성)
+- 2026-11-05 작업 트리의 Editor Debug 빌드에서 `SplineCurveCheck`, `SceneArchiveCheck`, `EditorHistoryCheck`가 통과했다. 실제 뷰포트의 기즈모·그림자·피킹, 씬 재열기와 PIE를 한 흐름에서 확인하는 검증은 남아 있다. [구현 및 검증 기록](../../History/ImplementationLog.md#2026-11-05-스플라인-경로-편집-및-메시-생성)
 - 도로 에셋 재분할·재임포트는 아래 기록을 기준으로 후속 진행한다. Client 연결과 패키징 검증은 배포 작업에서 진행한다.
 
 ### 도로 메시 임포트·변형 검증 기록
@@ -265,9 +265,9 @@ Sprite의 정적 그리기 모드와 타일맵 제작은 [14절 L](#l-스프라�
 완료 예제: 임포트한 캐릭터가 바인드 포즈와 단일 클립을 올바르게 표시하고, 이후 Idle/Walk 전이가 부드럽게 동작한다.
 동일 클립의 다중 인스턴스·골격 불일치·누락 트랙·음수/큰 delta의 지원 정책과 PIE·Client 결과를 확인한다.
 
-## 10. 그래프 상태 로직으로 애니메이션 제어 (상세 계획: [AnimatorGraphPlan.md](AnimatorGraphPlan.md))
+## 10. 그래프 상태 로직으로 애니메이션 제어 (상세 계획: [AnimatorGraphPlan.md](../Animation/AnimatorGraphPlan.md))
 
-- 상세 아키텍처 및 단계별 로드맵(Phase 1~5)은 [AnimatorGraphPlan.md](AnimatorGraphPlan.md)를 따른다.
+- 상세 아키텍처 및 단계별 로드맵(Phase 1~5)은 [AnimatorGraphPlan.md](../Animation/AnimatorGraphPlan.md)를 따른다.
 - 상태·클립·전이 조건·전이 시간·우선순위·초기 상태와 Bool/Float/Int/Trigger 파라미터를 정의한다.
   그래프 에셋은 공유하고 현재 상태·전이 진행·파라미터·이벤트 큐는 실행 인스턴스마다 소유한다.
 - 먼저 Idle↔Walk 같은 단순 상태 머신으로 2D 또는 3D 플레이어를 제어한다.
@@ -552,9 +552,9 @@ Test 프로젝트의 `NavMeshClickMoveTest` 씬을 열어 Play한다. 첫 발판
 - 타일 팔레트와 레이어 편집, Paint·Erase·Fill 참고 자료. [Unreal Paper 2D Tile Sets / Tile Maps](https://dev.epicgames.com/documentation/en-us/unreal-engine/paper-2d-tile-sets-and-tile-maps-in-unreal-engine), [Godot Using TileMaps](https://docs.godotengine.org/en/stable/tutorials/2d/using_tilemaps.html)
 - 이웃 규칙과 지형 연결 참고 자료. [Unity Rule Tile](https://docs.unity3d.com/Packages/com.unity.2d.tilemap.extras@4.0/manual/RuleTile.html#Usage), [Godot Using TileSets](https://docs.godotengine.org/en/stable/tutorials/2d/using_tilesets.html#creating-terrain-sets-autotiling)
 
-### M. 네트워크·멀티플레이 (상세 계획: [NetworkFoundationPlan.md](NetworkFoundationPlan.md))
+### M. 네트워크·멀티플레이 (상세 계획: [NetworkFoundationPlan.md](../Network/NetworkFoundationPlan.md))
 
-- 상세 아키텍처 및 단계별 로드맵(Phase 1~5)은 [NetworkFoundationPlan.md](NetworkFoundationPlan.md)를 따른다.
+- 상세 아키텍처 및 단계별 로드맵(Phase 1~5)은 [NetworkFoundationPlan.md](../Network/NetworkFoundationPlan.md)를 따른다.
 - 전송(`INetworkTransport`)·연결·메시지 직렬화(`PacketStream`, `PacketDispatcher`)·버전·시간 동기화 기반부터 두고, 게임 요구에 따라 RPC·소유권·복제(`NetworkIdentityComponent`, `NetworkTransformComponent`)·예측/보정을 확장한다.
 - VMC 추적 패킷·학습기 통신·게임 멀티플레이는 전송 일부를 공유할 수 있지만 세션·신뢰성·메시지 계약은 따로 정의한다.
 - 완료 예제: 두 Client의 객체 생성/삭제·상태 전달과 연결 종료·지연·패킷 유실을 검증한다.

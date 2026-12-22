@@ -2,9 +2,9 @@
 
 - 작성일: 2026-12-02
 - 상태: Phase L0(`f366c72b`)·L1(`b0976fab`)·L2(`1408821d`)·L3(`72917b48`)·L4(`32100402`)·L5(`b7e9bbf6`)·L6(`497e87de`)·L7(`216cc25a`) 전체 `main` 병합 완료(L7 빌드·테스트·실환경 검증 대기).
-- 상위 진입점: [DevelopmentPriorities.md](DevelopmentPriorities.md) 1절, 11.7절
+- 상위 진입점: [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md) 1절, 11.7절
 - 선행 기반 문서: [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) (T1~T4 기반 구축)
-- 관련 문서: [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md), [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절, [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md), [ExpansionPlan/FoliageScatterPlan.md](ExpansionPlan/FoliageScatterPlan.md), [APIReference/World/TerrainSpline.md](APIReference/World/TerrainSpline.md)
+- 관련 문서: [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md), [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md) 14·19절, [EditorUXTestGuidelines.md](../../Testing/EditorUXTestGuidelines.md), [MaterialShaderGraphIntegrationPlan.md](../Rendering/MaterialShaderGraphIntegrationPlan.md), [ExpansionPlan/FoliageScatterPlan.md](https://app.notion.com/p/43190b2f7c8f81d7a953ff7d7064b186), [APIReference/World/TerrainSpline.md](../../APIReference/World/TerrainSpline.md)
 
 ---
 
@@ -31,7 +31,7 @@
 
 ### 2.2 셰이더 리소스 바인딩 및 멀티 RHI 규약
 
-1. **바인딩 영역 분리 준수** ([Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)):
+1. **바인딩 영역 분리 준수** ([Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md)):
    - `t0~t7, space1`: 머티리얼 그래프 사용자 텍스처 전용(지형 시스템 리소스 배치 금지).
    - `t8~t15, space1`: 지형 레이어 알베도 배열(8슬롯).
    - `t0~t7, space3`: 지형 레이어 노멀 배열(8슬롯).
@@ -64,7 +64,7 @@
 1. **로캘 원본(CSV) 원칙**: 새 UI 문구·알림·속성 이름은 `Editor/Resources/Data/Localization/Editor.TerrainEditor.csv` 또는 `Engine.csv`에 추가한다. 생성 파일인 `Korean.json`/`English.json`은 직접 수정하지 않는다.
 2. **단축키 중앙화**: 브러시 크기·세기·도구 전환·레이어 선택 등 모든 에디터 단축키는 `ShortcutManager`에 액션으로 등록하고 UI 툴팁에 `GetShortcutHint()`로 표시한다.
 3. **Undo/Redo 및 Dirty 기록**: 브러시 스트로크, 하이트맵 Import/Reset, 절차적 생성/침식, 스플라인 변형 등 지형 데이터를 바꾸는 모든 에디터 동작은 `SceneEditHistory`에 기록하고 `IsDataDirty = true`를 설정한다.
-4. **UI 패턴 일관성**: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 19절에 따라 공용 `EditorUI` 프로퍼티 테이블, 활성 토글 강조, Empty State, 파괴적 작업 확인 모달을 일관되게 사용한다.
+4. **UI 패턴 일관성**: [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md) 19절에 따라 공용 `EditorUI` 프로퍼티 테이블, 활성 토글 강조, Empty State, 파괴적 작업 확인 모달을 일관되게 사용한다.
 
 ### 2.7 워크트리 격리 작업 및 `main` 병합 원칙
 
@@ -137,7 +137,7 @@
 
 ### Phase L5: 식생(Foliage / Grass) 및 생태계 연동
 
-[ExpansionPlan/FoliageScatterPlan.md](ExpansionPlan/FoliageScatterPlan.md)와 연계하여 지형 위 식생을 배치·동기화한다.
+[ExpansionPlan/FoliageScatterPlan.md](https://app.notion.com/p/43190b2f7c8f81d7a953ff7d7064b186)와 연계하여 지형 위 식생을 배치·동기화한다.
 
 | 단계 | 작업 항목 | 주요 수정 대상 | 완료 기준 |
 |---|---|---|---|

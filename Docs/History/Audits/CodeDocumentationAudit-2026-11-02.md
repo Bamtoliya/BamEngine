@@ -1,12 +1,12 @@
 # 코드·문서 정합성과 잔여 위험 점검 — 2026-11-02
 
-> 이 문서는 당시 조사와 이후 해결 기록을 보관한다. 현행 판단은 [2026-11-06 점검](CodeDocumentationAudit-2026-11-06.md)과 [통합 계획 11절](DevelopmentPriorities.md)을 따른다. F03/F04의 패키징 완료는 A01/A02, F12의 디코드 메모리 99%·hitch 제거 표현은 A07, F05의 설정 누락 실패 설명은 A08로 재평가했다. 아래 과거 완료·미완료 문구를 현재 작업 트리 전체 상태로 확대하지 않는다.
+> 이 문서는 당시 조사와 이후 해결 기록을 보관한다. 현행 판단은 [2026-11-06 점검](CodeDocumentationAudit-2026-11-06.md)과 [통합 계획 11절](../../Plans/Roadmap/DevelopmentPriorities.md)을 따른다. F03/F04의 패키징 완료는 A01/A02, F12의 디코드 메모리 99%·hitch 제거 표현은 A07, F05의 설정 누락 실패 설명은 A08로 재평가했다. 아래 과거 완료·미완료 문구를 현재 작업 트리 전체 상태로 확대하지 않는다.
 
 - 기준: `main`, `0dea2d8b` 및 점검 시점의 작업 트리. 문서 수정 전 `git -c core.fsmonitor=false status --short` 결과는 비어 있었다.
 - 방법: 소스·호출부·설정·CMake·관련 Docs·기존 로그의 정적 대조.
 - 변경 권한: Markdown 작성·수정만 사용했다. C++·Python·PowerShell·설정·에셋은 변경하지 않았다.
 - 실행 범위: 새 빌드, CTest, Editor/Client/GPU 실행, 패키징, 임포트 및 성능 측정은 수행하지 않았다.
-- 적용 기준: [공통 지침](EngineEditorClientGuidelines.md), [소스 조직](SourceOrganizationGuidelines.md), [직렬화 지침](ReflectionArchiveGuidelines.md), [바인딩 계약](Shader/BINDING_LAYOUT.md).
+- 적용 기준: [공통 지침](../../Guidelines/EngineEditorClientGuidelines.md), [소스 조직](../../Guidelines/SourceOrganizationGuidelines.md), [직렬화 지침](../../Guidelines/ReflectionArchiveGuidelines.md), [바인딩 계약](../../Shader/BINDING_LAYOUT.md).
 
 ## 1. 핵심 판단과 범위
 
@@ -69,7 +69,7 @@
 - [ModelConverter.cpp](../Tools/ModelConverter/Private/ModelConverter.cpp):352 이후에서 머티리얼 인자·텍스처와 압축 임베디드 데이터를 추출한다.
 - [ModelImporter.cpp](../Editor/Source/AssetManager/Importer/Private/ModelImporter.cpp):348 이후에 텍스처 추출·MaterialInstance 생성·모델 슬롯 연결이 있다.
 - Model과 SceneModel의 머티리얼 참조는 `MaterialInterface`를 사용한다.
-- 기존 [ImplementationLog](ImplementationLog.md)의 Fox 임포트·시각 확인은 한 샘플에 대한 과거 기록으로 유지한다.
+- 기존 [ImplementationLog](../ImplementationLog.md)의 Fox 임포트·시각 확인은 한 샘플에 대한 과거 기록으로 유지한다.
 - 한계: 저장 실패·재임포트·외부 텍스처 이동·모든 FBX/glTF 변형의 지원 완료 근거는 아니다(F02).
 
 ### 2.5 씬 문서의 저장 실패 보호 — 정적 확인
@@ -262,7 +262,7 @@
 
 ### 추천 순서
 
-구체적인 실행 순서·선행 조건·단계별 완료 기준은 [DevelopmentPriorities.md 10절](DevelopmentPriorities.md#10-조사-시점의-문서코드-차이와-재조정된-단기-실행-순서-2026-11-02-갱신)을 따른다.
+구체적인 실행 순서·선행 조건·단계별 완료 기준은 [DevelopmentPriorities.md 10절](../../Plans/Roadmap/DevelopmentPriorities.md#10-조사-시점의-문서코드-차이와-재조정된-단기-실행-순서-2026-11-02-갱신)을 따른다.
 
 - 기준 확인 → 저장/임포트 보호(F01/F02)·삭제 범위 보호(F03) → 현재 경로/재생/기본 슬롯(F06~F08)과 Client 설정 실패 보고(F05 일부) → 머티리얼 기능 확장 순으로 진행한다.
 - 썸네일 예산·참조 검증은 통합 설정 창과 편의 메뉴보다 먼저 다룬다. 현재 편집을 막는 비용이 확인되면 우선순위를 올린다.

@@ -2,12 +2,12 @@
 
 - 작성일: 2026-12-08
 - 상태: W0·W1·W2·W3·W4 구현 (빌드·실환경 확인 및 품질 피드백 수렴), 볼륨·3D 유체 트랙 VW0~VW5 설계 추가(구현 대기). **VW4·VW5는 보류(2026-12-14, [WorldEnvironmentQualityPlan.md](WorldEnvironmentQualityPlan.md)).** 물 품질은 노멀 필터링과 `WaterField` 기반 해안 처리를 먼저 한다
-- 상위 진입점: [DevelopmentPriorities.md](DevelopmentPriorities.md)
+- 상위 진입점: [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md)
 - 연관 문서:
   - [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) (구조 트랙 R0~R6 완료, 렌더 트랙 V0~V3 대기)
   - [EnvironmentAndFoliageAdvancementPlan.md](EnvironmentAndFoliageAdvancementPlan.md) (Phase E4 Wetness/Puddle, Phase E5 Ocean·River·Water·부력)
   - [TerrainLandscapeAdvancementPlan.md](TerrainLandscapeAdvancementPlan.md) (L3-1/L3-2 스플라인 변형·페인팅, L5-1 식생, L6-2 바이옴 자동 스플랫)
-  - [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)
+  - [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md)
 
 ---
 

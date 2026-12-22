@@ -3,7 +3,7 @@
 - 작성일: 2026-11-13
 - 상태: 후보 조사 완료. **보류: 기능 개발이 모두 끝난 마무리 단계에서 착수한다(사용자 결정, 2026-11-13).** 그 전에는 이 문서의 어떤 후보도 착수하지 않는다.
 - 작업 방식: 동작을 보존하는 작은 단위의 점진적 리팩터링
-- 공통 기준: [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md), [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md)
+- 공통 기준: [SourceOrganizationGuidelines.md](../../Guidelines/SourceOrganizationGuidelines.md), [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md)
 - 전체 작업 순서: [DevelopmentPriorities.md](DevelopmentPriorities.md)
 
 ## 1. 목표와 범위

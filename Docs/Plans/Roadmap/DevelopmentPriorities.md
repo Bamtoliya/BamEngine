@@ -1,5 +1,12 @@
 # 통합 개발 우선순위와 완료 기준
 
+## 2026-12-23 현재 우선순위 동기화
+
+- P0: Nature/Sponza 간헐 밝기·그림자 점멸 근본 원인 추적. SerializeFrame의 진단 효과는 관찰되지만 최종 해결 아님. [검증 절차](../../Testing/RenderingFlickerDiagnostics.md).
+- `67745743`: KCC 30° 경사 진입 스냅 수정 커밋; 실행 회귀 확인 필요.
+- 2026-12-23 로컬 커밋 `b75a19b5`: 경사 강 단면, SSFR 가장자리 복원, PBF 고체 접촉 결합, 수면 및 거품 셰이더와 ParticleFluidCheck/TerrainDataCheck/UnifiedWaterCheck 수정이 반영되었다. 최신 SHA 테스트 재실행 및 동일 조건 캡처는 이 문서 갱신에서 수행하지 않았다. 앞 단계의 기존 확인 기록과 분리하며 추가 히어로 확장·GPU 예산 검증은 유지한다.
+- T1~T4 및 M0~M5 구현/기존 검증 기록과 방금 추가된 시연은 [Animation](../../UserGuide/Animation.md), [MCP](../../UserGuide/TerminalConsoleAndAIGuide.md), [시연](../../UserGuide/DemoAndTutorials.md)에 연결했다. Alpha 패키지 위생 작업은 `cbddee17`에 별도 커밋되었으며 릴리즈 게이트 검증 필요. 기준별 완료 기록은 원문 유지.
+
 - 작성일: 2026-10-24 (최종 갱신: 2026-12-22 · 로컬 `main` `46a9c5e2`)
 - **2026-12-22 모듈·플러그인 분리 개편(`P0~P4`) 및 후속 고도화 완료 (`4fd7e1d4`~`46a9c5e2`)** — `ModularPluginMigrationPlan`의 5대 코어 등록 훅(`P0`), `BamAvatar` 독립 CMake 모듈 분리(`P1`), `BamDevDiagnostics`·`BamAutomation`·`BamSimulation` 옵션 모듈 분리(`P2`), `Engine/Source/Plugin/` Runtime Plugin SDK·`enabledPlugins`·`UnknownComponentsComponent` 무손실 보존·`ClientPackage` 자동 스테이징·내장 DLL(`com.bam.avatar`·`com.bam.gameplay`)(`P3`), 7종 장르 모듈(`Tilemap`·`Timeline`·`AI`·`Network`·`Navigation`·`Spline`·`Terrain`) 분리(`P4`)를 완료했다. 이어 `46a9c5e2`에서 Built-in/Third-Party 멀티모듈(`Runtime`+`Editor`) 통합, 프로젝트 단위 패널·컴포넌트 게이팅, 씬 누락 플러그인/컴포넌트 크래시 방지 복구 모달(`EditorSceneLoader`·`InspectorPanel`), 미빌드 프로젝트 C++ 모듈 전용 컴파일 모달(`HotReloadManager`·`ImGuiManager`), 커스텀 에디터 도킹 레이아웃을 반영했으며, `audit_localization.py --strict`(1,450파일·6,447키 8/8 통과) 및 `audit_layer_boundaries.py`(`LAY-02/05/06/07` 0건) 통과를 확인했다([Notion 47번](https://app.notion.com/p/43e90b2f7c8f81b0bfbcd2b08a47a0d8)).
 - **2026-12-21 ~ 2026-12-22 강화학습 Track A(`A1~A5`) · 3D/2D 아바타 Track B(`B1~B4`, `1-A~1-C`, `Track B-Next 1~3` 커밋 `a474c315` & 심화 1~4단계 작업 트리) 구현 (`942a5977`~`a474c315` + 작업 트리)** — ① **RL Track A**: `--rl-env` CLI 일반화/`BamVectorRLEnv`, Jolt `SwingTwist`/`Hinge`/`SixDOF` PD 모터 및 `ArticulatedRig`, DeepMimic형 `ArticulatedMotionRLEnvironment` + `train_articulated_rl.py`(포즈 오차 -47.7%), 무의존성 `MlpRLPolicy` + 선택적 `OnnxRLPolicy` + `export_policy_onnx.py`(`max_abs_diff=1.49e-08`), 비파괴 `.bamrigopt.json` `RigParameterOptimizer`(포즈 오차 -29.2%, 토크 비용 -64.8%) 및 `ArticulatedPolicyPlayerComponent`를 구현하고 Release 빌드·Track A CTest 7종 통과를 확인했다. ② **아바타 Track B · `Track B-Next 1~3` (`a474c315`) & 심화 1~4단계**: Model DDC v7 희소 Morph Target(`EvaluateMorphTargets`, 4프레임 지연 회수)・`.vrm` 직접 임포트・ARKit/VMC/VRoid 표정 자동 매핑(`BlendshapePresetMap`), 무의존성 OSC 1.0/공유 `VmcTrackingReceiver`・`IFacialMocapReceiver`(UDP `49983` 공유 포트), `HumanoidBoneMap`(23종 코어 + 30손가락 별칭), `AvatarPoseSolver`(2-Bone Arm IK・몸통 캡슐 회피), `AvatarPresetOverrideLayer`(VRM 5표정・포즈 프리셋 페이드/중립 복귀), `AvatarEditorViewModel`・`AvatarEditorPanel`(6탭 `EditorUI`/다국어 저작 UI), `SpringBoneAutoBuilder`(VRM 1.0/0.x/스켈레톤 자동 체인・충돌체 및 정지 떨림 완화), FMOD Recording 공유 마이크 버스(`MicrophoneAudioCapture`) 기반 3D+2D 실시간 립싱크, `.bamavatar2d.json` 2D 디포머・Sutherland–Hodgman 2D 클리핑 마스크(`Avatar2DRenderBridge`)・`Spout2BroadcastOutput`(`D3D11On12` 공유 텍스처/IPC 실구현, `Client`・`Editor Game View` 실시간 송출), 전용 `META("AssetPicker", ...)` 통합, `mediapipe_vmc_bridge.py`(60FPS 비동기 캡처・3모델 병렬 추론・1-Euro 필터・120Hz VMC 보간・손 기저/엄지 보정)를 반영했다. `AvatarPoseSolverCheck`・`IFacialMocapCheck`・`AvatarPresetOverrideCheck`・`AvatarRuntime2DCheck`・`AvatarSystemEcsCheck` 빌드/CTest 통과 및 에디터 실 웹캠 VRoid 구동을 확인했으며, 작업 트리 잔여분(심화 4단계 `Spout2`/`Avatar2DRenderBroadcastCheck`・고주사율 웹캠・최종 프리셋 토글 재빌드) 및 선택적 `-DBAMENGINE_ENABLE_ONNX=ON` C++ 실링크는 사용자 빌드·실행 확인 대기 상태다. ([Notion 46번](https://app.notion.com/p/43d90b2f7c8f81588976e2548464fab2))
@@ -18,8 +25,8 @@
 - **구조 개편 및 에디터 UX 진행 상황** — UR-03~06(헤더 순환 SCC 0)·UR-08/09/10(전체 SCC 23→15, 독립 `OBJECT` 타깃 11개)에 이어 2026-12-20 대규모 구조 개편 `Phase 1~4` 및 `RuntimeSystemRegistry`의 `World/System` 이동으로 **26개 전 모듈(헤더 및 전체 `.cpp`) 순환 SCC 0개**를 유지한다(2026-12-22 현행 기준: `Engine` 902 / `Editor` 498파일, 헤더 전용 간선 96 · 전체 `.cpp` 간선 141 · 순환 SCC **0개**, `Runtime` Fan-In **0**, `Core` Fan-Out **0**, `Engine → Editor`·`Client → Editor`·`Core → Plugins` 역참조 **0건**, `audit_localization.py --strict` 1,450파일·6,447키 오류 **0건**). **UR-12(에디터 UX·제작자 워크플로 1~3단계: `FP-31 Command Palette`, `FP-34 Component Preset System`, `FP-41 Game Template & SDK Samples`)** 역시 `CommandPaletteCheck`·`ComponentPresetCheck`·`GameTemplateCheck` 포함 전체 빌드·CTest 통과를 확인했다. 상세 기준선과 검증 기록은 [ArchitectureAuditBaseline.md](../../Technical/Core/ArchitectureAuditBaseline.md)와 [ImplementationLog.md](../../History/ImplementationLog.md)를 기준으로 삼는다. [Notion 18번](https://app.notion.com/p/43190b2f7c8f81289e61c8de28686881)의 장기 계획 중 Release/Editor 실환경 확인·제작자 직접 평가 등은 별도 과제다.
 - 상태: 2026-11-05~11-07 우선순위 0~1(CrashHandler·Recovery, A01~A10 후속) 및 2026-11-08~11-15 리소스/에셋 경로 분리, 2D 확장(Phase 1~5), 파티클 물리·CompositeVFX(Phase 1~4), 3줄 리소스 편집기·공용 UI·PluginHost, Render Pipeline Profile 및 독립 클라이언트 패키징/종료 수명주기 안정화, 2026-11-19~11-22 머티리얼 에디터/셰이더 그래프·KCC·신규 6대 엔진 시스템(스프린트 C), 2026-11-23 스프린트 D·그룹 1·그룹 A·그룹 B-4(`c18c8ea2`)에 이어, 2026-11-24~12-05 기간 동안 터레인 T1~T4·랜드스케이프 L0~L7, 식생 F1~F4·환경 E1~E4, 볼류메트릭 포그·국소 안개, GPU 파티클·표면 슬라이딩, 인스펙터 이벤트 바인딩(1~7단계), Render Graph 기본 ON 실행·뷰어, Temporal Upscaling Phase 1~3(AMD FidelityFX SDK 2.4.0 DX12)·CAS 샤프닝·동적 해상도, FXAA, `infiniteGridPS` 카메라 상대 정밀도·`AutoExposure` Compute 상태 격리 수정, 네트워크 1·2차 확장 및 `NetworkRpcCheck` 루프백 UDP 검증, AI 의사결정 FSM/BT 에셋·`AIGraphEditor` E1·`GraphCommon` G1/G2, `BuildTarget`·증분 하드링크 스테이징·Web Preview 배관, 에디터 플러그인 자동 빌드·외부 폴더·Blank/Runtime 라이프사이클 모듈이 `main`(`b1deac22`)에 반영되었다.
 - 최신 근거: [ArchitectureQualityOverhaulPlan.md](ArchitectureQualityOverhaulPlan.md), [OverhaulPostBenchmarks-2026-12-20.md](../../Testing/OverhaulPostBenchmarks-2026-12-20.md), [UnifiedWaterLiquidPipelinePlan.md](../Rendering/UnifiedWaterLiquidPipelinePlan.md), [AIAgentIntegrationPlan.md](../Core/AIAgentIntegrationPlan.md), [ModularPluginMigrationPlan.md](../Core/ModularPluginMigrationPlan.md), [Avatar API 계약](../../APIReference/Avatar/Avatar.md), 최신 커밋선(`b97b4760` $\to$ `46a9c5e2`), [ImplementationLog.md](../../History/ImplementationLog.md) 2026-12-19~12-22 항목. **현재 작업 선택은 11.10절(2026-12-22 현행화)과 `ArchitectureQualityOverhaulPlan.md` 5·7절 잔여 게이트를 우선한다.** 과거 완료 표시는 당시 기록이며 미검증 빌드/실행 항목(독립 Shipping Client 클린 머신·실환경 WAN/멀티프로세스·Emscripten/Linux 런타임·수동 DPI/IME 및 장기 Soak)을 해소한 뜻이 아니다.
-- 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md)
-- 분류와 이관: [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md), [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md)
+- 공통 기준: [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md)
+- 분류와 이관: [SourceOrganizationGuidelines.md](../../Guidelines/SourceOrganizationGuidelines.md), [BuildConfigurationAndPreprocessing.md](../../Build/BuildConfigurationAndPreprocessing.md)
 
 ## 1. 문서의 역할
 
@@ -33,54 +40,54 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md): 실행 기능·시간·수명·게임·학습·아바타·런타임 설정 계약.
 - [ModularPluginMigrationPlan.md](../Core/ModularPluginMigrationPlan.md): 도메인 특화·장르 선택형 모듈(`BamAvatar`, `BamSimulation`, `BamAutomation`, `BamDevDiagnostics`, `BamTerrain`, `BamTilemap`, `BamSpline`, `BamNetwork`, `BamAI`, `BamNavigation`, `BamTimeline`)의 등록 훅 표준화(`P0`) · CMake 모듈 분리(`P1`, `P2`, `P4`) · Engine Runtime Plugin SDK 및 내장 DLL 플러그인(`com.bam.avatar`, `com.bam.gameplay`) 승격(`P3`) **Phase P0~P4 완료 + 후속 고도화(Built-in/Third-Party 멀티모듈 통합, 프로젝트 단위 패널·컴포넌트 게이팅, 씬 누락 컴포넌트·미빌드 C++ 모듈 컴파일 복구 모달, 커스텀 에디터 레이아웃)** (2026-12-22, [Notion 47번](https://app.notion.com/p/43e90b2f7c8f81b0bfbcd2b08a47a0d8)).
 - [LayerResponsibilityMatrix.md](../../Technical/Core/LayerResponsibilityMatrix.md): 4계층(`Engine Core` / `Optional Runtime Plugins` / `Client·GameModule` / `Editor·AssetTools`) 책임 판별 매트릭스 및 Phase 0~4·3-B-3 분리 완료 실측 기준선(`39f7ea16`).
-- [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md): RHI·제출·가시성·기하·조명·GPU 자원·성능 기준.
+- [RenderingDevelopmentPlan.md](../Rendering/RenderingDevelopmentPlan.md): RHI·제출·가시성·기하·조명·GPU 자원·성능 기준.
 - [GraphicsQualityImprovementPlan.md](../Rendering/GraphicsQualityImprovementPlan.md) 및 [RenderingQualityScorecard.md](../../Testing/RenderingQualityScorecard.md): Gate 0(`G0-1` 자립화 포함) 및 Phase 1~5 전 코드 화질 개선(1~22차, `1173987e`~`0e9e3b15`) 반영·MCP 실환경 검증 완료(잔여 수동 항목: Release 빌드 단일 뷰 `RenderingFeatureLab` `F11` `R0` 전 샷 촬영 및 `MetricsPanel` 300프레임 GPU ms 계측).
 - [VolumetricFluidSmokePlan.md](../Rendering/VolumetricFluidSmokePlan.md): 로컬 3D 오일러 유체 격자(Navier-Stokes 5-Pass Compute Shader + MacCormack 보정 + `FoliageInteractorComponent` 연기 가르기) 기반 `FluidSmokeVolumeComponent` Phase F1~F4 구현 및 `NatureValley` MCP 실환경 검증 완료. 기존 `LocalFogVolumeComponent`와 역할을 분리한다.
 - [ParticleFluidSdfPlan.md](../Rendering/ParticleFluidSdfPlan.md): GPU 입자 유체(PBF + Spatial Hashing) 기반 `ParticleFluidVolumeComponent` 및 하이브리드 액체 표면(3D SDF Raymarching + 폭포/광역 물줄기 SSFR + 4×4 플립북 Whitewater + 3겹 입체 코어 수막 `EnableCoreSheet` + 씬 `ColliderComponent` 장애물 SDF 충돌 + 호수 수면 흡수·파동·유기적 착수 거품 인계) Phase L1~L6 및 Q1~Q6 1차 마감·`NatureValley` MCP 실환경 검증 완료(세부 시각 퀄리티 추가 튜닝 및 Release 계측은 후속 재방문). 기존 `ShallowWaterSolver`·`FluidSmokeVolumeComponent`와 역할을 분리한다.
 - [UnifiedWaterLiquidPipelinePlan.md](../Rendering/UnifiedWaterLiquidPipelinePlan.md): 물·파도·거품·3D 액체 파이프라인 통합 재설계 계획(`Phase U0~U4`). 2026-12-20~21 `UnifiedWaterPipeline`(RenderGraph Pre-TAA 스케줄링·광학/다채널 거품 평가·입자 착수 결합)·`OceanFFTSolver`·`ShallowWater2DSolver`(`UnifiedWaterCheck` 통과), 수면/거품/젖음 셰이더 정밀화(`38f87a7b`), `U2-4.1~4.3`(Lit 적설/젖음 통일·폭포 암반 충돌·GPU 고체 접촉 전달 `e5192352`)까지 코드에 반영되었다(`U2-4.3` 재빌드·CTest·300프레임 계측과 공용 `WaterSplashManager`·`U2-4.4~4.6` 물막·`OceanClipmapMesh`·이방성 SSFR·`3D FLIP`·`128³` SDF·`AtmosphereEffect` 액체 완전 적출은 후속 과제).
 - [GpuParticleAndMaterialExtensionPlan.md](../Rendering/GpuParticleAndMaterialExtensionPlan.md): 범용 GPU 파티클 머티리얼 연동·`Particle` 도메인(E1), Camera-Wrap·Top-Down Occlusion(E2), MPC 16슬롯·환경 노드(E3), `WorldStampMap`·`Shader.WorldStamp`(E4) 구현 및 실환경 검증 완료(`99a47074`).
-- [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md): 편집·미리보기·문서 보호·탐색·리소스 선택과 제작 흐름.
-- [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md): Client 경로·설정 기반 시작 씬은 일부 반영. 시작 매니페스트·실패 정책·Build/Cook/Stage/Package 및 배포 검증은 미완료.
-- [ReflectionArchiveGuidelines.md](ReflectionArchiveGuidelines.md): 독립 모듈과 엔진 연결·저장/복원 정확성.
-- [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md): 공유 바인딩 규약. 실제 셰이더·백엔드와 대조한다.
-- [ImplementationLog.md](ImplementationLog.md): 작업별 구현·검증 근거. 계획의 체크 표시로 대체하지 않는다.
-- [VisualScriptingBlueprintPlan.md](VisualScriptingBlueprintPlan.md): 비주얼 스크립팅과 블루프린트 개발 계획 및 런타임 게임플레이 연동.
-- [ModuleHotReloadOptimization.md](ModuleHotReloadOptimization.md): C++ 모듈 핫리로드 및 빌드 시간 단축 계획.
-- [AnimatorGraphPlan.md](AnimatorGraphPlan.md): 애니메이터 그래프, 애니메이션 상태 머신(ASM), 1D/2D(사각·Freeform Gradient Band) 블렌드 트리, `imgui-node-editor` 캔버스 및 IK·리타게팅·루트 모션·본 마스크 개발 계획(코어 구현 완료, 일부 에디터 시각 확인 대기).
-- [NetworkFoundationPlan.md](NetworkFoundationPlan.md): 소켓 전송 계층, 패킷 직렬화, 세션 및 ECS 리플리케이션·RPC 개발 계획.
-- [AnimationTimelineEditorPlan.md](AnimationTimelineEditorPlan.md): 애니메이션·이펙트·노티파이 통합 타임라인 저작 도구 및 비-PIE 실시간 프리뷰 계획.
-- [KinematicCharacterControllerPlan.md](KinematicCharacterControllerPlan.md): 키네마틱 캐릭터 컨트롤러(KCC), 지면 감지, 경사로·계단 오르기 및 슬라이딩 물리 계획.
-- [ThirdPersonCharacterSystemPlan.md](ThirdPersonCharacterSystemPlan.md): 3인칭 캐릭터(KCC) 이동, 스프링암 카메라 제어, 3D 지면 충돌 안정화 및 애니메이션 연동 계획.
-- [InteractiveModelImportPreviewPlan.md](InteractiveModelImportPreviewPlan.md): 대화형 3D 모델 임포트 프리뷰 시스템, 실시간 축/스케일 변환 및 뷰포트 일원화 계획.
-- [Utf8PathHandlingPlan.md](Utf8PathHandlingPlan.md): UTF-8 파일 경로, 다국어('새 폴더' 등) 입출력 및 비동기 파일 감시자(efsw) 크래시 방어 계획.
-- [EditorWorkflowAndInteractionPlan.md](EditorWorkflowAndInteractionPlan.md): PIE 에디터 시점 분리, 계층/인스펙터 전면화 연계, F/F2 상호작용 및 단축키(ShortcutManager) 일원화 계획.
-- [MeshAndSplineParticlePlan.md](MeshAndSplineParticlePlan.md): 메시 파티클 보강, 스플라인 파티클, 정적·스킨드 메시↔파티클 변환 계획(P1·P2-a·P2-b 확인, P2-c 코드 작성, 2026-12-04 파티클 게임플레이 상호작용·GPU 충돌 및 표면 슬라이딩 반영, GPU 파티클 도입 방향 포함).
-- [EventBindingPlan.md](EventBindingPlan.md): 인스펙터 기반 이벤트 바인딩(함수·Native Script·그래프 대상, 트리거·UI 클릭·충돌 소스, 값/상수 인자, 대상 엔티티 지정·프리팹 중첩 참조 재매핑) 설계 및 구현 계획(2026-12-02: 1~7단계 구현·검증 완료).
-- [ParticleAndEffectSystemPlan.md](ParticleAndEffectSystemPlan.md): 모듈형 파티클 & 비주얼 이펙트 시스템, 물리 충돌/기류 상호작용 및 독립 에디터 계획.
-- [CompositeVisualEffectPlan.md](CompositeVisualEffectPlan.md): 계층형 통합 비주얼 이펙트 시스템(VFX Composite), 메쉬 이펙트/트레일/라이트 섬광 및 트랙 기반 오케스트레이터 계획.
+- [ImGuiDevelopmentPlan.md](../Editor/ImGuiDevelopmentPlan.md): 편집·미리보기·문서 보호·탐색·리소스 선택과 제작 흐름.
+- [BuildAndPackagingPlan.md](../../Build/BuildAndPackagingPlan.md): Client 경로·설정 기반 시작 씬은 일부 반영. 시작 매니페스트·실패 정책·Build/Cook/Stage/Package 및 배포 검증은 미완료.
+- [ReflectionArchiveGuidelines.md](../../Guidelines/ReflectionArchiveGuidelines.md): 독립 모듈과 엔진 연결·저장/복원 정확성.
+- [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md): 공유 바인딩 규약. 실제 셰이더·백엔드와 대조한다.
+- [ImplementationLog.md](../../History/ImplementationLog.md): 작업별 구현·검증 근거. 계획의 체크 표시로 대체하지 않는다.
+- [VisualScriptingBlueprintPlan.md](../Graph/VisualScriptingBlueprintPlan.md): 비주얼 스크립팅과 블루프린트 개발 계획 및 런타임 게임플레이 연동.
+- [ModuleHotReloadOptimization.md](../Core/ModuleHotReloadOptimization.md): C++ 모듈 핫리로드 및 빌드 시간 단축 계획.
+- [AnimatorGraphPlan.md](../Animation/AnimatorGraphPlan.md): 애니메이터 그래프, 애니메이션 상태 머신(ASM), 1D/2D(사각·Freeform Gradient Band) 블렌드 트리, `imgui-node-editor` 캔버스 및 IK·리타게팅·루트 모션·본 마스크 개발 계획(코어 구현 완료, 일부 에디터 시각 확인 대기).
+- [NetworkFoundationPlan.md](../Network/NetworkFoundationPlan.md): 소켓 전송 계층, 패킷 직렬화, 세션 및 ECS 리플리케이션·RPC 개발 계획.
+- [AnimationTimelineEditorPlan.md](../Animation/AnimationTimelineEditorPlan.md): 애니메이션·이펙트·노티파이 통합 타임라인 저작 도구 및 비-PIE 실시간 프리뷰 계획.
+- [KinematicCharacterControllerPlan.md](../Gameplay/KinematicCharacterControllerPlan.md): 키네마틱 캐릭터 컨트롤러(KCC), 지면 감지, 경사로·계단 오르기 및 슬라이딩 물리 계획.
+- [ThirdPersonCharacterSystemPlan.md](../Gameplay/ThirdPersonCharacterSystemPlan.md): 3인칭 캐릭터(KCC) 이동, 스프링암 카메라 제어, 3D 지면 충돌 안정화 및 애니메이션 연동 계획.
+- [InteractiveModelImportPreviewPlan.md](../Editor/InteractiveModelImportPreviewPlan.md): 대화형 3D 모델 임포트 프리뷰 시스템, 실시간 축/스케일 변환 및 뷰포트 일원화 계획.
+- [Utf8PathHandlingPlan.md](../Core/Utf8PathHandlingPlan.md): UTF-8 파일 경로, 다국어('새 폴더' 등) 입출력 및 비동기 파일 감시자(efsw) 크래시 방어 계획.
+- [EditorWorkflowAndInteractionPlan.md](../Editor/EditorWorkflowAndInteractionPlan.md): PIE 에디터 시점 분리, 계층/인스펙터 전면화 연계, F/F2 상호작용 및 단축키(ShortcutManager) 일원화 계획.
+- [MeshAndSplineParticlePlan.md](../VFX/MeshAndSplineParticlePlan.md): 메시 파티클 보강, 스플라인 파티클, 정적·스킨드 메시↔파티클 변환 계획(P1·P2-a·P2-b 확인, P2-c 코드 작성, 2026-12-04 파티클 게임플레이 상호작용·GPU 충돌 및 표면 슬라이딩 반영, GPU 파티클 도입 방향 포함).
+- [EventBindingPlan.md](../Graph/EventBindingPlan.md): 인스펙터 기반 이벤트 바인딩(함수·Native Script·그래프 대상, 트리거·UI 클릭·충돌 소스, 값/상수 인자, 대상 엔티티 지정·프리팹 중첩 참조 재매핑) 설계 및 구현 계획(2026-12-02: 1~7단계 구현·검증 완료).
+- [ParticleAndEffectSystemPlan.md](../VFX/ParticleAndEffectSystemPlan.md): 모듈형 파티클 & 비주얼 이펙트 시스템, 물리 충돌/기류 상호작용 및 독립 에디터 계획.
+- [CompositeVisualEffectPlan.md](../VFX/CompositeVisualEffectPlan.md): 계층형 통합 비주얼 이펙트 시스템(VFX Composite), 메쉬 이펙트/트레일/라이트 섬광 및 트랙 기반 오케스트레이터 계획.
 - [SpriteAnd2DSystemPlan.md](../2D/SpriteAnd2DSystemPlan.md): 스프라이트 시트 슬라이싱, 9-Slice/Filled 렌더링, 픽셀 퍼펙트 카메라, 2D 타일맵·Box2D v3 연동 계획(2026-12-21 `forwardSpritePS` 반투명 패스·레이어 교차 정렬·Box2D 일반 강체 `CollisionEvent`·투명 PNG 외곽선 확장 및 sRGB→Linear 디코딩 `bc8905eb` 반영, `06_2DShowcase` 재빌드·PIE 조작 확인 대기).
-- [CrashHandlingAndRecoveryPlan.md](CrashHandlingAndRecoveryPlan.md): 비정상 종료 진단(SEH/미니덤프, 크래시 리포트) 및 에디터 하트비트 자동 저장/작업 복원 계획.
-- [ResourceAndAssetSeparationPlan.md](ResourceAndAssetSeparationPlan.md): 빌트인 리소스(`Engine/Resources`)와 프로젝트 애셋(`Assets`) 분리 및 가상 마운트 URI(`Engine://`, `Project://`) 계획.
-- [AssetIdentityAndDeferredReferencesPlan.md](AssetIdentityAndDeferredReferencesPlan.md): 고유 에셋 ID와 지연 참조 전환 계획(2026-12-15 기준 1~5단계 코드 반영 완료: ID·메타데이터·색인, 기반 클래스/중첩/컨테이너 재귀 탐색, 단일 스냅샷 계획, 백업/롤백/`journal.txt` 적용, `CanSkipMoveReferenceScan` 빠른 경로. 레거시 참조 이관 및 독립 Client 패키징 실환경 재검증 대기).
-- [EditorPluginArchitecturePlan.md](EditorPluginArchitecturePlan.md): Builtin·Custom·개발용 에디터 DLL 플러그인 발견, 승인, 핫리로드 및 런타임 모듈 확장 계획.
-- [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md): Game View와 Client의 공용 Deferred 렌더 파이프라인 프로필 검증 및 실행 계획.
-- [RenderGraphPlan.md](RenderGraphPlan.md): 현재 렌더링 구조 분석 및 Render Graph(Frame Graph) 도입 상세 설계·단계별 로드맵(Phase 0~4 + 기본 ON 실실행 연동 완료).
-- [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md): Temporal Upscaling(자체 TSR / AMD FSR / NVIDIA DLSS) 기반 분석 및 Phase 1~4 구현 계획(Phase 1~3 AMD FidelityFX SDK 2.4.0 DX12 실연동·CAS 샤프닝·Phase 4 Dynamic Resolution 구현 및 실환경 확인 완료, DLSS 플러그인 대기).
-- [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md): 에디터 사용성(UX) 테스트 3계층, 환경 매트릭스, 6대 영역별 Pass/Fail 기준 및 미검증 UI 회귀 체크리스트.
-- [ShaderToolchainEvaluation.md](ShaderToolchainEvaluation.md): 셰이더 다중 백엔드(WebGPU/Vulkan/D3D12/Metal) 컴파일 툴체인 비교 및 Slang 도입 타당성 검토.
-- [OutOfProcessAssetPipelinePlan.md](OutOfProcessAssetPipelinePlan.md): 독립 워커 프로세스 기반 대용량 에셋 임포트 파이프라인, Job Object 수명주기 및 60FPS 무간섭 격리 계획.
-- [AssetPipelineAndRenderingOptimizationPlan.md](AssetPipelineAndRenderingOptimizationPlan.md): 에셋 파이프라인 및 렌더링 최적화 조치 계획서 (와인딩 반전, 프리뷰 카메라 동결, 콘텐츠 브라우저 스터터링, 스폰자 드로우콜 병목).
-- [DiskCacheDevelopmentPlan.md](DiskCacheDevelopmentPlan.md): 썸네일 디스크 캐시 및 엔진 전반(셰이더, DDC, 지형/물리) 디스크 영속성 통합 개발 계획.
-- [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md): 머티리얼-셰이더 그래프 통합, 원클릭 진입 및 실시간 3D 프리뷰(PBR Live Hot-Reload) 개발 계획.
-- [ResourceEditorAsyncOpenPlan.md](ResourceEditorAsyncOpenPlan.md): 리소스 편집기 창 우선 표시, 백그라운드 문서 준비, 패널 공유 프레임 예산과 요청 수명 계획.
-- [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md): 지형 데이터 저장·하이트맵 입출력·스플랫 레이어·팔레트·머티리얼 그래프 지형 도메인·지형 대응 내비게이션 계획(T1~T4 기반).
-- [TerrainLandscapeAdvancementPlan.md](TerrainLandscapeAdvancementPlan.md): 터레인·랜드스케이프 고도화 가이드라인(데이터·바인딩·다중 뷰포트·SSOT·부분 업로드·UI·워크트리) 및 단계별 개발 계획(Phase L0~L7 전체 `main` 병합 완료, L7 빌드·테스트·실환경 검증 대기).
-- [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md): 랜드스케이프 구조 개편(R0~R6 구현 완료) 및 지형 렌더 가속(V0~V3, [TerrainWaterPlan.md](TerrainWaterPlan.md) W0 경계 확정 후 진행).
-- [EnvironmentAndFoliageAdvancementPlan.md](EnvironmentAndFoliageAdvancementPlan.md): 식생 F1~F4 및 환경 E1~E4 기본 구현 마감. 구름·수면·웅덩이·강우 품질과 실환경 검증을 후속으로 기록했으며, E5(Ocean·River·Water·부력)는 [TerrainWaterPlan.md](TerrainWaterPlan.md) W3와 통합해 진행한다.
+- [CrashHandlingAndRecoveryPlan.md](../../Testing/CrashHandlingAndRecoveryPlan.md): 비정상 종료 진단(SEH/미니덤프, 크래시 리포트) 및 에디터 하트비트 자동 저장/작업 복원 계획.
+- [ResourceAndAssetSeparationPlan.md](../Resource/ResourceAndAssetSeparationPlan.md): 빌트인 리소스(`Engine/Resources`)와 프로젝트 애셋(`Assets`) 분리 및 가상 마운트 URI(`Engine://`, `Project://`) 계획.
+- [AssetIdentityAndDeferredReferencesPlan.md](../Resource/AssetIdentityAndDeferredReferencesPlan.md): 고유 에셋 ID와 지연 참조 전환 계획(2026-12-15 기준 1~5단계 코드 반영 완료: ID·메타데이터·색인, 기반 클래스/중첩/컨테이너 재귀 탐색, 단일 스냅샷 계획, 백업/롤백/`journal.txt` 적용, `CanSkipMoveReferenceScan` 빠른 경로. 레거시 참조 이관 및 독립 Client 패키징 실환경 재검증 대기).
+- [EditorPluginArchitecturePlan.md](../Editor/EditorPluginArchitecturePlan.md): Builtin·Custom·개발용 에디터 DLL 플러그인 발견, 승인, 핫리로드 및 런타임 모듈 확장 계획.
+- [RenderPipelineProfilePlan.md](../Rendering/RenderPipelineProfilePlan.md): Game View와 Client의 공용 Deferred 렌더 파이프라인 프로필 검증 및 실행 계획.
+- [RenderGraphPlan.md](../Rendering/RenderGraphPlan.md): 현재 렌더링 구조 분석 및 Render Graph(Frame Graph) 도입 상세 설계·단계별 로드맵(Phase 0~4 + 기본 ON 실실행 연동 완료).
+- [TemporalUpscalingPlan.md](../Rendering/TemporalUpscalingPlan.md): Temporal Upscaling(자체 TSR / AMD FSR / NVIDIA DLSS) 기반 분석 및 Phase 1~4 구현 계획(Phase 1~3 AMD FidelityFX SDK 2.4.0 DX12 실연동·CAS 샤프닝·Phase 4 Dynamic Resolution 구현 및 실환경 확인 완료, DLSS 플러그인 대기).
+- [EditorUXTestGuidelines.md](../../Testing/EditorUXTestGuidelines.md): 에디터 사용성(UX) 테스트 3계층, 환경 매트릭스, 6대 영역별 Pass/Fail 기준 및 미검증 UI 회귀 체크리스트.
+- [ShaderToolchainEvaluation.md](../../Research/Shader/ShaderToolchainEvaluation.md): 셰이더 다중 백엔드(WebGPU/Vulkan/D3D12/Metal) 컴파일 툴체인 비교 및 Slang 도입 타당성 검토.
+- [OutOfProcessAssetPipelinePlan.md](../Resource/OutOfProcessAssetPipelinePlan.md): 독립 워커 프로세스 기반 대용량 에셋 임포트 파이프라인, Job Object 수명주기 및 60FPS 무간섭 격리 계획.
+- [AssetPipelineAndRenderingOptimizationPlan.md](../Resource/AssetPipelineAndRenderingOptimizationPlan.md): 에셋 파이프라인 및 렌더링 최적화 조치 계획서 (와인딩 반전, 프리뷰 카메라 동결, 콘텐츠 브라우저 스터터링, 스폰자 드로우콜 병목).
+- [DiskCacheDevelopmentPlan.md](../Resource/DiskCacheDevelopmentPlan.md): 썸네일 디스크 캐시 및 엔진 전반(셰이더, DDC, 지형/물리) 디스크 영속성 통합 개발 계획.
+- [MaterialShaderGraphIntegrationPlan.md](../Rendering/MaterialShaderGraphIntegrationPlan.md): 머티리얼-셰이더 그래프 통합, 원클릭 진입 및 실시간 3D 프리뷰(PBR Live Hot-Reload) 개발 계획.
+- [ResourceEditorAsyncOpenPlan.md](../Editor/ResourceEditorAsyncOpenPlan.md): 리소스 편집기 창 우선 표시, 백그라운드 문서 준비, 패널 공유 프레임 예산과 요청 수명 계획.
+- [TerrainSystemExpansionPlan.md](../World/TerrainSystemExpansionPlan.md): 지형 데이터 저장·하이트맵 입출력·스플랫 레이어·팔레트·머티리얼 그래프 지형 도메인·지형 대응 내비게이션 계획(T1~T4 기반).
+- [TerrainLandscapeAdvancementPlan.md](../World/TerrainLandscapeAdvancementPlan.md): 터레인·랜드스케이프 고도화 가이드라인(데이터·바인딩·다중 뷰포트·SSOT·부분 업로드·UI·워크트리) 및 단계별 개발 계획(Phase L0~L7 전체 `main` 병합 완료, L7 빌드·테스트·실환경 검증 대기).
+- [LandscapeRestructurePlan.md](../World/LandscapeRestructurePlan.md): 랜드스케이프 구조 개편(R0~R6 구현 완료) 및 지형 렌더 가속(V0~V3, [TerrainWaterPlan.md](../World/TerrainWaterPlan.md) W0 경계 확정 후 진행).
+- [EnvironmentAndFoliageAdvancementPlan.md](../World/EnvironmentAndFoliageAdvancementPlan.md): 식생 F1~F4 및 환경 E1~E4 기본 구현 마감. 구름·수면·웅덩이·강우 품질과 실환경 검증을 후속으로 기록했으며, E5(Ocean·River·Water·부력)는 [TerrainWaterPlan.md](../World/TerrainWaterPlan.md) W3와 통합해 진행한다.
 - [WeatherAndSurfaceAccumulationPlan.md](../World/WeatherAndSurfaceAccumulationPlan.md): WeatherMap 기반 공간 날씨 연동, 다종 강수(비/눈/화산재), 탑다운 지붕 차폐 깊이 맵, 지형·메시·식생 눈/재 표면 퇴적(Accumulation) 구현·검증 완료(Phase W1~W3; W4·W5는 [GpuParticleAndMaterialExtensionPlan.md](../Rendering/GpuParticleAndMaterialExtensionPlan.md) E2·E4로 이관 완료).
-- [TerrainWaterPlan.md](TerrainWaterPlan.md): 터레인 물·수면·유체 4계층(W0~W4 구현, [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) V0~V3와의 경계 정의) 및 볼륨·3D 유체 트랙(VW0~VW5: Heightfield Raymarching, SSFR/SPH, 3D FLIP) 설계.
+- [TerrainWaterPlan.md](../World/TerrainWaterPlan.md): 터레인 물·수면·유체 4계층(W0~W4 구현, [LandscapeRestructurePlan.md](../World/LandscapeRestructurePlan.md) V0~V3와의 경계 정의) 및 볼륨·3D 유체 트랙(VW0~VW5: Heightfield Raymarching, SSFR/SPH, 3D FLIP) 설계.
 - [LandscapeFoliageRestructurePlan.md](../World/LandscapeFoliageRestructurePlan.md): 랜드스케이프 식생 타입·절차적 배치·갱신 경계·그림자 정책 개편(2026-12-12 사용자 요청으로 UR-01/02 M2 검증보다 먼저 진행. 단계 0~4 코드 작성, 단계 3까지 빌드·테스트 통과 보고, 기준선 측정과 Editor 확인 대기). 4단계 비용 측정과 식생 셀 결정은 UR-02와 같은 측정으로 처리한다.
-- [ModelAndFoliageMeshPlan.md](ModelAndFoliageMeshPlan.md): Foliage 다파트 모델 지원(M1·M2 코드 작성, 통합 검증 대기), 외부 에셋 묶음 이식성 기반 진행 중, 일반 엔티티용 Model 통째 사용은 M3 검토 단계.
+- [ModelAndFoliageMeshPlan.md](../World/ModelAndFoliageMeshPlan.md): Foliage 다파트 모델 지원(M1·M2 코드 작성, 통합 검증 대기), 외부 에셋 묶음 이식성 기반 진행 중, 일반 엔티티용 Model 통째 사용은 M3 검토 단계.
 - [AtmosphereAndLensEffectsPlan.md](../Rendering/AtmosphereAndLensEffectsPlan.md): 볼류메트릭 포그, 갓레이, 렌즈 플레어 및 배치형 국소 볼류메트릭 포그 구현 계획(2026-12-17~18 IGN 지터·3D 바람 이류·연막 자가 그림자·풍향 기울기 반영 및 `NatureValley`/`EnvironmentCloudCumulusStudy` MCP 실환경 검증 완료).
 - [MultiPlatformAndRHIExpansionPlan.md](../../Build/MultiPlatformAndRHIExpansionPlan.md): `BuildTarget` 기반 멀티 플랫폼 패키징, 직접 구현 Vulkan 1.3 RHI, WebGPU Web 빌드, Slang 단일 툴체인 통합 계획(2026-12-19~20 Slang 160종 DXIL/SPIR-V/WGSL 정식 승격 `1d948570`, Vulkan 1.3 Explicit RHI 2.0·Sync2·`VkPipelineCache`·`DrawIndexedInstancedIndirect` 구현 및 Release 벤치마크 `36cb58a8` 완료; WebGPU는 호환 계층 동결, Linux·Wasm Client 실빌드 미검증).
 - [AIDecisionPlan.md](../AI/AIDecisionPlan.md): AI 의사결정(Blackboard, FSM `.bamaifsm.json`, Behavior Tree `.bamaibt.json`, `AIControllerComponent`, `AIDecisionSystem`) 개발 계획(A1~A4·B1~B2 구현 및 `AIDecisionCheck`·Lab 씬 확인 완료).
@@ -90,7 +97,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - [QtEditorMigrationPlan.md](../Editor/QtEditorMigrationPlan.md): Qt 도입과 ImGui 단계적 대체(하이브리드) 계획. **보류(2026-12-16)**: 리사이즈 시 Qt·DX12 프레임 어긋남으로 중단, 실험 코드는 `qt-experiment` 브랜치에 보존.
 - [AIAgentIntegrationPlan.md](../Core/AIAgentIntegrationPlan.md): 외부 코딩 에이전트 게임 제작 및 에디터 실시간 협업(`bamengine` MCP 서버) 5단계 계획(Phase 1~5 완료에 이어 2026-12-21 Streamable HTTP 전송·자체 OAuth 2.1 PKCE·Google Account OAuth 허용목록·DCR 영속화 `7d5bb656`~`f0c06401` 및 Cloudflare Tunnel 원격 연결 검증 완료).
 - [DeveloperConsoleAndTerminalPlan.md](../Editor/DeveloperConsoleAndTerminalPlan.md): 개발자 콘솔(CVar·명령 레지스트리 `ConsoleRegistry`, `ConsoleBindings`, `ConsoleOverlay`) 및 내장 ConPTY 터미널(`ConPtyBackend`, `TerminalBuffer`, `TerminalSession`, `TerminalPanel`) 계획(Track A·B 구현 및 `main` 병합 완료, `0d93e50e`·`70904551`).
-- [BamEngineProgressScorecard-2026-12-09.md](BamEngineProgressScorecard-2026-12-09.md): 목표 대비 종합·영역별 진행도 채점표(주관적 추정, 가중치는 평가자 가정).
+- [BamEngineProgressScorecard-2026-12-09.md](../../History/Reviews/BamEngineProgressScorecard-2026-12-09.md): 목표 대비 종합·영역별 진행도 채점표(주관적 추정, 가중치는 평가자 가정).
 
 전체 작업 선택은 이 문서, 기능 내부의 구현 순서·실패 정책은 상세 계획을 따른다.
 새 사용자 결정이 우선하며 충돌이 생기면 이 문서와 해당 계획을 함께 갱신한다.
@@ -135,9 +142,9 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
     - `Logger.h/.cpp`에 `BAM_SHIPPING` 시 `Trace`/`Info` 컴파일 타임 제거·`std::source_location{}` 비노출·`stderr`/위치 생략, `!BAM_EDITOR` 콘솔 큐 비활성을 적용하고, `GraphExecutionCheck` 계약 검사를 추가했다.
   - **남은 항목**:
     - `ResourceManager.h/.cpp` `#if BAM_EDITOR` 이관: 정적 완료 확인(`ResourceManager.h:108/139`, `ResourceManager.cpp:582`).
-    - 별도 `BAMENGINE_WITH_EDITOR=OFF` 및 `BAMENGINE_SHIPPING=ON` 구성의 Engine·Client·프로젝트 모듈 실빌드/ABI 검증 (2026-11-25·11-29 Shipping 패키지 독립 실행 확인과 2026-11-30 사용자 확인 보고로 해소. 최종 배포 바이너리 검사와 다른 프로젝트 모듈은 [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md)의 미검증 기록을 따른다).
+    - 별도 `BAMENGINE_WITH_EDITOR=OFF` 및 `BAMENGINE_SHIPPING=ON` 구성의 Engine·Client·프로젝트 모듈 실빌드/ABI 검증 (2026-11-25·11-29 Shipping 패키지 독립 실행 확인과 2026-11-30 사용자 확인 보고로 해소. 최종 배포 바이너리 검사와 다른 프로젝트 모듈은 [BuildConfigurationAndPreprocessing.md](../../Build/BuildConfigurationAndPreprocessing.md)의 미검증 기록을 따른다).
 - **조치 기준**:
-  - [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md) 8절 및 [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md) 4절에 따라 타깃 매크로 정의와 표준 스트림 정리를 마무리한다.
+  - [SourceOrganizationGuidelines.md](../../Guidelines/SourceOrganizationGuidelines.md) 8절 및 [BuildConfigurationAndPreprocessing.md](../../Build/BuildConfigurationAndPreprocessing.md) 4절에 따라 타깃 매크로 정의와 표준 스트림 정리를 마무리한다.
 - 완료 기준: 영향 타깃에서 필요한 정의가 제공되고 `std::terminate` 및 표준 스트림 직접 호출이 제거된다.
 
 ### P0-C. 소유 위치가 명확한 파일부터 정리
@@ -168,7 +175,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
     - `DirectX12RHI.cpp`에서 D3D12 Timestamp QueryHeap 및 ReadbackBuffer를 통한 패스별 GPU 시간 지연 회수(`m_LastGPUTimestampResults`)와 `QueryMemoryStats()` 구현을 완료했다.
     - `Editor/Source/ImGui/MetricsPanel/Private/MetricsPanel.cpp`에 패스별 CPU/GPU 시간 테이블, VRAM/디스크립터 사용량, 하드웨어 기능 지원 여부 UI 렌더링을 연결했다.
   - **S2 (바인딩 계약)**:
-    - [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)를 실제 `DirectX12RHI` 루트 시그니처(`space0`~`space3`, Root Parameter `[0]`~`[10]`) 기준으로 갱신 완료했다.
+    - [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md)를 실제 `DirectX12RHI` 루트 시그니처(`space0`~`space3`, Root Parameter `[0]`~`[10]`) 기준으로 갱신 완료했다.
     - `SDLGPURHI`의 `DrawIndexedInstanced`(`NotImplemented`), `BindInstanceBuffer`, Compute 인터페이스는 미지원 상태로 안전 폴백 정책을 유지한다.
   - **기구현 S3·S4의 정적 결함 해결 및 보존 (반영 완료)**:
     1. `Resources/Shader/hlsl/tiledLightCullingCS.hlsl`: 좌·우·상·하 4개 타일 절두체 평면(`s_FrustumPlanes[4]`) 역투영 및 구면 교차 검증을 추가하여 화면 전체 폭 광원 과할당 문제를 해결했다.
@@ -188,9 +195,9 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
   - `Editor/Source/Document/`(`IEditorDocument`, `SceneDocument`, `EditorDocumentManager`, `EditorDocumentController`)와 `SceneEditHistory`(`HasUnsavedChanges`, `MarkSaved`, `CanFinalizeEditsFor`)가 구현되어 `ToolBar`의 New/Load/Save/Close 및 앱 종료 흐름에 연결되었다.
   - Undo/Redo 명령 스택 및 저장 기준점 시각화 창(`HistoryPanel`)이 구현되어 이력 표시와 Undo/Redo가 연결되었다.
 - **2026-11-02 최우선 잔여**: 씬에 있는 보호를 AnimatorGraphPanel의 저장/로드·New/Open/종료에도 연결한다(F01). 같은 패널을 수정할 때 로캘·InputManager 기준(F11)을 함께 적용한다.
-- **2026-11-17 반영 (빌드·실행 시나리오 사용자 확인 완료)**: AnimatorGraphPanel 내부 New/Open/Close 확인은 이미 있다. 앱 종료 경로는 씬 문서만 확인하고 있었으므로, `ImGuiManager::RequestQuit`에 모든 리소스 편집기의 미저장 변경 확인 모달을 씬 확인보다 먼저 추가했다([ImplementationLog.md](ImplementationLog.md) 2026-11-17 항목). `GraphPanel`의 dirty 추적 부재는 잔여다.
+- **2026-11-17 반영 (빌드·실행 시나리오 사용자 확인 완료)**: AnimatorGraphPanel 내부 New/Open/Close 확인은 이미 있다. 앱 종료 경로는 씬 문서만 확인하고 있었으므로, `ImGuiManager::RequestQuit`에 모든 리소스 편집기의 미저장 변경 확인 모달을 씬 확인보다 먼저 추가했다([ImplementationLog.md](../../History/ImplementationLog.md) 2026-11-17 항목). `GraphPanel`의 dirty 추적 부재는 잔여다.
 - **2026-11-17 GraphPanel 반영 (CTest 38/38, 열기 확인 사용자 확인)**: `Engine::Graph` 수정 카운터와 `GraphDocument::SavedRevision` 비교로 GraphPanel 미저장 판정을 연결해 창 제목 `*`·종료 확인·다른 에셋 열기 차단에 포함시켰다. 메뉴와 Ctrl+O 열기가 같은 확인(`RequestOpenDocument`)을 거친다. 잔여: 그래프 노드 위치·주석 텍스트 미저장(저장 형식 확장 필요), 콘텐츠 브라우저 경로는 모달 없이 알림 차단(편집기 공통).
-- **2026-11-17 그래프 저장 범위 확장 (사용자 확인)**: 노드 위치·주석 제목을 `GraphNode` 메타데이터로 저장하고, 2026-10-31 이전 파일이 `Variables` 필수 필드 때문에 열리지 않던 결함과 주석 그래프의 실행·셰이더 컴파일 실패를 해결했다([ImplementationLog.md](ImplementationLog.md) 2026-11-17 항목). (2026-11-18) `ImGuiManager::OpenPendingResourceEditor`에 `RunWithDiscardConfirmation`을 연결해 콘텐츠 브라우저 경로의 알림 차단을 폐지하고 대화형 확인 모달로 일원화 완료.
+- **2026-11-17 그래프 저장 범위 확장 (사용자 확인)**: 노드 위치·주석 제목을 `GraphNode` 메타데이터로 저장하고, 2026-10-31 이전 파일이 `Variables` 필수 필드 때문에 열리지 않던 결함과 주석 그래프의 실행·셰이더 컴파일 실패를 해결했다([ImplementationLog.md](../../History/ImplementationLog.md) 2026-11-17 항목). (2026-11-18) `ImGuiManager::OpenPendingResourceEditor`에 `RunWithDiscardConfirmation`을 연결해 콘텐츠 브라우저 경로의 알림 차단을 폐지하고 대화형 확인 모달로 일원화 완료.
 - 완료 기준: 취소가 씬 교체를 막고, 저장 실패 후 초안·기존 파일·변경 표시가 보존되며, `HistoryPanel`에서 현재 Undo/Redo 위치와 저장 기준점을 확인할 수 있다.
 
 ### P1-B. 설정 적용 경로와 기존 저장/복원 연결
@@ -210,7 +217,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
   - 창 변경 취소·시간 초과, 실제 GPU 리사이즈 실패와 복구.
   - 언어 변경 시 선택·초안 유지와 적용하지 않은 초안의 저장 제외.
 - **별도 후속 범위**:
-  - **통합 설정 패널(`UnifiedSettingsPanel`) 전면 구축 완료 (2026-11-03)**: 개별 패널(`GraphicSettingPanel`, `ShortcutSettingsPanel`)을 통합하여 좌측 3대 그룹 트리 내비게이션(`General`, `Theme & Style`, `Graphic`, `Editor`, `Workspace`, `Shortcuts`, `Project Settings`)과 우측 상세 뷰로 관리하는 통합 설정 패널 일원화 완료. ImGui 커스텀 스타일 영속화(`EditorStyle.json`) 및 Unscaled SSOT 아키텍처, 버튼 동적 너비 자동 산출, 다이얼로그 폴더 브라우저 연동 완료 ([ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md) 3절).
+  - **통합 설정 패널(`UnifiedSettingsPanel`) 전면 구축 완료 (2026-11-03)**: 개별 패널(`GraphicSettingPanel`, `ShortcutSettingsPanel`)을 통합하여 좌측 3대 그룹 트리 내비게이션(`General`, `Theme & Style`, `Graphic`, `Editor`, `Workspace`, `Shortcuts`, `Project Settings`)과 우측 상세 뷰로 관리하는 통합 설정 패널 일원화 완료. ImGui 커스텀 스타일 영속화(`EditorStyle.json`) 및 Unscaled SSOT 아키텍처, 버튼 동적 너비 자동 산출, 다이얼로그 폴더 브라우저 연동 완료 ([ImGuiDevelopmentPlan.md](../Editor/ImGuiDevelopmentPlan.md) 3절).
   - EngineDevelopmentPlan.md 19절의 공통 런타임 설정 API.
   - 동적 생성 뷰포트의 재생성.
   - Client의 경로·설정 기반 시작 씬은 일부 반영되었다. 시작 매니페스트·실패 정책·배포는 BuildAndPackagingPlan.md의 잔여 범위다.
@@ -228,8 +235,8 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
     - 컨텍스트 메뉴 상단 `열기`, `기본 프로그램으로 열기`, `탐색기에서 표시(Show in Explorer)` 유니코드 안전화(`ShellExecuteW`).
     - 검색창 검색 범위 토글(`현재 폴더` vs `전체 리소스 폴더`), 검색 결과 0개 시 명확한 안내 및 `검색 지우기` 버튼 연동.
   - **남은 항목**:
-    1. 썸네일 표시가 끝난 뒤에도 지속되는 콘텐츠 브라우저 프레임 저하 계측. 축소 생성과 캐시 예산은 10.6절에 기록되어 있으며, [ImGui 계획 14-D](ImGuiDevelopmentPlan.md#콘텐츠-브라우저-썸네일-드로우콜-최적화)에서 ImGui 명령 분리와 아틀라스 필요성을 판단한다.
-    2. 피커의 CWD 의존 스캔과 Shader 복합 확장자 누락, 모델 임포트의 머티리얼 저장 실패/재임포트 처리([점검 F02·F06·F12](CodeDocumentationAudit-2026-11-02.md)).
+    1. 썸네일 표시가 끝난 뒤에도 지속되는 콘텐츠 브라우저 프레임 저하 계측. 축소 생성과 캐시 예산은 10.6절에 기록되어 있으며, [ImGui 계획 14-D](../Editor/ImGuiDevelopmentPlan.md#콘텐츠-브라우저-썸네일-드로우콜-최적화)에서 ImGui 명령 분리와 아틀라스 필요성을 판단한다.
+    2. 피커의 CWD 의존 스캔과 Shader 복합 확장자 누락, 모델 임포트의 머티리얼 저장 실패/재임포트 처리([점검 F02·F06·F12](../../History/Audits/CodeDocumentationAudit-2026-11-02.md)).
 - 완료 기준: JSON/바이너리의 같은 콘텐츠 타입을 구분하고, 리소스 피커가 프레임 드랍 없이 해당 핸들 타입(`T`)과 호환되는 에셋만 디스크에서 즉각 선별·표시하며, 미로드 에셋 선택·검색 범위 전환·손상/미지원 처리가 동작한다.
 
 ### P1-E. 머티리얼 플래그 기반 텍스처 샘플링 분기 및 그래프 입력 유연화 [완료: 2026-11-22]
@@ -256,7 +263,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 ### P1-F. 대화형 3D 모델 임포트 프리뷰 시스템 및 에디터 뷰포트 일원화
 
 - **2026-11-04 현황 및 구현 반영**:
-  - 상세 계획: [InteractiveModelImportPreviewPlan.md](InteractiveModelImportPreviewPlan.md) 및 [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 16절(3D 뷰포트 일원화), 17절(가변 스플리터).
+  - 상세 계획: [InteractiveModelImportPreviewPlan.md](../Editor/InteractiveModelImportPreviewPlan.md) 및 [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md) 16절(3D 뷰포트 일원화), 17절(가변 스플리터).
   - **Phase 1 (뷰포트 및 변환 인프라 구축 — 완료)**:
     - `EditorCameraController`: `Alt+LMB`(피벗 중심 Orbit), `Alt+MMB`/`MMB`(Pan), `Alt+RMB`/휠(Zoom) 구현 및 뷰포트 호버 시에만 휠 스크롤 소비(`allowScroll`)로 모달/UI 스크롤 간섭 방지.
     - `PreviewViewportWidget`: 포스트프로세스 체인(`ExecuteChain`) 이후 디스플레이 RT에 바닥 그리드(`m_Grid.SubmitGrid`) 렌더링 순서 교정, 정지 시 본 행렬 `Identity` 초기화로 원본 T-포즈 보장, `InvisibleButton`과 오버레이 툴바 Z-order 분리로 툴바 버튼 클릭 복구.
@@ -274,8 +281,8 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
   - 로캘 조회·InputManager·등록 액션·동적 단축키 힌트를 보완하고, 그래프 라이브러리 기본 단축키 우회와 비활성 로컬 명령의 Global 실행을 차단했다.
   - Editor Debug 빌드·엄격 감사·관련 CTest 4개를 통과했다. 전체 CTest 및 실제 UI 검증 완료를 뜻하지 않는다.
   - 재바인딩·언어 전환·분리 창/DPI·캔버스 밖 우클릭의 실제 조작 확인을 남긴다.
-    범위와 근거는 [ImplementationLog.md](ImplementationLog.md)의 2026-11-05 로캘·입력·단축키 기록과
-    [EditorWorkflowAndInteractionPlan.md](EditorWorkflowAndInteractionPlan.md) 5절을 따른다.
+    범위와 근거는 [ImplementationLog.md](../../History/ImplementationLog.md)의 2026-11-05 로캘·입력·단축키 기록과
+    [EditorWorkflowAndInteractionPlan.md](../Editor/EditorWorkflowAndInteractionPlan.md) 5절을 따른다.
 - **2026-11-04 현황 (구현 및 검증 완료)**:
   - **PIE 에디터 시점 분리**: PIE 실행 중에도 `Scene View`는 에디터 카메라 조작(Orbit, Pan, Fly) 및 기즈모 디버깅을 상시 유지하고, 게임 실행 화면은 `Game View`를 자동 오픈/포커스하여 분리 표시. PIE 종료 시 `Scene View`로 포커스 자동 복원.
   - **계층 패널 ↔ 인스펙터 연계**: 계층 패널에서 엔티티 클릭 시 숨겨진 인스펙터 탭을 즉시 최상위로 전면화(`Focus()`)하며, 기존 엔티티별 스크롤 유지 맵(`m_EntityScrollMap`) 보존.
@@ -288,7 +295,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 ### P2-A. 게임 실행의 연결 및 비주얼 스크립팅 마감
 
 - **2026-10-31 구현 현황**:
-  - [VisualScriptingBlueprintPlan.md](VisualScriptingBlueprintPlan.md) Phase 1(`GraphSystem` 라이프사이클·틱 실행), Phase 2(`GraphActorLibrary`, `GraphGameplayLibrary`), Phase 3(`GraphVariable` 및 변수 Get/Set), Phase 4.1(`ModuleId` 언레지스터, `Graph::Reconcile`, 200ms 디바운스 + `/p:BuildProjectReferences=false` + PCH 기반 1.5초대 핫리로드) 완료.
+  - [VisualScriptingBlueprintPlan.md](../Graph/VisualScriptingBlueprintPlan.md) Phase 1(`GraphSystem` 라이프사이클·틱 실행), Phase 2(`GraphActorLibrary`, `GraphGameplayLibrary`), Phase 3(`GraphVariable` 및 변수 Get/Set), Phase 4.1(`ModuleId` 언레지스터, `Graph::Reconcile`, 200ms 디바운스 + `/p:BuildProjectReferences=false` + PCH 기반 1.5초대 핫리로드) 완료.
   - **Phase 4.2 UI/UX 완성**:
     - **노드 레이아웃 고도화**: `SetCursorPosX` 오염 제거, 2열 컬럼 Group 분할 레이아웃, `then ▶`/`result` 등 Out 핀 우측 테두리 100% 밀착 정렬.
     - **와이어 자동 교체 (Replace Connection)**: 연결된 입력/실행 핀에 새 와이어 꽂을 시 기존 링크 자동 해제 및 교체.
@@ -331,7 +338,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
     1. ~~타일당 최대 광원 용량 초과(Overflow) 시 대체 동작 및 다중 광원/이동 카메라 경계 조건의 추가 검증 기록~~ -> **(2026-11-18 해소 완료)**: 4방향 절두체 평면/구면 교차 정합성, 255/256개 경계값 패킹, 256개 초과 오버플로 시 전역 순회 폴백의 Ground Truth 100% 조도 일치성, 1,024개 광원 스트레스 및 Directional/Sky 광원 전역 포함 규칙을 포괄 검증하는 전용 단위 테스트 `TiledLightingCheck` CTest 구축 완료.
 - 완료 기준: 작은/큰 씬에서 고정 비용과 이득을 S1 계측 수치로 구분하고, 미지원·용량 초과의 정확한 대체 동작과 IBL/그림자 품질을 확인한다. (S3·S4·S5 단위 검증 전체 완결)
 
-- [Render S6 1~4단계](RenderingDevelopmentPlan.md#s6-래스터-반투명-재질과-수면) **[1~4단계 구현, Editor 및 Client 검증 완료: 2026-11-18]** — 1단계 정적 반투명 메시 거리 정렬, 2단계 씬 컬러 복사 및 유리 굴절, 3단계 평평한 수면 셰이더 및 깊이 페이드, 4단계 세분화 격자 메시(`WaterGridMesh`, 64x64, 4,225 정점)와 4중 거스트너 파도 셰이더(`waveVS.hlsl`, `wavePS.hlsl`, `WaveMaterial.bammat.json`, 도함수 기반 분석적 법선/탄젠트 동기화, 파도 마루 Whitecap 거품, Depth Fade 굴절) 파이프라인을 구축하고, 스케일 확장 시 텍스처 스트레칭을 방지하는 월드 공간 XZ 정렬(World-Aligned UV)을 적용했다. Editor Game View와 독립 배포 Client(`Client.exe`) 환경에서 동일 카메라·해상도로 반투명/파도 렌더링 동등성을 검증 완료했다.
+- [Render S6 1~4단계](../Rendering/RenderingDevelopmentPlan.md#s6-래스터-반투명-재질과-수면) **[1~4단계 구현, Editor 및 Client 검증 완료: 2026-11-18]** — 1단계 정적 반투명 메시 거리 정렬, 2단계 씬 컬러 복사 및 유리 굴절, 3단계 평평한 수면 셰이더 및 깊이 페이드, 4단계 세분화 격자 메시(`WaterGridMesh`, 64x64, 4,225 정점)와 4중 거스트너 파도 셰이더(`waveVS.hlsl`, `wavePS.hlsl`, `WaveMaterial.bammat.json`, 도함수 기반 분석적 법선/탄젠트 동기화, 파도 마루 Whitecap 거품, Depth Fade 굴절) 파이프라인을 구축하고, 스케일 확장 시 텍스처 스트레칭을 방지하는 월드 공간 XZ 정렬(World-Aligned UV)을 적용했다. Editor Game View와 독립 배포 Client(`Client.exe`) 환경에서 동일 카메라·해상도로 반투명/파도 렌더링 동등성을 검증 완료했다.
 
 ### P2-C. 강화학습의 첫 환경
 
@@ -355,8 +362,8 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
   - **리플렉션 아카이브 직렬화**: `CLASS()`/`STRUCT()` 매크로 등록을 통한 `archive_reflection::WriteObject/ReadObject` 기반 `.animator` JSON 에셋 저장/불러오기 지원.
   - **에디터 시각 저작 패널 (`AnimatorGraphPanel`, Phase 4)**: 18절 지침 풀다운 메뉴바 및 1줄 퀵툴바, 파라미터 독(+추가/삭제/실시간 조작), 캔버스 노드 자유 드래그, "Make Transition" 화살표 연결선, 트랜지션 인스펙터, `FileDialogs` 연동 및 씬 선택 엔티티 활성 상태 청록색 실시간 하이라이트 디버깅 완성.
   - **남은 항목**:
-    1. **계층 연결 이후의 정확성과 데이터 보호**: 하위 Skeleton 검색·부모 Animator 조회·`controllerPath` 자동 로드 진입점은 이미 있다(2026-11-02 정적 확인). 상대 경로, 저장/로드 실패, 비반복 종료·부분 트랙·ASM 제어는 [점검 F01·F06·F07](CodeDocumentationAudit-2026-11-02.md)의 잔여 문제다.
-    2. **고급 게임플레이 연동 (Phase 5) [코어 구현됨, 2026-11-30 정정]**: 애니메이션 프레임 이벤트(`AnimNotify`), 레이어드 애니메이션과 본 마스킹(`AnimatorLayer`, `BoneMask`, `AnimationEvaluator::ApplyMaskedLocalPose`), 패널 내 독립 3D 프리뷰 뷰포트는 코드에 있다([AnimatorGraphPlan.md](AnimatorGraphPlan.md) Phase 5, 10.7절). 이전에는 이 항목을 남은 작업으로 적었으나 문서가 낡은 것이었다. 노티파이 검출·마스크 가중치·레이어 합성·레이어 API는 `AnimationLayerCheck`로 검사한다(실행 검증 대기). 남은 것은 Any State 저장·재열기와 계층형 모델에서의 블루프린트 `SetFloat` 수동 확인, 계획서 Phase 4 후속 마일스톤이다.
+    1. **계층 연결 이후의 정확성과 데이터 보호**: 하위 Skeleton 검색·부모 Animator 조회·`controllerPath` 자동 로드 진입점은 이미 있다(2026-11-02 정적 확인). 상대 경로, 저장/로드 실패, 비반복 종료·부분 트랙·ASM 제어는 [점검 F01·F06·F07](../../History/Audits/CodeDocumentationAudit-2026-11-02.md)의 잔여 문제다.
+    2. **고급 게임플레이 연동 (Phase 5) [코어 구현됨, 2026-11-30 정정]**: 애니메이션 프레임 이벤트(`AnimNotify`), 레이어드 애니메이션과 본 마스킹(`AnimatorLayer`, `BoneMask`, `AnimationEvaluator::ApplyMaskedLocalPose`), 패널 내 독립 3D 프리뷰 뷰포트는 코드에 있다([AnimatorGraphPlan.md](../Animation/AnimatorGraphPlan.md) Phase 5, 10.7절). 이전에는 이 항목을 남은 작업으로 적었으나 문서가 낡은 것이었다. 노티파이 검출·마스크 가중치·레이어 합성·레이어 API는 `AnimationLayerCheck`로 검사한다(실행 검증 대기). 남은 것은 Any State 저장·재열기와 계층형 모델에서의 블루프린트 `SetFloat` 수동 확인, 계획서 Phase 4 후속 마일스톤이다.
     3. **아바타 및 2D 변형 확장 [2026-12-21~22 Track B `B1~B4` · `1-A~1-C` · 심화 1~3단계 구현]**: Model DDC v7 희소 Morph Target(`EvaluateMorphTargets`)·`.vrm` 직접 임포트·VRoid/ARKit 표정 자동 매핑, OSC 1.0/공유 `VmcTrackingReceiver`, `HumanoidBoneMap`(23종 + 30손가락), `SpringBoneAutoBuilder`(VRM 1.0/0.x/스켈레톤 자동 체인), FMOD 공유 마이크 실시간 립싱크(3D 5모음 + 2D 동시 구동), `.bamavatar2d.json` 2D 디포머·`Avatar2DRenderBridge`·`BroadcastOutput`, `mediapipe_vmc_bridge.py` 상반신/팔/손/캘리브레이션 브리지를 반영했다(심화 1·2단계 Release CTest 통과; 심화 3단계 `AvatarTrackingCheck` 증분 빌드·실 웹캠 구동·`-DBAMENGINE_ENABLE_SPOUT2=ON` 실링크 및 전용 2D/3D 아바타 저작 패널은 후속 과제; 상세: [Avatar API](../../APIReference/Avatar/Avatar.md)).
 - 완료 기준: 같은 에셋의 두 실행 인스턴스와 Editor 미리보기가 상태를 공유하지 않고 저장 결과를 다시 재생한다. 코어 구현과 과거 기록은 있으나 전체 경계 조건·저장 보호·PIE/Client 동등성은 추가 검증 대상이다.
 
@@ -372,7 +379,7 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
   - `Tools/Scripts/PackageClient.ps1` 기본 복사 스크립트 초안이 추가되었고 당시 `Client/Source/Main.cpp`에 `LoadGameModule()`, `--rl` 헤드리스 강화학습 서버, `InitializeSystems()` 기본 12종 등록이 반영되었다(2026-11-14 작업 트리에서는 `ClientGameRuntime::InitializeSystems()`로 이관되어 무조건 19종 + `!UsesDeferredProfile()` 조건부 `LightSystem`을 등록한다).
   - **2026-11-02 정적 갱신**: 실행 파일 기반 루트 탐색·Runtime 경로 주입·기본 메시 등록·설정 로드·`StartupScenePath` 선택·카메라 등록이 있다.
   - **2026-11-14 기준 잔여**: `B01~B05` 정적·스크립트 단절은 모두 코드·스크립트 반영(`B01~B03` CTest 36/36 및 `PackageClient.ps1` 경로 차단 가드 4건 확인)으로 해소되었고, Emscripten/Tint/WebGPU 실 툴체인 빌드·실행 검증, `B05` 실 크래시 덤프 생성·정상 스테이징 실행 확인, `RenderPipelineProfilePlan` 2·3단계(Game View vs 외부 패키지 비교, `SDL_CleanupTLS()` 누수 해소) 및 `x64-release`·패키지 외부 독립 실행 검증이 남아 있다.
-  - 남은 배포 범위는 `ClientPackage.cpp`의 `StartupResourceLoader::CollectPipelineFiles()` 기반 직접 참조 수집을 동적 참조 분석·선택적 프루닝·다중 플랫폼(Emscripten/Wasm) 대상으로 확장하고, `PackageClient.ps1`(`B05` 현행화 완료)의 정상 스테이징 및 패키지 외부 독립 실행 검증을 마치는 것이다(이전 전체 스캔 구조 기준은 [점검 F04~F05](CodeDocumentationAudit-2026-11-02.md)).
+  - 남은 배포 범위는 `ClientPackage.cpp`의 `StartupResourceLoader::CollectPipelineFiles()` 기반 직접 참조 수집을 동적 참조 분석·선택적 프루닝·다중 플랫폼(Emscripten/Wasm) 대상으로 확장하고, `PackageClient.ps1`(`B05` 현행화 완료)의 정상 스테이징 및 패키지 외부 독립 실행 검증을 마치는 것이다(이전 전체 스캔 구조 기준은 [점검 F04~F05](../../History/Audits/CodeDocumentationAudit-2026-11-02.md)).
 - 과거 보류 대상 중 이미 반영된 시작 경로는 현재 사실로 기록한다. 남은 배포 구현을 이 문서 갱신만으로 자동 재개하지 않는다.
 - 후속 진행 시 설정 실패 계약·시작 리소스/씬→Build/Cook→Stage/Package 순서로 남은 범위를 검증한다.
 - 관련 기능의 Client 실행이 현재 고정 시작 씬에서 확인된 것과 저장소 밖 배포 검증을 구분한다.
@@ -386,19 +393,19 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 선택한 기능의 기본 실행·수명·저장·계측이 검증된 후 필요한 항목을 확장한다.
 
 - Engine 4·5·7절: CPU 파티클→다중 이미터·모듈, 스플라인 경로, 독립 트레일. 서로 불필요한 선행 조건으로 묶지 않는다.
-- Engine 9·10절 및 [AnimatorGraphPlan.md](AnimatorGraphPlan.md): 기존 스켈레탈 평가·ASM·1D 블렌드·저작 UI·계층 연결의 정확성과 저장 보호를 검증한 뒤, Phase 5(AnimNotify, 레이어/본 마스크는 구현됨, 2026-11-30 정정), [AnimationTimelineEditorPlan.md](AnimationTimelineEditorPlan.md)의 애니메이션·이펙트·노티파이 통합 타임라인 저작 도구 및 런타임 재생 시스템(Phase 1~5 완료), 2D 블렌드·소켓·IK·리타게팅을 확장한다.
+- Engine 9·10절 및 [AnimatorGraphPlan.md](../Animation/AnimatorGraphPlan.md): 기존 스켈레탈 평가·ASM·1D 블렌드·저작 UI·계층 연결의 정확성과 저장 보호를 검증한 뒤, Phase 5(AnimNotify, 레이어/본 마스크는 구현됨, 2026-11-30 정정), [AnimationTimelineEditorPlan.md](../Animation/AnimationTimelineEditorPlan.md)의 애니메이션·이펙트·노티파이 통합 타임라인 저작 도구 및 런타임 재생 시스템(Phase 1~5 완료), 2D 블렌드·소켓·IK·리타게팅을 확장한다.
 - Engine 11절: 실제 요구에 맞는 텍스트 스크립트 언어/VM 선택·엔진 바인딩·배포. 네이티브 모듈과 지원 범위를 구분한다.
 - ImGui 10·11·14절: 독립 프리팹 편집, 참조 색인·누락 검사, 임포트 옵션·재임포트, 검색·썸네일·미리보기와 비용 제한.
-- 빌트인 리소스와 사용자 애셋 분리 보관 파이프라인 ([ResourceAndAssetSeparationPlan.md](ResourceAndAssetSeparationPlan.md)): `Engine/Resources/` 불변 시스템 자원과 `Assets/` 가변 사용자 콘텐츠의 물리 분리, 가상 마운트 URI(`Engine://`, `Project://`) 해석 계층, 에디터 콘텐츠 브라우저 읽기 전용 보호 및 패키징 시 경량 배포 연동을 구축한다.
-- 모델 임포터 자동 메쉬 LOD 생성 파이프라인 ([InteractiveModelImportPreviewPlan.md](InteractiveModelImportPreviewPlan.md) Phase 5): `meshoptimizer`(`meshopt_simplify`) 라이브러리를 도입하여 QEM 기반 정점/UV 경계 보존 메쉬 간소화 수행, `_LOD1.bammesh` 자동 디스크 베이킹 및 `LODGroupComponent` 화면 커버리지 임계값 자동 구성을 연결한다.
-- 텍스처 밉맵(Mipmap) 체인 구축 및 GPU 블록 압축(BC7/DDS) ([RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md) S2-D): CPU `stb_image_resize2` 기반 Mip 0 ~ Mip N 런타임 다운샘플링 체인 생성 및 RHI 다중 서브리소스 업로드(`UploadTextureData`)를 지원하고, 에셋 임포트 시 `DirectXTex`(`texconv`) 오프라인 BC7/DDS 베이킹 파이프라인을 구축하여 원거리 텍스처 앨리어싱 해소 및 VRAM 대역폭을 최적화한다.
+- 빌트인 리소스와 사용자 애셋 분리 보관 파이프라인 ([ResourceAndAssetSeparationPlan.md](../Resource/ResourceAndAssetSeparationPlan.md)): `Engine/Resources/` 불변 시스템 자원과 `Assets/` 가변 사용자 콘텐츠의 물리 분리, 가상 마운트 URI(`Engine://`, `Project://`) 해석 계층, 에디터 콘텐츠 브라우저 읽기 전용 보호 및 패키징 시 경량 배포 연동을 구축한다.
+- 모델 임포터 자동 메쉬 LOD 생성 파이프라인 ([InteractiveModelImportPreviewPlan.md](../Editor/InteractiveModelImportPreviewPlan.md) Phase 5): `meshoptimizer`(`meshopt_simplify`) 라이브러리를 도입하여 QEM 기반 정점/UV 경계 보존 메쉬 간소화 수행, `_LOD1.bammesh` 자동 디스크 베이킹 및 `LODGroupComponent` 화면 커버리지 임계값 자동 구성을 연결한다.
+- 텍스처 밉맵(Mipmap) 체인 구축 및 GPU 블록 압축(BC7/DDS) ([RenderingDevelopmentPlan.md](../Rendering/RenderingDevelopmentPlan.md) S2-D): CPU `stb_image_resize2` 기반 Mip 0 ~ Mip N 런타임 다운샘플링 체인 생성 및 RHI 다중 서브리소스 업로드(`UploadTextureData`)를 지원하고, 에셋 임포트 시 `DirectXTex`(`texconv`) 오프라인 BC7/DDS 베이킹 파이프라인을 구축하여 원거리 텍스처 앨리어싱 해소 및 VRAM 대역폭을 최적화한다.
 - Engine 14절: 해당 예제에 필요한 캐릭터 이동·게임 저장·카메라·오디오·UI 위젯·타일맵·비동기 로딩을 작은 흐름으로 연결한다. 2D 제작은 [스프라이트 그리기 모드와 2D 타일맵](EngineDevelopmentPlan.md#l-스프라이트-그리기-모드와-2d-타일맵)의 그리기 모드와 기본 타일 배치를 독립적으로 검증하고, 배치와 저장 이후 이웃 규칙을 연결한다.
-- Engine 14절 M 및 [NetworkFoundationPlan.md](NetworkFoundationPlan.md): 소켓 전송 계층(`INetworkTransport`)과 바이너리 패킷 프로토콜, 세션 라이프사이클(Connect/Disconnect/Ping) 기초를 구축하고, ECS 엔티티 리플리케이션(`NetworkIdentity`, `NetworkTransform`)과 RPC로 확장한다. 멀티플레이 전체를 강화학습이나 V-Tuber의 필수 선행 조건으로 묶지 않는다.
-- Render M1: Compute 기반과 S3 이후 GPU 가시 명령·간접 그리기→Hi-Z를 CPU 기준 경로와 비교한다. **1단계(간접 그리기) 구현·측정 완료, 이득이 없어 보류** ([결과](GpuDrivenM1Stage1.md)).
+- Engine 14절 M 및 [NetworkFoundationPlan.md](../Network/NetworkFoundationPlan.md): 소켓 전송 계층(`INetworkTransport`)과 바이너리 패킷 프로토콜, 세션 라이프사이클(Connect/Disconnect/Ping) 기초를 구축하고, ECS 엔티티 리플리케이션(`NetworkIdentity`, `NetworkTransform`)과 RPC로 확장한다. 멀티플레이 전체를 강화학습이나 V-Tuber의 필수 선행 조건으로 묶지 않는다.
+- Render M1: Compute 기반과 S3 이후 GPU 가시 명령·간접 그리기→Hi-Z를 CPU 기준 경로와 비교한다. **1단계(간접 그리기) 구현·측정 완료, 이득이 없어 보류** ([결과](../../Technical/Render/GpuDrivenM1Stage1.md)).
 - Render M2: 바인딩 병목·명령 구성 제약이 측정될 때 Bindless를 추가한다.
-- [Render S6 2~4단계](RenderingDevelopmentPlan.md#s6-래스터-반투명-재질과-수면) **[계획]** — 기본 반투명 합성 확인 후 콘텐츠 요구에 따라 얇은 굴절 유리, 평평한 물, 메시가 움직이는 파도를 차례로 검증한다.
+- [Render S6 2~4단계](../Rendering/RenderingDevelopmentPlan.md#s6-래스터-반투명-재질과-수면) **[계획]** — 기본 반투명 합성 확인 후 콘텐츠 요구에 따라 얇은 굴절 유리, 평평한 물, 메시가 움직이는 파도를 차례로 검증한다.
 - Render M3: 기능 지원·자원 계약·계측을 갖춘 뒤 DXR 그림자→반사를 독립 경로로 진행한다.
-- Render M4: IBL 합성 기준과 광선 조회 기반 이후 제한된 공간의 프로브 GI를 검증한다. **[1~4단계 코드 반영·화면 확인 (2026-11-23), 성능 1차 측정 완료·메모리 원인 미확정 (2026-11-30, [기록](ImplementationLog.md))]** [상세](RenderingDevelopmentPlan.md#m4-프로브-기반-동적-gi)
+- Render M4: IBL 합성 기준과 광선 조회 기반 이후 제한된 공간의 프로브 GI를 검증한다. **[1~4단계 코드 반영·화면 확인 (2026-11-23), 성능 1차 측정 완료·메모리 원인 미확정 (2026-11-30, [기록](../../History/ImplementationLog.md))]** [상세](../Rendering/RenderingDevelopmentPlan.md#m4-프로브-기반-동적-gi)
 - Engine 15절: 프로세스별 환경→영상 센서·평가·랜덤화·필요한 정책 추론. 같은 프로세스의 병렬화는 상태 격리 이후다.
 - Engine 16·17절: VRM 지원 항목·외부 추적·표정/립싱크·방송 출력, 2D 파츠/변형과 뼈·웨이트·모프 제작을 단계적으로 연결한다.
 
@@ -411,9 +418,9 @@ Engine·Render·Editor·Client 계획에서 무엇을 먼저 연결하고 무엇
 - GPU 파티클·비동기 Compute·고급 스트리밍은 실제 데이터 규모와 비용이 요구할 때 진행한다.
 - 중첩 프리팹·Variant·복잡한 포즈 그래프·상태 이전 핫 리로드는 안정된 식별·평가·복구 계약 이후다.
 - 씬(`.bamscene.json`)과 나머지 JSON 리소스(프리팹·애니메이터 그래프·스프라이트 등)의 외부 수정 핫 리로드는 필요해지면 진행한다(2026-12-01 사용자 결정으로 보류). 현재 `AssetHotReloadManager`는 텍스처·머티리얼·메시·액션 타임라인·지형 레이어·물리 머티리얼·현지화만 감시하고 씬 등은 `Unsupported`로 무시한다. 씬 제안: 미저장 변경 없음·PIE 아님이면 자동으로 다시 열고, 미저장 변경이 있으면 모달로 선택(다시 불러오기/유지), PIE 중에는 종료 후 처리, 에디터 자신의 저장 이벤트는 무시, 쓰기 도중의 불완전한 파일은 재시도 후 경고만 하고 기존 씬을 유지한다. 배경: 외부에서 고친 씬이 열려 있으면 감지되지 않아 다음 저장이 외부 변경을 덮어쓴다(학습 구역 씬에 골을 추가할 때 확인). 학습용 헤드리스 서버는 씬을 시작 때 한 번 읽으므로 대상이 아니다. 코드는 읽기만 했고 구현·검증하지 않았다.
-- 내비게이션·게임 AI·씬 스트리밍은 대상 게임의 요구에 따라 진행하고, 멀티플레이어 고급 확장(클라이언트 예측, 랙 보상, 대역폭 최적화)은 기본 네트워크 세션 및 리플리케이션 검증 이후 단계로 확장한다 ([NetworkFoundationPlan.md](NetworkFoundationPlan.md) Phase 5).
-- **내비게이션 성능 개선(후속, 2026-12-06 등록)**: [AIDecisionPlan.md](AIDecisionPlan.md) 3.1절 B3 측정에서 에이전트 1000개 기준 `NavigationSystem` p50 약 5.3ms로 AI 판단(약 0.25~0.29ms)의 약 19배였다. 코드상 후보(측정 전 추정): 인지가 에이전트마다 `TransformComponent`를 가진 전체 엔티티를 순회하고 매번 `targetTag`를 넓은 문자열로 변환(O(N²)), 회피(`avoidAgents`)가 다른 에이전트 전체 순회(코드에 `shortcut:` 주석), 경로 재계산 A*. 진행 시 먼저 인지·이동·경로 탐색 구간을 나눠 측정하고, 대상 태그 목록 캐시·공간 분할 질의·경로 요청 프레임 분산 중 측정으로 확인된 병목부터 적용한다. 완료 기준(제안): 1000개 p50 1ms 이하, `NavigationAICheck` 회귀 없음.
-- 게임 AI 의사결정(상태 머신 → Behavior Tree)은 [AIDecisionPlan.md](AIDecisionPlan.md)를 따른다. 공통 Blackboard·Task 위에 FSM을 먼저 완성하고 BT를 올린다(2026-12-05, A1~A4 구현). 그래프 편집기 공용 층과 AI 그래프 편집기는 [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md)를 따른다.
+- 내비게이션·게임 AI·씬 스트리밍은 대상 게임의 요구에 따라 진행하고, 멀티플레이어 고급 확장(클라이언트 예측, 랙 보상, 대역폭 최적화)은 기본 네트워크 세션 및 리플리케이션 검증 이후 단계로 확장한다 ([NetworkFoundationPlan.md](../Network/NetworkFoundationPlan.md) Phase 5).
+- **내비게이션 성능 개선(후속, 2026-12-06 등록)**: [AIDecisionPlan.md](../AI/AIDecisionPlan.md) 3.1절 B3 측정에서 에이전트 1000개 기준 `NavigationSystem` p50 약 5.3ms로 AI 판단(약 0.25~0.29ms)의 약 19배였다. 코드상 후보(측정 전 추정): 인지가 에이전트마다 `TransformComponent`를 가진 전체 엔티티를 순회하고 매번 `targetTag`를 넓은 문자열로 변환(O(N²)), 회피(`avoidAgents`)가 다른 에이전트 전체 순회(코드에 `shortcut:` 주석), 경로 재계산 A*. 진행 시 먼저 인지·이동·경로 탐색 구간을 나눠 측정하고, 대상 태그 목록 캐시·공간 분할 질의·경로 요청 프레임 분산 중 측정으로 확인된 병목부터 적용한다. 완료 기준(제안): 1000개 p50 1ms 이하, `NavigationAICheck` 회귀 없음.
+- 게임 AI 의사결정(상태 머신 → Behavior Tree)은 [AIDecisionPlan.md](../AI/AIDecisionPlan.md)를 따른다. 공통 Blackboard·Task 위에 FSM을 먼저 완성하고 BT를 올린다(2026-12-05, A1~A4 구현). 그래프 편집기 공용 층과 AI 그래프 편집기는 [GraphEditorCommonPlan.md](../Graph/GraphEditorCommonPlan.md)를 따른다.
 - 학습의 대규모 병렬화·다중 에이전트·관절/모션 최적화, 아바타의 고급 추적·제작 연산·장시간 출력은 첫 예제 이후다.
 
 P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·콘텐츠·측정이 갖춰지면 우선순위를 올릴 수 있다.
@@ -441,7 +448,7 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
 
 ## 10. 조사 시점의 문서·코드 차이와 재조정된 단기 실행 순서 (2026-11-02 갱신)
 
-아래 목록은 기존 2026-11-01 기록과 이후 반영 내역을 포함한다. 2026-11-02 점검 범위·추가 결함·검증 한계는 [점검 문서](CodeDocumentationAudit-2026-11-02.md)를 따른다.
+아래 목록은 기존 2026-11-01 기록과 이후 반영 내역을 포함한다. 2026-11-02 점검 범위·추가 결함·검증 한계는 [점검 문서](../../History/Audits/CodeDocumentationAudit-2026-11-02.md)를 따른다.
 
 - **기존 구현 기록과 현재 코드 반영 영역**:
   - **렌더링 S1·S3·S4·S5 및 HDR/공통 디퍼드 파이프라인 통합**:
@@ -463,12 +470,12 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
     - `Client/Source/Main.cpp`의 `InitializeSystems()`에 `AnimationSystem`, `SpriteAnimationSystem`, `GraphSystem`, `PhysicsSystem`, `TerrainSystem` 등 전체 필수 시스템 등록 완료.
     - `DirectX12RHI.cpp` 내 3곳의 `std::terminate()` 제거 및 `EResult::Fail` 반환 처리 완료.
     - `ContentBrowser` 공통 열기(`OpenAssetOrFolder`), 외부 앱 실행(`ShellExecuteW`), 검색 범위 토글 및 `ResourcePicker.h` 1회 스캔 캐싱 완료.
-    - **하단 푸터 바(`Footer Bar`) 분리 (P1-B)**: 상단 PIE 바에서 C++ 모듈 컴파일·핫리로드·자동컴파일·셰이더리로드 버튼을 에디터 최하단 슬림 푸터(`##FooterBarRow`)로 이관하고 툴팁 기반 간결한 UI로 정리 완료 ([ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md) 19절).
-    - **콘텐츠 브라우저 시각 분류 고도화 및 복합 확장자 표준화 (P1-D)**: O(1) 파일명·복합 확장자(`.bam*.json`)·폴더 문맥 기반 고유 아이콘/색상/배지 표시, 단일 확장자(`.animator`, `.spriteanim`, `.anim`, `.materialinstance`) 및 스크립트/컨피그/셰이더 분류, 네임박스 정제명(`CleanName`) 표시, `EditorCommon.Open` 로캘 반영 완료 ([ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md) 20절).
+    - **하단 푸터 바(`Footer Bar`) 분리 (P1-B)**: 상단 PIE 바에서 C++ 모듈 컴파일·핫리로드·자동컴파일·셰이더리로드 버튼을 에디터 최하단 슬림 푸터(`##FooterBarRow`)로 이관하고 툴팁 기반 간결한 UI로 정리 완료 ([ImGuiDevelopmentPlan.md](../Editor/ImGuiDevelopmentPlan.md) 19절).
+    - **콘텐츠 브라우저 시각 분류 고도화 및 복합 확장자 표준화 (P1-D)**: O(1) 파일명·복합 확장자(`.bam*.json`)·폴더 문맥 기반 고유 아이콘/색상/배지 표시, 단일 확장자(`.animator`, `.spriteanim`, `.anim`, `.materialinstance`) 및 스크립트/컨피그/셰이더 분류, 네임박스 정제명(`CleanName`) 표시, `EditorCommon.Open` 로캘 반영 완료 ([ImGuiDevelopmentPlan.md](../Editor/ImGuiDevelopmentPlan.md) 20절).
   - **단일 CPU 파티클 시스템 1단계 및 애니메이션·FX 타임라인 계획 수립 (P3)**:
     - `Particle`, `ParticleEmitterComponent`(방출률, 버스트, 수명, 속도, 크기, 회전, 색상 보간, World/Local 공간, 고정 시드, 원뿔 확산) 및 `ParticleSystem` 구축 완료.
     - `Renderer::RenderSprite` 텍스처 상태 중복 바인딩 캐싱(`lastTexture`) 최적화 및 인스펙터 실시간 카운트/재생 제어 UI 연동 완료.
-    - [AnimationTimelineEditorPlan.md](AnimationTimelineEditorPlan.md) 수립: 비-PIE 실시간 프리뷰 루프 및 애니메이션·이펙트·노티파이 통합 타임라인 저작 도구 로드맵 수립.
+    - [AnimationTimelineEditorPlan.md](../Animation/AnimationTimelineEditorPlan.md) 수립: 비-PIE 실시간 프리뷰 루프 및 애니메이션·이펙트·노티파이 통합 타임라인 저작 도구 로드맵 수립.
 
 ### 10.1 우선순위 조정의 기준
 
@@ -515,7 +522,7 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
 - **애니메이션 기본 동작 — P2-D / F06 일부·F07 [완료]**:
   - 비반복 애니메이션 종료 시 clamp 적용으로 마지막 포즈 정상 보존 (`fmod(duration, duration) == 0` 리셋 버그 해결).
   - 부분 트랙 누락 채널에서 0/identity 대신 본의 원래 바인드 로컬 TRS를 분해하여 보존하도록 `SampleLocalTRS` 보완.
-  - ASM `isLooping` 제어, `Stop()` 시간 리셋 및 `controllerPath` 상대 경로 정규화 완료. 단, 인스펙터 찾아보기는 2026-11-18까지 절대 경로를 저장했다. 현재 `controllerPath`와 `ActionTimelineComponent::timelinePath`는 경로 피커(`DrawInspectorAssetPathPicker`)로 고르며 가상 URI로 저장한다([구현 기록](ImplementationLog.md)). `ActionTimelineComponent`의 `timelineAsset` 핸들을 `NOSERIALIZE` 런타임 캐시로 전환하고 인스펙터를 `timelinePath`로 일원화하여 이중 참조를 해소했다.
+  - ASM `isLooping` 제어, `Stop()` 시간 리셋 및 `controllerPath` 상대 경로 정규화 완료. 단, 인스펙터 찾아보기는 2026-11-18까지 절대 경로를 저장했다. 현재 `controllerPath`와 `ActionTimelineComponent::timelinePath`는 경로 피커(`DrawInspectorAssetPathPicker`)로 고르며 가상 URI로 저장한다([구현 기록](../../History/ImplementationLog.md)). `ActionTimelineComponent`의 `timelineAsset` 핸들을 `NOSERIALIZE` 런타임 캐시로 전환하고 인스펙터를 `timelinePath`로 일원화하여 이중 참조를 해소했다.
 - **기존 Client의 실패 보고 — P2-E / F05 일부 [정책 반영 / 실행 검증 대기]**:
   - `ConfigManager::Load` 반환 결과와 `SchemaVersion`을 검사한다. 개발 실행은 설정 파일 부재 시 경고·기본값을 사용하고 파싱 실패 시 종료한다.
   - A08 정책에 따라 패키지 마커가 있으면 `Project.json` 누락으로 실패한다. 빈 `StartupScenePath`도 `InvalidArgument`로 실패하며 실행 검증은 남아 있다.
@@ -550,7 +557,7 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
   - **리플렉션 제네릭 컨테이너 에디터**: `ReflectionPropertyDrawer`에서 `std::vector<T>`를 지원하여 인스펙터에서 `[+]` 요소 추가, 트리 노드 전개, 구조체 하위 프로퍼티 편집, `[-]` 삭제 완비.
   - **런타임 검증 완료**: `Fox` 모델(베이스: `Fox_Walk`, 상체 레이어: `Fox_Survey`, 마스크 본: `b_Spine01_02`)을 통해 상·하체 분리 블렌딩 및 가중치 실시간 조절 동작 검증 완료 (2026-11-03).
   - **남은 목표 및 후속 과제**:
-    1. *애니메이터 프리뷰와 저장 검증*: 독립 프리뷰의 레이어 합성, 2D 사각 블렌드와 `Any State`는 구현됐다. `BlendTree2DCheck` 통과를 확인했으며, 실제 모델과 저장·재열기 검증이 남았다. [애니메이터 계획](AnimatorGraphPlan.md)
+    1. *애니메이터 프리뷰와 저장 검증*: 독립 프리뷰의 레이어 합성, 2D 사각 블렌드와 `Any State`는 구현됐다. `BlendTree2DCheck` 통과를 확인했으며, 실제 모델과 저장·재열기 검증이 남았다. [애니메이터 계획](../Animation/AnimatorGraphPlan.md)
     2. *2D 블렌드 확장*: 임의 샘플 배치와 삼각망 보간.
     3. *상태 머신 캔버스 UI 토대 일원화*: `imgui-node-editor` 기반으로 마이그레이션하여 줌/패닝 및 정렬 일관성 확보.
 - 통합 설정 창과 그래프 핀/와이어 편의 메뉴는 기존 저장·초안·입력 동작을 보존하면서 진행한다. 이미 있는 패널/서비스를 재사용한다.
@@ -562,15 +569,15 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
   - 1D 블렌드 트리(Walk ~ Run) 내 Normalized Time 기반 위상 동기화(Phase Matching) 및 루프 끝-시작 0.05초 크로스페이드 스무딩 구현.
   - 이동 속도 연동 재생 배속(`ScalePlayRateWithSpeed`, `MinPlayRate`, `MaxPlayRate`) 적용으로 발 미끄러짐 방지 및 히스테리시스 전이 조건 안정화.
   - 리플렉션 역직렬화 하위 호환성(`ALLOW_MISSING`) 확보 및 Fox 모델 실시간 이동 검증 완료 (2026-11-05 완료).
-- **모델 임포트 시 자동 메쉬 LOD 생성 파이프라인 — P3 / Phase 5 ([InteractiveModelImportPreviewPlan.md](InteractiveModelImportPreviewPlan.md))**:
+- **모델 임포트 시 자동 메쉬 LOD 생성 파이프라인 — P3 / Phase 5 ([InteractiveModelImportPreviewPlan.md](../Editor/InteractiveModelImportPreviewPlan.md))**:
   - `meshoptimizer`(`meshopt_simplify`) 기반 QEM 메쉬 간소화 알고리즘 도입.
   - 임포트 옵션(`GenerateLODs`, `LODCount`, `LODReductionRates`)에 따라 `Model_Mesh_LOD1.bammesh` 파생 에셋 자동 영속화.
   - 엔티티 인스턴스화 시 `LODGroupComponent` 자동 장착 및 기존 `MeshRenderSystem`의 다중 뷰포트/패스별 화면 커버리지 렌더링에 자동 연동.
-- **텍스처 밉맵 체인 및 GPU 블록 압축 파이프라인 — P3 / S2-D ([RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md)) [1·2·3단계 완결: 2026-11-18]**:
+- **텍스처 밉맵 체인 및 GPU 블록 압축 파이프라인 — P3 / S2-D ([RenderingDevelopmentPlan.md](../Rendering/RenderingDevelopmentPlan.md)) [1·2·3단계 완결: 2026-11-18]**:
   - 1단계(런타임): `stb_image_resize2` 기반 CPU 밉맵 체인 생성 및 RHI 다중 서브리소스 순회 업로드 (2026-11-08).
   - 2단계(블록 압축 및 컨테이너): `RHITextureTypes.h` 헬퍼 함수, `DirectX12RHI::UploadTextureData`의 4x4 블록 압축 포맷(BC1~BC7) 서브리소스 업로드 지원, 고속 인메모리 `DDSLoader` 파서 구축, `Texture` 및 `ResourceManager`에 `L".dds"` 확장자 등록, `TextureMipmapCheck` 9레벨 Mipmap BC7 검증 완결 (2026-11-18).
   - 3단계(오프라인 베이킹): `TextureImporter`에서 `kQuickTextureSanityMode` 제거, 노멀 맵(`BC5_RG_UNORM`) 및 베이스 컬러(`BC7_RGBA_UNORM_SRGB`) 스마트 기본값 감지, 에디터 임포트 시 `.bamtex` + 표준 `.dds` 동시 베이킹, `DirectXTexCompressor` sRGB 포맷 정밀 동기화, `ModelImporter` 내장/외부 텍스처 자동 베이킹 연계(`BakeTexturesToDDS`), `AssetCache`의 DDS 및 원본 3D 모델(FBX/GLTF/OBJ) 썸네일 지원, `.bamtex` 핫리로드 연동 및 `CMakePresets.json` CTest 프리셋 완결 (2026-11-18).
-- **빌트인 리소스와 사용자 애셋 분리 보관 파이프라인 — P3 / 에셋 아키텍처 ([ResourceAndAssetSeparationPlan.md](ResourceAndAssetSeparationPlan.md))**:
+- **빌트인 리소스와 사용자 애셋 분리 보관 파이프라인 — P3 / 에셋 아키텍처 ([ResourceAndAssetSeparationPlan.md](../Resource/ResourceAndAssetSeparationPlan.md))**:
   - `Engine/Resources/` 불변 시스템 자원(기본 셰이더, 프리미티브 메시, 기본 텍스처, 엔진 로캘)과 `Assets/` 가변 사용자 콘텐츠(씬, 임포트 모델, 텍스처, 오디오, 머티리얼)의 물리 디렉터리 분리.
   - `ResourceManager` 및 `PlatformPath`에 가상 마운트 URI(`Engine://`, `Project://`) 해석 계층 구축 및 레거시 상대 경로 하위 호환 매핑.
   - 에디터 `ContentBrowserPanel`의 `Show Engine Content` 뷰 토글 옵션 및 빌트인 자원 읽기 전용 보호 적용.
@@ -599,9 +606,9 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
 
 > **탐색 안내**: `11.1~11.9절`은 2026-11-06~12-05 기간의 단계별 안정화·기능 스프린트 이력을 보존한다. **2026-12-20~22 대규모 구조 개편(`Phase 0~4`) 완료 이후의 현행 작업 트리 상태와 다음 작업 우선순위는 본 절 하단의 [11.10절](#1110-2026-12-2022-진행-동기화-및-현행-우선순위-순서)을 우선한다.**
 
-`11.1~11.4절`의 초기 근거는 [2026-11-14 점검 B01~B06](CodeDocumentationAudit-2026-11-14.md), [2026-11-06 점검 A01~A10](CodeDocumentationAudit-2026-11-06.md) 및 2026-11-07~14 반영 현황(트랙 A~J)이다.
+`11.1~11.4절`의 초기 근거는 [2026-11-14 점검 B01~B06](../../History/Audits/CodeDocumentationAudit-2026-11-14.md), [2026-11-06 점검 A01~A10](../../History/Audits/CodeDocumentationAudit-2026-11-06.md) 및 2026-11-07~14 반영 현황(트랙 A~J)이다.
 
-**에디터 알파 배포 선행 조건 [계획].** 에디터 자체의 알파 배포본을 패키징하거나 Shipping 구성으로 빌드하기 전에 UI 사용성을 조사하고, 핵심 작업을 막는 UX 문제를 개선한 뒤 같은 시나리오를 다시 확인한다. 조사 범위와 완료 기준은 [에디터 UX 검증 기준의 1.1절](EditorUXTestGuidelines.md#11-에디터-알파-배포-선행-조건)을 따른다.
+**에디터 알파 배포 선행 조건 [계획].** 에디터 자체의 알파 배포본을 패키징하거나 Shipping 구성으로 빌드하기 전에 UI 사용성을 조사하고, 핵심 작업을 막는 UX 문제를 개선한 뒤 같은 시나리오를 다시 확인한다. 조사 범위와 완료 기준은 [에디터 UX 검증 기준의 1.1절](../../Testing/EditorUXTestGuidelines.md#11-에디터-알파-배포-선행-조건)을 따른다.
 
 ### 11.1 선행 안정화 및 결함 해결 내역 [우선순위 0·1 완료]
 
@@ -630,41 +637,41 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
 ### 11.2 사용 조건에 따라 앞당길 작업
 
 - **다수 광원 지원 확장 — A06 본체 / F10 [해소 완료: 2026-11-15]**: `LightManager`의 씬 광원 상한을 1024개(`MAX_LIGHTS`)로 확장하고, `tiledLightCullingCS.hlsl`의 실제 누적 카운트(`s_TileLightCount`) 보존 및 `lightingPS.hlsl`의 256개 초과 타일 안전 전체 순회 폴백(`useTiled = false; loopCount = numLights;`)을 적용하여 조도 누락을 해소했다(`x64-debug` 빌드 및 CTest 36/36 통과 확인).
-- **모델 재임포트** — 기존 머티리얼 보존, 원본 추적, 생성물 하위 폴더 분류를 반영하고 도끼·활·Fox의 사용자 확인 결과를 기록했다. 모델 전용 폴더와 원본 보관 자동화, 기존 에셋 이관은 후속이다. `Overwrite`·`SaveToFile` 조합과 중간 저장·부모 머티리얼 실패의 복구는 별도로 검증한다. [모델 임포트 계획](InteractiveModelImportPreviewPlan.md#phase-6-하이브리드-모델-에셋-정리-파이프라인-hybrid-source-to-asset-pipeline)
-- **클라이언트 빌드 시 에디터·디버그 코드 스트립 및 안전 실행 보장 (No-Op 스텁화 / ABI 보호)**: 엔진 내 에디터 및 디버깅 전용 함수를 식별하고, 클라이언트 DLL/바이너리 빌드 시 전처리기로 완전히 제거(Strip)하되 링크 오류 및 널 크래시를 방지하기 위해 No-Op 인라인 스텁 및 안전 매크로를 적용한다. 코어 데이터 구조의 ABI 불변성과 호출부 널 안전성을 보장한다. (참조: [BuildConfigurationAndPreprocessing.md](BuildConfigurationAndPreprocessing.md) 3.1절)
-- **비정상 종료 진단(크래시 리포터) 및 에디터 작업 복원 시스템 (Crash Recovery)**: Windows SEH 및 미니덤프(`MiniDumpWriteDump`) 연동, 블랙박스 로그 플러시, 구조화된 크래시 리포트(`.crash.json`), 5분 주기 하트비트 자동 저장(Heartbeat Auto-Save) 및 차기 실행 시 복원 마법사 구축. (참조: [CrashHandlingAndRecoveryPlan.md](CrashHandlingAndRecoveryPlan.md))
+- **모델 재임포트** — 기존 머티리얼 보존, 원본 추적, 생성물 하위 폴더 분류를 반영하고 도끼·활·Fox의 사용자 확인 결과를 기록했다. 모델 전용 폴더와 원본 보관 자동화, 기존 에셋 이관은 후속이다. `Overwrite`·`SaveToFile` 조합과 중간 저장·부모 머티리얼 실패의 복구는 별도로 검증한다. [모델 임포트 계획](../Editor/InteractiveModelImportPreviewPlan.md#phase-6-하이브리드-모델-에셋-정리-파이프라인-hybrid-source-to-asset-pipeline)
+- **클라이언트 빌드 시 에디터·디버그 코드 스트립 및 안전 실행 보장 (No-Op 스텁화 / ABI 보호)**: 엔진 내 에디터 및 디버깅 전용 함수를 식별하고, 클라이언트 DLL/바이너리 빌드 시 전처리기로 완전히 제거(Strip)하되 링크 오류 및 널 크래시를 방지하기 위해 No-Op 인라인 스텁 및 안전 매크로를 적용한다. 코어 데이터 구조의 ABI 불변성과 호출부 널 안전성을 보장한다. (참조: [BuildConfigurationAndPreprocessing.md](../../Build/BuildConfigurationAndPreprocessing.md) 3.1절)
+- **비정상 종료 진단(크래시 리포터) 및 에디터 작업 복원 시스템 (Crash Recovery)**: Windows SEH 및 미니덤프(`MiniDumpWriteDump`) 연동, 블랙박스 로그 플러시, 구조화된 크래시 리포트(`.crash.json`), 5분 주기 하트비트 자동 저장(Heartbeat Auto-Save) 및 차기 실행 시 복원 마법사 구축. (참조: [CrashHandlingAndRecoveryPlan.md](../../Testing/CrashHandlingAndRecoveryPlan.md))
 - **2D 제작 예제**: 로그에 남은 구형 sprite/texture 로드 실패의 현재 재현 여부를 먼저 확인한다. 현행 로더 문제와 오래된 샘플 데이터 문제를 분리한 뒤 Engine 14절 L의 Simple/Filled 또는 기본 TileMap 중 필요한 작은 예제로 진행한다.
-- **기하 와인딩 CW 표준화 — [AssetPipelineAndRenderingOptimizationPlan.md](AssetPipelineAndRenderingOptimizationPlan.md) 조치 1 [완료: 2026-11-16]**: 내장 메시·머티리얼 JSON·`MaterialInstance` FrontFace 상속·RHI 기본값을 CW로 통일하고 `BuiltInMeshWindingCheck`를 신설했다(`x64-debug` CTest 38/38 및 렌더링 실행 확인). `SplineTestStrip` 확인, 기본 머티리얼(`DefaultMaterial`) 재설계, 조치 2~4는 잔여다.
-- **에셋 썸네일 및 통합 디스크 캐시 인프라 구축 — [DiskCacheDevelopmentPlan.md](DiskCacheDevelopmentPlan.md) [Phase 1~4 구현 및 검증 완료: 2026-11-17]**: 에디터 재시작 시 콘텐츠 브라우저 3D 렌더링 및 2D 4K 이미지 재디코딩으로 인한 스터터링(프레임 드랍)을 제거하기 위해 128x128 썸네일 디스크 캐시(`.bam/cache/thumbnails/`)를 최우선(P0) 구축하고(Phase 1), 셰이더 컴파일 바이너리 타임스탬프 캐시(`dxc.exe` 스킵) 및 D3D12 `ID3D12PipelineLibrary` 기반 PSO 디스크 캐시(`.bam/cache/shaders/pipeline.library`, `pipeline.names`)를 완성했으며(Phase 2), 텍스처(DirectXTex BCn 압축 스킵) 및 모델(Assimp/LOD 파싱 스킵) 에셋 파생 데이터 캐시(`.bam/cache/ddc/`, Phase 3)를 구축했다. 이어 지형 그리드 메시 스트림 캐시(`.bam/cache/terrain/`, Phase 4), 모델/텍스처 DDC 공통 유틸리티(`DdcCommon.h`), 프로젝트 루트 오인식 방지 인프라 및 에디터 환경 설정 내 통합 캐시 모니터링/일괄 비우기 UI를 완성하여 전체 디스크 캐시 라이프사이클을 완결했다.
+- **기하 와인딩 CW 표준화 — [AssetPipelineAndRenderingOptimizationPlan.md](../Resource/AssetPipelineAndRenderingOptimizationPlan.md) 조치 1 [완료: 2026-11-16]**: 내장 메시·머티리얼 JSON·`MaterialInstance` FrontFace 상속·RHI 기본값을 CW로 통일하고 `BuiltInMeshWindingCheck`를 신설했다(`x64-debug` CTest 38/38 및 렌더링 실행 확인). `SplineTestStrip` 확인, 기본 머티리얼(`DefaultMaterial`) 재설계, 조치 2~4는 잔여다.
+- **에셋 썸네일 및 통합 디스크 캐시 인프라 구축 — [DiskCacheDevelopmentPlan.md](../Resource/DiskCacheDevelopmentPlan.md) [Phase 1~4 구현 및 검증 완료: 2026-11-17]**: 에디터 재시작 시 콘텐츠 브라우저 3D 렌더링 및 2D 4K 이미지 재디코딩으로 인한 스터터링(프레임 드랍)을 제거하기 위해 128x128 썸네일 디스크 캐시(`.bam/cache/thumbnails/`)를 최우선(P0) 구축하고(Phase 1), 셰이더 컴파일 바이너리 타임스탬프 캐시(`dxc.exe` 스킵) 및 D3D12 `ID3D12PipelineLibrary` 기반 PSO 디스크 캐시(`.bam/cache/shaders/pipeline.library`, `pipeline.names`)를 완성했으며(Phase 2), 텍스처(DirectXTex BCn 압축 스킵) 및 모델(Assimp/LOD 파싱 스킵) 에셋 파생 데이터 캐시(`.bam/cache/ddc/`, Phase 3)를 구축했다. 이어 지형 그리드 메시 스트림 캐시(`.bam/cache/terrain/`, Phase 4), 모델/텍스처 DDC 공통 유틸리티(`DdcCommon.h`), 프로젝트 루트 오인식 방지 인프라 및 에디터 환경 설정 내 통합 캐시 모니터링/일괄 비우기 UI를 완성하여 전체 디스크 캐시 라이프사이클을 완결했다.
 
-- **셰이더 그래프 개편 [계획: 2026-12-06]**: 범용 원칙에 따라 셰이더 노드 등록 확장 지점(G0)을 먼저 만들고, 활성·용도별 출력(G1), 명시적 `ParallaxUV` 노드(G2), 기본 노드 라이브러리(G3), 서브그래프·정적 스위치·커스텀 HLSL(G4), 패스별·커스텀 출력(G5), DX12 재질별 샘플러 표(G6), 테셀레이션 실험(G7), G-Buffer 재설계(G8) 순. [MaterialShaderGraphIntegrationPlan.md 7절](MaterialShaderGraphIntegrationPlan.md#7-셰이더-그래프-개편-계획-2026-12-06-작성결정-미착수)
+- **셰이더 그래프 개편 [계획: 2026-12-06]**: 범용 원칙에 따라 셰이더 노드 등록 확장 지점(G0)을 먼저 만들고, 활성·용도별 출력(G1), 명시적 `ParallaxUV` 노드(G2), 기본 노드 라이브러리(G3), 서브그래프·정적 스위치·커스텀 HLSL(G4), 패스별·커스텀 출력(G5), DX12 재질별 샘플러 표(G6), 테셀레이션 실험(G7), G-Buffer 재설계(G8) 순. [MaterialShaderGraphIntegrationPlan.md 7절](../Rendering/MaterialShaderGraphIntegrationPlan.md#7-셰이더-그래프-개편-계획-2026-12-06-작성결정-미착수)
 
 ### 11.3 안정화 다음 기능 선택 (차기 5개 트랙)
 
 - **트랙 A (렌더링 품질 — S2-D) [완료: 2026-11-08]**: 텍스처 밉맵(Mipmap) 체인 생성 및 RHI 다중 서브리소스 업로드 (`stb_image_resize2` 기반 CPU 밉맵 체인 생성, `DirectX12RHI` 다중 서브리소스 업로드, 삼선형 필터링 연동 및 `TextureMipmapCheck` 단위 테스트 완결).
 - **트랙 B (모델 파이프라인 — InteractiveModelImport Phase 5) [완료: 2026-11-07]**: `meshoptimizer`(`meshopt_simplify`) 기반 자동 메시 LOD 생성 파이프라인 및 `ModelEditor` 실시간 LOD 검사기 완결.
 - **트랙 C (에셋 아키텍처 — ResourceAndAssetSeparation Phase 1~3-B) [완료: 2026-11-08]**: 가상 마운트 URI(`Engine://`, `Editor://`, `Project://`) 해석 계층 구축, 빌트인 리소스 보강, 에디터 로캘 분리 및 `Assets/` 물리 폴더 완전 이관 완결. (※ Phase 4 배포 패키징 연동은 2026-11-08 사용자 결정에 따라 핵심 기능 구현 완료 후 최종 배포 단계로 최대한 뒤로 보류)
-- **트랙 D (2D 제작 워크플로 — [SpriteAnd2DSystemPlan.md](SpriteAnd2DSystemPlan.md)) [구현 완료: 2026-11-15]**:
+- **트랙 D (2D 제작 워크플로 — [SpriteAnd2DSystemPlan.md](../2D/SpriteAnd2DSystemPlan.md)) [구현 완료: 2026-11-15]**:
   - Phase 1 [완료]: 스프라이트 에디터(`SpriteEditor`) 인터랙티브 시트 3대 슬라이서(Grid by Cell Size, Cell Count, Auto Alpha Connected Components) 및 원클릭 액션 애니메이션 클립(`.spriteanim`) 일괄 생성 위저드 완성.
   - Phase 2: 스프라이트 렌더링 모드(Simple, Sliced 9-Slice, Tiled, Filled)와 2D 정렬 필드가 있다. 정렬 필드의 렌더 제출 연결은 Phase 5에서 다룬다.
   - Phase 3 [완료]: 픽셀 퍼펙트 카메라(`PixelPerfectCameraComponent`), 서브픽셀 카메라 스냅(`snapSubpixel`), 가상 레퍼런스 해상도 기준 정수 줌 배율 자동 계산 및 OrthographicSize 완벽 동기화, `GameViewportPanel` 연동 및 `PixelPerfectCameraCheck` 단위 테스트 완성.
   - Phase 4 [완료]: 2D 타일맵 시스템(`TilemapComponent`), 16x16 청크 분할 및 직렬화/복원, `TilemapRenderSystem` 및 머티리얼/메시 fallback, `TilePalettePanel`(B, E, U, I 브러시 툴바), `SceneViewportPanel` 인터랙티브 실시간 타일 페인팅 및 `TilemapCheck` 단위 테스트 완성.
-  - [Phase 5](SpriteAnd2DSystemPlan.md#phase-5-스프라이트-아틀라스-및-드로우콜-배칭) [구현 및 검증 완료: 2026-11-15]: MaxRects 패킹, 런타임 스프라이트 인스턴싱 드로우콜 배칭(SpriteInstanceData, RenderSprite 루프, DrawIndexedInstanced 1회 제출), Unlit 머티리얼·Fallback 연결, 패키징 에셋 검증 및 독립 클라이언트 정상 종료 검증 완료 (CTest 36/36 통과).
-- **트랙 E (모듈 및 플러그인 GUI 제어 파이프라인 — PluginManagerPanel, [ImGuiDevelopmentPlan 26절](ImGuiDevelopmentPlan.md#26-플러그인-및-모듈-관리-패널pluginmanagerpanel-구현-완료)) [구현 완료]**:
+  - [Phase 5](../2D/SpriteAnd2DSystemPlan.md#phase-5-스프라이트-아틀라스-및-드로우콜-배칭) [구현 및 검증 완료: 2026-11-15]: MaxRects 패킹, 런타임 스프라이트 인스턴싱 드로우콜 배칭(SpriteInstanceData, RenderSprite 루프, DrawIndexedInstanced 1회 제출), Unlit 머티리얼·Fallback 연결, 패키징 에셋 검증 및 독립 클라이언트 정상 종료 검증 완료 (CTest 36/36 통과).
+- **트랙 E (모듈 및 플러그인 GUI 제어 파이프라인 — PluginManagerPanel, [ImGuiDevelopmentPlan 26절](../Editor/ImGuiDevelopmentPlan.md#26-플러그인-및-모듈-관리-패널pluginmanagerpanel-구현-완료)) [구현 완료]**:
   - Phase 1 [완료]: `PluginManagerPanel` 에디터 패널 신설 (`Editor/Source/ImGui/PluginManager/Public/PluginManagerPanel.h`, `Private/PluginManagerPanel.cpp`).
   - Phase 2 [완료]: 마스터-디테일 2열 레이아웃(좌측 270px 목록 + 필터 + 상태 뱃지, 우측 상세 인스펙터 및 제어 툴바) 구축.
   - Phase 3 [완료]: `HotReloadManager` 4대 엔진 매니저(`ModuleHotReloadManager`, `ModuleBuildManager`, `ShaderHotReloadManager`, `AssetHotReloadManager`) 및 에디터 패널 플러그인 연동 (`Reload`, `Rebuild & Reload`, `Load / Unload`, `Auto-Reload`).
   - Phase 4 [완료]: 비동기 컴파일 콘솔 전문 스트리밍, 에러/경고 하이라이트 및 `[Retry Compile]` 에러 복구 파이프라인, 메뉴바(`Edit -> Plugins`, `Window -> Panels -> Diagnostics -> Plugin Manager`) 및 로캘 키 40여 종 연동 완료.
   - 공용 패널과 Builtin·Custom 수동 활성화, V2 패널 템플릿 생성, `PluginSourceBuilder` 기반 사용자 소스 패키지 빌드·게시·로드, 저장 시 자동 빌드(Auto-Build), 외부 폴더 플러그인 등록, 패널 없는 Blank Editor/Runtime 라이프사이클 모듈(`BamPlugin_GetLifecycleApiV1`) 진입점이 코드에 반영되었다(2026-12-05). Client 작업은 빌드·패키징 단계에서 재개한다.
-- **트랙 F (계층형 통합 비주얼 이펙트 시스템 — [CompositeVisualEffectPlan.md](CompositeVisualEffectPlan.md)) [Phase 1~4 완료 / Phase 5 Step 1~3·블렌드 패스 교정·Air Mode 반영 / Step 4 통합·검증 잔여: 2026-11-20]**:
+- **트랙 F (계층형 통합 비주얼 이펙트 시스템 — [CompositeVisualEffectPlan.md](../VFX/CompositeVisualEffectPlan.md)) [Phase 1~4 완료 / Phase 5 Step 1~3·블렌드 패스 교정·Air Mode 반영 / Step 4 통합·검증 잔여: 2026-11-20]**:
   - 배경: 기존 파티클(입자) 중심 시스템에서 스프라이트 플립북, 메쉬 이펙트(마법진, 충격파 링, UV 스크롤), 순간 조명 섬광, 사운드, 트레일, 데칼, 카메라 셰이크를 타임라인 시간축으로 오케스트레이션하는 계층형 통합 아키텍처 채택.
   - Phase 1 [완료]: `CompositeEffect` 에셋(JSON 아카이브), `CompositeVFXComponent` 및 `CompositeVFXSystem` 런타임 오케스트레이터, 스프라이트 플립북·파티클·라이트 섬광 연동, `VFXEditorPanel` 저작 도구 구축 완료.
   - Phase 2 [완료]: 메쉬 이펙트(`VFXMeshTrack`) 런타임 렌더링 제출(`ForwardTransparentPass`), 스케일/회전 보간 및 UV 스크롤/컬러 페이드 연동(`SpriteDrawCommand` / `SpriteUBO`), 사운드 트랙(`VFXSoundTrack`) 1회성 정밀 타이밍 트리거 연결 완료.
   - Phase 3 [완료]: 트레일 / 리본(`VFXTrailTrack`) 정점 히스토리 수집과 테이퍼링. 2026-11-17 동적 정점 버퍼 기반 연속 Triangle Strip으로 전환(곡선 이음새 해소), 정렬 모드(A-B 축/카메라 정면) 추가. SDL GPU 대체 경로는 미검증.
   - Phase 4 [완료]: 지면 투영 데칼(`VFXDecalTrack`) 알파 페이드아웃 투영 및 다축 사인파 감쇠 카메라 셰이크(`VFXCameraShakeTrack`), `VFXEditorPanel` 트랙 인스펙터 편집 전면 지원 완료.
   - 후보 B 실환경 검증 & 안정화 [완료: 2026-11-15]: `acceptsSceneSubmissions` 가드를 통한 메인 씬 스카이박스 누출 차단, 타임라인 앞뒤 여백(-0.25s/+1.0s) 및 10배 줌아웃(0.1x)·패닝 확장, 트레일 검증용 프리뷰 모션(원형 궤도) 토글, D3D12 `MISMATCHINGCLEARVALUE` 예외 중단 해제 및 RTV null 가드 크래시 해결, 3단계 배경 프리셋(스튜디오 18% 회색/암실/주간) 및 스튜디오 조명 배율 연동, 차콜 PBR 바닥 슬래브(18% 반사율 매트 머티리얼 인스턴스) 적용으로 바닥 자체 블룸 제거 및 플래시 반사 극대화 완료.
-  - Phase 5 [진행 중 / Step 1~3·패스 교정·Air Mode 반영, Step 4 통합·검증 잔여: 2026-11-20]: Step 1(2026-11-16) 3D 기즈모(`GizmoHelper`), 환경 장애물 4종·바람/중력 외력, 48m `PlaneMesh`, 15cm Depth Fade·프레넬 림 코드 반영(기즈모·외력·Depth Fade 실환경 실행 기록 미비). Step 2(2026-11-17) `FloatCurve` (2D 3차 베지어 에르미트 스플라인), Mesh/Light 커브 샘플링, `EffectTimelineView` 인라인 커브 프리뷰 완료. Step 3(2026-11-19) `CurveEditorModal` 2D 베지어 커브 팝업 모달 및 `VFXEditorPanel` 연동 완료. 2026-11-19 추가 반영: `CompositeVFXSystem` Geometry/ForwardTransparent 블렌드 필터 교정(허공 흙갈색 탁화 원인 해소, 프리뷰·씬 확인 완료), `VFXEditorPanel::ToggleAirMode()` 공중 프리뷰 토글, `ActionTimelineSystem`/`AnimationTimelinePanel`의 `SpawnCompositeVFX` 본 소켓 스폰·추적(`SocketAttachmentComponent`)·지속형 해제(`ActionVFXHoldComponent`)·`ActionTimelineEvents` 기본 구현. 잔여(Step 4 및 [AnimationPipelineIntegrationPlan.md](AnimationPipelineIntegrationPlan.md) 2~5절): 편집 씬 격리, 컴포넌트 제거 시 Animator 복원, 프리뷰↔런타임 Notify/소켓 평가 순서 단일화, `m_ModelPath` 가상 URI 정규화, PIE·독립 Client 대표 액션 통합 검증, 선택적 순수 Additive(`One/One`) 분리 검토.
-- **트랙 G (비정상 종료 진단 및 에디터 작업 복원 시스템 — [CrashHandlingAndRecoveryPlan.md](CrashHandlingAndRecoveryPlan.md)) [Phase 1~4 구현 및 실환경 검증 완료: 2026-11-15]**:
+  - Phase 5 [진행 중 / Step 1~3·패스 교정·Air Mode 반영, Step 4 통합·검증 잔여: 2026-11-20]: Step 1(2026-11-16) 3D 기즈모(`GizmoHelper`), 환경 장애물 4종·바람/중력 외력, 48m `PlaneMesh`, 15cm Depth Fade·프레넬 림 코드 반영(기즈모·외력·Depth Fade 실환경 실행 기록 미비). Step 2(2026-11-17) `FloatCurve` (2D 3차 베지어 에르미트 스플라인), Mesh/Light 커브 샘플링, `EffectTimelineView` 인라인 커브 프리뷰 완료. Step 3(2026-11-19) `CurveEditorModal` 2D 베지어 커브 팝업 모달 및 `VFXEditorPanel` 연동 완료. 2026-11-19 추가 반영: `CompositeVFXSystem` Geometry/ForwardTransparent 블렌드 필터 교정(허공 흙갈색 탁화 원인 해소, 프리뷰·씬 확인 완료), `VFXEditorPanel::ToggleAirMode()` 공중 프리뷰 토글, `ActionTimelineSystem`/`AnimationTimelinePanel`의 `SpawnCompositeVFX` 본 소켓 스폰·추적(`SocketAttachmentComponent`)·지속형 해제(`ActionVFXHoldComponent`)·`ActionTimelineEvents` 기본 구현. 잔여(Step 4 및 [AnimationPipelineIntegrationPlan.md](../Animation/AnimationPipelineIntegrationPlan.md) 2~5절): 편집 씬 격리, 컴포넌트 제거 시 Animator 복원, 프리뷰↔런타임 Notify/소켓 평가 순서 단일화, `m_ModelPath` 가상 URI 정규화, PIE·독립 Client 대표 액션 통합 검증, 선택적 순수 Additive(`One/One`) 분리 검토.
+- **트랙 G (비정상 종료 진단 및 에디터 작업 복원 시스템 — [CrashHandlingAndRecoveryPlan.md](../../Testing/CrashHandlingAndRecoveryPlan.md)) [Phase 1~4 구현 및 실환경 검증 완료: 2026-11-15]**:
   - Phase 1 [완료]: Windows SEH / CRT 예외 가로채기 핸들러(`CrashHandler`), `MiniDumpWriteDump` 기반 `.dmp` 미니덤프 생성, 크래시 순간 `Logger::Flush()` 강제 디스크 동기화 파이프라인 구축.
   - Phase 2 [완료]: `StackWalk64` / `SymFromAddr` 기반 심볼릭 콜스택 추출 및 타임스탬프 기반 구조화된 `.crash.json` 진단 리포트 자동 생성.
   - Phase 3 [완료]: Tier 1 하트비트 주기적 자동 저장(`RecoveryManager`), 씬 dirty 상태 감지 시 5분 주기 `.tmp` 임시 파일 안전 교체(원자적 쓰기) 스냅샷 생성.
@@ -684,7 +691,7 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
 2. **WebGPU/Emscripten 이식 선결 해소 (`B01` → `B02` → `B03` 코드 반영 완료 / 툴체인 검증 대기)**: `StartupResourceLoader`·`SceneArchiveCheck` WGSL 경로 연결 및 직렬화 검증(`B01`), `ShaderImporter`·`ShaderHotReloadManager` 경로 정규화(`B02`), `Systems.h`/`ClientGameRuntime`/`Engine/CMakeLists.txt`/`ClientRenderPipeline`의 Emscripten `NetworkSystem`/FMOD Wasm/RHI 셰이더 경계 정리(`B03`)를 반영하고 Windows `x64-debug` 빌드·CTest 36/36 통과를 확인했다. 다음 단계로 호스트 `ReflectionGenerator` + `Tint` 기반 `Tools/WebGPUProbe` 및 Emscripten 정적 빌드·실행을 검증한다.
 3. **안정성·후속 기능 마무리 (`B05`·`A06 본체`·`2D Phase 5` 반영 및 패키지·종료 수명주기 안정화 완료)**: `Client` `CrashHandler` 연결 및 `PackageClient.ps1` 현행화(`B05`), 타일 컬링 257개 초과 안전 전체 순회 폴백 및 `MAX_LIGHTS` 1024 확장(`A06 본체`), 2D Phase 5 스프라이트 인스턴싱 드로우콜 배칭 및 Unlit 머티리얼·Fallback 연결, 패키징 에셋 검증 픽스, `Runtime::Free` 종료 수명주기 역전 및 `PickingManager` 지연 소멸 크래시 해결을 완료했다(`x64-debug` CTest 36/36 및 독립 클라이언트 정상 종료 확인).
 
-렌더링 작업을 선택할 때는 1번의 Game View와 Windows 배포 Client 비교를 먼저 한다. 래스터 표현을 확장한다면 [Render S6](RenderingDevelopmentPlan.md#s6-래스터-반투명-재질과-수면)의 반투명 합성부터 시작한다. 이 작업의 선행 조건은 기존 래스터 경로에서 충족하며 DXR(M3)과 패스 트레이싱(L4)은 각 계획의 도입 조건을 따른다.
+렌더링 작업을 선택할 때는 1번의 Game View와 Windows 배포 Client 비교를 먼저 한다. 래스터 표현을 확장한다면 [Render S6](../Rendering/RenderingDevelopmentPlan.md#s6-래스터-반투명-재질과-수면)의 반투명 합성부터 시작한다. 이 작업의 선행 조건은 기존 래스터 경로에서 충족하며 DXR(M3)과 패스 트레이싱(L4)은 각 계획의 도입 조건을 따른다.
 
 ### 11.5 상태·검증 기록 규칙
 
@@ -705,7 +712,7 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
   - `AudioMixerCheck` (`AudioMixer` 5대 버스 유효 게인·페이드·3D 거리 감쇠·FMOD 채널 그룹 동기화)
   - `NetworkRpcCheck` (`NetworkRpc` Server/Client/Multicast RPC, Dead Reckoning 스냅샷 외삽, 지연/손실 시뮬레이터)
   - `SceneStreamingCheck` (`ScenePersistenceComponent` `DontDestroyOnLoad`, Additive 서브씬 스트리밍, `AsyncResourceLoader`)
-- 2026-11-23 스프린트 D · 그룹 1 · 그룹 A(1~3) · 그룹 B-4 (`2b2ffbf9`..`c18c8ea2`) 및 렌더링·리소스 스트리밍(`57fafba5`..`a7547fb7`) 구현과 단위 체크 확장까지 반영되었으나, **사용자 실행에서 `RLSimulationCheck` 실패(5초)가 보고되어 상세 로그 확인 및 수정이 필요**하며 `GraphReflectionCheck`, `GraphExecutionCheck`, `SceneArchiveCheck`/`SceneReflectionCheck`, `BAMENGINE_WITH_EDITOR=OFF` + `BAMENGINE_SHIPPING=ON` 독립 Client 빌드 및 UI/PIE 수동 확인은 사용자 실행 검증 대기 상태다([ImplementationLog](ImplementationLog.md) 2026-11-23 항목). **2026-11-30 갱신:** 위 대기 항목(`RLSimulationCheck`, 미실행 CTest, `BAMENGINE_WITH_EDITOR=OFF` + `BAMENGINE_SHIPPING=ON` 독립 Client 빌드, 액션 타임라인 VFX 4단계 수동 통합 검증)을 모두 확인했다고 사용자가 보고했다([ImplementationLog](ImplementationLog.md) 2026-11-30 항목). 항목별 수치·로그는 전달받지 않아 기록하지 않는다.
+- 2026-11-23 스프린트 D · 그룹 1 · 그룹 A(1~3) · 그룹 B-4 (`2b2ffbf9`..`c18c8ea2`) 및 렌더링·리소스 스트리밍(`57fafba5`..`a7547fb7`) 구현과 단위 체크 확장까지 반영되었으나, **사용자 실행에서 `RLSimulationCheck` 실패(5초)가 보고되어 상세 로그 확인 및 수정이 필요**하며 `GraphReflectionCheck`, `GraphExecutionCheck`, `SceneArchiveCheck`/`SceneReflectionCheck`, `BAMENGINE_WITH_EDITOR=OFF` + `BAMENGINE_SHIPPING=ON` 독립 Client 빌드 및 UI/PIE 수동 확인은 사용자 실행 검증 대기 상태다([ImplementationLog](../../History/ImplementationLog.md) 2026-11-23 항목). **2026-11-30 갱신:** 위 대기 항목(`RLSimulationCheck`, 미실행 CTest, `BAMENGINE_WITH_EDITOR=OFF` + `BAMENGINE_SHIPPING=ON` 독립 Client 빌드, 액션 타임라인 VFX 4단계 수동 통합 검증)을 모두 확인했다고 사용자가 보고했다([ImplementationLog](../../History/ImplementationLog.md) 2026-11-30 항목). 항목별 수치·로그는 전달받지 않아 기록하지 않는다.
 - 기준 커밋, 미커밋 범위, 구성, 검사 이름과 실제 실행 개수, 실패 시나리오, UI/GPU 미검증을 기록한다.
 - 소스 전면 이동·싱글턴 전면 교체·모든 문서의 장기 목표 구현을 완료 조건으로 추가하지 않는다.
 
@@ -721,14 +728,14 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
    - `BAM_EDITOR=0/1`·No-Op 스텁·`BAM_SHIPPING` 로깅 스트립(`2489e74e`, `BuildConfigurationAndPreprocessing.md`), `ResolveResourceHandle` 리팩터링 파일럿 1단계(`c18c8ea2`, `CodeRefactoringPlan.md`).
    - 차기 후속 우선순위: (1) `RLSimulationCheck` 실패(5초) 로그 확인 및 수정·미검증 CTest(`GraphReflectionCheck`, `GraphExecutionCheck`, `SceneArchiveCheck`, `SceneReflectionCheck`, `BAMENGINE_WITH_EDITOR=OFF` + `BAMENGINE_SHIPPING=ON` Client) 검증 [2026-11-30 사용자 확인 완료 보고], (2) 그룹 B-5 에디터 UX 일관성 점검(`SettingsPanel`/`BuildProfilePanel`/`AnimationTimelinePanel`), (3) `ResourceManager.h/.cpp` `#if BAM_EDITOR` 후속 이관.
 
-2026-11-22 사용자 선택으로 Render M3의 DXR 방향광 그림자 1차를 진행했다. 구현 범위와 남은 검증은 [RenderingDevelopmentPlan](RenderingDevelopmentPlan.md#m3-dxr-그림자--반사)을 따른다.
+2026-11-22 사용자 선택으로 Render M3의 DXR 방향광 그림자 1차를 진행했다. 구현 범위와 남은 검증은 [RenderingDevelopmentPlan](../Rendering/RenderingDevelopmentPlan.md#m3-dxr-그림자--반사)을 따른다.
 
-2026-11-21 Windows 제작·배포 후속에서는 인스펙터의 공격 챌린지 구성, 그래프의 타임라인 재생·Notify 수신, 빌드 프로필의 추가 씬·에셋 목록을 코드에 반영했다. 기존 Q/R 샘플의 사용자 확인과 이번 변경의 실행 상태는 [구현 기록](ImplementationLog.md)에서 구분한다.
+2026-11-21 Windows 제작·배포 후속에서는 인스펙터의 공격 챌린지 구성, 그래프의 타임라인 재생·Notify 수신, 빌드 프로필의 추가 씬·에셋 목록을 코드에 반영했다. 기존 Q/R 샘플의 사용자 확인과 이번 변경의 실행 상태는 [구현 기록](../../History/ImplementationLog.md)에서 구분한다.
 
-2026-11-20 기준 커밋선(`fcda4887` $\to$ `1cd11857` $\to$ `11abec04` $\to$ `c2058594`)에 머티리얼 에디터 3-Pane 레이아웃 전면 개편, 셰이더 그래프 직접 소유권 전환, 프리팹 Revert All 외부 참조 검증 및 신규 심층 설계 2건이 반영되었다. 이후 `SceneArchiveCheck` 핫픽스를 거쳐 `x64-ninja-debug` 빌드 및 CTest 전체(44개) 통과를 확인했다([ImplementationLog](ImplementationLog.md) 2026-11-20 항목). 머티리얼 시스템 고도화 및 기존 작업 연속성에 맞춰 차기 개발 후보군을 5개 영역으로 공식 재편성한다.
+2026-11-20 기준 커밋선(`fcda4887` $\to$ `1cd11857` $\to$ `11abec04` $\to$ `c2058594`)에 머티리얼 에디터 3-Pane 레이아웃 전면 개편, 셰이더 그래프 직접 소유권 전환, 프리팹 Revert All 외부 참조 검증 및 신규 심층 설계 2건이 반영되었다. 이후 `SceneArchiveCheck` 핫픽스를 거쳐 `x64-ninja-debug` 빌드 및 CTest 전체(44개) 통과를 확인했다([ImplementationLog](../../History/ImplementationLog.md) 2026-11-20 항목). 머티리얼 시스템 고도화 및 기존 작업 연속성에 맞춰 차기 개발 후보군을 5개 영역으로 공식 재편성한다.
 
 1. **후보 1 (머티리얼 / 셰이더 파이프라인): 그래프 파라미터 동기화 및 VS/PS 기능 마감 [구현 완료: 2026-11-22]**
-   - **기준 문서**: [MaterialGraphSynchronizationAndStageDesign.md](MaterialGraphSynchronizationAndStageDesign.md), [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md)
+   - **기준 문서**: [MaterialGraphSynchronizationAndStageDesign.md](../../Technical/Render/MaterialGraphSynchronizationAndStageDesign.md), [MaterialShaderGraphIntegrationPlan.md](../Rendering/MaterialShaderGraphIntegrationPlan.md)
    - **목표**: 상용 엔진(UE/Unity) 수준의 0초 실시간 파라미터 튜닝 피드백 및 정점 변위(WPO)/Custom UV를 지원하는 통합 셰이더 컴파일 파이프라인 구축.
    - **세부 내용**:
      - 머티리얼 인스펙터 슬라이더/컬러 조절 시 셰이더 재컴파일 없이 GPU 상수 버퍼(`MaterialConstants : register(b0, space3)`) 메모리만 즉시 갱신하는 60fps 무지연 Fast-Path 구현.
@@ -739,7 +746,7 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
    - **구현 반영:** 동적 cbuffer·GraphVariable 노출·WPO VS/PS 생성, `Custom UV0/1` 연산/폴백, 범용 `Shader.TextureSample` 노드 멀티슬롯(`0..7`) 바인딩, 채널 분리(`rgba`/`rgb`/`r`/`g`/`b`/`a`), `MaterialInterface::SyncTextureBindings`, B-2 상수 버퍼 블롭 캐싱(`m_ConstantsBlob`) 및 무할당 파라미터 해석, `Renderer` PSO 우선 정렬까지 전면 반영 완료되어 `ShaderGraphCheck` 단위 테스트를 통과했다.
 
 2. **후보 2 (렌더 패스 정합성): 머티리얼 기본 렌더 패스(Primary Pass Type) 및 Fallback 정합성 [구현 완료: 2026-11-20]**
-   - **기준 문서**: [MaterialPrimaryPassTypeDesign.md](MaterialPrimaryPassTypeDesign.md)
+   - **기준 문서**: [MaterialPrimaryPassTypeDesign.md](../../Technical/Render/MaterialPrimaryPassTypeDesign.md)
    - **목표**: 머티리얼 기본 셰이더의 암묵적 GBuffer 고정 구조를 해소하고, `ForwardTransparent`(반투명), `UI`, `PostProcess` 등 주 렌더 패스를 머티리얼이 직접 결정할 수 있도록 확장.
    - **세부 내용**:
      - `MaterialInterface`에 `m_PrimaryPassType` 속성 및 리플렉션 등록.
@@ -748,7 +755,7 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
    - **관련 파일**: `MaterialInterface.h/.cpp`, `MaterialEditor.cpp`, `MeshRenderSystem.cpp`, `Renderer.cpp`.
 
 3. **후보 3 (물리 / 3인칭 캐릭터): KCC 지면 착지 및 경사로 3대 물리 상호작용 잔여 결함 해결 [구현 완료: 2026-11-22]**
-   - **기준 문서**: [ThirdPersonCharacterSystemPlan.md](ThirdPersonCharacterSystemPlan.md) 4절
+   - **기준 문서**: [ThirdPersonCharacterSystemPlan.md](../Gameplay/ThirdPersonCharacterSystemPlan.md) 4절
    - **목표**: `SimpleTests` 씬 실환경에서 확인된 물리 상호작용 및 지면 스냅 결함을 안정화하여 자연스러운 3인칭 보행 조작감 완성.
    - **세부 내용**:
      - 체공 낙하(`!IsGrounded && Velocity.y < 0`) 중 `snapMargin` 최소화 및 캡슐 하단 스윕 기반 2단계 착지 확정을 통한 공중 1m 조기 순간이동 흡착 제거.
@@ -758,14 +765,14 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
    - **구현 반영:** 3대 물리 결함 수정 및 연착륙 슬라이드 감속 예산 공제 로직을 반영하여 `KinematicCharacterCheck` 단위 테스트를 통과했다 (`68213696`, `5b3d775b`, `671d6ae6`).
 
 4. **후보 4 (비주얼 이펙트 / 액션 파이프라인): Composite VFX Phase 5 Step 4 & 액션 타임라인-소켓 VFX 통합 완성 (기존 후보 B)**
-   - **기준 문서**: [CompositeVisualEffectPlan.md](CompositeVisualEffectPlan.md), [AnimationTimelineEditorPlan.md](AnimationTimelineEditorPlan.md), [AnimationPipelineIntegrationPlan.md](AnimationPipelineIntegrationPlan.md)
+   - **기준 문서**: [CompositeVisualEffectPlan.md](../VFX/CompositeVisualEffectPlan.md), [AnimationTimelineEditorPlan.md](../Animation/AnimationTimelineEditorPlan.md), [AnimationPipelineIntegrationPlan.md](../Animation/AnimationPipelineIntegrationPlan.md)
    - **목표**: 이미 기본 구현된 본 소켓 VFX 스폰·블렌드 패스 교정·공중 프리뷰를 토대로, 편집 씬 오염·Animator 미복원·프리뷰/런타임 불일치·절대 경로 참조 결함을 해소하고 대표 액션(입력 → 클립 → 무기 소켓 VFX/사운드 → 판정 1회 → 이동 복귀)의 PIE·독립 Client 통합 검증을 완료한다.
    - **기구현 현황 (2026-11-19 반영, 중복 구현 제외)**:
      - Phase 5 Step 3 `CurveEditorModal` 2D 커브 팝업 모달 완료.
      - `ActionTimelineAsset`/`ActionTimelineSystem`/`AnimationTimelinePanel`의 `SpawnCompositeVFX` 본 소켓 스폰·`SocketAttachmentComponent` 실시간 추적·지속형 `ActionVFXHoldComponent` 해제·`ActionTimelineEvents` 기본 구현 완료.
      - `CompositeVFXSystem` Geometry/ForwardTransparent 블렌드 필터 교정(허공 흙갈색 탁화 해소), `forwardParticlePS.hlsl` 정면 알파 완화(`0.90`), `VFXEditorPanel::ToggleAirMode()` 공중 프리뷰 토글 완료(9.9절 가상 환경광 보정은 2026-11-19 정정으로 철회).
      - **2026-11-22 전투 연동 반영:** `GameplayCombatSystem` 단일 공격 내 중복 피격 방지(피격자 해시셋 캐싱), 넉백 벡터 계산, 상호작용 질의 및 `ActionTimelineSystem` `"HitboxOn"` / `"HitboxOff"` 노티파이 창 수명 연동을 완료하고 `ActionTimelinePlaybackCheck` 단위 테스트를 통과했다 (`24288084`, `952b112a`).
-   - **현재 진행 상태 (2026-11-20)**: 1~3단계 코드와 회귀 검사 사례를 반영했다. 빌드·CTest·로캘 생성·PIE·독립 Client 검증은 실행하지 않았으며, 4단계 수동 통합 검증이 남아 있다(2026-11-30 사용자가 확인 완료를 보고했으나 체크리스트 항목별 결과는 전달받지 못했다). 세부 체크리스트와 명령은 [AnimationPipelineIntegrationPlan.md](AnimationPipelineIntegrationPlan.md) 5·7절을 따른다.
+   - **현재 진행 상태 (2026-11-20)**: 1~3단계 코드와 회귀 검사 사례를 반영했다. 빌드·CTest·로캘 생성·PIE·독립 Client 검증은 실행하지 않았으며, 4단계 수동 통합 검증이 남아 있다(2026-11-30 사용자가 확인 완료를 보고했으나 체크리스트 항목별 결과는 전달받지 못했다). 세부 체크리스트와 명령은 [AnimationPipelineIntegrationPlan.md](../Animation/AnimationPipelineIntegrationPlan.md) 5·7절을 따른다.
      - 1단계: Gameplay 페이즈 분리, 인스펙터 재생의 독립 프리뷰 라우팅, Animator 소유권 기반 복원과 타임라인 컴포넌트 제거 훅을 반영했다.
      - 2단계: 프리뷰·런타임이 공용 시간/Notify 교차 판정 helper를 사용하고, 포즈 갱신 뒤 Notify를 검사하도록 정렬했다. `ActionTimelinePlaybackCheck`를 추가했지만 실행하지 않았다.
      - 3단계: 모델 경로 저장 시 가상 URI 정규화, 클립·스켈레톤·소켓·범위 진단, 기본 스프라이트·파티클 머티리얼의 셰이더 URI 정규화를 반영했다.
@@ -773,7 +780,7 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
    - **관련 파일**: `Engine/Source/VFX/Private/CompositeVFXSystem.cpp`, `Engine/Source/Animation/Timeline/`, `Engine/Source/Render/RHI/Public/RHIBlendTypes.h`, `Editor/Source/ImGui/TimelinePanel/Private/AnimationTimelinePanel.cpp`, `Editor/Source/ImGui/InspectorPanel/Private/InspectorPanel.cpp`, `Editor/Source/Application/Private/Application.cpp`, `Editor/Source/AssetManager/Private/AssetReferenceValidator.cpp`, `Editor/Source/ImGui/ResourceEditor/Private/VFXEditorPanel.cpp`.
 
 5. **후보 5 (에셋 파이프라인 격리): `BamAssetWorker` Phase 3 대용량 모델/텍스처 임포트 독립 프로세스 위임 및 푸터 바 진행률 연동 (기존 후보 C)**
-   - **기준 문서**: [OutOfProcessAssetPipelinePlan.md](OutOfProcessAssetPipelinePlan.md)
+   - **기준 문서**: [OutOfProcessAssetPipelinePlan.md](../Resource/OutOfProcessAssetPipelinePlan.md)
    - **목표**: 대용량 모델(수백 MB FBX/GLTF) 및 텍스처(BC7 4K) 임포트 시 에디터 메인 스레드 60FPS 무간섭 유지 및 OOM/크래시 100% 완전 격리.
    - **세부 내용**:
      - `Tools/AssetWorker/`: `BamAssetWorker.exe` 파이프 데몬 프로토콜에 `IMPORT_MODEL`(Assimp + meshopt LOD) 및 `IMPORT_TEXTURE`(DirectXTex BCn 압축) 명령 확장 및 실시간 진행률(`PROGRESS`) 응답 구현.
@@ -788,11 +795,11 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
 
 | 순서 | 작업 | 선행 | 완료 기준 | 상태 |
 |---|---|---|---|---|
-| 1-A | 콘텐츠 브라우저 이동·이름 변경 차단 사유 표시 | 없음 | 차단 시 모달에 구체적 원인(미저장 씬·편집기·프리팹 모드 등)과 대상 이름이 표시된다 | 코드 반영 / 빌드·실행 미검증 ([구현 기록](ImplementationLog.md)) |
-| 1-B | 액션 타임라인 종료 정책(`EndPolicy`), 종료 이벤트, 새 타임라인 기본값 | 없음 | 클립 없는 타임라인이 마지막 트랙 종료 시점에 끝나고 그래프가 종료 사유를 받는다 | 코드 반영 / 빌드·실행 미검증 ([AnimationTimelineEditorPlan.md](AnimationTimelineEditorPlan.md) 12절) |
-| 1-C | `GraphBindingComponent::graphFile` 로직 그래프 경로 피커 | 없음 | 로직 도메인 그래프만 표시되고 이동·이름 변경 후 참조가 유지된다 | 코드 반영 / 빌드·실행 미검증 ([구현 기록](ImplementationLog.md)) |
-| T1~T4 | 지형 저장·레이어·그래프 도메인·내비게이션 | [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) 4절 | 같은 문서 4절 | T1(a~d)·T2(a~e)·T3(a~c)·T4 코드 반영 / 빌드·실행 미검증 |
-| V1 | 디스토션 1단계: `ForwardTransparent` 그래프에 `Shader.ScreenUV`·`Shader.SceneColor` 노드 | 없음 | 강도 0에서 왜곡이 없고 화면 밖 UV는 왜곡 전 배경을 쓴다 | 코드 반영 / `ShaderGraphCheck` 통과(2026-11-26) / 화면 확인: 큰 오프셋의 화면 밖 폴백만 (2026-11-30, [기록](ImplementationLog.md)) |
+| 1-A | 콘텐츠 브라우저 이동·이름 변경 차단 사유 표시 | 없음 | 차단 시 모달에 구체적 원인(미저장 씬·편집기·프리팹 모드 등)과 대상 이름이 표시된다 | 코드 반영 / 빌드·실행 미검증 ([구현 기록](../../History/ImplementationLog.md)) |
+| 1-B | 액션 타임라인 종료 정책(`EndPolicy`), 종료 이벤트, 새 타임라인 기본값 | 없음 | 클립 없는 타임라인이 마지막 트랙 종료 시점에 끝나고 그래프가 종료 사유를 받는다 | 코드 반영 / 빌드·실행 미검증 ([AnimationTimelineEditorPlan.md](../Animation/AnimationTimelineEditorPlan.md) 12절) |
+| 1-C | `GraphBindingComponent::graphFile` 로직 그래프 경로 피커 | 없음 | 로직 도메인 그래프만 표시되고 이동·이름 변경 후 참조가 유지된다 | 코드 반영 / 빌드·실행 미검증 ([구현 기록](../../History/ImplementationLog.md)) |
+| T1~T4 | 지형 저장·레이어·그래프 도메인·내비게이션 | [TerrainSystemExpansionPlan.md](../World/TerrainSystemExpansionPlan.md) 4절 | 같은 문서 4절 | T1(a~d)·T2(a~e)·T3(a~c)·T4 코드 반영 / 빌드·실행 미검증 |
+| V1 | 디스토션 1단계: `ForwardTransparent` 그래프에 `Shader.ScreenUV`·`Shader.SceneColor` 노드 | 없음 | 강도 0에서 왜곡이 없고 화면 밖 UV는 왜곡 전 배경을 쓴다 | 코드 반영 / `ShaderGraphCheck` 통과(2026-11-26) / 화면 확인: 큰 오프셋의 화면 밖 폴백만 (2026-11-30, [기록](../../History/ImplementationLog.md)) |
 | 보류 | 씬 단위 시퀀서 | 컷신 요구 확인 | — | 보류(P4) |
 
 - **이름 변경 실패 원인(정적 분석)**: 참조 스캔과 이동 가능 판정이 분리되어 있다. 참조가 0건이어도 `ImGuiManager::PrepareAssetFileChanges`가 미저장 리소스 편집기·미저장 씬·프리팹 모드·PIE·씬 로딩에서 거부하며, 모달은 원인을 구분하지 않았다. 확인 후 `ResourceManager::RelocateFileResources`가 모델 임포트 원본·셰이더 바이너리 경로를 가진 로드 리소스 때문에 거부할 수도 있다.
@@ -802,7 +809,7 @@ P4는 삭제된 목표나 구현 불필요 판정이 아니다. 선행 조건·�
 
 #### 11.7.1 검증 대기 목록 (2026-11-24)
 
-코드는 반영했지만 AI는 빌드·실행하지 않았다. 아래 항목을 사용자가 확인한 뒤 각 행을 지우고, 결과를 [ImplementationLog.md](ImplementationLog.md)의 해당 기록에 남긴다. 실패하면 출력과 로그를 붙여 해당 작업으로 돌아간다.
+코드는 반영했지만 AI는 빌드·실행하지 않았다. 아래 항목을 사용자가 확인한 뒤 각 행을 지우고, 결과를 [ImplementationLog.md](../../History/ImplementationLog.md)의 해당 기록에 남긴다. 실패하면 출력과 로그를 붙여 해당 작업으로 돌아간다.
 
 **공통 빌드·검사**
 
@@ -946,7 +953,7 @@ ctest --test-dir out/build/x64-ninja-debug -R "^RLSimulationCheck$" --output-on-
 
 ### 11.8 게임 제작 실전 보강·확인 항목 (공통 및 장르별)
 
-ProjectSlime의 다음 게임 제작 작업은 첫 코스, 체크포인트·리스폰, 클리어·재시작 순서로 진행한다. [ProjectSlime 첫 스테이지 개발 계획](ProjectSlimeStageDevelopmentPlan.md) 첫 코스의 클리어·재시작과 결과 화면까지 구현·1차 확인을 마쳤다(2026-12-01). 인스펙터 이벤트 바인딩은 1~7단계(함수·그래프·Native Script 대상, 트리거·UI 클릭·충돌 소스, 값/상수 인자, 대상 엔티티 지정 및 프리팹 중첩 참조 재매핑)까지 구현·검증을 마쳤다(2026-12-02, `da223c6c`, `1bf0b613`, `db40b192`, `7acb49f3`). [이벤트 바인딩 설계](EventBindingPlan.md)
+ProjectSlime의 다음 게임 제작 작업은 첫 코스, 체크포인트·리스폰, 클리어·재시작 순서로 진행한다. [ProjectSlime 첫 스테이지 개발 계획](../../ProjectSlimeStageDevelopmentPlan.md) 첫 코스의 클리어·재시작과 결과 화면까지 구현·1차 확인을 마쳤다(2026-12-01). 인스펙터 이벤트 바인딩은 1~7단계(함수·그래프·Native Script 대상, 트리거·UI 클릭·충돌 소스, 값/상수 인자, 대상 엔티티 지정 및 프리팹 중첩 참조 재매핑)까지 구현·검증을 마쳤다(2026-12-02, `da223c6c`, `1bf0b613`, `db40b192`, `7acb49f3`). [이벤트 바인딩 설계](../Graph/EventBindingPlan.md)
 
 실제 게임 개발 단계에 진입할 때, 엔진 코어 기능과 별개로 게임플레이 완성도·조작감·출시 품질을 위해 사전 확인 또는 보강이 필요한 항목들을 전 장르 공통 기반과 장르별 특화 항목으로 나누어 정리한다.
 

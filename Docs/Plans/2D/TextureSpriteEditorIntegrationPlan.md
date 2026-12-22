@@ -3,7 +3,7 @@
 - 작성일: 2026-11-20
 - 상태: **별도 패널과 열기 연결 구현. GPU 변환·재로드 일부 확인, 회귀 검증은 남음.**
 - 범위: 텍스처 정보·변환과 스프라이트 저작의 에디터 작업 흐름. 씬 엔티티용 `InspectorPanel`은 제외한다.
-- 관련 문서: [스프라이트 및 2D 시스템 계획](SpriteAnd2DSystemPlan.md), [에셋 임포트 설정 계획](ImGuiDevelopmentPlan.md), [에디터 공통 지침](EngineEditorClientGuidelines.md), [에디터 UX 검증 기준](EditorUXTestGuidelines.md), [독립 에셋 파이프라인 계획](OutOfProcessAssetPipelinePlan.md)
+- 관련 문서: [스프라이트 및 2D 시스템 계획](SpriteAnd2DSystemPlan.md), [에셋 임포트 설정 계획](../Editor/ImGuiDevelopmentPlan.md), [에디터 공통 지침](../../Guidelines/EngineEditorClientGuidelines.md), [에디터 UX 검증 기준](../../Testing/EditorUXTestGuidelines.md), [독립 에셋 파이프라인 계획](../Resource/OutOfProcessAssetPipelinePlan.md)
 
 ## 현재 방향 변경 및 진행 상태
 
@@ -57,7 +57,7 @@
 - 기존 출력 덮어쓰기 확인, 실패 시 기존 파일 보존, 취소 및 오류 알림을 처리한다. `Engine://` 읽기 전용 정책을 준수하며 쓰기 가능 여부를 대상과 출력 경로 모두에서 확인한다.
 - 변환 결과가 표시·사용되는 경로에서 썸네일 및 리소스 캐시의 갱신 필요성을 확인한다. 갱신이나 핸들 교체가 진행 중 편집에 미치는 영향을 함께 검증한다.
 - 기존 CPU 표준·CPU 빠른 BC7·GPU BC7 선택을 연결한다. GPU 경로와 지원 형식의 실제 제한 및 CPU 폴백을 표시 또는 로그로 구분한다. 미지원 플래그를 동작하는 옵션처럼 노출하지 않는다.
-- 원본 파일과 생성된 `.bamtex`의 역방향 연결이나 저장된 임포트 옵션 복원은 현재 보장되지 않는다. 새 원본 추적·설정 영속화는 [에셋 임포트 설정 계획](ImGuiDevelopmentPlan.md)에서 별도 범위로 다룬다.
+- 원본 파일과 생성된 `.bamtex`의 역방향 연결이나 저장된 임포트 옵션 복원은 현재 보장되지 않는다. 새 원본 추적·설정 영속화는 [에셋 임포트 설정 계획](../Editor/ImGuiDevelopmentPlan.md)에서 별도 범위로 다룬다.
 
 ## 4. 진행 순서
 
@@ -85,5 +85,5 @@
 - 슬라이스 편집 후 같은 텍스처 재열기와 다른 파일 열기·닫기·종료의 저장/버리기/취소, 저장 실패와 Undo/Redo를 확인한다. 텍스처 변환이 슬라이스의 미저장 상태를 해제하지 않는다.
 - CPU 표준·빠른 BC7·GPU BC7에서 실제 사용 backend와 GPU 실패 시 CPU 폴백을 구분한다. 캐시 적중과 최초 압축은 별도로 측정한다. 변환 중 전환·닫기, 출력 충돌, 실패·취소, 캐시 갱신과 `Engine://` 보호를 확인한다.
 - 공유 참조가 유지되는 `.bamtex` 재로드와 손상된 아카이브·업로드 실패 시 기존 리소스 보존을 검증한다. 원본 이미지·DDS 경로와 변환 완료 및 파일 감시의 중복 재로드도 확인한다.
-- [에디터 UX 검증 기준](EditorUXTestGuidelines.md)에 따라 정적·헤드리스 자동 검사와 실제 에디터 검증을 구분한다. 한·영 전환, 좁은 도킹 폭, UI 배율 및 단축키 문맥도 확인한다.
+- [에디터 UX 검증 기준](../../Testing/EditorUXTestGuidelines.md)에 따라 정적·헤드리스 자동 검사와 실제 에디터 검증을 구분한다. 한·영 전환, 좁은 도킹 폭, UI 배율 및 단축키 문맥도 확인한다.
 - 기존 워커·스프라이트·로캘 관련 검사와 변경 범위에 맞는 회귀 검사를 사용자가 실행한다. 기존 워커 테스트 통과만으로 통합 UI, 실제 GPU 사용 또는 속도·화질이 검증됐다고 판단하지 않는다.

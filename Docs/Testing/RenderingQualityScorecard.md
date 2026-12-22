@@ -2,9 +2,9 @@
 
 - 작성일: 2026-12-06
 - 목적: 렌더링 변경이 화면 품질을 실제로 개선했는지 같은 조건의 캡처로 판정한다. 기능 존재나 개별 결함 수정은 품질 개선의 근거가 아니다.
-- 기준 장면: `Assets/Scenes/RenderingFeatureLab.bamscene.json` (영역 구성은 [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md) 7절)
+- 기준 장면: `Assets/Scenes/RenderingFeatureLab.bamscene.json` (영역 구성은 [RenderingDevelopmentPlan.md](../Plans/Rendering/RenderingDevelopmentPlan.md) 7절)
 - 분야별 기준선 씬(물·랜드스케이프·머티리얼): [RenderingBaselineScenes.md](RenderingBaselineScenes.md)
-- 관련: [GraphicsQualityImprovementPlan.md](GraphicsQualityImprovementPlan.md), [EnvironmentLightingReference.md](EnvironmentLightingReference.md), [ImplementationLog.md](ImplementationLog.md)
+- 관련: [GraphicsQualityImprovementPlan.md](../Plans/Rendering/GraphicsQualityImprovementPlan.md), [EnvironmentLightingReference.md](../Plans/World/EnvironmentLightingReference.md), [ImplementationLog.md](../History/ImplementationLog.md)
 - 상태: 평가 항목 확정, 기준 장면 자립화·Git 추적 예외·`S0~S9` 샷 카메라·원경 표지·`D1` 기본 조명 교정(`G0-1`) 완료(2026-12-18). Release 단일 뷰 300프레임 `R0` 기준선 촬영 및 GPU ms 계측은 사용자 실행 대기, 목표 레퍼런스 이미지는 미정이다.
 
 ## 1. 고정 조건

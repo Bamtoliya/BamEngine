@@ -2,13 +2,17 @@
 
 게임 제작자를 위한 시스템별 사용법. 엔진 내부 설계와 구현 계획은 상위 `Docs/`의 기술 문서에서 별도로 관리한다.
 
-- 기준 환경: Windows x64, Visual Studio 2026, CMake, Ninja Debug
-- 기준 커밋: `b1deac22` (2026-12-05 KST; 상위 목차 기준 — 개별 하위 가이드는 각 문서 상단의 자체 검토 커밋·날짜를 따름)
-- 검증 범위: 이전 통합 가이드의 정적 조사 결과를 분리한 뒤, 최신 기준 변경 사항(렌더링, 빌드/패키징, 플러그인, 추가 시스템)을 정적 대조로 보강했다. 신규 빌드·실행 검증은 수행하지 않았다.
+- 기준 환경: Windows x64, Visual Studio 2026, CMake/Ninja Debug·Release; DX12 주력, Vulkan 1.3 Preview. [Alpha 문서](../ReleaseNotes_v0.1_Alpha.md)는 릴리즈 준비 상태이며 실제 배포 성공 보증이 아니다.
+- 현재 문서 색인·변경 대조 기준: `b75a19b5` (2026-12-23 KST). 개별 가이드의 기존 기준은 보존하며 새로 확인한 범위는 날짜별 갱신 절에서 표시한다.
+- 검증 범위: 기존 사용법을 유지하면서 최근 소스·커밋과 구현 기록을 대조했다. 실제 관찰된 시연은 별도 명시하며 최신 전체 빌드·실행 검증은 수행하지 않았다. [문서 동기화 기록](../History/DocumentationSync-2026-12-23.md).
 
 ## 처음 시작하는 경우
 
 [시작하기](GettingStarted.md) → [프로젝트 관리](ProjectManagement.md) → [에디터 기본 작업](EditorWorkflow.md) → [에셋과 프리팹](AssetWorkflow.md) → [2D](GameDevelopment2D.md) / [3D](GameDevelopment3D.md) → [빌드 및 패키징](BuildAndPackaging.md)
+
+## 기능별 시연과 실습
+
+[기능별 시연·실습 안내](DemoAndTutorials.md)에서 공개 샘플과 별도 데모 프로젝트의 차이, 따라 할 수 있는 예시, 결과 확인 방법, 시연 자료를 찾을 수 있다. 새로 확인한 예시는 개별 문서에 반영하며 이전 조사 기준 전체를 임의로 갱신하지 않는다.
 
 ## 시스템별 문서
 

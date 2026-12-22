@@ -20,20 +20,20 @@
     - `CurveEditorModal.h`/`.cpp` 신설: 2D 베지어 캔버스, 그리드/축 눈금, 키 추가/드래그/삭제 및 프리셋 툴바 지원.
     - `VFXEditorPanel` 조도/스케일/알파 커브 프리셋 행에 모달 열기 연동 및 타임라인 실시간 동기화.
     - 다국어 키워드 표준화(`PROP_TIME` 등), 긴 안내문 자동 줄바꿈, 메시 기본값 힌트 분리, `EditorCommon.OK` 확인 버튼 라벨 완비.
-  - **2026-11-19 추가 반영 (코드 반영 / 일부 실환경 확인):** `CompositeVFXSystem` Geometry/ForwardTransparent 블렌드 패스 교정(9.11절, 프리뷰·씬 확인 완료), `VFXEditorPanel::ToggleAirMode()` 공중 프리뷰 토글, `forwardParticlePS.hlsl` 정면 알파 완화(`0.90`), `ActionTimelineSystem`/`AnimationTimelinePanel`의 `SpawnCompositeVFX` 본 소켓 스폰·추적·지속형 해제 기본 구현([AnimationTimelineEditorPlan.md](AnimationTimelineEditorPlan.md) 8~11절).
+  - **2026-11-19 추가 반영 (코드 반영 / 일부 실환경 확인):** `CompositeVFXSystem` Geometry/ForwardTransparent 블렌드 패스 교정(9.11절, 프리뷰·씬 확인 완료), `VFXEditorPanel::ToggleAirMode()` 공중 프리뷰 토글, `forwardParticlePS.hlsl` 정면 알파 완화(`0.90`), `ActionTimelineSystem`/`AnimationTimelinePanel`의 `SpawnCompositeVFX` 본 소켓 스폰·추적·지속형 해제 기본 구현([AnimationTimelineEditorPlan.md](../Animation/AnimationTimelineEditorPlan.md) 8~11절).
   - **Phase 5 Step 4 잔여 범위 (2026-11-20 동기화):**
-    - 2026-11-20 코드 반영: [AnimationPipelineIntegrationPlan.md](AnimationPipelineIntegrationPlan.md) 2~4절의 편집 씬 격리, Animator 복원 수명, 공용 Notify 시간 판정, URI 정규화와 참조 진단을 구현했다. 헤드리스 회귀 검사도 추가했으나 빌드·CTest·로캘 생성은 아직 실행하지 않았다.
+    - 2026-11-20 코드 반영: [AnimationPipelineIntegrationPlan.md](../Animation/AnimationPipelineIntegrationPlan.md) 2~4절의 편집 씬 격리, Animator 복원 수명, 공용 Notify 시간 판정, URI 정규화와 참조 진단을 구현했다. 헤드리스 회귀 검사도 추가했으나 빌드·CTest·로캘 생성은 아직 실행하지 않았다.
     - 필수 수동 통합: 같은 계획의 5절 체크리스트에 따라 패널·편집 씬 격리·복원 수명·Notify 경계·PIE·독립 Windows Release Client를 검증해야 한다. 코드 반영만으로 Phase 5 Step 4 완료로 판정하지 않는다.
     - 선택적 렌더링·UX 마감 [2026-11-24 코드 반영]: 순수 `One/One` Additive 블렌드 모드 분리(`RHIBlendTypes.h`, `PureAdditive`), `ParticleSystem`/`CompositeVFXSystem` 대상 패스 수집/필터 공용 헬퍼(`VFXPassHelper.h`) 추출 및 중복 정리, CTest 회귀 검사(`VFXBlendAndPassCheck`) 추가 완료. (빌드·실행 검증 사용자 대기)
   - **Phase 5 (환경 상호작용 & 상용 엔진 수준 저작 UX 고도화):** 진행 중 (3D 기즈모, 완급 조절 커브, 인라인 프리뷰, 2D 커브 모달 에디터, 패스 교정·Air Mode·소켓 스폰 기본 구현 완료 / 통합·검증 잔여)
-- **공통 기준:** [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)
-- **연계 문서:** [ParticleAndEffectSystemPlan.md](ParticleAndEffectSystemPlan.md), [AnimationTimelineEditorPlan.md](AnimationTimelineEditorPlan.md), [AnimationPipelineIntegrationPlan.md](AnimationPipelineIntegrationPlan.md), [DevelopmentPriorities.md](DevelopmentPriorities.md)
+- **공통 기준:** [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](../../Guidelines/SourceOrganizationGuidelines.md)
+- **연계 문서:** [ParticleAndEffectSystemPlan.md](ParticleAndEffectSystemPlan.md), [AnimationTimelineEditorPlan.md](../Animation/AnimationTimelineEditorPlan.md), [AnimationPipelineIntegrationPlan.md](../Animation/AnimationPipelineIntegrationPlan.md), [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md)
 
 ---
 
 ## 1. 목적과 현황 (Motivation & Current Status)
 
-> 지속형 액션 VFX의 일시정지·재개와 파티클 잔존 수명 처리 변경은 [타임라인 계획 9절](AnimationTimelineEditorPlan.md)을 따른다. 코드 반영 후 빌드와 실환경 검증은 아직 수행하지 않았다.
+> 지속형 액션 VFX의 일시정지·재개와 파티클 잔존 수명 처리 변경은 [타임라인 계획 9절](../Animation/AnimationTimelineEditorPlan.md)을 따른다. 코드 반영 후 빌드와 실환경 검증은 아직 수행하지 않았다.
 
 ### 1.1 배경 및 목적
 하나의 스킬이나 폭발 연출(예: 파이어볼, 검기 슬래시, 마법진 소환)은 단일 파티클 입자만으로 완성되지 않으며, **2D 스프라이트 플립북, 3D 파티클, 3D 메쉬 이펙트(마법진, 충격파 링), 트레일/리본(무기 궤적), 조명 섬광(Light Flash), 사운드(SFX), 데칼(Decal)**이 단일 타임라인 시간축에서 정밀하게 동기화되어야 합니다.
@@ -236,7 +236,7 @@ flowchart TD
    - 카메라 씬 깊이($Z_{\text{scene}}$)와 파티클 픽셀 깊이($Z_{\text{particle}}$)의 차이를 계산하여 페이드 계수 $\text{saturate}((Z_{\text{scene}} - Z_{\text{particle}}) / \text{FadeDistance})$를 알파에 곱해주는 셰이더 기법 적용.
 2. **실시간 지면 투영 데칼 (Projected Decal):**
    - `DecalTrack`이 폭발 순간 지면 슬래브 및 장애물의 표면 굴곡을 따라 자연스럽게 그을음/크레이터 마크를 투영하고 서서히 페이드아웃되도록 렌더링 큐 연동.
-   - **2026-11-23 코드 반영(미검증):** 데칼 트랙은 사각형을 제출하지 않고 `CompositeVFXSystem::CollectDecals`로 디퍼드 데칼([렌더링 계획 S9](RenderingDevelopmentPlan.md#s9-디퍼드-데칼-상자-투영))에 들어간다. 상자는 `size`(x·y)와 새 `projectionDepth`(기본 1)이며 트랙 회전의 로컬 z가 투영 방향이다(기본 x축 90도는 아래). 텍스처는 트랙, 재질의 첫 텍스처, 부드러운 원 순서로 고르며 재질의 블렌드 모드는 더 이상 쓰지 않는다. 기본 색만 바꾸고 불투명 표면에만 붙는다.
+   - **2026-11-23 코드 반영(미검증):** 데칼 트랙은 사각형을 제출하지 않고 `CompositeVFXSystem::CollectDecals`로 디퍼드 데칼([렌더링 계획 S9](../Rendering/RenderingDevelopmentPlan.md#s9-디퍼드-데칼-상자-투영))에 들어간다. 상자는 `size`(x·y)와 새 `projectionDepth`(기본 1)이며 트랙 회전의 로컬 z가 투영 방향이다(기본 x축 90도는 아래). 텍스처는 트랙, 재질의 첫 텍스처, 부드러운 원 순서로 고르며 재질의 블렌드 모드는 더 이상 쓰지 않는다. 기본 색만 바꾸고 불투명 표면에만 붙는다.
 
 ### 8.3 뷰포트 3D 직접 조작 (Gizmo & Visual Helpers)
 1. **ImGuizmo 3D 인터랙티브 기즈모:**
@@ -273,7 +273,7 @@ flowchart TD
    - 최초 분석은 "`CubeMesh` 윗/아랫면만 CCW"라고 판단했으나, 이는 부호가 반대인 불변식으로 판정한 오류다. 실제 `CubeMesh`는 6면 모두 CCW였다.
    - 바닥 머티리얼이 코드로 생성한 `MaterialInstance`라 부모 값이 아닌 C++ 기본값 CW를 앞면으로 썼고, CCW 큐브 전체가 뒤집혀 안쪽 아랫면($y=-0.05$, Normal $-Y$)이 보였다.
    - 그 결과 위에서 비추는 조명에 대해 $\mathbf{N} \cdot \mathbf{L} \le 0$으로 소실되고, 뎁스 위치가 $y=-0.05$로 기록됐다.
-   - 윗/아랫면만 뒤집는 임시 수정은 기본 머티리얼 큐브를 깨뜨리므로 되돌렸고, 엔진 전체를 CW로 통일했다([AssetPipelineAndRenderingOptimizationPlan.md](AssetPipelineAndRenderingOptimizationPlan.md) 조치 1).
+   - 윗/아랫면만 뒤집는 임시 수정은 기본 머티리얼 큐브를 깨뜨리므로 되돌렸고, 엔진 전체를 CW로 통일했다([AssetPipelineAndRenderingOptimizationPlan.md](../Resource/AssetPipelineAndRenderingOptimizationPlan.md) 조치 1).
 2. **두께 슬래브(`CubeMesh`)와 16m 유한 지면 한계:**
    - 두께 0.05m의 수직 벽면 단면이 존재하여 지면과 메쉬가 비스듬히 만날 때 단면 교차 아티팩트 유발.
 3. **과도한 Depth Fade 거리(65cm)와 배경 분기 수식:**

@@ -2,13 +2,13 @@
 
 - 작성일: 2026-10-24 (최종 갱신: 2026-12-05)
 - 상태: Editor의 Windows x64 Release 빌드 및 폴더 내보내기에 의존성 기반 선택적 패키징(기본 활성화), 2-팩(.bampak) 패키징, `BuildTarget` 표 치환 및 플랫폼/Shipping 영속화, 불변 리소스 증분 스테이징(하드링크 재사용), `Web (Preview)` 패널 내보내기 배관을 연결했다. 저장소 밖 실행과 Editor·Client 렌더링 일치, 증분 스테이징·Web Preview 실환경 동작은 사용자 검증 대기 상태다.
-- 렌더링 공유 후속 설계: [Render Pipeline Profile](RenderPipelineProfilePlan.md)
+- 렌더링 공유 후속 설계: [Render Pipeline Profile](../Plans/Rendering/RenderPipelineProfilePlan.md)
 - WebGPU 진행 상태: `Client/Web`에는 저장된 씬을 읽는 독립 프리뷰가 있다. Client의 공유 실행 계층을 플랫폼 호스트에서 분리했지만, 실제 Wasm Client·WebGPU 렌더링과 Editor 내보내기는 후속 범위다.
-- 관련 지침: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md)의 3절, 12절, 13절
-- 직렬화 지침: [ReflectionArchiveGuidelines.md](ReflectionArchiveGuidelines.md)
-- 분류·이관 기준: [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)
-- 통합 우선순위: [DevelopmentPriorities.md](DevelopmentPriorities.md)의 P2-E
-- 최신 대조: [2026-11-14 점검](CodeDocumentationAudit-2026-11-14.md) B01~B05 (이전 점검: [2026-11-06 점검](CodeDocumentationAudit-2026-11-06.md) A01·A02·A08·A10). 이번 갱신에서 새 빌드·실행·패키징은 하지 않았다.
+- 관련 지침: [EngineEditorClientGuidelines.md](../Guidelines/EngineEditorClientGuidelines.md)의 3절, 12절, 13절
+- 직렬화 지침: [ReflectionArchiveGuidelines.md](../Guidelines/ReflectionArchiveGuidelines.md)
+- 분류·이관 기준: [SourceOrganizationGuidelines.md](../Guidelines/SourceOrganizationGuidelines.md)
+- 통합 우선순위: [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md)의 P2-E
+- 최신 대조: [2026-11-14 점검](../History/Audits/CodeDocumentationAudit-2026-11-14.md) B01~B05 (이전 점검: [2026-11-06 점검](../History/Audits/CodeDocumentationAudit-2026-11-06.md) A01·A02·A08·A10). 이번 갱신에서 새 빌드·실행·패키징은 하지 않았다.
 
 ## 1. 진행 결정
 
@@ -21,7 +21,7 @@ Client 시작 매니페스트 연결, 참조 기반 최소 에셋 수집과 저�
 2026-11-02 우선순위 조정에서는 **삭제 범위 보호(F03)**와 **기존 Client의 설정 실패 보고(F05 일부)**를 작은 안정화 작업으로 분리한다.
 바이너리/설정/참조 수집(F04), 매니페스트·에셋 루트·배포 렌더 경로와 Cook/Stage/Package는 배포 재개 경로에서 진행한다.
 전체 배포 완료를 다른 제작·렌더링·애니메이션 작업의 공통 선행 조건으로 두지 않는다.
-2026-11-06 사용자 결정에 따라 A01·A02의 출력 안전성과 A08의 Client 설정 정책을 포함한 Client 실행·배포 작업은 빌드·패키징 단계에서 함께 진행한다. 통합 작업 순서는 [DevelopmentPriorities.md 11절](DevelopmentPriorities.md)을 따른다.
+2026-11-06 사용자 결정에 따라 A01·A02의 출력 안전성과 A08의 Client 설정 정책을 포함한 Client 실행·배포 작업은 빌드·패키징 단계에서 함께 진행한다. 통합 작업 순서는 [DevelopmentPriorities.md 11절](../Plans/Roadmap/DevelopmentPriorities.md)을 따른다.
 
 이 문서는 코드 반영 범위와 남은 개발 목표를 함께 기록한다. 1~2단계 전체나 배포 검증 완료를 의미하지 않는다.
 현재 에디터 설정 저장·복원 작업과 Client 배포 작업의 범위를 구분한다.
@@ -37,7 +37,7 @@ Client 시작 매니페스트 연결, 참조 기반 최소 에셋 수집과 저�
 - Client는 실행 파일 위치와 프로젝트 마커로 루트를 찾고 Runtime/PlatformPath에 주입한다.
 - `LoadProjectSettings()`가 설정을 읽고 `LoadStartupScene()`이 지정한 씬을 선택한다. 빈 `StartupScenePath`는 `InvalidArgument`로 실패하며 기본 씬으로 폴백하지 않는다.
 - 설정 로드 결과·스키마 버전을 검사한다. 개발 실행에서 `NotFound`는 경고 후 기본값을 사용하지만 `.bam-client-package` 마커가 있으면 `Config/Project.json` 누락으로 실패한다. Runtime을 만들기 전에 설정을 읽어 리소스 루트를 전달한다.
-- Client는 프로필 경로를 지정하면 Deferred 타깃, 조명, 씬 후처리, UI와 백버퍼 출력 패스를 구성한다. 빈 경로는 기존 단일 Forward 패스를 사용한다. [렌더 프로필 수동 검증](RenderPipelineProfilePlan.md#3단계-수동-검증)
+- Client는 프로필 경로를 지정하면 Deferred 타깃, 조명, 씬 후처리, UI와 백버퍼 출력 패스를 구성한다. 빈 경로는 기존 단일 Forward 패스를 사용한다. [렌더 프로필 수동 검증](../Plans/Rendering/RenderPipelineProfilePlan.md#3단계-수동-검증)
   Editor의 디퍼드·조명·HDR/후처리와 동등한 렌더링 경로는 아니다.
 - `Client/CMakeLists.txt`의 Visual Studio 디버거 작업 디렉터리는 소스 루트다. 해당 타깃에 과거 `BAMENGINE_PROJECT_ROOT` 정의는 없다.
 - `StartupResourceLoader`는 Engine Resource의 공용 로더이며 Editor와 Client가 공유한다. 매니페스트 카테고리·설정 JSON·직접 참조 리소스를 검증하고 `Compute` 셰이더 타입을 지원하며 알 수 없는 타입은 실패한다.
@@ -111,31 +111,31 @@ Editor에서 제작하고 저장한 프로젝트를 배포 폴더로 구성하�
 
 - **Shipping 빌드 선택(2026-11-29)**: 빌드 프로필의 `Shipping으로 빌드`가 켜져 있으면 `BAMENGINE_SHIPPING=ON`, `BAMENGINE_BUILD_REFLECTION_CHECK=OFF`로 별도 `x64-client-shipping` 폴더에 빌드하고, 프로젝트 모듈은 `Shipping` 역할(`Build/Shipping/Release`, `Binaries/Win64/Shipping/Release`)로 빌드·패키징한다. 꺼져 있으면 기존 `Client` 역할이다. 선택값은 세션 한정이며 `BuildProfileWorkspace`에 저장하지 않는다.
 - `BuildProfilePanel`의 `Client 빌드`가 기존 CMake `x64-release` 프리셋을 사용해 별도 `x64-client-release` 폴더에서 Editor 지원을 끈 Windows Release Client와 GameModule을 빌드한다. 패널은 완료 로그를 표시하고 복사할 수 있게 한다.
-- 백그라운드 빌드 실행기(`ClientBuildJob`)는 Windows 시스템 스레드 풀 상주로 인한 CRT 메모리 누수 오탐지를 방지하기 위해 `std::async` 대신 명시적인 `std::thread`와 `join()`을 사용하고, `OutputCallback`을 통해 빌드 진행 로그를 UI로 실시간 스트리밍한다. ([EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 20절 참고)
+- 백그라운드 빌드 실행기(`ClientBuildJob`)는 Windows 시스템 스레드 풀 상주로 인한 CRT 메모리 누수 오탐지를 방지하기 위해 `std::async` 대신 명시적인 `std::thread`와 `join()`을 사용하고, `OutputCallback`을 통해 빌드 진행 로그를 UI로 실시간 스트리밍한다. ([EngineEditorClientGuidelines.md](../Guidelines/EngineEditorClientGuidelines.md) 20절 참고)
 - `ClientBuildJob.cpp`는 Win32 문자 변환에 `windows.h`, 스레드 TLS 정리에 `SDL3/SDL_thread.h`를 직접 포함한다. Unity 묶음 첫 파일이 되면 다른 구현의 include가 먼저 공급되지 않으므로 해당 선언을 간접 포함에 의존하지 않는다. 사용자 빌드에서 확인된 누락을 수정했으며 수정 후 재빌드·CTest는 재실행 전이다.
 - 시작 씬, 내보낼 상위 폴더, 패키지 폴더 이름과 프로그램 이름은 Editor Workspace에 저장한다. `현재 씬 사용`은 편집 모드에서 저장된 현재 씬을 선택한다.
 - 선택한 시작 씬의 저장된 JSON 참조 검사는 패널에서 수행한다. 빌드가 생성하는 셰이더와 배포 대상 참조는 산출물을 기준으로 확인한다.
 - `AnimatorComponent.controllerPath`와 컨트롤러 문서에 들어 있는 클립 참조를 같은 검사에서 따라간다. Runtime과 패키저는 동일한 컨트롤러 경로 해석을 사용한다.
 - 실행에 필요한 셰이더와 에셋의 변환 결과를 확인한다.
-- 비주얼 스크립트 그래프의 최적화 포장(바이너리 바이트코드 Baking 및 C++ Nativization, [VisualScriptingBlueprintPlan.md](VisualScriptingBlueprintPlan.md) 참고) 대상을 구분한다.
+- 비주얼 스크립트 그래프의 최적화 포장(바이너리 바이트코드 Baking 및 C++ Nativization, [VisualScriptingBlueprintPlan.md](../Plans/Graph/VisualScriptingBlueprintPlan.md) 참고) 대상을 구분한다.
 - 원본 에셋과 실행용 데이터의 포함 기준을 정한다.
 - 자동 참조 수집만으로 찾기 어려운 동적 로드 에셋은 명시적으로 포함할 방법을 마련한다.
 
 ### 4단계: Stage와 Package
 
-같은 저장 씬을 PIE와 Windows 배포본에서 비교하는 절차와 첫 PIE 지연 계측은 [PIE·Windows Client 흐름 개선 계획](PIEWindowsClientWorkflowPlan.md)을 따른다.
+같은 저장 씬을 PIE와 Windows 배포본에서 비교하는 절차와 첫 PIE 지연 계측은 [PIE·Windows Client 흐름 개선 계획](../Plans/Editor/PIEWindowsClientWorkflowPlan.md)을 따른다.
 
 - `빌드 및 내보내기`는 Windows x64 Release 빌드 성공 후 사용자가 정한 폴더를 게시한다. 기본값은 `BamEngine-Windows-x64`와 `Client.exe`다. 프로그램 이름에는 확장자를 붙이지 않으며 같은 값을 배포 설정의 `WindowTitle`에 기록한다. 패널에서 최종 실행 파일 경로를 확인하고 성공 후 배포 폴더를 열 수 있다.
 - 기존 BamEngine Client 폴더에는 전체 경로를 보여주는 **취소 / 덮어쓰기** 확인을 표시한다. 스테이징 검증이 끝나면 승인 시점의 폴더가 그대로인지 확인한 뒤 이전 패키지를 형제 백업 폴더로 옮기고 새 패키지를 게시한다. 게시 실패 시 복원하며, 복원 실패 또는 성공 후 이전 패키지의 위치는 로그에 남긴다. 기존 배포본은 백업에 보관한다.
 - 대상이 일반 폴더가 아니거나 프로젝트 루트 또는 에셋·엔진 리소스·빌드 입력과 겹치면 내보내기를 거부한다. 이 기능이 만든 패키지는 `.bam-client-package` 마커로, 이전 기본 패키지는 `Client.exe`, `Engine.dll`, `Config/Project.json` 조합으로 식별한다.
 - 첫 폴더 출력은 현재 Windows Client의 알려진 실행 바이너리, 검사로 확인한 파일 및 두 리소스 루트의 런타임 파일 형식을 보존한다. 배포본 `Config/Project.json`에 선택한 씬을 기록한다. 바이너리 참조 분석, 최소 에셋 수집과 실제 독립 실행은 후속 검증 항목이다.
 - 전용 출력 폴더에 실행 파일, Engine DLL, 필요한 런타임 DLL과 프로젝트 모듈을 수집한다.
-- 대용량 런타임 리소스 복사(`CopyRuntimeResources`)는 PPL 동시성 런타임 스레드 풀 상주로 인한 CRT 누수 오탐지를 방지하기 위해 `std::execution::par` 대신 명시적인 `std::thread` 워커 배치와 동기식 `join()`을 적용한다. ([EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 20절 참고)
-- [ResourceAndAssetSeparationPlan.md](ResourceAndAssetSeparationPlan.md)의 원칙에 따라, 런타임 필수 엔진 빌트인 리소스(`Engine/Resources/`)와 시작 씬이 참조하는 프로젝트 애셋(`Assets/`)을 분리 수집한다.
+- 대용량 런타임 리소스 복사(`CopyRuntimeResources`)는 PPL 동시성 런타임 스레드 풀 상주로 인한 CRT 누수 오탐지를 방지하기 위해 `std::execution::par` 대신 명시적인 `std::thread` 워커 배치와 동기식 `join()`을 적용한다. ([EngineEditorClientGuidelines.md](../Guidelines/EngineEditorClientGuidelines.md) 20절 참고)
+- [ResourceAndAssetSeparationPlan.md](../Plans/Resource/ResourceAndAssetSeparationPlan.md)의 원칙에 따라, 런타임 필수 엔진 빌트인 리소스(`Engine/Resources/`)와 시작 씬이 참조하는 프로젝트 애셋(`Assets/`)을 분리 수집한다.
 - 프로젝트 설정, 시작 씬, 시작 매니페스트와 실행 리소스를 경로 규칙에 맞게 배치한다.
 - 현재 패키저는 시작 매니페스트의 설정·직접 리소스 파일을 검증하고, 전체 런타임 리소스 스캔에서 빠진 파일도 명시적으로 staging한다. 선택적 수집은 아직 적용하지 않았다.
 - 빌드 패널의 **추가 씬**과 **추가 에셋**은 에디터 작업공간에 `Project://` URI로 저장한다. 추가 씬의 검사 가능한 의존성과 적용되는 Gameplay 입력 계약을 함께 확인한다. 추가 에셋은 런타임에서 이름으로 로드하는 파일 등에 사용하며, 패키저는 해당 파일을 원래 프로젝트 상대 경로에 배치하고 포함 이유를 출력한다. 패키지의 시작 씬은 기존 시작 씬 선택에서 결정한다. 폴더 내보내기는 전체 런타임 리소스 스캔과 명시적 포함을 함께 사용한다.
-- 2026-11-22 사용자는 추가 씬과 추가 에셋 내보내기를 확인했다. 공통 시작 화면의 최종 디자인은 정식 배포 전에 교체한다. [Windows Client 시작 화면](PIEWindowsClientWorkflowPlan.md#windows-client-첫-화면)
+- 2026-11-22 사용자는 추가 씬과 추가 에셋 내보내기를 확인했다. 공통 시작 화면의 최종 디자인은 정식 배포 전에 교체한다. [Windows Client 시작 화면](../Plans/Editor/PIEWindowsClientWorkflowPlan.md#windows-client-첫-화면)
 - Editor 개인 설정, `.bam/User` 작업 상태, 에디터 전용 리소스(`Editor.csv`, 에디터 아이콘/셰이더 등), 미사용 원본 테스트 파일(`.zip`, `.blend`) 및 개발 로그는 배포 대상에서 제외한다.
 - 첫 완료 목표는 실행 가능한 배포 폴더로 삼는다. 압축 배포나 설치 프로그램은 이후 범위로 둔다.
 
@@ -159,7 +159,7 @@ Editor에서 제작하고 저장한 프로젝트를 배포 폴더로 구성하�
 
 - **모듈 선택:** 프로젝트에서 활성화한 런타임 모듈을 시작으로 전이 의존성을 확장한다. 각 모듈은 필요한 다른 모듈, 등록하는 컴포넌트와 시스템, 초기화 순서의 제약, 런타임 라이브러리와 리소스, 지원 대상 플랫폼을 선언한다. 빌드 작업은 선택 목록에 해당하는 타깃을 빌드하고, 스테이징은 그 바이너리와 의존 DLL을 포함한다. 네이티브 링크 의존성에 더해 `ModuleManager`로 동적 로드하는 모듈도 선언에 포함한다.
 - **시스템 선택:** Client 기본 시스템, 선택 모듈이 등록하는 시스템, 포함 씬·프리팹이 요구하는 시스템을 합친다. 공용 여부는 2D/3D 구분보다 실제 의존성으로 판단한다. 예를 들어 둘 다 사용하는 Transform·입력 서비스는 공용으로, Tilemap이나 스키닝 애니메이션은 사용하는 기능이 요구할 때 포함할 후보다. 씬 데이터에 직접 나타나지 않는 입력 제어·스폰·전역 시스템은 모듈 또는 프로젝트에서 명시한다.
-- **현재 코드에서의 전환:** Client는 `InitializeSystems()`에서 시스템을 직접 등록하고, `GameModule`은 `GameplayScore`를 직접 로드한다. 먼저 PIE와 Client가 같은 모듈·시스템 선택 목록을 소비하도록 한다. 시스템 등록을 건너뛰면 실행 작업은 줄지만, 시스템 코드가 `Engine.dll`에 링크되어 있으면 그 DLL의 크기는 그대로다. 바이너리 크기 절감은 필요한 경우 해당 기능을 별도 모듈 또는 선택 빌드 타깃으로 옮긴 뒤 측정한다. [Client 초기화](../Client/Source/Main.cpp) · [런타임 모듈 설계](EditorPluginArchitecturePlan.md#7-gamemodule에서-사용하는-런타임-플러그인)
+- **현재 코드에서의 전환:** Client는 `InitializeSystems()`에서 시스템을 직접 등록하고, `GameModule`은 `GameplayScore`를 직접 로드한다. 먼저 PIE와 Client가 같은 모듈·시스템 선택 목록을 소비하도록 한다. 시스템 등록을 건너뛰면 실행 작업은 줄지만, 시스템 코드가 `Engine.dll`에 링크되어 있으면 그 DLL의 크기는 그대로다. 바이너리 크기 절감은 필요한 경우 해당 기능을 별도 모듈 또는 선택 빌드 타깃으로 옮긴 뒤 측정한다. [Client 초기화](../Client/Source/Main.cpp) · [런타임 모듈 설계](../Plans/Editor/EditorPluginArchitecturePlan.md#7-gamemodule에서-사용하는-런타임-플러그인)
 
 #### 5.3 Cook 캐시와 이전 배포본 재사용
 

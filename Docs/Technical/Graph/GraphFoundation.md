@@ -4,7 +4,7 @@
 현재 코드에는 [GraphFile](../Engine/Source/Graph/Public/GraphFile.h)의 JSON 저장/로드와
 [ShaderGraphCompiler](../Engine/Source/Graph/Private/ShaderGraphCompiler.cpp)의 제한된 색상 그래프 HLSL 생성이 있다.
 API와 호출 경로의 정적 확인이며 범용 셰이더 그래프·PIE 자동 연결·실제 UI/GPU 검증 완료를 뜻하지 않는다.
-후속 선택은 [DevelopmentPriorities.md](DevelopmentPriorities.md), 분류는 [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)를 따른다.
+후속 선택은 [DevelopmentPriorities.md](../../Plans/Roadmap/DevelopmentPriorities.md), 분류는 [SourceOrganizationGuidelines.md](../../Guidelines/SourceOrganizationGuidelines.md)를 따른다.
 
 ## 1. 이번 단계의 범위
 

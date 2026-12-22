@@ -1,6 +1,6 @@
 # ProjectSlime 강화학습 계획 (AI가 첫 코스를 클리어하게 하기)
 
-2026-11-30 작성. 목표는 사용자가 만든 SlimeGame의 첫 코스(`SlimeFirstStage`)를 학습된 정책이 시작점부터 골까지 클리어하는 것이다. 이 문서는 계획이며 구현·학습·측정은 하지 않았다. 관련 문서: [ProjectSlimeStageDevelopmentPlan.md](ProjectSlimeStageDevelopmentPlan.md), [DevelopmentPriorities.md](DevelopmentPriorities.md) P2-C, [RL API](APIReference/Simulation/RL.md).
+2026-11-30 작성. 목표는 사용자가 만든 SlimeGame의 첫 코스(`SlimeFirstStage`)를 학습된 정책이 시작점부터 골까지 클리어하는 것이다. 이 문서는 계획이며 구현·학습·측정은 하지 않았다. 관련 문서: [ProjectSlimeStageDevelopmentPlan.md](../../ProjectSlimeStageDevelopmentPlan.md), [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md) P2-C, [RL API](../../APIReference/Simulation/RL.md).
 
 ## 1. 현재 상태
 

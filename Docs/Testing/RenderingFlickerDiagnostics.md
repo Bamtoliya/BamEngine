@@ -1,5 +1,13 @@
 # Rendering Flicker Diagnostics — 실시간 Lighting 입력 분리 및 표시 프레임 검증
 
+## 2026-12-23 사용자 재현 관찰 (추가)
+
+- Release의 Nature/Sponza 큰 씬에서 간헐적인 어두운 그림자 잔류와 하늘빛에 가까운 밝은 점멸 두 종류가 계속 나타난다.
+- 사용자는 30 FPS 제한에서는 뚜렷한 증상이 줄고 높은 프레임/뷰포트 포커스 시 증가한다고 보고했다. SerializeFrame을 끈 상태에서 약 36 FPS에서도 뚜렷한 점멸이 관찰되었고 다른 FPS에서도 약한 그림자 불일치가 존재한다. 따라서 60 FPS를 절대 재현 임계값으로 놓지 않는다.
+- `r.DX12SerializeFrame true`에서 억제되고 false로 변경하면 즉시 재현된 사용자 관찰은 GPU 프레임 겹침 가설을 강화한다. 실제 FPS 매칭 반복시험과 동일 프레임 리소스/바인딩 식별 로그는 추가 검증 대상이다. Dynamic Sky IBL을 끄고도 발생했다는 사용자 관찰이 있다.
+- Geometry pass ON/OFF에서 물 색이 기하 색상처럼 변하는 현상, Lighting pass 토글 후 일시 억제 가능성도 기록한다. 이것만으로 G-buffer, CSM UV, descriptor lifetime, fence 중 어느 하나를 확정할 수는 없다.
+- 디버그/GPU 검증/캡처 중 재현이 사라지거나 로딩 지연이 발생했다. 정상 Release와 비교해야 하며, 진단이 버그를 가릴 수 있음을 전제로 한다.
+
 - 대상: BamEngine 03_NatureAndWater / Sponza 등의 간헐적인 그림자 잔류 또는 청색 과노출(RF-01A/B).
 - 상태: 원인 조사 중. 다음 도구는 해결책이 아니라 재현 순간의 진단 체계다.
 - 참고: [Rendering Roadmap](https://app.notion.com/p/43190b2f7c8f81a7957ec7e396b1a32d), [개발기 03](https://app.notion.com/p/43e90b2f7c8f81148318ec69f4a4dd83).

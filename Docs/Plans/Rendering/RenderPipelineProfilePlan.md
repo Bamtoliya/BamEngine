@@ -2,7 +2,7 @@
 
 - 갱신일: 2026-11-13
 - 상태: Game View와 Windows Client의 공용 실행 경로 및 Windows 폴더 패키징을 코드에 반영했다. Editor·Client 빌드, 저장소 밖 실행과 화면 비교는 남아 있다.
-- 관련 문서: [빌드·패키징 계획](BuildAndPackagingPlan.md), [렌더링 개발 계획](RenderingDevelopmentPlan.md), [셰이더 바인딩](Shader/BINDING_LAYOUT.md)
+- 관련 문서: [빌드·패키징 계획](../../Build/BuildAndPackagingPlan.md), [렌더링 개발 계획](RenderingDevelopmentPlan.md), [셰이더 바인딩](../../Shader/BINDING_LAYOUT.md)
 
 ## 목적과 현재 상태
 
@@ -82,7 +82,7 @@ cmake --build out/build/x64-debug --config Debug --target Editor
 
 ## 3단계 수동 검증
 
-프로필 비교에 입력·오디오·UI와 첫 PIE 지연 계측을 더한 검증 절차는 [PIE·Windows Client 흐름 개선 계획](PIEWindowsClientWorkflowPlan.md)에 정리했다.
+프로필 비교에 입력·오디오·UI와 첫 PIE 지연 계측을 더한 검증 절차는 [PIE·Windows Client 흐름 개선 계획](../Editor/PIEWindowsClientWorkflowPlan.md)에 정리했다.
 
 1. 2단계 명령으로 Editor를 빌드하고 이 워크트리의 로컬 `Assets/Scenes/RaytracingScene3.bamscene.json`을 연다. 빌드 및 패키징 패널에서 **현재 씬 사용 → 씬 참조 검사**를 실행한다. 기본 Deferred 프로필 경로가 표시되고 참조 문제가 0건인지 확인한다.
 2. 프로그램 이름과 패키지 폴더 이름을 입력하고 **빌드 및 내보내기**를 실행한다. 배포본 `Config/Project.json`의 프로필 URI와 해당 JSON, `Engine/Resources/Shader/bin/dxil`의 셰이더를 확인한다. 게시 로그에 `Render profile:`, `Exported package:`, `Executable:`이 남아야 한다. 동일 경로에 다시 내보낼 때 취소하면 배포본이 유지되고, 덮어쓰면 새 배포본과 이전 패키지 백업이 생기는지 확인한다.

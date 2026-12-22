@@ -4,6 +4,8 @@
 
 > 기준: [main / 770e3adb](https://github.com/Bamtoliya/BamEngine/commit/770e3adb81e3a4e9ea692996df09942e74587f28), 2026-11-28 KST. 정적 조사 기반이며 빌드·실행 검증은 별도다. [상태 표기](README.md#상태-표기)
 
+> **최신 동기화 (2026-12-23):** [현재 변경 대조 및 실습/검증 범위](#2026-12-23-최신-구현-대조-b75a19b5). 이 절이 변경된 부분에 우선하며 아래 원 작성 기준과 과거 검증 기록은 유지한다.
+
 ## 그래프 만들기
 
 1. `Window → Panels → Graph` 또는 Content Browser의 Graph 생성 경로를 사용한다.
@@ -33,6 +35,10 @@ Start.exec → Logic.FloatResult.exec
 | 간단한 수치 조합 및 콘텐츠 실험 | 커스텀 ECS 시스템과 새로운 그래프 노드 |
 
 게임별 상태를 엔진의 전역 싱글턴에 무조건 저장하지 않는다. PIE 종료, 씬 전환, 프로젝트 전환에서 정리되어야 하는 데이터를 명확히 나눈다.
+
+## 2026-12-23 최신 구현 대조 (b75a19b5)
+
+공용 그래프 UI와 실행 경계는 [GraphExecution](../Technical/Graph/GraphExecution.md), [GraphPanel](../Technical/Graph/GraphPanel.md) 참조. 그래프 에셋 편집, 참조/노드 스키마, Runtime 실행, PIE/Client 이벤트 결과를 별개 확인한다. 선택 모듈의 그래프 노드는 활성 플러그인에 따라 달라질 수 있다.
 
 ## 관련 문서 및 소스
 

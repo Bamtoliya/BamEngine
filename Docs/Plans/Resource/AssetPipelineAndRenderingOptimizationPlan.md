@@ -3,13 +3,13 @@
 
 - **작성일**: 2026-11-16
 - **상태**: 조치 1(와인딩 CW 표준화)·조치 2(모달 프리뷰 카메라)·조치 3/Step 4(썸네일 디스크 캐싱) 구현 및 검증 완료 (2026-11-16) / 조치 4는 에디터 UI CPU 개선 후 재측정 대기
-- **우선순위**: [DevelopmentPriorities.md](DevelopmentPriorities.md) P1 (에셋 파이프라인 & 렌더링 성능)
+- **우선순위**: [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md) P1 (에셋 파이프라인 & 렌더링 성능)
 - **관련 문서**:
   - [DiskCacheDevelopmentPlan.md](DiskCacheDevelopmentPlan.md)
   - [ResourceAndAssetSeparationPlan.md](ResourceAndAssetSeparationPlan.md)
-  - [InteractiveModelImportPreviewPlan.md](InteractiveModelImportPreviewPlan.md)
-  - [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)
-  - [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md)
+  - [InteractiveModelImportPreviewPlan.md](../Editor/InteractiveModelImportPreviewPlan.md)
+  - [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md)
+  - [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md)
 
 ---
 

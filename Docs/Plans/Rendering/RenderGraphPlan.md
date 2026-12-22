@@ -6,9 +6,9 @@
 - 관련 문서:
   - [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md)
   - [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md)
-  - [BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)
-  - [BamEngineFeatureExpansionPlans-2026-11-26.md](ExpansionPlan/BamEngineFeatureExpansionPlans-2026-11-26.md) (`FP-14`, `FP-40`)
-  - [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)
+  - [BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md)
+  - [BamEngineFeatureExpansionPlans-2026-11-26.md](../../Research/ExpansionPlan/BamEngineFeatureExpansionPlans-2026-11-26.md) (`FP-14`, `FP-40`)
+  - [SourceOrganizationGuidelines.md](../../Guidelines/SourceOrganizationGuidelines.md)
 
 ---
 

@@ -3,11 +3,11 @@
 - 작성일: 2026-11-19
 - 상태: Phase 1~3 및 Step 1~2 구현 완료, Phase 4 중 Custom UV0/1 경로 구현, 이번 변경의 빌드·셰이더 검사·실환경 검증 대기
 - 2026-12-06: 셰이더 그래프 개편(노드 확장 지점·출력 구조·POM·샘플러·테셀레이션) 계획을 7절에 추가. G2·G6 방향 확정, 진행 순서는 7.2절.
-- 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md), [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md)
-- 선행 기반: [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md) 9·10절, [GraphFoundation.md](GraphFoundation.md), [GraphPanel.md](GraphPanel.md), [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md)
-- 통합 우선순위 연결: [DevelopmentPriorities.md](DevelopmentPriorities.md) (머티리얼 및 셰이더 그래프 저작 파이프라인 고도화)
+- 공통 기준: [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](../../Guidelines/SourceOrganizationGuidelines.md), [EditorUXTestGuidelines.md](../../Testing/EditorUXTestGuidelines.md)
+- 선행 기반: [EngineDevelopmentPlan.md](../Roadmap/EngineDevelopmentPlan.md) 9·10절, [GraphFoundation.md](../../Technical/Graph/GraphFoundation.md), [GraphPanel.md](../../Technical/Graph/GraphPanel.md), [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md)
+- 통합 우선순위 연결: [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md) (머티리얼 및 셰이더 그래프 저작 파이프라인 고도화)
 - 관련 소스: `MaterialEditor.cpp`, `MaterialEditorCanvas.cpp`, `MaterialEditorShader.cpp`, `MaterialPreviewRenderer.cpp`, `ShaderGraphCompiler.cpp`
-- 현재 상태 메모(2026-12-05 코드 확인): 셰이더 그래프 편집은 `MaterialEditor`(`MaterialEditorCanvas.cpp`·`MaterialEditorShader.cpp`)로 이관되었고 `GraphPanel`은 Logic 도메인만 연다(`GraphPanel.FileDomainMismatch`). `GraphPanelShader.cpp`·`GraphPanelMaterial.cpp`는 이관 주석만 남아 있다. 아래 1·2절과 Phase 2의 "GraphPanel Shader 모드" 서술은 이관 전 기록이다. 그래프 편집기 공용화는 [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md)를 따른다.
+- 현재 상태 메모(2026-12-05 코드 확인): 셰이더 그래프 편집은 `MaterialEditor`(`MaterialEditorCanvas.cpp`·`MaterialEditorShader.cpp`)로 이관되었고 `GraphPanel`은 Logic 도메인만 연다(`GraphPanel.FileDomainMismatch`). `GraphPanelShader.cpp`·`GraphPanelMaterial.cpp`는 이관 주석만 남아 있다. 아래 1·2절과 Phase 2의 "GraphPanel Shader 모드" 서술은 이관 전 기록이다. 그래프 편집기 공용화는 [GraphEditorCommonPlan.md](../Graph/GraphEditorCommonPlan.md)를 따른다.
 
 ---
 
@@ -265,10 +265,10 @@ flowchart TD
 
 ### Phase 4. 노출 파라미터 ↔ 머티리얼 프로퍼티 양방향 연동 & VS/PS 통합 [설계 완료 / 부분 구현]
 - **목적:** 셰이더 노드 중 외부에 노출할 파라미터를 지정하고, 머티리얼 인스펙터 슬라이더와 양방향 동기화하며, 단일 머티리얼 그래프에서 정점(VS, WPO 등) 및 픽셀(PS, PBR) 셰이더를 통합 제어한다.
-- **세부 설계 사양 문서:** [MaterialGraphSynchronizationAndStageDesign.md](MaterialGraphSynchronizationAndStageDesign.md)
+- **세부 설계 사양 문서:** [MaterialGraphSynchronizationAndStageDesign.md](../../Technical/Render/MaterialGraphSynchronizationAndStageDesign.md)
 - **주요 내용:**
   - **양방향 동기화 모델:** 셰이더 그래프를 인터페이스(Layout/SSOT)로 두고, 머티리얼은 런타임 값 오버라이드로 분리. 머티리얼 인스펙터의 파라미터 값 변경 시 셰이더 재컴파일 없이 GPU 상수 버퍼(`MaterialConstants`)만 즉시 갱신하는 Fast-Path 구현.
-  - **다중 그래프 패널 공통화:** `GraphPanel`, `MaterialEditorCanvas`, `AnimatorGraphPanel`의 툴바, 줌/팬 네비게이션, 노드 정렬, 단축키 공통 레이어(`Editor::GraphCommon`) 도입. 미구현이며 [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) G1·G2로 이관(2026-12-05).
+  - **다중 그래프 패널 공통화:** `GraphPanel`, `MaterialEditorCanvas`, `AnimatorGraphPanel`의 툴바, 줌/팬 네비게이션, 노드 정렬, 단축키 공통 레이어(`Editor::GraphCommon`) 도입. 미구현이며 [GraphEditorCommonPlan.md](../Graph/GraphEditorCommonPlan.md) G1·G2로 이관(2026-12-05).
   - **VS/PS 통합 컴파일:** 단일 마스터 노드에 버텍스 입력 핀(World Position Offset, Custom UV)과 픽셀 입력 핀(PBR)을 함께 배치하고, `ShaderGraphCompiler`에서 `GenerateGBufferVS`와 `GenerateGBufferPS`로 분할 생성하여 한 번에 빌드/바인딩.
   - **2026-11-21 Custom UV0/1 반영:** 각각의 메시 UV와 Float2 연산을 `customUV0/1`에 연결해 VS에서 변환하고, 미연결 시 해당 메시 UV를 각각 `TEXCOORD0/1`로 전달한다. Assimp의 UV1을 임포트하며 채널이 없거나 과거 메시·v3 스냅샷인 경우 UV0으로 대체한다. 과거 에셋의 실제 UV1은 재임포트해야 한다. GBuffer·ForwardTransparent 그래프 PS의 diffuse 슬롯 0은 계속 UV0을 사용한다. `ShaderGraphCheck`에 두 좌표의 폴백·변환과 인터페이스 검사를 추가했다. 범용 Texture Sample 노드는 미구현이며, 변경 후 빌드·CTest·Editor 프리뷰는 사용자 확인이 필요하다.
 
@@ -276,7 +276,7 @@ flowchart TD
 
 ### Phase 5. 머티리얼 기본 렌더 패스(Primary Pass Type) 도입 및 셰이더 정합성 [설계 완료]
 - **목적:** 머티리얼의 기본 셰이더가 디퍼드 `Geometry` 패스를 암묵적으로 전제하는 구조를 해소하고, `ForwardTransparent`(반투명), `UI`, `PostProcess` 등 주 렌더 패스를 머티리얼이 직접 결정할 수 있도록 확장한다.
-- **세부 설계 사양 문서:** [MaterialPrimaryPassTypeDesign.md](MaterialPrimaryPassTypeDesign.md)
+- **세부 설계 사양 문서:** [MaterialPrimaryPassTypeDesign.md](../../Technical/Render/MaterialPrimaryPassTypeDesign.md)
 - **주요 내용:**
   - `MaterialInterface`에 `m_PrimaryPassType` 속성 추가 및 리플렉션 등록.
   - `GetVertexShader()` / `GetPixelShader()` Fallback 정합성 개선.
@@ -360,7 +360,7 @@ GraphPanel.TargetMaterial,"Target Material","대상 머티리얼","현재 그래
 ### 7.0 목표와 원칙
 
 - 목적: 실사 재질을 그래프로 표준 재질 이상 품질로 만들 수 있게 노드·출력 구조·형상 변위를 보강한다.
-- 범용성 원칙([EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 7·8절): 기능을 엔진 핵심에 계속 추가하지 않고, **클라이언트 개발자가 엔진 소스를 고치지 않고 셰이더 노드·출력을 추가할 수 있는 확장 지점**을 먼저 만든다. 엔진이 기본 제공하는 노드도 같은 확장 지점으로 등록한다(내장 노드와 사용자 노드의 경로가 같아야 확장 지점이 실제로 검증된다).
+- 범용성 원칙([EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md) 7·8절): 기능을 엔진 핵심에 계속 추가하지 않고, **클라이언트 개발자가 엔진 소스를 고치지 않고 셰이더 노드·출력을 추가할 수 있는 확장 지점**을 먼저 만든다. 엔진이 기본 제공하는 노드도 같은 확장 지점으로 등록한다(내장 노드와 사용자 노드의 경로가 같아야 확장 지점이 실제로 검증된다).
 - 결정 사항(2026-12-06 사용자 확정):
   - G2 POM UV: **명시적 `ParallaxUV` 노드**. 컴파일러가 UV를 자동으로 바꾸지 않는다.
   - G6 DX12 재질 샘플러: **재질별 연속 샘플러 표(가)**. 슬롯별 샘플러 설정을 유지한다.
@@ -557,7 +557,7 @@ G0 등록 경로로 추가한다.
   4. 균열 방지: UV 이음새·하드 엣지에서 변위 방향이 갈라지지 않도록 위치 기준 평균 법선을 정점 스트림에 두거나 이음새 정점의 변위를 맞춘다.
   5. 컬링: 변위 최대치만큼 경계 상자를 키운다.
   6. 레이트레이싱: BLAS는 변위 전 메시. 반사·RT 그림자 차이를 허용 범위로 기록하거나 별도 처리를 계획한다.
-- 완료 기준: 같은 장면에서 `ParallaxUV` 대비 GPU 비용·화질 기록([RenderingQualityScorecard.md](RenderingQualityScorecard.md)), 모든 패스의 형상 일치, 균열 없음.
+- 완료 기준: 같은 장면에서 `ParallaxUV` 대비 GPU 비용·화질 기록([RenderingQualityScorecard.md](../../Testing/RenderingQualityScorecard.md)), 모든 패스의 형상 일치, 균열 없음.
 - 판단: [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md)의 M5(메시렛)·L1(가상 지오메트리)과 겹친다. 범용 그래프 기능으로 확정할지는 이 실험 결과로 다시 판단한다.
 
 ### 7.11 G8. G-Buffer 재설계 (별도 문서)
@@ -576,7 +576,7 @@ G0 등록 경로로 추가한다.
 - 2026-12-08 사용자 확인(`Assets/Samples/ShaderGraphLab`): 빌드·전체 테스트 통과. G9 맑은·흐린 굴절(OIT 켠 상태 포함), G10 뷰 공간 법선·깊이 페이드, G11a 그래프 데칼, G11b 후처리 Warm, G12 이방성 하이라이트 방향, G13 프로젝트 모델 8(랩 툰) 통과. 확인 중 고친 것: 반투명·후처리 전용 노드 그래프를 다시 열면 거짓 컴파일 실패, 씬 뷰 예전 경로에 G9 피라미드 없음, OIT 합성이 알파 1 표면을 0.93으로 덮음(`ImplementationLog` 2026-12-08). OIT 반투명 판 겹침·G8 이후 기존 씬 화면도 통과(6차). 첫 실행에서 프로젝트 셰이더 컴파일이 조명 파이프라인 생성보다 늦어 DefaultLit로 보이는 제약을 확인했다(`.cso` 삭제 후 재시작). 패키징된 클라이언트에서도 G9·G10·G13이 에디터와 같게 나온다(7차, 머티리얼 다시 저장 후).
 
 - 목적: 다양한 재질(차량 도장·천·피부·유리·액체·브러시드 메탈·스타일라이즈드)을 그래프로 만들 수 있게, 엔진만 할 수 있는 기능은 엔진이 제공하고 프로젝트마다 다른 것은 확장 지점으로 받는다.
-- 담당 구분 기준([EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 3·7절): 클라이언트가 엔진 수정 없이 할 수 없고 여러 프로젝트가 공통으로 쓰면 **엔진 제공**, 할 수 없지만 프로젝트마다 형태가 다르면 **엔진은 확장 지점·내용은 클라이언트**, 엔진 기능의 조합으로 되면 **클라이언트**.
+- 담당 구분 기준([EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md) 3·7절): 클라이언트가 엔진 수정 없이 할 수 없고 여러 프로젝트가 공통으로 쓰면 **엔진 제공**, 할 수 없지만 프로젝트마다 형태가 다르면 **엔진은 확장 지점·내용은 클라이언트**, 엔진 기능의 조합으로 되면 **클라이언트**.
 - 현재 근거(2026-12-07 코드 확인): 조명 패스는 `lightingPS` 하나가 셰이딩 모델을 고정 분기로 처리한다(클라이언트가 추가할 수 없음). `Subsurface`는 감싸기 조명과 투과 근사이고 산란 색이 `알베도 × (1, 0.55, 0.40)`로 고정이다. `glassPS` 굴절은 화면 UV를 법선 방향으로 `0.04 × (1 − 거칠기 × 0.5)`만큼 미는 근사이고 IOR·두께·흡수가 없다. 그래프 텍스처는 2D(`TextureSample`)만, 그래프 도메인은 `Surface`·`Terrain`만 있다. 표면 계산은 G0 노드 등록·G4a 커스텀 HLSL·G4c 서브그래프로 클라이언트가 이미 확장할 수 있다.
 
 | 단계 | 내용 | 담당 | 선행 |
@@ -705,7 +705,7 @@ G0 등록 경로로 추가한다.
   - `lightingPS` 내부 함수(`CalcLight`, `GetLightIncidence` 등)를 프로젝트가 직접 부를 수 있지만 안정된 API로 보장하지 않는다.
 - 재질 매개변수 `ShadingParams`(float3): 프로젝트 모델(8~15)이면 RT5 rgb에 그대로 쓴다(2026-12-07 랩 작업 중 추가. 없으면 프로젝트 모델 재질이 RT5 값을 정할 방법이 없었다).
 - 확인 랩: `Assets/Samples/ShaderGraphLab`(G9~G13, 생성 스크립트 `Tools/Scripts/generate_shader_graph_lab.py`, 확인 절차는 랩의 `README.md`).
-- 2026-12-08 확인 완료(7.13 머리 참고). 툰처럼 밝기를 끊는 모델은 RT 그림자의 shadow terminator가 삼각형 계단으로 드러나며 그림자 바이어스로는 없어지지 않는다. 랩 예제는 경계 근처(N·L < 0.3)에서 그림자를 무시한다(사용자 확인). 사용법은 [사용자 가이드](UserGuide/MaterialEditor.md#81-프로젝트-셰이딩-모델815).
+- 2026-12-08 확인 완료(7.13 머리 참고). 툰처럼 밝기를 끊는 모델은 RT 그림자의 shadow terminator가 삼각형 계단으로 드러나며 그림자 바이어스로는 없어지지 않는다. 랩 예제는 경계 근처(N·L < 0.3)에서 그림자를 무시한다(사용자 확인). 사용법은 [사용자 가이드](../../UserGuide/MaterialEditor.md#81-프로젝트-셰이딩-모델815).
 - 미검증: 빌드(예시 셰이더 포함)·테스트, 프로젝트 조명 셰이더가 있을 때 에디터·패키징된 클라이언트에서 모델 8 렌더링, 패키징에 `projectLightingPS.cso` 포함 여부.
 
 #### 클라이언트(프로젝트) 범위와 엔진 예시

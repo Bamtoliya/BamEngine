@@ -9,7 +9,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows-informational.svg)](CMakePresets.json)
 [![Status](https://img.shields.io/badge/Status-WIP-orange.svg)](Docs/Plans/Roadmap/DevelopmentPriorities.md)
 
-**BamEngine** is a custom C++ 2D/3D game engine and editor. It brings together a DirectX 12 renderer, EnTT-based ECS, custom Reflection and Archive libraries, content-authoring tools, and a standalone game client.
+**BamEngine** is a custom C++ 2D/3D game engine and editor. It brings together DirectX 12 and Vulkan 1.3 renderer implementations, EnTT-based ECS, custom Reflection and Archive libraries, content-authoring tools, and a standalone game client.
 
 The immediate goal is a shared foundation for creating and shipping games. Long-term goals extend to AI reinforcement-learning simulation and 2D/3D avatar runtime and authoring tools.
 
@@ -70,7 +70,7 @@ The following features have implementation paths in the repository. See [Current
 | Editing data | Property-Diff unified Undo/Redo (10K-entity p95 `< 1.0ms`), 5 pure C++ panel ViewModels, missing-plugin/component recovery modals, isolated prefab editing & `PrefabOverrideDiff` |
 | Content creation | Out-of-process `BamAssetWorker`, model/VRM/`TextureArrayBuilder` import & live 3D previews, sprite slicing, tile palette |
 | Graphs and timelines | Shared graph canvas (`GraphCommon`) for Logic/Animator/Shader/AI, unified `CurveCanvasWidget`, action timelines, Particle & Composite VFX editors |
-| Developer tools & Live MCP | FreeType/Per-Monitor DPI/IME UI, Developer Console (CVar) & ConPTY Terminal, multi-module `PluginManager` & C ABI (`BamGetPluginV2`, `BamPlugin_GetBridgeApiV1`), **live `Tools/MCP` bridge (59 core + 29 dynamically promoted native tools = 88 tools)** |
+| Developer tools & Live MCP | FreeType/Per-Monitor DPI/IME UI, Developer Console (CVar) & ConPTY Terminal, multi-module `PluginManager` & C ABI (`BamGetPluginV2`, `BamPlugin_GetBridgeApiV1`), **live `Tools/MCP` bridge (one verified configuration: 59 core + 29 dynamically promoted native tools = 88 tools)** |
 | Build and delivery | `BuildTarget`, Windows client build/export, incremental hardlink staging, `.bampak`, automatic `LICENSE`/`THIRD_PARTY_NOTICES.txt` bundling and `.pdb`/Editor DLL/personal path leak verification (`ClientPackageHygiene`) |
 
 ### Reflection and Data Pipeline
@@ -172,14 +172,14 @@ These commands illustrate selected checks; they do not replace the full suite or
 
 ## Current Status
 
-**As of 2026-12-23 · `v0.1.0-alpha` (Developer Preview)** — see [v0.1.0-alpha Release Notes](Docs/ReleaseNotes_v0.1_Alpha.md) for system requirements and known issues
+**As of 2026-12-23 · `v0.1.0-alpha` (Developer Preview preparation)** — see [v0.1.0-alpha Release Notes](Docs/ReleaseNotes_v0.1_Alpha.md) for system requirements and known issues
 
 | Area | Status |
 | --- | --- |
 | Windows / DirectX 12 | **Alpha Core** — primary authoring, PIE, and standalone Windows Client packaging path |
 | Vulkan 1.3 RHI | **Preview** — Explicit RHI 2.0, Sync2, Bindless, `DrawIndexedInstancedIndirect`, Slang SPIR-V 160/160, and Release benchmarks verified |
 | Architecture · Plugin SDK | 0 cyclic SCCs across all 26 modules (`.cpp` & headers), Engine singletons reduced `23→4`, 12B `EntityHandle`, Runtime/Editor modular plugin SDK (`P0~P4`) completed |
-| Editor · Live MCP (`Tools/MCP`) | FreeType/DPI/IME UI, Property-Diff Undo, 5 pure C++ ViewModels, `EditorBridgeCommandRegistry` + `PluginBridgeApiV1` + **88 native MCP tools** ([M0–M5 record](Docs/Plans/Editor/EditorBridgeAndPluginMcpPlan.md)) live-verified |
+| Editor · Live MCP (`Tools/MCP`) | FreeType/DPI/IME UI, Property-Diff Undo, 5 pure C++ ViewModels, `EditorBridgeCommandRegistry` + `PluginBridgeApiV1` + **88 native MCP tools observed in one configuration** ([M0–M5 record](Docs/Plans/Editor/EditorBridgeAndPluginMcpPlan.md)) live-verified |
 | Physics · Animation · Gameplay | Jolt 5.7.0 (3D) + Box2D v3 (2D), dual-clock timeline timing warp & curve tracks (`T1~T4`), `BamGameplay` (GAS/SmartObject/RPG/Dialogue), 2D Lit Sprites implemented |
 | Graphics Quality · Water · Diagnostics | UR-11 rounds 1–22, `UnifiedWaterPipeline` (FFT Ocean, 2D SWE, PBF liquid/SSFR, river cross-sections), WeatherMap snow/wetness; intermittent outdoor lighting flicker remains under investigation via `r.LightingDebug` ([diagnostics](Docs/Testing/RenderingFlickerDiagnostics.md)) |
 | Windows Client Packaging | `.bampak` 2-pak, incremental hardlink staging, automatic `LICENSE`/`THIRD_PARTY_NOTICES.txt` bundling, and `.pdb`/Editor DLL/personal path leak verification (`ClientPackageHygiene`) integrated |

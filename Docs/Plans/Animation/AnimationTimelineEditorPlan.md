@@ -2,8 +2,8 @@
 
 - 작성일: 2026-11-03 (갱신일: 2026-12-22)
 - 상태: Phase 1~5 기본 기능 구현. 확인한 동작과 미검증 항목은 8.5~11절에 기록한다. 편집 씬 격리, Animator 복원, 프리뷰 발동 규칙과 독립 Client 통합 검증은 [파이프라인 개선 계획](AnimationPipelineIntegrationPlan.md)을 따른다.
-- 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md)
-- 연계 계획: [AnimatorGraphPlan.md](AnimatorGraphPlan.md) (Phase 5 AnimNotify 및 독립 프리뷰), [EngineDevelopmentPlan.md](EngineDevelopmentPlan.md) 4절(파티클 시스템), [DevelopmentPriorities.md](DevelopmentPriorities.md) (P3/P4)
+- 공통 기준: [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md), [SourceOrganizationGuidelines.md](../../Guidelines/SourceOrganizationGuidelines.md)
+- 연계 계획: [AnimatorGraphPlan.md](AnimatorGraphPlan.md) (Phase 5 AnimNotify 및 독립 프리뷰), [EngineDevelopmentPlan.md](../Roadmap/EngineDevelopmentPlan.md) 4절(파티클 시스템), [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md) (P3/P4)
 
 ---
 
@@ -130,9 +130,9 @@ flowchart TD
 ### Phase 3. `AnimationTimelinePanel` GUI 토대 구축
 - **목적:** 애니메이션 클립을 로드하고, 타임라인을 스크러빙하며 공통 표준 3D 뷰포트에서 캐릭터 포즈를 확인하는 전용 창 구축.
 - **세부 내용:**
-  - 패널 등록: [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md) 규격에 따라 `Editor/Source/ImGui/TimelinePanel/`에 구축.
+  - 패널 등록: [ImGuiDevelopmentPlan.md](../Editor/ImGuiDevelopmentPlan.md) 규격에 따라 `Editor/Source/ImGui/TimelinePanel/`에 구축.
   - 공통 디퍼드 뷰포트 및 표준 카메라 연동:
-    - [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 16절 준수.
+    - [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md) 16절 준수.
     - `ViewportDeferredPipeline` 인스턴스(`Timeline_` 접두사)를 소유하여 PBR 디퍼드 라이팅, G-Buffer 채널 분리 뷰, ACES 톤매핑 후처리 지원.
     - `EditorCameraController`를 탑재하여 `F` 키 모델 포커싱, `Alt+LMB` 궤도 회전, `Alt+MMB` 패닝 등 메인 뷰포트와 100% 동일한 조작감 제공.
   - 하단 타임라인 렌더러: ImGui 커스텀 드로우(`ImDrawList`) 기반의 눈금자, 초/프레임 텍스트, 시간 커서(오렌지-레드 스크러빙 라인).
@@ -190,10 +190,10 @@ flowchart TD
 - 지원 형식은 프로젝트의 JSON 타임라인(`.bamtimeline.json`, `.actiontimeline.json`, `.actiontimeline`)이다. 씬·프리팹 JSON의 명시적 `ActionTimelineComponent.timelinePath`와 타임라인의 모델·노티파이 사운드·VFX·파티클·메시 파티클 경로를 참조 검사, 빌드 씬 의존성 수집, 이동 및 이름 변경에 연결한다. 노티파이 이름이나 이벤트 태그에 적힌 경로 문자열은 참조로 취급하지 않는다.
 - **씬·프리팹 경로 지연 ID 해석 (2026-12-07, 사용자 빌드·전체 검사 통과 보고):** `ActionTimelineComponent.timelinePath`를 씬·프리팹의 `AssetPathReferences`에 연결해 저장 문서를 다시 열 때 ID로 현재 URI를 해석한다. `SceneArchiveCheck`가 JSON·BEVE 씬, 프리팹, 누락·중복 ID를 검사한다.
 - **타임라인 내부 경로 지연 ID 해석 (2026-12-07, 사용자 빌드·전체 테스트 통과 보고):** `ActionTimelineAsset`의 모델 및 네 종류 노티파이 경로를 필드 경로와 ID로 기록한다. 오래된 경로는 ID로 복원하며 해석 실패는 후보 객체에서 처리해 기존 리소스 상태를 보존한다. `MeshParticleEffectPath`를 기존 이동 경로 갱신에도 연결했다. `SceneArchiveCheck`에 회귀 사례를 추가했다. 이 단계는 기존 이동 시 참조 검사·문서 재기록을 제거하지 않는다.
-- **기존 `.actiontimeline` 이관 제안 (2026-12-07, 사용자 테스트 통과 보고):** JSON 타임라인에도 원문을 유지하는 읽기 전용 직접 경로 ID 제안을 작성한다. 타입이 다른 문서나 바이너리는 제안하지 않는다. `LoadFromFile` 회귀 검사에 대해 사용자가 테스트 통과를 보고했다. 실제 이관 쓰기와 이동 시 전체 참조 검색 제거는 미완료다. [에셋 ID 전환 계획](AssetIdentityAndDeferredReferencesPlan.md)
+- **기존 `.actiontimeline` 이관 제안 (2026-12-07, 사용자 테스트 통과 보고):** JSON 타임라인에도 원문을 유지하는 읽기 전용 직접 경로 ID 제안을 작성한다. 타입이 다른 문서나 바이너리는 제안하지 않는다. `LoadFromFile` 회귀 검사에 대해 사용자가 테스트 통과를 보고했다. 실제 이관 쓰기와 이동 시 전체 참조 검색 제거는 미완료다. [에셋 ID 전환 계획](../Resource/AssetIdentityAndDeferredReferencesPlan.md)
 - 파일·저장 참조가 함께 갱신되면 로드된 타임라인과 편집기의 내부 경로, 씬 컴포넌트의 설정/로드 경로와 씬 편집 스냅샷을 갱신한다. 현재 로드된 객체와 핸들 및 재생 상태를 유지한다. 콘텐츠 브라우저 Undo/Redo에도 같은 순서를 사용한다.
 - 바이너리 타임라인 내부와 프로젝트 밖 문서를 재작성하는 기능은 후속이다. 그런 타임라인을 로드한 상태에서 내부 의존 경로가 영향받으면 이동을 거부한다. 저장되지 않은 편집과 기존 대상 충돌도 보호한다.
-- 완료 확인은 `AssetReferenceCheck`, `EditorHistoryCheck`와 [에디터 실환경 점검](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)에서 판단한다.
+- 완료 확인은 `AssetReferenceCheck`, `EditorHistoryCheck`와 [에디터 실환경 점검](../../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)에서 판단한다.
 
 ## 8. 이벤트 노티파이 수신 경로 (1단계 C++ 모듈 경로 완료 · 2026-11-19)
 
@@ -284,7 +284,7 @@ flowchart TD
 
 ## 12. 종료 정책과 재생 종료 이벤트 (2026-11-23)
 
-- **배경:** 새 타임라인은 길이 3초로 만들어지고, 클립이 없으면 끝나는 조건이 이 길이뿐이었다. 마지막 노티파이가 0.4초여도 3초가 지나야 끝났고, `ActionTimeline.Play`는 재생 중 재실행을 거부하므로 다음 공격이 그만큼 늦었다([DevelopmentPriorities.md](DevelopmentPriorities.md) 11.7절 1-B).
+- **배경:** 새 타임라인은 길이 3초로 만들어지고, 클립이 없으면 끝나는 조건이 이 길이뿐이었다. 마지막 노티파이가 0.4초여도 3초가 지나야 끝났고, `ActionTimeline.Play`는 재생 중 재실행을 거부하므로 다음 공격이 그만큼 늦었다([DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md) 11.7절 1-B).
 - **종료 정책(`ETimelineEndPolicy`, 에셋 `m_EndPolicy`):** 값이 없던 이전 파일은 `Fixed`로 읽어 기존처럼 끝난다.
   - `Fixed`(고정 길이): 저장한 길이에서 끝난다.
   - `ClipLength`(클립 길이): 런타임에서 찾은 작성 클립의 길이에서 끝난다. 클립을 찾지 못하면 저장한 길이를 쓴다.
@@ -302,7 +302,7 @@ flowchart TD
 - **편집 반영:** 타임라인 패널은 자기 사본을 저장하므로, 씬이 이미 불러온 에셋은 에셋 핫 리로드(`AssetHotReloadManager::ProcessModifiedTimeline`)가 파일 변경을 감지해 제자리에서 다시 읽는다(2026-11-24 추가). 재생 중인 컴포넌트는 다음 틱부터 새 정책·트랙을 따른다.
 - **지속형 노티파이 해제:** `HitboxOn`이 연 창은 `HitboxOff`, 노티파이 `Duration` 끝, 세션 종료(사유 무관) 중 먼저 오는 시점에 닫는다. 이전에는 `Stop()`·중단·끝에서 창이 열린 채 남았다. 지속형 VFX 해제는 9절 규칙 그대로다.
 - **남은 한계:** `ActionTimeline.Play` 노드는 여전히 재생 중 재실행을 거부한다(공격 캔슬이 필요하면 재시작 노드를 별도로 검토). 완료 후 `Resume()`하면 바로 다시 끝나며 `Completed`를 한 번 더 보낸다(인스펙터는 이 경우 재개 버튼을 막는다).
-- **검증:** `ActionTimelinePlaybackCheck`에 정책별 길이 계산, 마지막 트랙 끝 계산, 클립 없는 `LastTrackEnd` 타임라인의 0.4초 종료·`Completed`·히트박스 창 닫힘, `Stop`→`Stopped`, 재생 중 재시작→`Interrupted`, 일시정지 비종료, 정책 직렬화 왕복과 이전 파일 기본값을 추가했다. 빌드·실행은 하지 않았다([ImplementationLog.md](ImplementationLog.md) 2026-11-23 1-B 기록).
+- **검증:** `ActionTimelinePlaybackCheck`에 정책별 길이 계산, 마지막 트랙 끝 계산, 클립 없는 `LastTrackEnd` 타임라인의 0.4초 종료·`Completed`·히트박스 창 닫힘, `Stop`→`Stopped`, 재생 중 재시작→`Interrupted`, 일시정지 비종료, 정책 직렬화 왕복과 이전 파일 기본값을 추가했다. 빌드·실행은 하지 않았다([ImplementationLog.md](../../History/ImplementationLog.md) 2026-11-23 1-B 기록).
 
 ## 13. 파티클 에셋 노티파이
 

@@ -2,10 +2,10 @@
 
 - 작성일: 2026-10-29 (최종 갱신: 2026-11-01)
 - 상태: Phase 1~4 구현 완료 / Phase 5~6 진행 및 확장 대기
-- 공통 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md)
-- 선행 기반: [GraphFoundation.md](GraphFoundation.md), [GraphExecution.md](GraphExecution.md), [GraphReflection.md](GraphReflection.md), [GraphPanel.md](GraphPanel.md)
-- 핫리로드 최적화: [ModuleHotReloadOptimization.md](ModuleHotReloadOptimization.md)
-- 통합 우선순위 연결: [DevelopmentPriorities.md](DevelopmentPriorities.md)
+- 공통 기준: [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md)
+- 선행 기반: [GraphFoundation.md](../../Technical/Graph/GraphFoundation.md), [GraphExecution.md](../../Technical/Graph/GraphExecution.md), [GraphReflection.md](../../Technical/Graph/GraphReflection.md), [GraphPanel.md](../../Technical/Graph/GraphPanel.md)
+- 핫리로드 최적화: [ModuleHotReloadOptimization.md](../Core/ModuleHotReloadOptimization.md)
+- 통합 우선순위 연결: [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md)
 
 ---
 
@@ -102,7 +102,7 @@ flowchart TD
   - 2) **이미 캔버스에 배치되어 있던 기존 노드**에도 추가된 매개변수 핀이 실시간으로 쏙 생겨나며, 기본값(`GRAPH_PIN_DEFAULT`)이 자동으로 주입됨.
   - 3) **삭제된 핀의 와이어는 안전하게 자동 연결 해제**되어 댕글링 포인터 및 런타임 크래시를 방지함.
 
-- **핫리로드 성능 및 시간 단축 최적화 세부 분석:** [ModuleHotReloadOptimization.md](ModuleHotReloadOptimization.md)
+- **핫리로드 성능 및 시간 단축 최적화 세부 분석:** [ModuleHotReloadOptimization.md](../Core/ModuleHotReloadOptimization.md)
   - MSBuild `/p:BuildProjectReferences=false` 적용, `GameModule` PCH 추가, 디바운스 200ms 단축으로 리로드 시간 1.5초대 달성.
 
 - **구현 완료된 아키텍처 파이프라인:**
@@ -161,7 +161,7 @@ flowchart TD
        - 노드 우클릭: 복제(`Ctrl+D`), 코멘트 그룹 박스 생성(`C`), 모든 연결 해제(`Break All Pin Links`), 정렬 서브메뉴.
        - 와이어 우클릭: `Add Reroute Node`, `Break Link`.
      - **그래프 패널 상단 도구 모음 윈도우 메뉴바 리팩터링 (2026-11-01 구현 완료):**
-       - [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md) 18절에 따라 기존 2단 버튼 나열을 제거하고 `ImGuiWindowFlags_MenuBar` 기반 상단 드롭다운 메뉴바(`File`, `Edit`, `View`, `Mode`, `Debug/Build`)와 1줄 퀵 액세스 툴바로 정리하여 캔버스 공간을 확보함.
+       - [ImGuiDevelopmentPlan.md](../Editor/ImGuiDevelopmentPlan.md) 18절에 따라 기존 2단 버튼 나열을 제거하고 `ImGuiWindowFlags_MenuBar` 기반 상단 드롭다운 메뉴바(`File`, `Edit`, `View`, `Mode`, `Debug/Build`)와 1줄 퀵 액세스 툴바로 정리하여 캔버스 공간을 확보함.
      - **리소스 피커(`ResourcePicker.h`) 최적화 (2026-11-01 구현 완료):**
        - 매 프레임 디스크 파일 탐색을 제거하고 팝업 오픈 시(`isAppearing`) 1회 캐싱 및 템플릿 인자 `T`별 호환 확장자(`IsResourceExtensionCompatible<T>`) 컴파일 타임 필터링 적용 완료.
      - **`String` 핀 타입(`EGraphPinType::String`) 완전 지원 (2026-11-01 구현 완료):**

@@ -3,9 +3,9 @@
 - **최종 갱신일**: 2026-11-16
 - **상태**: 공식 명세 확립 (Living Document)
 - **관련 문서**:
-  - [ResourceAndAssetSeparationPlan.md](ResourceAndAssetSeparationPlan.md) (리소스 및 애셋 분리 보관 계획)
-  - [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md) (셰이더 리소스 바인딩 레이아웃)
-  - [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) (엔진·에디터·클라이언트 아키텍처 지침)
+  - [ResourceAndAssetSeparationPlan.md](../../Plans/Resource/ResourceAndAssetSeparationPlan.md) (리소스 및 애셋 분리 보관 계획)
+  - [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md) (셰이더 리소스 바인딩 레이아웃)
+  - [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md) (엔진·에디터·클라이언트 아키텍처 지침)
 
 ---
 

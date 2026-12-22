@@ -2,7 +2,7 @@
 
 [사용자 가이드 목차](README.md) · [English](GettingStarted.en.md) · [v0.1.0-alpha 릴리즈 노트](../ReleaseNotes_v0.1_Alpha.md)
 
-> 기준: `2026-12-23` (`v0.1.0-alpha` Developer Preview). Windows x64 DirectX 12 / Vulkan 1.3 개발 환경을 기준으로 작성되었습니다.
+> 기준: `2026-12-23` (`v0.1.0-alpha` Developer Preview). Windows x64 DirectX 12 / Vulkan 1.3 개발 환경을 기준으로 작성되었습니다. 현재 Alpha 배포 준비 문서이며 새로운 릴리즈 태그·배포 성공·전 환경 검증을 보증하지 않습니다.
 
 ## 1. 엔진 구성과 기본 제작 흐름
 

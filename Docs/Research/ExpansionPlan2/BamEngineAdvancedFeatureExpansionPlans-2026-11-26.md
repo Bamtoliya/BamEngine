@@ -193,7 +193,7 @@ P1은 좁게 완성해 재사용할 수 있는 기반·생산성 작업, P2는 �
 - 추천 우선순위: **P3** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [RenderingDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderingDevelopmentPlan.md) · [MaterialShaderGraphIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialShaderGraphIntegrationPlan.md) · [RenderPipelineProfilePlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderPipelineProfilePlan.md) · [MaterialPrimaryPassTypeDesign](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialPrimaryPassTypeDesign.md) · [Shader/BINDING_LAYOUT](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/Shader/BINDING_LAYOUT.md)
-- 연계 계획: [AF-02 2D Dynamic Lighting — 스프라이트 조명](#af-02) · [StylizedRenderingAndSpriteBakingPlan](../StylizedRenderingAndSpriteBakingPlan.md)
+- 연계 계획: [AF-02 2D Dynamic Lighting — 스프라이트 조명](#af-02) · [StylizedRenderingAndSpriteBakingPlan](../../Plans/Rendering/StylizedRenderingAndSpriteBakingPlan.md)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -306,7 +306,7 @@ Engine/Source/Render, RHI 및 셰이더는 기능 실행을 소유한다. Editor
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [RenderingDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderingDevelopmentPlan.md) · [MaterialShaderGraphIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialShaderGraphIntegrationPlan.md) · [RenderPipelineProfilePlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderPipelineProfilePlan.md) · [MaterialPrimaryPassTypeDesign](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialPrimaryPassTypeDesign.md) · [Shader/BINDING_LAYOUT](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/Shader/BINDING_LAYOUT.md)
-- 연계 계획: [StylizedRenderingAndSpriteBakingPlan](../StylizedRenderingAndSpriteBakingPlan.md) · [AF-01 Radiance Cascades — 2D 실시간 간접광](#af-01)
+- 연계 계획: [StylizedRenderingAndSpriteBakingPlan](../../Plans/Rendering/StylizedRenderingAndSpriteBakingPlan.md) · [AF-01 Radiance Cascades — 2D 실시간 간접광](#af-01)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -418,7 +418,7 @@ Engine/Source/Render, RHI 및 셰이더는 기능 실행을 소유한다. Editor
 - 추천 우선순위: **P4** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [RenderingDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderingDevelopmentPlan.md) · [MaterialShaderGraphIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialShaderGraphIntegrationPlan.md) · [RenderPipelineProfilePlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderPipelineProfilePlan.md) · [MaterialPrimaryPassTypeDesign](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialPrimaryPassTypeDesign.md) · [Shader/BINDING_LAYOUT](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/Shader/BINDING_LAYOUT.md)
-- 연계 계획: [GPUDrivenRenderingPlan](../FeaturePlans/GPUDrivenRenderingPlan.md) · [FrameGraphPlan](../FeaturePlans/FrameGraphPlan.md)
+- 연계 계획: [GPUDrivenRenderingPlan](https://app.notion.com/p/43190b2f7c8f810e87bae497e7e230d1) · [FrameGraphPlan](https://app.notion.com/p/43190b2f7c8f81948216db0b6953817f)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -530,7 +530,7 @@ Engine/Source/Render, RHI 및 셰이더는 기능 실행을 소유한다. Editor
 - 추천 우선순위: **P3** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [RenderingDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderingDevelopmentPlan.md) · [MaterialShaderGraphIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialShaderGraphIntegrationPlan.md) · [RenderPipelineProfilePlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderPipelineProfilePlan.md) · [MaterialPrimaryPassTypeDesign](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialPrimaryPassTypeDesign.md) · [Shader/BINDING_LAYOUT](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/Shader/BINDING_LAYOUT.md)
-- 연계 계획: [StylizedRenderingAndSpriteBakingPlan](../StylizedRenderingAndSpriteBakingPlan.md) · [AF-11 Hair Rendering — 헤어 카드와 Strand](#af-11) · [AF-12 Eye Rendering — 각막·홍채](#af-12)
+- 연계 계획: [StylizedRenderingAndSpriteBakingPlan](../../Plans/Rendering/StylizedRenderingAndSpriteBakingPlan.md) · [AF-11 Hair Rendering — 헤어 카드와 Strand](#af-11) · [AF-12 Eye Rendering — 각막·홍채](#af-12)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -643,7 +643,7 @@ Engine/Source/Render, RHI 및 셰이더는 기능 실행을 소유한다. Editor
 - 추천 우선순위: **P3** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [RenderingDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderingDevelopmentPlan.md) · [MaterialShaderGraphIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialShaderGraphIntegrationPlan.md) · [RenderPipelineProfilePlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderPipelineProfilePlan.md) · [MaterialPrimaryPassTypeDesign](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialPrimaryPassTypeDesign.md) · [Shader/BINDING_LAYOUT](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/Shader/BINDING_LAYOUT.md)
-- 연계 계획: [WorldPartitionPlan](../FeaturePlans/WorldPartitionPlan.md) · [TextureMaterialBakingPlan](../FeaturePlans/TextureMaterialBakingPlan.md)
+- 연계 계획: [WorldPartitionPlan](https://app.notion.com/p/43190b2f7c8f81df8565e50154d3378a) · [TextureMaterialBakingPlan](https://app.notion.com/p/43190b2f7c8f81ecb869eae09b0f2793)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -756,7 +756,7 @@ geometry density 기반 sparse brick probe 배치 후 정적 씬에서 SH irradi
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [RenderingDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderingDevelopmentPlan.md) · [MaterialShaderGraphIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialShaderGraphIntegrationPlan.md) · [RenderPipelineProfilePlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderPipelineProfilePlan.md) · [MaterialPrimaryPassTypeDesign](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialPrimaryPassTypeDesign.md) · [Shader/BINDING_LAYOUT](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/Shader/BINDING_LAYOUT.md)
-- 연계 계획: [FrameGraphPlan](../FeaturePlans/FrameGraphPlan.md) · [TemporalUpscalingPlan](../FeaturePlans/TemporalUpscalingPlan.md)
+- 연계 계획: [FrameGraphPlan](https://app.notion.com/p/43190b2f7c8f81948216db0b6953817f) · [TemporalUpscalingPlan](../../Plans/Rendering/TemporalUpscalingPlan.md)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -976,7 +976,7 @@ Engine/Source/Render, RHI 및 셰이더는 기능 실행을 소유한다. Editor
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [RenderingDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderingDevelopmentPlan.md) · [MaterialShaderGraphIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialShaderGraphIntegrationPlan.md) · [RenderPipelineProfilePlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderPipelineProfilePlan.md) · [MaterialPrimaryPassTypeDesign](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialPrimaryPassTypeDesign.md) · [Shader/BINDING_LAYOUT](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/Shader/BINDING_LAYOUT.md)
-- 연계 계획: [WeatherSystemPlan](../FeaturePlans/WeatherSystemPlan.md) · [GlobalWindFieldPlan](../FeaturePlans/GlobalWindFieldPlan.md)
+- 연계 계획: [WeatherSystemPlan](https://app.notion.com/p/43190b2f7c8f81059eacd3c667b88acc) · [GlobalWindFieldPlan](https://app.notion.com/p/43190b2f7c8f817ea9edc448ebe6929c)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -1023,7 +1023,7 @@ sphere/box density와 falloff를 froxel grid에 주입하고 기존 전역 매�
 원칙: 작은 대표 예제부터 구현 후 확장. 선택되지 않은 고급 확장은 선행 조건으로 강제하지 않는다.
 
 - [ ] **AF-08-01** 단일 sphere analytic.
-  - 2026-12-02 소스와 Stage01 예제 배치까지 반영했다. 빌드와 실환경 검증 대기. [설정과 검증](../AtmosphereAndLensEffectsPlan.md#5-배치형-국소-안개)
+  - 2026-12-02 소스와 Stage01 예제 배치까지 반영했다. 빌드와 실환경 검증 대기. [설정과 검증](../../Plans/Rendering/AtmosphereAndLensEffectsPlan.md#5-배치형-국소-안개)
 - [ ] **AF-08-02** froxel injection.
 - [ ] **AF-08-03** light/shadow 및 temporal.
 - [ ] **AF-08-04** editor volume gizmo.
@@ -1090,7 +1090,7 @@ sphere/box density와 falloff를 froxel grid에 주입하고 기존 전역 매�
 - 추천 우선순위: **P3** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [RenderingDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderingDevelopmentPlan.md) · [MaterialShaderGraphIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialShaderGraphIntegrationPlan.md) · [RenderPipelineProfilePlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderPipelineProfilePlan.md) · [MaterialPrimaryPassTypeDesign](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialPrimaryPassTypeDesign.md) · [Shader/BINDING_LAYOUT](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/Shader/BINDING_LAYOUT.md)
-- 연계 계획: [FrameGraphPlan](../FeaturePlans/FrameGraphPlan.md) · [AF-31 Gameplay Camera Graph — 카메라 리그](#af-31)
+- 연계 계획: [FrameGraphPlan](https://app.notion.com/p/43190b2f7c8f81948216db0b6953817f) · [AF-31 Gameplay Camera Graph — 카메라 리그](#af-31)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -1204,7 +1204,7 @@ Engine/Source/Render, RHI 및 셰이더는 기능 실행을 소유한다. Editor
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [RenderingDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderingDevelopmentPlan.md) · [MaterialShaderGraphIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialShaderGraphIntegrationPlan.md) · [RenderPipelineProfilePlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderPipelineProfilePlan.md) · [MaterialPrimaryPassTypeDesign](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialPrimaryPassTypeDesign.md) · [Shader/BINDING_LAYOUT](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/Shader/BINDING_LAYOUT.md)
-- 연계 계획: [WaterInteractionPlan](../FeaturePlans/WaterInteractionPlan.md) · [AF-06 Screen Space Reflection — 비 DXR 반사](#af-06)
+- 연계 계획: [WaterInteractionPlan](https://app.notion.com/p/43190b2f7c8f8186bb8fdf4021801408) · [AF-06 Screen Space Reflection — 비 DXR 반사](#af-06)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -1428,7 +1428,7 @@ MVP는 alpha-masked hair cards, tangent 방향 specular lobes, anisotropic rough
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [RenderingDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderingDevelopmentPlan.md) · [MaterialShaderGraphIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialShaderGraphIntegrationPlan.md) · [RenderPipelineProfilePlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderPipelineProfilePlan.md) · [MaterialPrimaryPassTypeDesign](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialPrimaryPassTypeDesign.md) · [Shader/BINDING_LAYOUT](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/Shader/BINDING_LAYOUT.md)
-- 연계 계획: [AF-23 Morph Target / Blendshape — 표정·체형](#af-23) · [AF-04 Layered Material / Advanced BSDF](#af-04) · [StylizedRenderingAndSpriteBakingPlan](../StylizedRenderingAndSpriteBakingPlan.md)
+- 연계 계획: [AF-23 Morph Target / Blendshape — 표정·체형](#af-23) · [AF-04 Layered Material / Advanced BSDF](#af-04) · [StylizedRenderingAndSpriteBakingPlan](../../Plans/Rendering/StylizedRenderingAndSpriteBakingPlan.md)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -1540,7 +1540,7 @@ Engine/Source/Render, RHI 및 셰이더는 기능 실행을 소유한다. Editor
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [RenderingDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderingDevelopmentPlan.md) · [MaterialShaderGraphIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialShaderGraphIntegrationPlan.md) · [RenderPipelineProfilePlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderPipelineProfilePlan.md) · [MaterialPrimaryPassTypeDesign](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialPrimaryPassTypeDesign.md) · [Shader/BINDING_LAYOUT](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/Shader/BINDING_LAYOUT.md)
-- 연계 계획: [AF-04 Layered Material / Advanced BSDF](#af-04) · [TextureMaterialBakingPlan](../FeaturePlans/TextureMaterialBakingPlan.md)
+- 연계 계획: [AF-04 Layered Material / Advanced BSDF](#af-04) · [TextureMaterialBakingPlan](https://app.notion.com/p/43190b2f7c8f81ecb869eae09b0f2793)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -1654,7 +1654,7 @@ tangent view ray와 height field의 교차를 layer stepping 및 선형 refineme
 - 추천 우선순위: **P3** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [RenderingDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderingDevelopmentPlan.md) · [MaterialShaderGraphIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialShaderGraphIntegrationPlan.md) · [RenderPipelineProfilePlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderPipelineProfilePlan.md) · [MaterialPrimaryPassTypeDesign](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialPrimaryPassTypeDesign.md) · [Shader/BINDING_LAYOUT](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/Shader/BINDING_LAYOUT.md)
-- 연계 계획: [TemporalUpscalingPlan](../FeaturePlans/TemporalUpscalingPlan.md) · [FrameGraphPlan](../FeaturePlans/FrameGraphPlan.md)
+- 연계 계획: [TemporalUpscalingPlan](../../Plans/Rendering/TemporalUpscalingPlan.md) · [FrameGraphPlan](https://app.notion.com/p/43190b2f7c8f81948216db0b6953817f)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -1765,7 +1765,7 @@ D3D12 OPTIONS6 tier 확인 후 Tier1 draw rate부터 시작한다. Tier2는 tile
 - 추천 우선순위: **P4** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [RenderingDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderingDevelopmentPlan.md) · [MaterialShaderGraphIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialShaderGraphIntegrationPlan.md) · [RenderPipelineProfilePlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/RenderPipelineProfilePlan.md) · [MaterialPrimaryPassTypeDesign](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/MaterialPrimaryPassTypeDesign.md) · [Shader/BINDING_LAYOUT](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/Shader/BINDING_LAYOUT.md)
-- 연계 계획: [VirtualTexturePlan](../FeaturePlans/VirtualTexturePlan.md)
+- 연계 계획: [VirtualTexturePlan](https://app.notion.com/p/43190b2f7c8f8173958ee8a3d2ef2b7d)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -1991,7 +1991,7 @@ Engine/Source/Render, RHI 및 셰이더는 기능 실행을 소유한다. Editor
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [AnimatorGraphPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AnimatorGraphPlan.md) · [AnimationPipelineIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AnimationPipelineIntegrationPlan.md) · [KinematicCharacterControllerPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/KinematicCharacterControllerPlan.md) · [ThirdPersonCharacterSystemPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ThirdPersonCharacterSystemPlan.md)
-- 연계 계획: [MotionMatchingPlan](../FeaturePlans/MotionMatchingPlan.md) · [AF-68 Hitbox / Hurtbox — 공격 및 피격 판정](#af-68)
+- 연계 계획: [MotionMatchingPlan](https://app.notion.com/p/43190b2f7c8f8117bb78d2c6fbeb7e93) · [AF-68 Hitbox / Hurtbox — 공격 및 피격 판정](#af-68)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -2102,7 +2102,7 @@ clip에 warp window와 target ID를 지정하고 남은 root translation/rotatio
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [AnimatorGraphPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AnimatorGraphPlan.md) · [AnimationPipelineIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AnimationPipelineIntegrationPlan.md) · [KinematicCharacterControllerPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/KinematicCharacterControllerPlan.md) · [ThirdPersonCharacterSystemPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ThirdPersonCharacterSystemPlan.md)
-- 연계 계획: [AnimationRetargetingPlan](../FeaturePlans/AnimationRetargetingPlan.md) · [AF-19 Distance Matching — 거리 기반 재생](#af-19)
+- 연계 계획: [AnimationRetargetingPlan](https://app.notion.com/p/43190b2f7c8f81bbbae2ff9faef8867a) · [AF-19 Distance Matching — 거리 기반 재생](#af-19)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -2327,7 +2327,7 @@ root motion 누적 이동 또는 stop distance를 clip curve로 베이크하고 
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [AnimatorGraphPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AnimatorGraphPlan.md) · [AnimationPipelineIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AnimationPipelineIntegrationPlan.md) · [KinematicCharacterControllerPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/KinematicCharacterControllerPlan.md) · [ThirdPersonCharacterSystemPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ThirdPersonCharacterSystemPlan.md)
-- 연계 계획: [ModularCharacterSystemPlan](../FeaturePlans/ModularCharacterSystemPlan.md) · [GlobalWindFieldPlan](../FeaturePlans/GlobalWindFieldPlan.md)
+- 연계 계획: [ModularCharacterSystemPlan](https://app.notion.com/p/43190b2f7c8f8135b05bf67b3490c1db) · [GlobalWindFieldPlan](https://app.notion.com/p/43190b2f7c8f817ea9edc448ebe6929c)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -2439,7 +2439,7 @@ Engine Animation/Physics가 평가·고정 스텝·결과를 소유한다. Edito
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [AnimatorGraphPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AnimatorGraphPlan.md) · [AnimationPipelineIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AnimationPipelineIntegrationPlan.md) · [KinematicCharacterControllerPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/KinematicCharacterControllerPlan.md) · [ThirdPersonCharacterSystemPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ThirdPersonCharacterSystemPlan.md)
-- 연계 계획: [MotionMatchingPlan](../FeaturePlans/MotionMatchingPlan.md)
+- 연계 계획: [MotionMatchingPlan](https://app.notion.com/p/43190b2f7c8f8117bb78d2c6fbeb7e93)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -2552,7 +2552,7 @@ transition 시 source-destination pose의 translation 및 quaternion log offset�
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [AnimatorGraphPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AnimatorGraphPlan.md) · [AnimationPipelineIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AnimationPipelineIntegrationPlan.md) · [KinematicCharacterControllerPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/KinematicCharacterControllerPlan.md) · [ThirdPersonCharacterSystemPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ThirdPersonCharacterSystemPlan.md)
-- 연계 계획: [AnimationBudgetAllocatorPlan](../FeaturePlans/AnimationBudgetAllocatorPlan.md) · [AF-93 Incremental Cooking — 변경분 빌드](#af-93)
+- 연계 계획: [AnimationBudgetAllocatorPlan](https://app.notion.com/p/43190b2f7c8f814e81e9fec9931da0ba) · [AF-93 Incremental Cooking — 변경분 빌드](#af-93)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -2779,7 +2779,7 @@ glTF morph delta POSITION/NORMAL/TANGENT를 보존하고 mesh local에서 skinni
 - 추천 우선순위: **P3** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [AnimatorGraphPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AnimatorGraphPlan.md) · [AnimationPipelineIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AnimationPipelineIntegrationPlan.md) · [KinematicCharacterControllerPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/KinematicCharacterControllerPlan.md) · [ThirdPersonCharacterSystemPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ThirdPersonCharacterSystemPlan.md)
-- 연계 계획: [AnimationRetargetingPlan](../FeaturePlans/AnimationRetargetingPlan.md) · [AF-47 Socket Editor — 부착점 저작](#af-47) · [AF-23 Morph Target / Blendshape — 표정·체형](#af-23)
+- 연계 계획: [AnimationRetargetingPlan](https://app.notion.com/p/43190b2f7c8f81bbbae2ff9faef8867a) · [AF-47 Socket Editor — 부착점 저작](#af-47) · [AF-23 Morph Target / Blendshape — 표정·체형](#af-23)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -3004,7 +3004,7 @@ skeleton bone에 rigidbody/collider와 joint limit를 매핑하고 target pose o
 - 추천 우선순위: **P3** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [AnimatorGraphPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AnimatorGraphPlan.md) · [AnimationPipelineIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AnimationPipelineIntegrationPlan.md) · [KinematicCharacterControllerPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/KinematicCharacterControllerPlan.md) · [ThirdPersonCharacterSystemPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ThirdPersonCharacterSystemPlan.md)
-- 연계 계획: [AF-20 Spring Bone — 보조 관절 물리](#af-20) · [GlobalWindFieldPlan](../FeaturePlans/GlobalWindFieldPlan.md)
+- 연계 계획: [AF-20 Spring Bone — 보조 관절 물리](#af-20) · [GlobalWindFieldPlan](https://app.notion.com/p/43190b2f7c8f817ea9edc448ebe6929c)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -3118,7 +3118,7 @@ particle positions/inverse mass, stretch/bend constraints와 compliance를 저�
 - 추천 우선순위: **P4** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [AnimatorGraphPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AnimatorGraphPlan.md) · [AnimationPipelineIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AnimationPipelineIntegrationPlan.md) · [KinematicCharacterControllerPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/KinematicCharacterControllerPlan.md) · [ThirdPersonCharacterSystemPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ThirdPersonCharacterSystemPlan.md)
-- 연계 계획: [AF-26 XPBD Cloth — 의상 및 천](#af-26) · [DestructionSystemPlan](../FeaturePlans/DestructionSystemPlan.md)
+- 연계 계획: [AF-26 XPBD Cloth — 의상 및 천](#af-26) · [DestructionSystemPlan](https://app.notion.com/p/43190b2f7c8f81be92bcc0d1bda4f10b)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -4699,7 +4699,7 @@ primitive brush tree의 union/intersection/difference를 manifold solid 대상�
 - 추천 우선순위: **P3** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [InteractiveModelImportPreviewPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/InteractiveModelImportPreviewPlan.md) · [AssetReimportRelocationWorkflowPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AssetReimportRelocationWorkflowPlan.md) · [ResourceAndAssetSeparationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ResourceAndAssetSeparationPlan.md) · [EditorUndoRedo](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EditorUndoRedo.md) · [TerrainSystemExpansionPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/TerrainSystemExpansionPlan.md)
-- 연계 계획: [WorldPartitionPlan](../FeaturePlans/WorldPartitionPlan.md) · [InteractiveMeshDeformationPlan](../FeaturePlans/InteractiveMeshDeformationPlan.md)
+- 연계 계획: [WorldPartitionPlan](https://app.notion.com/p/43190b2f7c8f81df8565e50154d3378a) · [InteractiveMeshDeformationPlan](https://app.notion.com/p/43190b2f7c8f813fafa4ee78bbe384b7)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -4925,7 +4925,7 @@ ray hit triangle에서 radius 내 vertices를 adjacency 또는 spatial index로 
 - 추천 우선순위: **P3** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [InteractiveModelImportPreviewPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/InteractiveModelImportPreviewPlan.md) · [AssetReimportRelocationWorkflowPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AssetReimportRelocationWorkflowPlan.md) · [ResourceAndAssetSeparationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ResourceAndAssetSeparationPlan.md) · [EditorUndoRedo](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EditorUndoRedo.md) · [TerrainSystemExpansionPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/TerrainSystemExpansionPlan.md)
-- 연계 계획: [AF-42 Vertex Painting — 정점 속성 브러시](#af-42) · [TextureMaterialBakingPlan](../FeaturePlans/TextureMaterialBakingPlan.md)
+- 연계 계획: [AF-42 Vertex Painting — 정점 속성 브러시](#af-42) · [TextureMaterialBakingPlan](https://app.notion.com/p/43190b2f7c8f81ecb869eae09b0f2793)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -5150,7 +5150,7 @@ half-edge 또는 indexed topology working copy에서 selection, transform, extru
 - 추천 우선순위: **P3** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [InteractiveModelImportPreviewPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/InteractiveModelImportPreviewPlan.md) · [AssetReimportRelocationWorkflowPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AssetReimportRelocationWorkflowPlan.md) · [ResourceAndAssetSeparationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ResourceAndAssetSeparationPlan.md) · [EditorUndoRedo](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EditorUndoRedo.md) · [TerrainSystemExpansionPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/TerrainSystemExpansionPlan.md)
-- 연계 계획: [AF-44 Mesh Editing — 정점·변·면 편집](#af-44) · [TextureMaterialBakingPlan](../FeaturePlans/TextureMaterialBakingPlan.md)
+- 연계 계획: [AF-44 Mesh Editing — 정점·변·면 편집](#af-44) · [TextureMaterialBakingPlan](https://app.notion.com/p/43190b2f7c8f81ecb869eae09b0f2793)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -5263,7 +5263,7 @@ mesh chart segmentation 후 conformal parameterization 및 packing으로 atlas U
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [InteractiveModelImportPreviewPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/InteractiveModelImportPreviewPlan.md) · [AssetReimportRelocationWorkflowPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AssetReimportRelocationWorkflowPlan.md) · [ResourceAndAssetSeparationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ResourceAndAssetSeparationPlan.md) · [EditorUndoRedo](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EditorUndoRedo.md) · [TerrainSystemExpansionPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/TerrainSystemExpansionPlan.md)
-- 연계 계획: [ProceduralContentGenerationPlan](../FeaturePlans/ProceduralContentGenerationPlan.md) · [AF-47 Socket Editor — 부착점 저작](#af-47)
+- 연계 계획: [ProceduralContentGenerationPlan](https://app.notion.com/p/43190b2f7c8f81cc95d2da853cacce30) · [AF-47 Socket Editor — 부착점 저작](#af-47)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -5377,7 +5377,7 @@ module asset에 grid size, sockets, allowed adjacency, orientation, collision fo
 - 추천 우선순위: **P1** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [InteractiveModelImportPreviewPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/InteractiveModelImportPreviewPlan.md) · [AssetReimportRelocationWorkflowPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AssetReimportRelocationWorkflowPlan.md) · [ResourceAndAssetSeparationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ResourceAndAssetSeparationPlan.md) · [EditorUndoRedo](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EditorUndoRedo.md) · [TerrainSystemExpansionPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/TerrainSystemExpansionPlan.md)
-- 연계 계획: [AF-24 Control Rig — 엔진 내 리깅 저작](#af-24) · [ModularCharacterSystemPlan](../FeaturePlans/ModularCharacterSystemPlan.md) · [AF-62 Equipment Framework — 장비 장착](#af-62)
+- 연계 계획: [AF-24 Control Rig — 엔진 내 리깅 저작](#af-24) · [ModularCharacterSystemPlan](https://app.notion.com/p/43190b2f7c8f8135b05bf67b3490c1db) · [AF-62 Equipment Framework — 장비 장착](#af-62)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -5489,7 +5489,7 @@ skeleton bone 또는 static mesh node에 stable socket name/ID와 local transfor
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [InteractiveModelImportPreviewPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/InteractiveModelImportPreviewPlan.md) · [AssetReimportRelocationWorkflowPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AssetReimportRelocationWorkflowPlan.md) · [ResourceAndAssetSeparationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ResourceAndAssetSeparationPlan.md) · [EditorUndoRedo](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EditorUndoRedo.md) · [TerrainSystemExpansionPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/TerrainSystemExpansionPlan.md)
-- 연계 계획: [Terrain 기반 기존 구현](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [TextureMaterialBakingPlan](../FeaturePlans/TextureMaterialBakingPlan.md)
+- 연계 계획: [Terrain 기반 기존 구현](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [TextureMaterialBakingPlan](https://app.notion.com/p/43190b2f7c8f81ecb869eae09b0f2793)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -5602,7 +5602,7 @@ Editor/Tools가 mutable authoring data와 작업 이력을 소유한다. Engine�
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [InteractiveModelImportPreviewPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/InteractiveModelImportPreviewPlan.md) · [AssetReimportRelocationWorkflowPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AssetReimportRelocationWorkflowPlan.md) · [ResourceAndAssetSeparationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ResourceAndAssetSeparationPlan.md) · [EditorUndoRedo](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EditorUndoRedo.md) · [TerrainSystemExpansionPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/TerrainSystemExpansionPlan.md)
-- 연계 계획: [AF-44 Mesh Editing — 정점·변·면 편집](#af-44) · [StylizedRenderingAndSpriteBakingPlan](../StylizedRenderingAndSpriteBakingPlan.md)
+- 연계 계획: [AF-44 Mesh Editing — 정점·변·면 편집](#af-44) · [StylizedRenderingAndSpriteBakingPlan](../../Plans/Rendering/StylizedRenderingAndSpriteBakingPlan.md)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -6614,7 +6614,7 @@ listener 위치를 volume shape와 비교해 wet/dry, decay, pre-delay 또는 im
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [BuildAndPackagingPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/BuildAndPackagingPlan.md) · [AnimationPipelineIntegrationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AnimationPipelineIntegrationPlan.md)
-- 연계 계획: [AF-56 Audio Graph — 노드 기반 사운드 제어](#af-56) · [GPUParticleVFXGraphPlan](../FeaturePlans/GPUParticleVFXGraphPlan.md)
+- 연계 계획: [AF-56 Audio Graph — 노드 기반 사운드 제어](#af-56) · [GPUParticleVFXGraphPlan](https://app.notion.com/p/43190b2f7c8f811a98e6e07073e2fa3b)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -6841,7 +6841,7 @@ MVP는 mic/clip envelope에서 jaw/open weight를 계산하고 attack/release를
 - 추천 우선순위: **P1** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [VisualScriptingBlueprintPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/VisualScriptingBlueprintPlan.md) · [NetworkFoundationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/NetworkFoundationPlan.md) · [PrefabSceneWorkflowPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/PrefabSceneWorkflowPlan.md)
-- 연계 계획: [SmartObjectInteractionPlan](../FeaturePlans/SmartObjectInteractionPlan.md) · [AF-75 Input Mapping Context — 상황별 입력](#af-75)
+- 연계 계획: [SmartObjectInteractionPlan](https://app.notion.com/p/43190b2f7c8f81fe81a4d6b6d58eb879) · [AF-75 Input Mapping Context — 상황별 입력](#af-75)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -6953,7 +6953,7 @@ interactor가 ray/overlap으로 후보를 수집하고 distance/angle/priority/t
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [VisualScriptingBlueprintPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/VisualScriptingBlueprintPlan.md) · [NetworkFoundationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/NetworkFoundationPlan.md) · [PrefabSceneWorkflowPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/PrefabSceneWorkflowPlan.md)
-- 연계 계획: [DataTablePlan](../FeaturePlans/DataTablePlan.md) · [AF-62 Equipment Framework — 장비 장착](#af-62) · [AF-77 Virtualized List — 대량 UI 항목](#af-77)
+- 연계 계획: [DataTablePlan](https://app.notion.com/p/43190b2f7c8f8153a1d6d7be688d7497) · [AF-62 Equipment Framework — 장비 장착](#af-62) · [AF-77 Virtualized List — 대량 UI 항목](#af-77)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -7066,7 +7066,7 @@ ItemDefinition stable ID와 ItemInstance ID/quantity/attributes를 분리한다.
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [VisualScriptingBlueprintPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/VisualScriptingBlueprintPlan.md) · [NetworkFoundationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/NetworkFoundationPlan.md) · [PrefabSceneWorkflowPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/PrefabSceneWorkflowPlan.md)
-- 연계 계획: [AF-61 Inventory Framework — 아이템 보관](#af-61) · [ModularCharacterSystemPlan](../FeaturePlans/ModularCharacterSystemPlan.md) · [AF-47 Socket Editor — 부착점 저작](#af-47)
+- 연계 계획: [AF-61 Inventory Framework — 아이템 보관](#af-61) · [ModularCharacterSystemPlan](https://app.notion.com/p/43190b2f7c8f8135b05bf67b3490c1db) · [AF-47 Socket Editor — 부착점 저작](#af-47)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -7178,7 +7178,7 @@ slot tag, item instance, attachment socket, gameplay modifiers를 관리한다. 
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [VisualScriptingBlueprintPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/VisualScriptingBlueprintPlan.md) · [NetworkFoundationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/NetworkFoundationPlan.md) · [PrefabSceneWorkflowPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/PrefabSceneWorkflowPlan.md)
-- 연계 계획: [AF-64 Dialogue Graph — 분기형 대화](#af-64) · [AF-65 Event Bus — 타입 안전한 이벤트 전달](#af-65) · [DataTablePlan](../FeaturePlans/DataTablePlan.md)
+- 연계 계획: [AF-64 Dialogue Graph — 분기형 대화](#af-64) · [AF-65 Event Bus — 타입 안전한 이벤트 전달](#af-65) · [DataTablePlan](https://app.notion.com/p/43190b2f7c8f8153a1d6d7be688d7497)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -7515,7 +7515,7 @@ typed event queue와 immediate dispatch를 명시적으로 구분한다. subscri
 - 추천 우선순위: **P1** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [VisualScriptingBlueprintPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/VisualScriptingBlueprintPlan.md) · [NetworkFoundationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/NetworkFoundationPlan.md) · [PrefabSceneWorkflowPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/PrefabSceneWorkflowPlan.md)
-- 연계 계획: [AF-67 Gameplay Cue — 시각·청각 이벤트](#af-67) · [AF-68 Hitbox / Hurtbox — 공격 및 피격 판정](#af-68) · [GameTemplatePlan](../FeaturePlans/GameTemplatePlan.md)
+- 연계 계획: [AF-67 Gameplay Cue — 시각·청각 이벤트](#af-67) · [AF-68 Hitbox / Hurtbox — 공격 및 피격 판정](#af-68) · [GameTemplatePlan](https://app.notion.com/p/43190b2f7c8f81549245ce80db220ea5)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -7626,7 +7626,7 @@ prefab별 pool에서 Acquire/Release 계약과 reset hooks를 둔다. inactive e
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [VisualScriptingBlueprintPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/VisualScriptingBlueprintPlan.md) · [NetworkFoundationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/NetworkFoundationPlan.md) · [PrefabSceneWorkflowPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/PrefabSceneWorkflowPlan.md)
-- 연계 계획: [GameplayAbilitySystemPlan](../FeaturePlans/GameplayAbilitySystemPlan.md) · [AF-50 Audio Event Asset — 데이터 기반 사운드](#af-50) · [AF-32 Camera Impulse — 충격 기반 흔들림](#af-32)
+- 연계 계획: [GameplayAbilitySystemPlan](https://app.notion.com/p/43190b2f7c8f8135bde3f84c3be2bea6) · [AF-50 Audio Event Asset — 데이터 기반 사운드](#af-50) · [AF-32 Camera Impulse — 충격 기반 흔들림](#af-32)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -7851,7 +7851,7 @@ attack window에 socket-local shape와 layer/filter, hit policy(per target once/
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [VisualScriptingBlueprintPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/VisualScriptingBlueprintPlan.md) · [NetworkFoundationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/NetworkFoundationPlan.md) · [PrefabSceneWorkflowPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/PrefabSceneWorkflowPlan.md)
-- 연계 계획: [StateTreeAIPlan](../FeaturePlans/StateTreeAIPlan.md) · [AF-70 GOAP — 목표 지향 행동 계획](#af-70)
+- 연계 계획: [StateTreeAIPlan](https://app.notion.com/p/43190b2f7c8f81d197a8c99f956436d4) · [AF-70 GOAP — 목표 지향 행동 계획](#af-70)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -7963,7 +7963,7 @@ consideration이 typed blackboard input을 0..1 response curve로 매핑하고 w
 - 추천 우선순위: **P3** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [VisualScriptingBlueprintPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/VisualScriptingBlueprintPlan.md) · [NetworkFoundationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/NetworkFoundationPlan.md) · [PrefabSceneWorkflowPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/PrefabSceneWorkflowPlan.md)
-- 연계 계획: [AF-69 Utility AI — 점수 기반 행동 선택](#af-69) · [StateTreeAIPlan](../FeaturePlans/StateTreeAIPlan.md) · [SmartObjectInteractionPlan](../FeaturePlans/SmartObjectInteractionPlan.md)
+- 연계 계획: [AF-69 Utility AI — 점수 기반 행동 선택](#af-69) · [StateTreeAIPlan](https://app.notion.com/p/43190b2f7c8f81d197a8c99f956436d4) · [SmartObjectInteractionPlan](https://app.notion.com/p/43190b2f7c8f81fe81a4d6b6d58eb879)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -8075,7 +8075,7 @@ world facts를 bitset 또는 typed key로 나타내고 actions에 preconditions/
 - 추천 우선순위: **P3** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [VisualScriptingBlueprintPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/VisualScriptingBlueprintPlan.md) · [NetworkFoundationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/NetworkFoundationPlan.md) · [PrefabSceneWorkflowPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/PrefabSceneWorkflowPlan.md)
-- 연계 계획: [AnimationBudgetAllocatorPlan](../FeaturePlans/AnimationBudgetAllocatorPlan.md) · [AnimationSharingPlan](../FeaturePlans/AnimationSharingPlan.md)
+- 연계 계획: [AnimationBudgetAllocatorPlan](https://app.notion.com/p/43190b2f7c8f814e81e9fec9931da0ba) · [AnimationSharingPlan](https://app.notion.com/p/43190b2f7c8f8161ad53dbcc2b42e76d)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -8187,7 +8187,7 @@ global path corridor와 local steering을 분리하고 spatial hash neighbors, v
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [EngineDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/EngineDevelopmentPlan.md) · [VisualScriptingBlueprintPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/VisualScriptingBlueprintPlan.md) · [NetworkFoundationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/NetworkFoundationPlan.md) · [PrefabSceneWorkflowPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/PrefabSceneWorkflowPlan.md)
-- 연계 계획: [AF-65 Event Bus — 타입 안전한 이벤트 전달](#af-65) · [GameTemplatePlan](../FeaturePlans/GameTemplatePlan.md)
+- 연계 계획: [AF-65 Event Bus — 타입 안전한 이벤트 전달](#af-65) · [GameTemplatePlan](https://app.notion.com/p/43190b2f7c8f81549245ce80db220ea5)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -8410,7 +8410,7 @@ feature manifest에 stable ID/version/dependencies/registration actions를 둔�
 - 추천 우선순위: **P1** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [UIEditorFoundation](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/UIEditorFoundation.md) · [UIInteraction](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/UIInteraction.md) · [UIRenderOrder](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/UIRenderOrder.md) · [UIWidgetsAndLayoutPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/UIWidgetsAndLayoutPlan.md) · [ImGuiDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ImGuiDevelopmentPlan.md)
-- 연계 계획: [AF-75 Input Mapping Context — 상황별 입력](#af-75) · [TweenSequencePlan](../FeaturePlans/TweenSequencePlan.md)
+- 연계 계획: [AF-75 Input Mapping Context — 상황별 입력](#af-75) · [TweenSequencePlan](https://app.notion.com/p/43190b2f7c8f81a3b842c392dd2a4a56)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -9539,7 +9539,7 @@ text scale, high contrast/colorblind-safe cues, subtitles, reduced motion, remap
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [CodeRefactoringPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/CodeRefactoringPlan.md) · [DiskCacheDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/DiskCacheDevelopmentPlan.md) · [BuildAndPackagingPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/BuildAndPackagingPlan.md) · [ClientAssetCookingAndPackingPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ClientAssetCookingAndPackingPlan.md) · [AssetPipelineAndRenderingOptimizationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AssetPipelineAndRenderingOptimizationPlan.md)
-- 연계 계획: [AF-89 Async Physics — 물리 작업 병렬화](#af-89) · [AnimationBudgetAllocatorPlan](../FeaturePlans/AnimationBudgetAllocatorPlan.md)
+- 연계 계획: [AF-89 Async Physics — 물리 작업 병렬화](#af-89) · [AnimationBudgetAllocatorPlan](https://app.notion.com/p/43190b2f7c8f814e81e9fec9931da0ba)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -9875,7 +9875,7 @@ D3D12 pipeline library 또는 cached PSO blobs를 versioned disk file에 저장�
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [CodeRefactoringPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/CodeRefactoringPlan.md) · [DiskCacheDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/DiskCacheDevelopmentPlan.md) · [BuildAndPackagingPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/BuildAndPackagingPlan.md) · [ClientAssetCookingAndPackingPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ClientAssetCookingAndPackingPlan.md) · [AssetPipelineAndRenderingOptimizationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AssetPipelineAndRenderingOptimizationPlan.md)
-- 연계 계획: [AF-23 Morph Target / Blendshape — 표정·체형](#af-23) · [FrameGraphPlan](../FeaturePlans/FrameGraphPlan.md)
+- 연계 계획: [AF-23 Morph Target / Blendshape — 표정·체형](#af-23) · [FrameGraphPlan](https://app.notion.com/p/43190b2f7c8f81948216db0b6953817f)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -9987,7 +9987,7 @@ compute pass로 skinned positions/normals/tangents를 GPU buffer에 기록하고
 - 추천 우선순위: **P4** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [CodeRefactoringPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/CodeRefactoringPlan.md) · [DiskCacheDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/DiskCacheDevelopmentPlan.md) · [BuildAndPackagingPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/BuildAndPackagingPlan.md) · [ClientAssetCookingAndPackingPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ClientAssetCookingAndPackingPlan.md) · [AssetPipelineAndRenderingOptimizationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AssetPipelineAndRenderingOptimizationPlan.md)
-- 연계 계획: [GPUDrivenRenderingPlan](../FeaturePlans/GPUDrivenRenderingPlan.md) · [AF-04 Layered Material / Advanced BSDF](#af-04)
+- 연계 계획: [GPUDrivenRenderingPlan](https://app.notion.com/p/43190b2f7c8f810e87bae497e7e230d1) · [AF-04 Layered Material / Advanced BSDF](#af-04)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -10216,7 +10216,7 @@ physics worker가 immutable input snapshot과 command queue를 소비하고 resu
 - 추천 우선순위: **P3** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [CodeRefactoringPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/CodeRefactoringPlan.md) · [DiskCacheDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/DiskCacheDevelopmentPlan.md) · [BuildAndPackagingPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/BuildAndPackagingPlan.md) · [ClientAssetCookingAndPackingPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ClientAssetCookingAndPackingPlan.md) · [AssetPipelineAndRenderingOptimizationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AssetPipelineAndRenderingOptimizationPlan.md)
-- 연계 계획: [VirtualTexturePlan](../FeaturePlans/VirtualTexturePlan.md) · [WorldPartitionPlan](../FeaturePlans/WorldPartitionPlan.md)
+- 연계 계획: [VirtualTexturePlan](https://app.notion.com/p/43190b2f7c8f8173958ee8a3d2ef2b7d) · [WorldPartitionPlan](https://app.notion.com/p/43190b2f7c8f81df8565e50154d3378a)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -10665,7 +10665,7 @@ cook key=source content hash+settings+tool version+platform+dependency hashes. c
 - 추천 우선순위: **P2** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [CodeRefactoringPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/CodeRefactoringPlan.md) · [DiskCacheDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/DiskCacheDevelopmentPlan.md) · [BuildAndPackagingPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/BuildAndPackagingPlan.md) · [ClientAssetCookingAndPackingPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ClientAssetCookingAndPackingPlan.md) · [AssetPipelineAndRenderingOptimizationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AssetPipelineAndRenderingOptimizationPlan.md)
-- 연계 계획: [AF-84 Task Graph / Job System — 병렬 작업](#af-84) · [RenderGraphViewerPlan](../FeaturePlans/RenderGraphViewerPlan.md)
+- 연계 계획: [AF-84 Task Graph / Job System — 병렬 작업](#af-84) · [RenderGraphViewerPlan](https://app.notion.com/p/43190b2f7c8f81e1b2d9c4c5d5dfb532)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적
@@ -10892,7 +10892,7 @@ base build manifest와 versioned patch chunks, content hashes/signature, mount p
 - 추천 우선순위: **P3** (기존 `DevelopmentPriorities.md`에 대한 제안이며 실제 일정 아님)
 - 기준: [BamEngine main 스냅샷 `2a9a7e0`](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9)
 - 관련 기존 문서: [CodeRefactoringPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/CodeRefactoringPlan.md) · [DiskCacheDevelopmentPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/DiskCacheDevelopmentPlan.md) · [BuildAndPackagingPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/BuildAndPackagingPlan.md) · [ClientAssetCookingAndPackingPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/ClientAssetCookingAndPackingPlan.md) · [AssetPipelineAndRenderingOptimizationPlan](https://github.com/Bamtoliya/BamEngine/tree/2a9a7e09378de3b3d6aac6f90d989c233811c1a9/Docs/AssetPipelineAndRenderingOptimizationPlan.md)
-- 연계 계획: [ReplayTimeTravelPlan](../FeaturePlans/ReplayTimeTravelPlan.md) · [AF-67 Gameplay Cue — 시각·청각 이벤트](#af-67) · [AF-89 Async Physics — 물리 작업 병렬화](#af-89)
+- 연계 계획: [ReplayTimeTravelPlan](https://app.notion.com/p/43190b2f7c8f81c39de0f20ed77acc5b) · [AF-67 Gameplay Cue — 시각·청각 이벤트](#af-67) · [AF-89 Async Physics — 물리 작업 병렬화](#af-89)
 - [전체 색인](#bamengine-추가-기능-확장-계획--2차-색인)
 
 ### 1. 기술 조사와 도입 목적

@@ -6,7 +6,7 @@
   - [RenderGraphPlan.md](RenderGraphPlan.md)
   - [RenderPipelineProfilePlan.md](RenderPipelineProfilePlan.md)
   - [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md)
-  - [BamEngineFeatureExpansionPlans-2026-11-26.md](ExpansionPlan/BamEngineFeatureExpansionPlans-2026-11-26.md) (`FP-15`)
+  - [BamEngineFeatureExpansionPlans-2026-11-26.md](../../Research/ExpansionPlan/BamEngineFeatureExpansionPlans-2026-11-26.md) (`FP-15`)
 
 ---
 

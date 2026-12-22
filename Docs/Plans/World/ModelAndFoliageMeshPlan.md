@@ -2,10 +2,10 @@
 
 - 작성일: 2026-12-09
 - 상태: M1·M2 코드 작성 중, 통합 빌드·실행 검증 대기. 외부 에셋 묶음 이식성도 미완료.
-- 상위 진입점: [DevelopmentPriorities.md](DevelopmentPriorities.md)
+- 상위 진입점: [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md)
 - 연관 문서:
   - [EnvironmentAndFoliageAdvancementPlan.md](EnvironmentAndFoliageAdvancementPlan.md) (Phase F4 Foliage GPU 인스턴싱·LOD·Billboard)
-  - [InteractiveModelImportPreviewPlan.md](InteractiveModelImportPreviewPlan.md) (모델 임포트, 메시 LOD 생성)
+  - [InteractiveModelImportPreviewPlan.md](../Editor/InteractiveModelImportPreviewPlan.md) (모델 임포트, 메시 LOD 생성)
   - [TerrainLandscapeAdvancementPlan.md](TerrainLandscapeAdvancementPlan.md) (L5 식생 배치)
 
 ---
@@ -111,7 +111,7 @@
 
 - `Model::BuildRenderParts`는 노드 계층에서 메시·머티리얼·LOD·모델 로컬 행렬을 파생한다. 상주한 정적 모델을 대상으로 하며 파트 목록을 직렬화하지 않는다. 기본 파트의 LOD 슬롯과 같은 메시를 같은 모델 로컬 행렬에 연결한 노드는 기본 파트 목록에서 제외한다. 같은 메시를 다른 위치에 연결한 파트는 유지한다.
 - `BL_Terrain`의 Quixel 잔디 모델은 A·B·C 기본 파트 3개와 그에 대응하는 LOD1·LOD2 노드 6개를 저장한다. 에셋의 메시 참조와 행렬을 대조한 결과 기본 파트는 3개다. Foliage는 기존 모델 LOD1 슬롯과 레이어에 별도 지정한 `BillboardMaterialHandle`을 사용한다. 한 배치에는 A·B·C 기본 파트가 함께 들어간다.
-- Foliage는 모델 파트별 드로우와 공통 경계, LOD·빌보드, 공통 바람·수관 좌표 및 모델 선택 UI를 연결했다. 셰이더 상수 계약은 [BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)를 따른다. 기존 단일 메시·카드와 CPU/GPU·그림자 경로의 회귀는 확인이 필요하다.
+- Foliage는 모델 파트별 드로우와 공통 경계, LOD·빌보드, 공통 바람·수관 좌표 및 모델 선택 UI를 연결했다. 셰이더 상수 계약은 [BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md)를 따른다. 기존 단일 메시·카드와 CPU/GPU·그림자 경로의 회귀는 확인이 필요하다.
 - 모델 배치 회전과 머티리얼 오버라이드를 적용한다. 정적·상주 리소스가 아닌 경우와 지원하지 않는 페이드·머티리얼 설정은 준비에 실패한다.
 - 초기 Archive 컨텍스트·경로 및 일부 냉간 로드 단계는 사용자가 빌드·테스트 통과를 보고했다. 그 이후 누적된 묶음·Foliage 변경의 빌드, CTest, 셰이더 컴파일 및 UI/GPU 실행은 미검증이다. 작성된 회귀 사례는 통과 결과가 아니다.
 - SampleTree는 구형 절대 참조를 갖고 있어 새 참조 기반만으로 자동 복구되지 않는다. 실제 모델 파트, 렌더링, 그림자·LOD·바람과 복사 후 재시작 흐름은 별도로 확인해야 한다.

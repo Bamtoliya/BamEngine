@@ -1,5 +1,9 @@
 # 물 렌더링 재작성 계획
 
+## 2026-12-23 후속 물 개선 범위
+
+2026-12-23 로컬 커밋 `b75a19b5`: 경사 강 단면, SSFR 가장자리 복원, PBF 고체 접촉 결합, 수면 및 거품 셰이더와 ParticleFluidCheck/TerrainDataCheck/UnifiedWaterCheck 수정이 반영되었다. 최신 SHA 테스트 재실행 및 동일 조건 캡처는 이 문서 갱신에서 수행하지 않았다. 앞 단계의 기존 확인 기록과 분리하며 추가 히어로 확장·GPU 예산 검증은 유지한다. 통합 계약은 [UnifiedWaterLiquidPipelinePlan](../Rendering/UnifiedWaterLiquidPipelinePlan.md)로 연결한다.
+
 [World 계획 색인](INDEX.md). [WorldEnvironmentQualityPlan.md](WorldEnvironmentQualityPlan.md)의 2절 4단계(물 기본 품질)를 대체한다.
 볼륨·유체 시뮬레이션 단계는 [TerrainWaterPlan.md](TerrainWaterPlan.md) 8절의 `VW` 트랙을 그대로 쓰고, 이 문서는 순서와 연결만 정한다.
 후속 파이프라인 통합 재설계(TAA 이전 분리·RT반사/SSR·파도 SSS·다채널 입체 거품/와류 이류·GPU FFT·통합 스플래시·3D FLIP)는 [UnifiedWaterLiquidPipelinePlan.md](../Rendering/UnifiedWaterLiquidPipelinePlan.md)(`Phase U0~U4`)를 기준으로 이어받는다.

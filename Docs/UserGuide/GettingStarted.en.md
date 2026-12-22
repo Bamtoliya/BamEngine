@@ -2,7 +2,7 @@
 
 [User Guide Index](README.md) · [한국어](GettingStarted.md) · [v0.1.0-alpha Release Notes](../ReleaseNotes_v0.1_Alpha.md)
 
-> Baseline: `2026-12-23` (`v0.1.0-alpha` Developer Preview), targeting Windows x64 DirectX 12 and Vulkan 1.3 workflows.
+> Baseline: `2026-12-23` (`v0.1.0-alpha` Developer Preview), targeting Windows x64 DirectX 12 and Vulkan 1.3 workflows. This is release-preparation documentation, not confirmation of a published release or validation of every supported environment.
 
 ## 1. Engine Components & Authoring Flow
 

@@ -2,6 +2,10 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-23] 문서·Notion 원본 정합화
+
+- [문서 최신화 기록](DocumentationSync-2026-12-23.md): 사용자 가이드 최신 구현 대조, Docs 상대 링크 수리 및 Notion 기술 연구 DB 연결. 과거 원본/검증 기록은 유지. 신규 빌드·CTest·실행 검증은 수행하지 않았다.
+
 ### [2026-12-23] 미커밋 작업 트리 5단위 격리 정리(`ab11e3aa`~`b75a19b5`) 및 `v0.1.0-alpha` 외부 공개 블로커 마감 (`LICENSE`, `THIRD_PARTY_NOTICES.txt`, `About`, `ClientPackageHygiene`, 공개 문서)
 
 - **미커밋 작업 트리 논리 단위 분리 커밋 및 루트 위생 정리 (`ab11e3aa` ~ `b75a19b5`)**:
@@ -502,7 +506,7 @@ This document tracks implementation details, architectural decisions, and techni
   - `Runtime::Render()` 동기 폴백 경로(`r.RenderThread=false`)의 불필요한 스냅샷 이중 복사·ECS 재추출 제거 및 `Locomotion.animator`의 구 경로(`Fox_*.bamanim` → `Fox/Animations/Fox_*.bamanim`) 교정(`f724327d`).
   - DX12 Release `NatureValley` 300프레임: `TotalGPUMs` p50 `9.912 → 7.475 ms` (-24.6%), p95 `12.636 → 8.807 ms` (-30.3%), `LightingPassGPUMs` `1.07 → 0.512 ms` (-52.1%).
   - Vulkan 1.3 Release (`BAM_VK_VALIDATION=0`): Phase 0에서 `0`이었던 GPU 타임스탬프·`VK_EXT_memory_budget` VRAM(`2,921 MB`, DX12 대비 `-160 MB`)·`VkPipelineCache`·Sync2·RG 2.0 에일리어싱(`8.32 MB`, `7.37%`) 전 항목 정상 계측 확인.
-  - 상세 Before/After 비교표와 잔여 과제(RG 2.0 에일리어싱 확대, Vulkan GPU 시간 프로파일링)를 [OverhaulPostBenchmarks-2026-12-20.md](Docs/Testing/OverhaulPostBenchmarks-2026-12-20.md)에 기록했다.
+  - 상세 Before/After 비교표와 잔여 과제(RG 2.0 에일리어싱 확대, Vulkan GPU 시간 프로파일링)를 [OverhaulPostBenchmarks-2026-12-20.md](../Testing/OverhaulPostBenchmarks-2026-12-20.md)에 기록했다.
 - **검증 상태**:
   - **사용자 실행 검증 완료**: `x64-ninja-release` `Engine` 빌드, `RHIConformanceCheck_Vulkan` 통과, DX12 및 Vulkan 1.3 Release 에디터 라이브 MCP 300프레임 계측 완료.
 
@@ -2939,7 +2943,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-09] 모델 Foliage와 외부 에셋 묶음 기반 진행 중
 
-- **범위·상태:** [ModelAndFoliageMeshPlan.md](ModelAndFoliageMeshPlan.md). M1·M2 코드를 작성했지만 완료 판정 전이다. M3는 검토 단계다.
+- **범위·상태:** [ModelAndFoliageMeshPlan.md](../Plans/World/ModelAndFoliageMeshPlan.md). M1·M2 코드를 작성했지만 완료 판정 전이다. M3는 검토 단계다.
 - **모델과 Foliage:** `Model::BuildRenderParts`에서 파트별 메시·머티리얼·LOD·계층 행렬을 파생하고, Foliage 레이어의 모델 선택·파트 드로우·공통 경계·빌보드·바람 및 수관 좌표를 연결했다. GPU ID 피킹은 같은 나무의 파트와 빌보드를 하나의 읽기 전용 임시 선택으로 다룬다. 재생성 시 선택은 해제되고 광선 피킹에는 개별 선택이 없다.
 - **묶음 기반:** 중첩 Archive 읽기 컨텍스트, 버전 1 상대 `BundleReference`, 묶음 경로·Windows 파일 보호, 명시적 묶음 쓰기와 디스크 읽기·선로드를 추가했다. 빌드 의존성 수집과 이동 영향 검사를 연결하고 미지원 BamPak 경로는 차단한다.
 - **재저장 제한:** 핸들별 원본 문서·경로 출처와 같은 문서의 명시적 보존 직렬화 기반을 작성했지만 안전한 파일 재저장에는 연결하지 않았다. 묶음 참조 리소스의 저장·Save As는 차단된다. 묶음 머티리얼의 스냅샷·Undo/Redo·변경 버리기도 미지원이므로 편집을 피해야 한다.
@@ -3009,7 +3013,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-08] 화면 공간 서브서피스 산란(SSSS) 구현(S1~S3)
 
-- **계획·명세:** [SubsurfaceScatteringPlan.md](SubsurfaceScatteringPlan.md). 평가 씬은 [RenderingBaselineScenes.md](RenderingBaselineScenes.md)의 `MA-S1`·`MA-S9`, 평가 항목 `MA-09`.
+- **계획·명세:** [SubsurfaceScatteringPlan.md](../Plans/Rendering/SubsurfaceScatteringPlan.md). 평가 씬은 [RenderingBaselineScenes.md](../Testing/RenderingBaselineScenes.md)의 `MA-S1`·`MA-S9`, 평가 항목 `MA-09`.
 - **`SubsurfaceStrength`:** `MaterialInterface.cpp`가 Subsurface일 때 `SubsurfaceColor × SubsurfaceStrength`(0~4, 기본 1)를 G-Buffer RT5 rgb에 담는다. `lightingPS.hlsl`은 Subsurface의 RT5 rgb만 0~1 고정 대신 0~4로 제한한다. 그래프 재질 경로는 바꾸지 않았다(핀 값은 여전히 0~1로 제한).
 - **조명 패스 이중 출력(S1):** `lightingPS.hlsl`이 `SV_TARGET0`(색)과 `SV_TARGET1`(Subsurface 확산광 + 마스크)을 쓴다. `CalcSubsurfaceLight`는 정반사를 반환하고 확산·투과는 `out`으로 돌려준다. 확산 몫(직접광 + 환경 확산광)은 상수 `UseSubsurfaceScattering`이 1일 때만 분리하며, 대기 원근·안개는 아핀 변환이라 확산 몫에도 같은 변환을 적용한다. 상수는 `CloudShadowPad`(8바이트)를 나눠 써서 구조체 크기(656)를 유지했다. 대상 `_SssDiffuse`(RGBA16F)는 두 경로에서 만든다: `DeferredProfilePasses`(프로필)와 `ViewportDeferredPipeline`(예전 경로, 번호가 바뀌지 않게 목록 맨 뒤). 조명 파이프라인은 렌더 타깃 2개로 바뀌었다.
 - **블러·합성(S2):** `sssBlurPS.hlsl`(11탭 분리형, Jimenez 외 피부 프로파일 가중치는 C++ `BuildSssKernel`). `DeferredSceneRenderer::SubmitSubsurfaceScattering`이 조명 패스 우선순위에 소유 패스 둘(가로 → 임시 대상, 세로 → `HdrColor` 가산)을 등록한다. 이웃이 산란 대상이 아니거나 깊이 차가 `2 × 폭`을 넘으면 중심 값으로 바꿔 윤곽 밖 번짐을 막는다. 패스를 만들 수 없으면 분리하지 않아 확산광이 사라지지 않는다.
@@ -3020,7 +3024,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-08] 렌더링 기준선 비교 씬(BaselineLab)과 월드 공간 라벨(UIWorldAnchor · WorldText) 구현
 
-- **계획·명세:** [RenderingBaselineScenes.md](RenderingBaselineScenes.md), [RenderingQualityScorecard.md](RenderingQualityScorecard.md).
+- **계획·명세:** [RenderingBaselineScenes.md](../Testing/RenderingBaselineScenes.md), [RenderingQualityScorecard.md](../Testing/RenderingQualityScorecard.md).
 - **기준선 씬:** `Tools/Scripts/generate_baseline_lab.py`가 `Assets/Samples/BaselineLab/`에 `BL_Material`·`BL_Water`·`BL_Terrain`, 재질, 지형 레이어를 만든다. 조명 프리셋 D1·D2·D3(하늘 `TimeOfDay`·`Latitude`)와 `Shot_*` 카메라를 포함한다. `Assets/`는 `.gitignore` 대상이라 생성기만 추적된다.
 - **월드 위치 UI:** `UIWorldAnchorComponent`와 `UIRenderSystem` 앵커 적용, UI 패스에 뷰 카메라를 전달하는 `Renderer::RegisterUIPass`(Game View, Scene View, Client 등록 지점 3곳). UI 패스가 `hasCamera=false`로 등록되어 라벨이 왼쪽 위에 몰리던 문제를 이 경로로 수정했다.
 - **월드 텍스트:** `WorldTextComponent`, `SpriteRenderSystem::SubmitWorldText`, 공개 함수 `CreateUITextTexture`(`UITextTexture.h`, 배경 판 옵션). 빌보드 계산을 `ApplyBillboard`로 공유한다. 로캘 키는 `Engine.csv`.
@@ -3030,7 +3034,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-08] 터레인 물·수면 W4(로컬 2D 천수 방정식 Shallow Water 유체 시뮬레이션) 구현
 
-- **계획·명세:** [TerrainWaterPlan.md](TerrainWaterPlan.md) W4.
+- **계획·명세:** [TerrainWaterPlan.md](../Plans/World/TerrainWaterPlan.md) W4.
 - **2D SWE 시뮬레이터 (`ShallowWaterSolver`):**
   - `Engine/Source/Terrain/Public/ShallowWaterSolver.h` 및 `ShallowWaterSolver.cpp`: Virtual Pipes 기반 2D 천수 방정식 솔버를 구현했다. 질량 보존 유출 스케일링으로 음수 수심을 방지하고, 지형 바닥 높이(`SampleSceneHeightWorld`)를 경계로 물 흐름과 유속 `(u, v)`를 계산한다.
   - `AddWater()`, `AddWake()`, `SampleAt()`, `BuildMesh()`를 제공하며, 수면 메시 정점 `Color`에 Flow Vector를 인코딩해 `waterPS.hlsl`의 Flow Mapping과 바로 연동된다.
@@ -3043,7 +3047,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-08] 터레인 물·수면 W3(WaterBodyComponent · 스플라인 강 Flow Mapping · WaterQuery 통합 부력) 구현
 
-- **계획·명세:** [TerrainWaterPlan.md](TerrainWaterPlan.md) W3 ([EnvironmentAndFoliageAdvancementPlan.md](EnvironmentAndFoliageAdvancementPlan.md) Phase E5 연계).
+- **계획·명세:** [TerrainWaterPlan.md](../Plans/World/TerrainWaterPlan.md) W3 ([EnvironmentAndFoliageAdvancementPlan.md](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md) Phase E5 연계).
 - **스플라인 강(River) Flow Mapping 및 리본 메시:**
   - `Engine/Resources/Shader/hlsl/waterPS.hlsl`: 정점 `Color.a < 0.5`일 때 `Color.rg`(XZ 유속 방향)와 `Color.b`(유속 크기)를 읽어 2-Phase 교차 스크롤(노멀 맵) 및 프로시저럴 파동 흐름 이동을 적용했다. 기존 `Color.a >= 0.5` 평면·타일 수면과 100% 하위 호환된다.
   - `Engine/Source/Terrain/Public/TerrainUtility.h` 및 `TerrainUtility.cpp`: `CreateRiverSplineMesh()`를 추가해 `SplineComponent` 경로·폭을 따라 Flow Vector가 인코딩된 강 리본 메시를 생성하도록 했다.
@@ -3059,7 +3063,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-08] 터레인 물·수면 W2(타일 수면 높이맵 · 브러시 편집 · 청크 수면 메시) 구현
 
-- **계획·명세:** [TerrainWaterPlan.md](TerrainWaterPlan.md) W2.
+- **계획·명세:** [TerrainWaterPlan.md](../Plans/World/TerrainWaterPlan.md) W2.
 - **데이터 및 직렬화 (`TerrainComponent`, `TerrainDataFile` v3):**
   - `TerrainComponent`에 `WaterHeightData` (`-1.0f` = 수면 없음, `[0..1]` = `MaxHeight` 기준 정규화 수면 높이), `IsWaterDirty`, `SingleWaterMesh`, `TerrainChunkRuntime::WaterMesh`를 추가했다.
   - `TerrainDataFile`에 `WaterHeights`를 추가하고, 수면 데이터가 없을 때는 기존 v2 포맷 그대로 쓰고 수면 데이터가 있을 때만 v3 포맷(`0xFFFF` = 수면 없음, `0~65534` = 정규화 높이)으로 저장하며 v1·v2·v3를 모두 읽도록 하위 호환을 유지했다.
@@ -3076,7 +3080,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-08] 터레인 물·수면 W1(표면 습윤·Water 속성 웅덩이·VT 호환 리플 분리) 구현
 
-- **계획·명세:** [TerrainWaterPlan.md](TerrainWaterPlan.md) W1.
+- **계획·명세:** [TerrainWaterPlan.md](../Plans/World/TerrainWaterPlan.md) W1.
 - **`ETerrainAttribute::Water` GPU 마스크 인코딩:**
   - `Engine/Source/Terrain/Private/TerrainSystem.cpp`에 `EncodeTerrainAttributeMask()`를 추가해 기존 `HoleMaskTexture` (`R8_UNORM`, `t11, space3`)에 `Hole=255`, `Water=64`, `None/Blocked=0`을 인코딩하도록 했다(`BuildHoleMaskBytes`, `UpdateTerrainHoleMask` 통합).
   - 기존 `Hole` 판정(`>= 0.5f`)은 그대로 유지되므로 `terrainLayers.hlsli`의 `TerrainIsHole` 및 `terrainShadowDepthPS.hlsl`과 100% 하위 호환된다.
@@ -3087,7 +3091,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-08] 터레인 물·수면·유체 통합 계획 수립 및 W0(지형-수면 경계·공통 수심) 구현
 
-- **계획·명세:** [TerrainWaterPlan.md](TerrainWaterPlan.md) W0. [DevelopmentPriorities.md](DevelopmentPriorities.md), [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md), [EnvironmentAndFoliageAdvancementPlan.md](EnvironmentAndFoliageAdvancementPlan.md) E5와 상호 연결 완료.
+- **계획·명세:** [TerrainWaterPlan.md](../Plans/World/TerrainWaterPlan.md) W0. [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md), [LandscapeRestructurePlan.md](../Plans/World/LandscapeRestructurePlan.md), [EnvironmentAndFoliageAdvancementPlan.md](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md) E5와 상호 연결 완료.
 - **수면 셰이더 공통 수심·해안선 통합:**
   - `Engine/Resources/Shader/hlsl/waterLighting.hlsli`에 `WaterDepthSample`, `EvaluateWaterDepth()`, `WaterShorelineAlpha()`를 추가해 `waterPS.hlsl`, `wavePS.hlsl`, `oceanPS.hlsl`에 중복되어 있던 배경 위치 조회 및 광선 수심(`OpticalDepth`)·수직 수심(`VerticalDepth`) 계산을 일원화했다.
   - `waterPS.hlsl`과 `wavePS.hlsl`의 해안선 접촉 거품을 카메라 각도에 흔들리던 광선 거리 대신 `VerticalDepth`(6cm 이하) 기준으로 바꾸고, `WaterShorelineAlpha(depth, 0.05f)`를 `surfaceWeight`에 곱해 수심 0 지형 경계가 부드럽게 이어지도록 했다.
@@ -3097,7 +3101,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-08] 콘텐츠 브라우저 다중 인스턴스, 클립보드 흐림, 선택 기준 이름 변경, 트리 폴더 드래그
 
-- **계획·명세:** [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md) 14절 H. 사용자 요구: 두 폴더를 동시에 보면서 작업.
+- **계획·명세:** [ImGuiDevelopmentPlan.md](../Plans/Editor/ImGuiDevelopmentPlan.md) 14절 H. 사용자 요구: 두 폴더를 동시에 보면서 작업.
 - **1~2단계(인스턴스):** `ContentBrowserPanel`에 인스턴스 번호를 도입해 `Content Browser 2~4`를 패널 메뉴에서 열 수 있다. 이름·창 ID·임포트 프리뷰 ID를 구분하고, 단축키·툴바·"브라우저에서 보기" 호출부 6곳을 `GetActive()`(마지막 포커스 브라우저)로 바꿨다. 새로 만든 패널이 기본 열림 상태라 `OpenAdditional`이 계속 새로 만들던 버그를 같은 작업에서 고쳤다.
 - **3단계(파일 감시자 공유):** `FileWatcher`·리스너·감시 ID를 정적 공유로 바꾸고 리스너가 구독자 새로고침 플래그를 모두 갱신하게 했다. 프로젝트 루트 재설정은 한 번만 수행하고 마지막 인스턴스 해제 때 삭제한다. 참조 변경 큐가 하나라 에셋 참조 스캔 요청이 중복되지 않는다.
 - **4단계(워크스페이스):** `EditorWorkspace::ContentBrowserDirectories`(패널 이름 → 상대 폴더) 추가. 추가 인스턴스의 폴더·썸네일 크기·트리 너비·열림 상태를 저장하고 `ImGuiManager::RestoreWorkspace`가 열려 있던 추가 인스턴스를 먼저 만들어 복원한다. `ImGuiManager::AddWorkspacePanel` 추가.
@@ -3186,7 +3190,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-07] 셰이더 그래프 G13: 프로젝트 셰이딩 모델 HLSL 훅
 
-- **목적:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) G13. 사용자 결정으로 C++ 등록·런타임 생성 대신 HLSL 훅(A안). 상세는 그 문서 G13 진행 기록.
+- **목적:** [MaterialShaderGraphIntegrationPlan.md](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md) G13. 사용자 결정으로 C++ 등록·런타임 생성 대신 HLSL 훅(A안). 상세는 그 문서 G13 진행 기록.
 - **코드 작성:**
   - `lightingPS`: `BAM_PROJECT_SHADING_MODELS` 훅(`ProjectShadingInput`, `ProjectDirectLight`, `ProjectAmbientLight`), `SHADING_MODEL_PROJECT_FIRST`
   - 예시 `shadingModelExample.hlsli`·`shadingModelExamplePS.hlsl`(빌드 컴파일 검사, 패키징 제외)
@@ -3197,7 +3201,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-07] 셰이더 그래프 G12: 이방성 셰이딩 모델(RT5 16F)
 
-- **목적:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) G12. 사용자 결정으로 법선 재배치 대신 RT5 `_ShadingData`를 RGBA16F로 바꿨다. 상세는 그 문서 G12 진행 기록과 [GBufferRedesignPlan.md](GBufferRedesignPlan.md) 7.4.
+- **목적:** [MaterialShaderGraphIntegrationPlan.md](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md) G12. 사용자 결정으로 법선 재배치 대신 RT5 `_ShadingData`를 RGBA16F로 바꿨다. 상세는 그 문서 G12 진행 기록과 [GBufferRedesignPlan.md](../Plans/Rendering/GBufferRedesignPlan.md) 7.4.
 - **코드 작성:**
   - `anisotropy.hlsli` 신설(법선 기준 틀, 회전각 인코드·디코드, 이방성 GGX, 굽은 법선, 접선 공간 결 방향 변환)
   - `lightingPS`: 모델 6 분기, RT5 읽을 때 0~1 고정, `CalcLight` 이방성 분포, 환경 반사 굽은 법선
@@ -3209,7 +3213,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-07] 셰이더 그래프 G9: 반투명 투과(IOR·두께·흡수)와 흐린 굴절
 
-- **목적:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) G9 1~3번. 상세는 그 문서 G9 진행 기록.
+- **목적:** [MaterialShaderGraphIntegrationPlan.md](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md) G9 1~3번. 상세는 그 문서 G9 진행 기록.
 - **3번 흐린 굴절(A'안):**
   - `sceneColorMipsCS.hlsl` 신설(한 Dispatch로 밉 0~3 생성). `RenderPassDesc::prePassCopyMipsRT`·`RenderPass::SetPrePassCopyMips`, `Renderer::BuildSceneColorMips`(첫 복사·재복사 직후).
   - `DeferredProfilePasses`: `<패스>_SceneColorMips` 생성(DX12·Compute), `t18, space3` 패스 텍스처, 절반 크기 리사이즈. `DeferredSceneRenderer` OIT 누적 패스도 같은 피라미드 사용.
@@ -3223,7 +3227,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-07] 셰이더 그래프 G11b: 후처리 도메인 그래프 머티리얼(효과 스택)
 
-- **목적:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) G11의 후처리 절반. 사용자 결정(B안)으로 프로필 패스 대신 `PostProcessPipeline` 효과 스택에 넣는다. 상세와 정식 UI 계획은 그 문서 G11 진행 기록.
+- **목적:** [MaterialShaderGraphIntegrationPlan.md](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md) G11의 후처리 절반. 사용자 결정(B안)으로 프로필 패스 대신 `PostProcessPipeline` 효과 스택에 넣는다. 상세와 정식 UI 계획은 그 문서 G11 진행 기록.
 - **코드 작성:**
   - `EMaterialDomain::PostProcess`, `ShaderGraphCompiler::GeneratePostProcessMaterialHlsl`(후처리 도메인 스코프, 장면 색·깊이 헬퍼 `SceneSamplingHlsl` 공유).
   - `PostProcessMaterialEffect`: 그래프 머티리얼이면 HDR 출력·`Bind(2)`·장면 입력(위치·법선·카메라), PS가 바뀌면 파이프라인 재생성.
@@ -3235,7 +3239,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-07] 셰이더 그래프 G11a: 데칼 도메인 그래프 머티리얼
 
-- **목적:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) G11의 데칼 절반. 상세는 그 문서 G11 진행 기록.
+- **목적:** [MaterialShaderGraphIntegrationPlan.md](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md) G11의 데칼 절반. 상세는 그 문서 G11 진행 기록.
 - **코드 작성:**
   - `EMaterialDomain::Decal`, `DecalComponent::Material`(ALLOW_MISSING), `DecalDrawData::Material`, `DecalCollector`.
   - `decalProjection.hlsli` 신설(투영·페이드·접선 틀), `decalPS.hlsl`이 이를 쓰도록 정리.
@@ -3247,7 +3251,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-07] 셰이더 그래프 G10: 입력 노드(카메라·오브젝트 위치·경계, 벡터 변환, 씬 깊이·깊이 페이드)와 큐브·3D·배열 텍스처 샘플
 
-- **목적:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) G10. 상세와 남긴 항목은 그 문서 G10 절 진행 기록.
+- **목적:** [MaterialShaderGraphIntegrationPlan.md](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md) G10. 상세와 남긴 항목은 그 문서 G10 절 진행 기록.
 - **코드 작성:**
   - `ShaderNodeLibrary`: `CameraPosition`, `TransformVector`, `TextureSampleCube`, `TextureSample3D`. `ShaderNodeDefinition::TextureType` 추가.
   - `ShaderGraphCompiler`: `ObjectPosition`(정점 전용), `SceneDepth`·`DepthFade`(ForwardTransparent 전용, `g_ScenePosition : t4, space3`), 슬롯 형식 결정(`GraphSlotTextureType`)과 충돌 오류, 큐브·3D 슬롯에는 2D 샘플 함수를 만들지 않음.
@@ -3272,7 +3276,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-07] G-Buffer 재설계 G8 0~3단계: RT5 셰이딩 데이터, Specular Level, ClearCoat·Cloth·Subsurface 색
 
-- **결정:** [GBufferRedesignPlan.md](GBufferRedesignPlan.md) 6절 추천안 전부(안 A, M1, ClearCoat·Cloth·Subsurface 색, 이방성·커스텀 채널 연기, 모델 번호 예약 0~7 엔진/8~15 프로젝트).
+- **결정:** [GBufferRedesignPlan.md](../Plans/Rendering/GBufferRedesignPlan.md) 6절 추천안 전부(안 A, M1, ClearCoat·Cloth·Subsurface 색, 이방성·커스텀 채널 연기, 모델 번호 예약 0~7 엔진/8~15 프로젝트).
 - **0단계 확인:** 그래프 셰이더는 에디터가 `Temp/MaterialShader`에만 컴파일하고 저장소 그래프 머티리얼 5개는 커스텀 매개변수가 없다. 조명 `t17~t19, space3`이 비어 있다. WebGPU RHI는 구현이 없다. 손으로 쓴 `gbufferPS` 변형(시차·해안 블렌드)이 오프셋 48부터 매개변수를 쓴다. 상세는 설계 문서 7.1.
 - **코드 작성:**
   - RT5 `_ShadingData`(RGBA8): `DeferredProfilePasses`·에디터 `ViewportDeferredPipeline`, `LightingInputs` 7개, 조명 `t17` 바인딩(`DeferredSceneRenderer`).
@@ -3313,7 +3317,7 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-12-07] G-Buffer 재설계 조사·설계 초안 (셰이더 그래프 G8)
 
 - **조사:** G-Buffer 5개 타깃(36바이트/픽셀)의 채널 사용, 쓰는 PS 7곳과 읽는 셰이더·C++ 경로, 셰이딩 모델 비트(4비트 중 0~3 사용), `MaterialConstants` 48바이트와 그래프 매개변수 오프셋이 머티리얼 파일에 저장된다는 점(`m_BufferLayout` PROPERTY)을 코드에서 확인했다.
-- **문서:** [GBufferRedesignPlan.md](GBufferRedesignPlan.md). 추천안(셰이딩 데이터 RT5 추가, 재질 상수 64바이트와 레이아웃 이전)과 대안, 단계·완료 기준, 착수 전 확인 5가지(런타임 그래프 셰이더 출처, `b1, space3`, 조명 패스 빈 SRV, SDLGPU·WebGPU 디퍼드 사용과 WebGPU 색 타깃 바이트 한도, 타깃 수 불일치 동작)를 적었다.
+- **문서:** [GBufferRedesignPlan.md](../Plans/Rendering/GBufferRedesignPlan.md). 추천안(셰이딩 데이터 RT5 추가, 재질 상수 64바이트와 레이아웃 이전)과 대안, 단계·완료 기준, 착수 전 확인 5가지(런타임 그래프 셰이더 출처, `b1, space3`, 조명 패스 빈 SRV, SDLGPU·WebGPU 디퍼드 사용과 WebGPU 색 타깃 바이트 한도, 타깃 수 불일치 동작)를 적었다.
 - **재질 표현 확장 계획 추가:** 셰이더 그래프 계획 7.13절에 G9(반투명 IOR·흡수·흐린 굴절), G10(그래프 입력 노드·큐브/배열/3D 텍스처), G11(데칼·후처리 도메인), G12(이방성·법선 재배치), G13(셰이딩 모델 등록 확장 지점)과 엔진·확장 지점·클라이언트 담당 구분을 적었다. G8 문서에 셰이딩 모델 번호 예약(0~7 엔진, 8~15 프로젝트)을 넣었다.
 - **검증 상태**: 문서 작업만 했다. 코드 변경·빌드 없음. 설계 결정 대기.
 
@@ -3367,7 +3371,7 @@ This document tracks implementation details, architectural decisions, and techni
   - `ContentBrowserPanel::PrepareFileMove` / `ConfirmFileMove` / `ReplayAssetMove`: `CanSkipMoveReferenceScan`이 참이면 이동 준비·실행·Undo/Redo에서 `PrepareMoveReferences`, `ValidateMoveReferences`, `AnalyzeMove`, `ApplyMoveReferences`를 생략(`SkipReferenceScan = true`)하고, `PrepareAssetMove`·`RelocateFileResources`·`ReplayFileMoves`·`RebuildAssetIdentityIndex`만 수행.
   - `ContentBrowserPanel::SubmitFileMoves`는 이동된 참조 문서만 `RequiresFullScan = false`로 전달하고, `AssetReferencePanel::OnRelocationCommitted`는 이동 직후 전체 스캔을 예약하지 않도록 변경.
   - `AssetReferenceCheck`에 `CheckIdentityMoveScanGate`(84번) 추가.
-- **문서:** [AssetIdentityAndDeferredReferencesPlan.md](AssetIdentityAndDeferredReferencesPlan.md) 4단계.
+- **문서:** [AssetIdentityAndDeferredReferencesPlan.md](../Plans/Resource/AssetIdentityAndDeferredReferencesPlan.md) 4단계.
 - **검증 상태:** 코드·정적 확인만 했다. `Editor`, `AssetReferenceCheck` 빌드 및 CTest, 에디터 실환경(이동/F2/잘라내기·붙여넣기/Undo·Redo 시 참조 문서 바이트 불변 및 스캔 미실행)은 사용자 실행 대기.
 
 ### [2026-12-07] 이관 색인 미준비 구분(`LookupId`) 및 확인된 대상 `.bamassetid` 발급
@@ -3377,7 +3381,7 @@ This document tracks implementation details, architectural decisions, and techni
   - `AssetReferenceValidator::IssueMissingAssetIdsForMigration` 추가: `MissingAssetId`로 확인된 프로젝트 에셋 루트 내부 실파일에 `EnsureAssetIdentityMetadataFile`로 `.bamassetid`를 발급(기존 손상 파일은 덮어쓰지 않고 `Failed` 보고)하고 `AssetManager::RebuildAssetIdentityIndex`로 색인 갱신.
   - `AssetReferencePanel` 미리보기 탭에 `누락된 에셋 ID 발급 (N)` 버튼·결과 배너를 추가하고, `Editor.AssetRefMigration.csv`에 한·영 키 2건을 추가.
   - `AssetReferenceCheck`에 `CheckMigrationLookupNotReadyAndIdIssuance`(83번) 회귀 검사 추가.
-- **문서:** [AssetIdentityAndDeferredReferencesPlan.md](AssetIdentityAndDeferredReferencesPlan.md) 3단계.
+- **문서:** [AssetIdentityAndDeferredReferencesPlan.md](../Plans/Resource/AssetIdentityAndDeferredReferencesPlan.md) 3단계.
 - **검증 상태:** 코드·정적 확인만 했다. `GenerateLocalization`, `Editor`, `AssetReferenceCheck` 빌드 및 CTest, 에디터 실환경 확인은 사용자 실행 대기.
 
 ### [2026-12-07] 통합 씬·프리팹 이관 계획 및 원자적 배치 적용 UI
@@ -3387,14 +3391,14 @@ This document tracks implementation details, architectural decisions, and techni
   - `AssetReferenceValidator::PlanProjectReferenceMigration` 및 `ApplyProjectReferenceMigration` 추가: 프로젝트 에셋 루트 내 지원 JSON 문서를 순회해 적용 가능 `Edits`와 미해결·차단 문서를 분리하고, 미저장 문서(`dirtyDocuments`) 차단, `.bam/asset-reference-migration/<pid>-<tick>-<index>` 백업 생성, `ApplyMoveReferences` 기반 쓰기 잠금·원문 바이트 재확인·역순 롤백 연결.
   - `AssetReferencePanel` 미리보기 탭에 적용 가능 건수/차단 요약, 확인 모달(`DrawMigrationConfirmModal`), `CanRepairAssetReferenceSource` 기반 미저장 문서 차단, 결과 배너/토스트 및 `Editor.AssetRefMigration.csv` 한·영 키 14건 추가.
   - `AssetReferenceCheck`에 `CheckUnifiedSceneMigration`(81번), `CheckProjectReferenceMigrationApply`(82번) 추가.
-- **문서:** [AssetIdentityAndDeferredReferencesPlan.md](AssetIdentityAndDeferredReferencesPlan.md) 3단계.
+- **문서:** [AssetIdentityAndDeferredReferencesPlan.md](../Plans/Resource/AssetIdentityAndDeferredReferencesPlan.md) 3단계.
 - **검증 상태:** 코드·정적 확인만 했다. `GenerateLocalization`, `Editor`, `AssetReferenceCheck` 빌드 및 CTest, 에디터 미리보기 탭·모달 실환경 확인은 사용자 실행 대기.
 - **알려진 제약:** BEVE 문서·컴포넌트 중첩 핸들·이관 중 ID 신규 발급은 미지원이며, BEVE 문서는 `BlockedDocuments`로 분류해 기존 이동 시 전체 참조 검색을 유지한다.
 
 ### [2026-12-07] 셰이더 그래프 패스별 출력·커스텀 출력 (G5)
 
 - **코드 작성:** 출력 노드 `target` 핀과 `EShaderOutputTarget`, `ValidateShaderGraph` 패스별 선택, 그림자 VS를 ShadowDepth 대상으로 분리, `HasShadowVertexMismatch`. `Shader.CustomOutputFloat`~`Float4`와 `GenerateAovPreviewHlsl`(Unlit 변형 PS). 에디터: target enum 콤보, 반투명 머티리얼 VS에 ForwardTransparent 대상, `출력 미리보기` 콤보(`DrawOutputPreview`), 저장 전 표면 복귀, 그림자 불일치 경고. 로캘: `Engine.csv` 8행, `Editor.MaterialEditor.csv` 8행.
-- **문서:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 7.8절.
+- **문서:** [MaterialShaderGraphIntegrationPlan.md](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md) 7.8절.
 - **검증 상태**: 정적 확인만 했다. 빌드, `ShaderGraphCheck` G5 블록, 에디터에서 target 콤보·반투명 전용 출력·그림자 전용 WPO·출력 미리보기·저장 후 다시 열기는 미검증.
 - **알려진 제약:** AOV는 후처리를 거쳐 보인다. 지형·반투명·인스턴스는 미리보기 미지원. 그림자 알파 테스트·변위의 target은 쓰는 생성기가 없다. 커스텀 채널(O4-2)은 G8 이후.
 
@@ -3402,7 +3406,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 - **결정(사용자 확정):** 인라인 펼침, 텍스처·샘플러·Hoist 노드 첫 버전부터 허용, 문서 단위 입력·출력 목록.
 - **코드 작성:** `GraphSubgraph.h`(`GraphSubgraphPin`·`GraphSubgraphReference`)와 `GraphData.SubgraphInputs`·`SubgraphOutputs`·`Subgraphs`. `Graph::SetSubgraphInterface`·`SetSubgraphReference`·`RemoveSubgraphReference`·`SetResolvedSubgraph`·`ExpandSubgraphs`(경계 리루트로 노드를 새 ID로 복사, 순환·불일치·매개변수·함수 충돌 검사), `RegisterDocumentNodes`가 `Subgraph.Input`·`Output`·`Call` 노드를 등록. `ShaderGraphCompiler` 공개 생성·수집 함수가 호출이 있으면 펼친 그래프로 다시 부르고, 단독 미리보기에서 `Subgraph.Input`을 기본값으로 쓴다(상수 식 출력은 `LiteralExpression`으로 분리). 에디터: `MaterialEditorSubgraphs.cpp`(참조 파일 읽기·추가·새로 고침·제거, 인터페이스 편집 창), 팔레트 거르기, `DrawPinTypeCombo`·`DrawShaderGraphPathPicker` 공용화. 로캘: `Engine.csv` 13행, `Editor.MaterialEditor.csv` 20행.
-- **문서:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 7.7절.
+- **문서:** [MaterialShaderGraphIntegrationPlan.md](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md) 7.7절.
 - **검증 상태**: 정적 확인만 했다. 빌드, `ShaderGraphCheck` G4c 블록, 에디터에서 서브그래프 문서 만들기·호출·텍스처 사용·새로 고침·제거·저장 후 다시 열기·Undo, 인스턴스 정적 조합과 함께 쓰기는 미검증.
 - **알려진 제약:** 서브그래프 파일 변경은 호출하는 머티리얼에서 새로 고침·다시 열기 전까지 반영되지 않는다. 경로 참조라 파일 이동 시 끊긴다. 핀 기본값 편집 없음. 순환 참조 파일은 열 때 깊이 16까지 거듭 읽는다(`shortcut:`).
 
@@ -3410,7 +3414,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 - **결정(사용자 확정):** 정적 Bool 매개변수 + 머티리얼 인스턴스 조합 재컴파일.
 - **코드 작성:** `GraphVariable.Static`, `Graph::SetVariableDefault`, 정적 변수 검증(셰이더 그래프 Bool만). `Shader.StaticSwitchFloat`~`Float4` 노드(`GraphRegistry`). `ShaderGraphCompiler`는 조건을 컴파일 시 값으로 구해 고른 입력만 생성하고, 정적 변수를 상수 버퍼에서 빼고 `Variable.Get`을 상수로 바꾼다. 머티리얼 에디터는 `정적 Bool` 매개변수 추가·표시·값 변경(그래프 편집으로 기록)을 지원한다. `LiveHotReloadShader` 본문을 `BuildGraphShaderPair`로 분리하고, 인스턴스는 물려받은 그래프를 읽어 덮어쓴 정적 값 조합의 셰이더를 만든다(`RefreshInstanceStaticVariant`). 로캘: `Engine.csv` 7행, `Editor.MaterialEditor.csv` 3행.
-- **문서:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 7.7절.
+- **문서:** [MaterialShaderGraphIntegrationPlan.md](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md) 7.7절.
 - **검증 상태**: 빌드와 테스트(`ShaderGraphCheck` G4b 블록 포함) 통과(2026-12-07, 사용자 실행). 미보고: 에디터에서 원본 정적 값 전환·인스턴스 덮어쓰기와 복원·저장 후 다시 열기·Undo, 원본 변경 뒤 인스턴스 다시 열기는 미검증.
 - **알려진 제약:** 원본 그래프가 바뀌어도 열지 않은 조합 인스턴스의 셰이더는 갱신되지 않는다(버퍼 레이아웃이 바뀌면 잘못된 값을 읽을 수 있음). 같은 조합 공유 캐시 없음.
 
@@ -3498,7 +3502,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 - **결정(사용자 확정):** G4 순서는 커스텀 HLSL → 정적 스위치 → 서브그래프. 커스텀 HLSL은 고정 핀 노드가 아니라 문서 단위 정의(변수처럼 그래프 파일에 저장하고 문서 레지스트리에 노드 등록).
 - **코드 작성:** `GraphCustomFunction`(`Graph/Public/GraphCustomFunction.h`)과 `GraphData.CustomFunctions`(`ALLOW_MISSING`). `Graph::SetCustomFunction`/`RemoveCustomFunction`/`FindCustomFunction`/`CustomFunctionNodeType`, 검증(식별자·중복·`result` 금지·16개·타입·중괄호 짝), `ImportData` 검증·복원. `RegisterVariableNodes`를 `RegisterDocumentNodes`로 이름을 바꾸고 `Custom.<Name>` 노드도 등록한다(호출부 `GraphSystem`·`GraphPanel`·`MaterialEditor` 갱신). `ShaderGraphCompiler`는 노드가 있는 함수만 `GraphCustom_<Name>` 정의로 넣고 노드를 호출식으로 바꾼다. `LocalizationManager`가 `NODE_CUSTOM_FUNCTION: <이름>` 형식을 처리한다. 머티리얼 에디터에 함수 목록·편집 창(`MaterialEditorCustomFunctions.cpp`), 노드 인스펙터 편집 버튼, 팔레트의 삭제된 함수 거르기를 추가했다. 로캘: `Engine.csv` 8행, `Editor.MaterialEditor.csv` 19행.
-- **문서:** [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 7.7절.
+- **문서:** [MaterialShaderGraphIntegrationPlan.md](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md) 7.7절.
 - **검증 상태**: 빌드와 테스트(`ShaderGraphCheck` G4a 블록 포함) 통과(2026-12-07, 사용자 실행). 미보고: 에디터에서 함수 추가→노드 배치→컴파일·미리보기, 저장 후 다시 열기, Undo/Redo, 픽셀 전용 내장 함수를 쓴 함수의 정점 셰이더 컴파일은 미검증.
 
 ### [2026-12-07] 셰이더 바이너리 경로의 에셋 ID 매핑
@@ -3653,12 +3657,12 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-12-06] 에셋 고유 ID 값 타입 시작
 
 - **코드 작성:** `Engine::AssetId`에 16바이트 ID, 표준 문자열 변환·파싱, Windows `CoCreateGuid` 생성과 실패 코드를 추가했다. Windows 이외에서 생성은 명시적 미지원이며 파싱은 가능하다. `AssetIdCheck`에 유효·잘못된 문자열과 생성 결과 확인을 추가했다.
-- **범위:** 아직 메타데이터·색인·참조 직렬화·로드·이관에 연결하지 않았다. 기존 이동 검사와 참조 보호는 유지된다. [상세 계획](AssetIdentityAndDeferredReferencesPlan.md)에 확인한 소비자와 남은 조사를 기록했다.
+- **범위:** 아직 메타데이터·색인·참조 직렬화·로드·이관에 연결하지 않았다. 기존 이동 검사와 참조 보호는 유지된다. [상세 계획](../Plans/Resource/AssetIdentityAndDeferredReferencesPlan.md)에 확인한 소비자와 남은 조사를 기록했다.
 - **검증:** 코드와 빌드 설정을 정적으로 확인했다. 빌드·테스트와 Windows ID 생성 실행은 하지 않았다.
 
 ### [2026-12-06] 에셋 고유 ID와 지연 참조 해석 계획
 
-- **결정:** 에셋 이동·이름 변경 때마다 참조를 검색하는 대신, 고유 ID를 참조 검사와 씬·에셋 로드에서 해석한다. [상세 계획](AssetIdentityAndDeferredReferencesPlan.md)에 이관 선행 조건, 파일 이력·열린 상태·배포와 단계별 완료 기준을 기록했다.
+- **결정:** 에셋 이동·이름 변경 때마다 참조를 검색하는 대신, 고유 ID를 참조 검사와 씬·에셋 로드에서 해석한다. [상세 계획](../Plans/Resource/AssetIdentityAndDeferredReferencesPlan.md)에 이관 선행 조건, 파일 이력·열린 상태·배포와 단계별 완료 기준을 기록했다.
 - **현재 상태:** 구현은 변경하지 않았다. 이관과 지원 범위가 확인되기 전에는 기존 참조 검색·문서 보호를 유지한다. 관련 파일 작업·이력·UX·패키징 문서에는 기존 동작과 새 목표를 구분해 연결했다.
 - **검증:** 관련 코드와 문서를 정적으로 대조했다. 빌드·테스트·에디터 실행 및 성능 측정은 하지 않았다.
 
@@ -3681,7 +3685,7 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-12-06] 텍스처 워커 압축 하트비트 (프로토콜 v3)
 
 - **코드 작성:** `BamAssetWorker`가 `GetRawCompressedData` 호출 동안 `std::jthread`로 5초마다 `ALIVE\t<id>\t0`을 보낸다. 스레드는 압축 블록을 나가며 합류하므로 이후 stdout 쓰기와 겹치지 않는다. `AssetWorkerHost`의 요청 타임아웃을 1시간에서 2분 무신호로 줄이고 `ALIVE`마다 연장하며, 진행률은 압축 구간(0.15~0.45) 안에서 점근적으로 움직인다. 하트비트가 없는 구버전 워커는 짧은 타임아웃에 걸리므로 핸드셰이크를 `TEXTURE_WORKER_VERSION\t3`으로 올렸다.
-- **문서:** [OutOfProcessAssetPipelinePlan.md](OutOfProcessAssetPipelinePlan.md) 프로토콜 표에 v3와 `ALIVE`를 반영했다.
+- **문서:** [OutOfProcessAssetPipelinePlan.md](../Plans/Resource/OutOfProcessAssetPipelinePlan.md) 프로토콜 표에 v3와 `ALIVE`를 반영했다.
 - **검증 상태**: `FaultIsolationCheck.py`·`TextureWorkerCheck.py`의 버전 문자열만 갱신했다. 빌드·워커 실행·대용량 텍스처 압축 중 타임아웃 미발생은 미검증.
 
 ### [2026-12-06] 텍스처 편집기 BC7 압축 방식 선택
@@ -3714,7 +3718,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-07] 랜드스케이프 개편 R6: 편집기 통합 (모드 탭 · 단축키 · 확인 모달 · 로캘 · 프리셋 영속 저장)
 
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R6.
+- **계획**: [LandscapeRestructurePlan.md](../Plans/World/LandscapeRestructurePlan.md) 6.1절 R6.
 - **모드 탭**: `TerrainEditor`를 `관리(Manage)·조형(Sculpt)·페인트(Paint)·생성(Generate)·스플라인(Spline)·식생(Foliage)` 6개 탭으로 재구성하고, 조형 탭에 조형/복사·붙여넣기, 페인트 탭에 레이어/속성 페인트를 배치했다.
 - **단축키**: `EditorActionRegistry.cpp`에 `Terrain.ToggleSculpt`(Shift+T), `Terrain.Tool.Manage~Foliage`(Shift+1~6), `Terrain.Tool.Attribute`, `Terrain.Tool.CopyPaste`를 `ShortcutManager`로 등록하고 UI 툴팁에 단축키 힌트를 표시한다.
 - **파괴적 작업 확인 모달(Danger)**: 지형 초기화(`ResetTerrain`), 편집 레이어 병합(`BakeEditLayers`), 월드 타일 일괄 생성(`GenerateWorldTiles`) 버튼에 `EButtonStyle::Danger`를 적용하고 `EditorUI::DialogButtonBar` 기반 확인 모달을 추가했다.
@@ -3723,7 +3727,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-07] 랜드스케이프 개편 R5-2: 편집 레이어 리베이스 및 Undo 기록
 
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R5-2.
+- **계획**: [LandscapeRestructurePlan.md](../Plans/World/LandscapeRestructurePlan.md) 6.1절 R5-2.
 - **리베이스**: `TerrainUtility::RebaseEditLayers`를 추가해 `HeightData`를 직접 바꾸는 일괄 작업(열/수력 침식, 절차 생성, 레시피, 스플라인 변형, 경사로, 붙여넣기, 하이트맵 가져오기, 초기화, 심 동기화) 후 실제로 값이 바뀐 샘플만 `BaseHeightData`를 재계산하고 클램프 지점의 `BaseHeightData`는 유지하도록 했다.
 - **영역 경로 연동**: `ScatterLandscapeRegion`이 활성 편집 레이어(`ActiveEditLayerIndex >= 0`)가 켜진 타일에는 `HeightDelta`에 델타를 누적하고 재합성하도록 수정했으며, `SceneViewportPanel::CollectTerrainBrushTargets`의 편집 레이어 예외 분기를 제거해 멀티 타일 브러시도 편집 레이어와 함께 동작한다.
 - **편집기 Undo**: `TerrainEditor`의 편집 레이어 활성화·추가·가시성·활성 레이어 선택·가중치 슬라이더·병합(Bake)을 랜드스케이프 전체 타일에 적용하고 `CallbackEditorCommand`로 `HeightData`·`BaseHeightData`·`EditLayers`·`ActiveEditLayerIndex`를 Undo/Redo 기록하도록 수정했다.
@@ -3732,7 +3736,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-07] 랜드스케이프 개편 R5-1: 절차 생성·바이옴의 랜드스케이프 좌표 기준화
 
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R5-1.
+- **계획**: [LandscapeRestructurePlan.md](../Plans/World/LandscapeRestructurePlan.md) 6.1절 R5-1.
 - **절차 생성**: `TerrainUtility::GenerateProceduralHeightmap`이 타일 로컬 `(0..1)` 대신 `(TileX + u, TileZ + v)`를 사용해 인접 타일 경계에서 높이가 연속이 되도록 수정했다.
 - **에디터 일괄 적용**: `TerrainEditor`에서 랜드스케이프 타일이 대상일 때 `GenerateProcedural`과 `ApplyBiomeAutoSplat`이 랜드스케이프의 모든 타일에 적용하고 `SyncSceneTerrainSeams`와 단일 Undo 이력을 기록하도록 확장했다. `GenerateWorldProceduralTiles`는 기존 R1-4에서 이미 `TileX·TileWidth, TileZ·TileLength` 원점과 랜드스케이프 범위 제한을 사용한다.
 - **검사**: `TerrainDataCheck`(`CheckBrushRegression`)에 `(0,0)`과 `(1,0)` 타일의 `GenerateProceduralHeightmap` 경계 정점 일치 및 비반복 검증을 추가했다.
@@ -3740,13 +3744,13 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-07] 랜드스케이프 개편 R4-2: Triplanar 노멀 월드 공간 재배향
 
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R4-2.
+- **계획**: [LandscapeRestructurePlan.md](../Plans/World/LandscapeRestructurePlan.md) 6.1절 R4-2.
 - **구현**: `terrainLayers.hlsli`의 `TerrainBeginPixel`에서 `WorldTangent`·`WorldBitangent`를 계산하고, `TerrainSampleNormalAtScale`의 Triplanar 분기에서 X(`zy`)·Y(`xz`)·Z(`xy`) 투영 축별 접선 노멀을 Whiteout 방식으로 `pixel.WorldNormal` 기준 월드 공간에 재배향·합성한 뒤 지형 TBN 접선 공간으로 변환하도록 수정했다.
 - **검증 상태**: 사용자 빌드·`ShaderGraphCheck` 통과(2026-12-07). 에디터 실환경 검증은 대기 중이다.
 
 ### [2026-12-07] 랜드스케이프 개편 R4-1: 절벽 규칙 통일
 
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R4-1.
+- **계획**: [LandscapeRestructurePlan.md](../Plans/World/LandscapeRestructurePlan.md) 6.1절 R4-1.
 - **공유 설정**: `LandscapeComponent`와 `TerrainComponent`에 `ApplyCliffLayer`, `CliffLayerIndex`, `CliffStartSlopeDeg`, `CliffEndSlopeDeg`, `WalkableMaxSlopeDeg`를 추가(`ALLOW_MISSING`, 기본값 `true`, `1`, `38°`, `56°`, `45°`)하고 `SyncLandscapeTiles`, `GetLandscapeOwnedTerrainProperties`, `LandscapeConversion`에 연결했다.
 - **셰이더·그래프**: `TerrainSystem::FillTerrainLayerDrawData`가 `TerrainShadingExtra.yzw`에 `(cosEnd, cosStart, cliffLayerIndexOrMinusOne)`을 채우며, `terrainLayers.hlsli`에 `TerrainCliffLayerIndex`, `TerrainCliffWeight`, `TerrainSampleCliffLayer`를 추가해 `terrainPS.hlsl`과 `ShaderGraphCompiler::BuildDefaultTerrainGraph`(`Terrain.CliffWeight`, `Terrain.CliffSample` 노드 추가)의 경사·레이어 1 하드코딩을 제거했다. `BINDING_LAYOUT.md`와 `Engine.csv`도 함께 갱신했다.
 - **바이옴·내비게이션**: `TerrainUtility::MakeDefaultBiomeRules(terrain/landscape)`가 절벽 설정과 `WalkableMaxSlopeDeg`를 반영하고, `ApplyCliffLayer=false`일 때 절벽 스플랫 가중치를 0으로 두되 이동 차단 경사는 유지한다. `NavGrid::BakeObstaclesFromScene`은 지형 셀 경사 차단에 `terrain.WalkableMaxSlopeDeg`를 사용한다. `TerrainEditor`의 바이옴/월드 생성 호출부도 이 오버로드를 사용한다.
@@ -3755,7 +3759,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-07] 랜드스케이프 개편 R3: 랜드스케이프 레이어 8칸 관리 및 이름 콤보
 
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R3.
+- **계획**: [LandscapeRestructurePlan.md](../Plans/World/LandscapeRestructurePlan.md) 6.1절 R3.
 - **팔레트 관리**: `TerrainEditor::DrawPalette`가 대상이 랜드스케이프 타일이면 `LandscapeComponent::Layers`를, 단독 지형이면 `TerrainComponent::Layers`를 대상으로 할당·비우기·새 레이어 에셋 생성(`AssetFactory::CreateTerrainLayerFile`)·편집기 열기(`RequestOpenResourceEditor`)를 제공한다. 각 칸은 우클릭 메뉴, 콘텐츠 브라우저 `.bamterrainlayer` 드래그앤드롭, 더블클릭 열기를 지원하며, 모든 할당/비우기 변경은 `SceneEditHistory`로 Undo 가능하다. 랜드스케이프 타일 변경 후에는 `SyncLandscapeTiles`로 즉시 동기화한다.
 - **이름 콤보**: 스플라인 페인트 레이어 선택(`m_SplinePaintParams.TargetLayer`)과 식생 레이어(`FoliageLayers[i].TargetTerrainLayer`) 선택에 `DrawLayerNameCombo`를 적용해 슬롯 번호 대신 레이어 에셋 이름을 표시한다. 식생 섹션도 랜드스케이프 소유 시 `LandscapeComponent::FoliageLayers`를 직접 편집·Undo 기록하도록 맞췄다.
 - **로캘**: `Editor/Resources/Data/Localization/Editor.TerrainEditor.csv`에 우클릭 메뉴·검색·드롭 안내·Undo 이력 키를 추가했다(`GenerateLocalization` 및 빌드·에디터 실환경 검증 대기).
@@ -3763,14 +3767,14 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-07] 랜드스케이프 개편 R2-5: 4타일 모서리 심 동기화 추가
 
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R2-5.
+- **계획**: [LandscapeRestructurePlan.md](../Plans/World/LandscapeRestructurePlan.md) 6.1절 R2-5.
 - **구현**: `TerrainUtility::SyncSceneTerrainSeams`에서 기존 4방향 변(`SyncTileEdgeSeam`) 동기화 후, 편집 타일의 4개 모서리 각각에 대해 같은 랜드스케이프 내 공유 타일(최대 4타일, 대각 포함)의 모서리 정점 높이·스플랫(`SplatData`, `SplatDataExtra`)을 평균해 모두 같은 값으로 맞추고 더티 영역(`MarkHeightDirty`, `MarkSplatDirty`)을 표시하도록 확장했다. 반환값은 변 또는 모서리 동기화로 수정된 고유 이웃 타일 수다.
 - **검사**: `TerrainDataCheck`의 `CheckTerrainSeamsAndProxy`에 2×2 타일 모서리 동기화 검사를 추가해 4타일의 모서리 높이·스플랫 일치와 반환값(`3`)을 검증한다.
 - **검증 상태**: 사용자 빌드(`TerrainDataCheck`, `Editor`)·`TerrainDataCheck` 통과(2026-12-07). 에디터 실환경(2×2 모서리 핀홀 부재) 검증은 대기 중이다.
 
 ### [2026-12-07] 랜드스케이프 개편 R2-4: Noise 연속성 검증 및 Mirror 랜드스케이프 중심 기준화
 
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R2-4.
+- **계획**: [LandscapeRestructurePlan.md](../Plans/World/LandscapeRestructurePlan.md) 6.1절 R2-4.
 - **Mirror 중심**: `SceneViewportPanel.cpp`의 `CollectTerrainBrushTargets`에서 랜드스케이프의 켜진 타일(`TileX`, `TileZ`) 범위 정중앙(`LandscapeCenterLocal`)과 `LandscapeWorld`를 계산하도록 했다. `applyDab`과 대칭 프리뷰 링이 모두 대상 타일 원점이 아니라 랜드스케이프 전체 격자 중심을 대칭 축으로 사용한다(단일 지형·편집 레이어 폴백은 기존처럼 해당 지형 원점 기준).
 - **Noise 연속성**: `ApplyBrush(TerrainRegionBuffer&, ...)`는 랜드스케이프 정점 좌표 기반 `vx, vz`로 이미 타일 경계에서 연속이다. `TerrainDataCheck`의 `CheckBrushRegression`에 2타일 경계를 걸친 `Noise` 브러시 검사를 추가해 공유 경계 정점 일치 및 타일 간 비반복을 확인하도록 했다.
 - **검증 상태**: 사용자 빌드(`TerrainDataCheck`, `Editor`)·`TerrainDataCheck` 통과(2026-12-07). 에디터 실환경(멀티 타일 Mirror 프리뷰/조형, 타일 경계 Noise) 검증은 대기 중이다.
@@ -3778,7 +3782,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-06] 랜드스케이프 개편 R2-3: 뷰포트 브러시의 랜드스케이프 전체 적용
 
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R2-3.
+- **계획**: [LandscapeRestructurePlan.md](../Plans/World/LandscapeRestructurePlan.md) 6.1절 R2-3.
 - **대상**: `SceneViewportPanel::HandleTerrainSculpting`. 대상 지형이 랜드스케이프 타일이면 같은 랜드스케이프의 켜진 타일 전부에 레이캐스트하고 가장 가까운 면을 쓴다. 브러시 데칼은 이웃 타일 표면에도 붙고, 속성 오버레이는 모든 타일에 그린다.
 - **붓질**: 스컬프트·페인트·속성 페인트·붙여넣기·경사로가 붓질마다 `GatherLandscapeRegion` → 영역 함수(R2-2) → `ScatterLandscapeRegion`을 거친다. 모으는 범위는 반경(스컬프트는 지터를 고려해 1.75배)에 이웃 한 칸을 더한 정점 범위다. 대칭은 위치마다 따로 적용하며 중심은 지금처럼 대상 타일 중심이다(R2-4에서 바꾼다). Noise는 랜드스케이프 로컬 좌표로 계산되어 타일 경계에서 이어진다.
 - **Undo**: 스트로크 시작에 대상 하나를 찍던 방식을 바꿔, 붓질이 처음 건드리는 타일의 `TerrainComponent`를 복사해 둔다. 스트로크가 끝나면 복사본을 잠시 넣어 before를, 되돌려 after를 찍어 건드린 타일만 한 번의 Undo로 기록한다.
@@ -3788,7 +3792,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-06] 랜드스케이프 개편 R2-2: 브러시 핵심의 격자 공용화
 
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R2-2.
+- **계획**: [LandscapeRestructurePlan.md](../Plans/World/LandscapeRestructurePlan.md) 6.1절 R2-2.
 - **구조**: `TerrainUtility.cpp` 익명 네임스페이스에 정점 격자 `BrushGrid`(범위 `[Min, Max]`, 덮임, 높이·스플랫·속성 포인터)와 핵심 함수 `BrushHeights`, `RampHeights`, `PaintSplat`, `PaintAttribute`, `PasteStamp`를 두었다. 정점 위치는 단일 지형과 같은 식 `(x / Resolution - 0.5)·Width`이고, 범위 계산은 `[MinU, MaxU]` 클램프 뒤 floor/ceil이다. 단일 지형에서는 0~1·`[0, Resolution]`이 되어 기존 식과 같은 값을 낸다. 이웃(Smooth·Erode·경사 마스크)은 격자 범위 안이고 덮인 정점만 쓴다. Pinch는 덮이지 않은 표본을 현재 높이로 대신한다.
 - **단일 지형 함수**: `ApplyBrush`, `ApplyRamp`, `ApplyPaint`, `ApplyAttributePaint`, `PasteTerrainRegion`은 기존 검사·로컬 변환·대칭·편집 레이어 판단을 그대로 하고 핵심을 부른다. 편집 레이어 합성은 단일 지형 격자에서만 한다. 더티 범위는 합친 사각형으로 한 번 표시한다(기존 `Mark*Dirty`가 합집합이라 결과가 같다). 기존 `ForEachBrushVertex`는 `ForEachGridBrushVertex`로 바뀌었다.
 - **영역 함수**: 같은 이름의 `TerrainRegionBuffer&` 오버로드 5개. 위치는 랜드스케이프 로컬 공간(타일 (0, 0) 중심이 원점)이며 편집 레이어와 대칭은 다루지 않는다. `TerrainRegionBuffer`에 `TileWidth`·`TileLength`·`MaxHeight`를 더해 `GatherLandscapeRegion`이 랜드스케이프 값으로 채운다. 아직 에디터에서 부르지 않는다(R2-3).
@@ -3798,7 +3802,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-06] 랜드스케이프 개편 R2-1: 영역 모으기·나눠 쓰기 API
 
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R2-1.
+- **계획**: [LandscapeRestructurePlan.md](../Plans/World/LandscapeRestructurePlan.md) 6.1절 R2-1.
 - **좌표**: 랜드스케이프 정점 좌표 `(TileX·Resolution + x, TileZ·Resolution + z)`. 이웃 타일의 경계 정점은 같은 좌표라 버퍼에서 한 칸이다.
 - **`TerrainRegionBuffer`**(`TerrainUtility.h`): 영역 원점·크기·해상도, 높이·스플랫(RGBA8 두 면)·속성·덮임(Coverage) 버퍼, 모은 시점의 원본 값, 걸친 타일 목록.
 - **`GatherLandscapeRegion(registry, landscape, minX, minZ, maxX, maxZ, out)`**: 랜드스케이프 자식 중 해상도와 높이 크기가 맞는 타일을 (TileZ, TileX) 순으로 읽는다. 경계 정점은 먼저 읽은 타일 값을 쓴다. 스플랫·속성이 없거나 크기가 다르면 `EnsureLayerData`와 같은 규칙(`FitLayerPlane`)으로 복사본을 맞춰 채우고 타일은 바꾸지 않는다. 버퍼 크기는 타일 16개 분량으로 제한한다.
@@ -3809,7 +3813,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-06] 랜드스케이프 개편 R1-4: 지형 소비 코드의 랜드스케이프 격자 전환
 
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R1-4.
+- **계획**: [LandscapeRestructurePlan.md](../Plans/World/LandscapeRestructurePlan.md) 6.1절 R1-4.
 - **이음새·노멀**: `SyncSceneTerrainSeams`와 `TerrainSystem::OnSubmit`의 노멀 이웃 탐색이 같은 랜드스케이프(`FindOwningLandscape`가 같은 지형)끼리만 잇는다. 랜드스케이프가 없는 지형끼리는 기존처럼 TileX·TileZ로 잇는다.
 - **월드 절차 생성**: `GenerateWorldProceduralTiles(registry, landscape, ...)`로 인자를 추가해 한 랜드스케이프의 타일만 생성한다. 원점은 그대로 `TileX·Width`(랜드스케이프 로컬 격자). `TerrainEditor`는 대상 지형의 랜드스케이프를 넘기고 그 타일만 Undo 스냅샷에 담는다.
 - **생성 경로**: `EntityFactory::CreateTerrainEntity`는 랜드스케이프 엔티티와 (0, 0) 타일을 만들고 타일을 돌려준다. 새 `CreateLandscapeTileEntity(scene, landscape, x, z)`는 타일을 랜드스케이프 아래에 붙이고 `SyncLandscapeTiles`로 설정·격자 위치를 바로 받는다.
@@ -3820,7 +3824,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-06] 랜드스케이프 개편 R0~R1-3: 미니맵 방향, `LandscapeComponent`, 타일 격자 고정, 기존 씬 자동 변환
 
-- **계획**: [LandscapeRestructurePlan.md](LandscapeRestructurePlan.md) 6.1절 R0~R1-3, 5절 자동 변환 규칙.
+- **계획**: [LandscapeRestructurePlan.md](../Plans/World/LandscapeRestructurePlan.md) 6.1절 R0~R1-3, 5절 자동 변환 규칙.
 - **R0** (`869720d8`): `WorldLandscapeMapPanel.cpp`의 화면 변환을 `toScreen(u, v)` 하나로 모으고 +Z를 화면 위로 뒤집었다(높이 셀·청크·카메라 화살표·호버·타일 뷰 행).
 - **R1-1** (`508bf8f1`): `Engine/Source/Terrain/Public/LandscapeComponent.h` 선언(공유 필드 23개, 모두 `EDITABLE`·`ALLOW_MISSING`), `ReflectionRegistry.cpp`에 `AddSpatialComponent`로 등록, `Engine.csv`에 `STRUCT_LANDSCAPE`·`PROP_LANDSCAPE_TILE_*` 행 추가.
 - **R1-2**: 부모 엔티티에 `LandscapeComponent`가 있는 지형을 타일로 본다(`TerrainUtility::FindOwningLandscape`·`IsLandscapeTile`).
@@ -3836,7 +3840,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-06] 텍스처 임포트의 읽기 전용 출력 재지정 (재질 분리 맵 계획 0단계)
 
-- **목적**: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 2.4.3 0단계. 읽기 전용 위치(`Engine://`, 읽기 전용 `Mount://`)의 텍스처를 임포트하면 `.bamtex`·`.dds`를 원본 옆이 아니라 프로젝트 애셋 루트 아래 같은 하위 경로에 만든다.
+- **목적**: [MaterialShaderGraphIntegrationPlan.md](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md) 2.4.3 0단계. 읽기 전용 위치(`Engine://`, 읽기 전용 `Mount://`)의 텍스처를 임포트하면 `.bamtex`·`.dds`를 원본 옆이 아니라 프로젝트 애셋 루트 아래 같은 하위 경로에 만든다.
 - **공용 함수**: `Editor::ResolveReadOnlyOutputDirectory(sourceDirectory, fallbackSubdir, outRedirected)`(`Editor/Source/AssetManager/Public|Private/AssetOutputRedirect.*`). 쓰기 가능하면 입력을 그대로 돌려주고, 읽기 전용이면 `ToVirtualUri` 결과에서 스키마만 떼어 하위 경로를 재현한다(`Mount://Quixel/A` → `<Assets>/Quixel/A`). 하위 경로가 없거나 결과도 읽기 전용이면 `<Assets>/<fallbackSubdir>`.
 - **모델**: `ModelImporter::ResolveWritableDestinationDirectory`는 이 함수에 `Model`을 넘기는 얇은 래퍼가 되었다. 반환 형식(재지정 시 `ToProjectRelative`, 아니면 `destDir`)은 그대로다. 차이: 읽기 전용 `Mount://`와 읽기 전용 `Plugin://`·사용자 스키마도 이제 하위 경로를 재현한다(이전에는 `Model`).
 - **텍스처 호출부**: 재지정된 폴더를 받아 임포트와 후처리에 같은 경로를 쓴다.
@@ -3871,7 +3875,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-06] 텍스처 접미사로 머티리얼 인스턴스 자동 생성 (재질 분리 맵 계획 5단계)
 
-- **목적**: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 2.4.3 5단계. 분리 맵 폴더나 파일 선택에서 접미사대로 슬롯을 채운 머티리얼 인스턴스를 만든다.
+- **목적**: [MaterialShaderGraphIntegrationPlan.md](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md) 2.4.3 5단계. 분리 맵 폴더나 파일 선택에서 접미사대로 슬롯을 채운 머티리얼 인스턴스를 만든다.
 - **묶기**(`TextureMapRole.*`): `GroupTextureMaps`가 같은 폴더·같은 접두어(역할 토큰 앞부분, 대소문자 무시)로 묶는다. 역할 → 슬롯은 `GetMaterialSlotForRole`(BaseColor 0, Normal 1, ORM 2, Emissive 3, Height 4, Roughness 7, Metallic 8, AO 9, Cavity 10), 바인딩 이름은 `GetMaterialBindingName`(슬롯 0은 기본 재질과 같은 `Diffuse`). 같은 슬롯의 두 번째 파일은 충돌, Gloss·Specular·Bump는 제외, 역할을 모르는 파일과 슬롯 없는 묶음은 인식 실패로 분리한다. 파일 이름은 UTF-8로 다룬다.
 - **콘텐츠 브라우저**: 폴더·원본 이미지(단일 또는 다중 선택) 우클릭 메뉴 "텍스처로 머티리얼 만들기" → 모달(`ContentBrowserTextureMaterial.cpp`)이 묶음별 슬롯·제외·충돌·인식 실패를 보여 준다. 폴더는 직속 이미지만 읽는다. Height가 있으면 `ParallaxMaterial`을 기본 재질로 쓰는 체크(기본 켬). 하단 `[취소]` `[만들기]`(`DialogButtonBar`), 묶음이 없으면 `EmptyState`.
 - **생성**: 출력 폴더는 `ResolveReadOnlyOutputDirectory(..., L"Texture")`. 이미 `.bamtex`가 있는 맵은 그대로 쓰고, 없는 맵만 `ImportAsync`(접미사 기본 설정)로 임포트한다. 완료 콜백(에디터 스레드)이 모두 끝나면 `CreateMaterialInstanceFile`(새 `configure` 인자로 저장 직전에 `SetTextureBinding`)로 `<접두어>.bammatinst.json`을 만든다. 바인딩은 원본 PNG가 아니라 `.bamtex`를 가리킨다 — PNG는 엔진이 압축·sRGB 없이 RGBA8로 직접 읽기 때문이다. 일부 맵을 연결하지 못하면 경고 알림과 로그.
@@ -3883,14 +3887,14 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-06] POM 엔진 변형 재질 (재질 분리 맵 계획 4단계)
 
-- **목적**: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 2.4.3 4단계(선택지 A). Height/Displacement 맵이 있는 재질이 프로젝트 샘플 없이 엔진 기본 재질로 시차 차폐 매핑을 쓴다.
+- **목적**: [MaterialShaderGraphIntegrationPlan.md](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md) 2.4.3 4단계(선택지 A). Height/Displacement 맵이 있는 재질이 프로젝트 샘플 없이 엔진 기본 재질로 시차 차폐 매핑을 쓴다.
 - **셰이더**: `Engine/Resources/Shader/hlsl/gbufferParallaxPS.hlsl` — `BAM_GBUFFER_PARALLAX`를 정의하고 `gbufferPS.hlsl`을 포함한다(샘플 `coastalDioramaPomPS.hlsl`과 같은 내용, 엔진 이름으로 분리). `ShaderBuild.cmake`의 글롭이 자동으로 컴파일하며, `02_Shaders.json`에 `Resources/Shader/GBufferParallaxPS`로 등록했다.
 - **재질**: `Engine/Resources/Material/ParallaxMaterial.bammat.json` — `DefaultMaterial`과 같은 패스·파라미터에 `m_BufferLayout`(오프셋 48 `ParallaxDepth`, 총 64바이트)과 `ParallaxDepth` 파라미터(기본 0.02, 0~0.1)를 더했다. Height는 슬롯 4에 묶는다. 기본 Lit(48바이트)은 바뀌지 않았다. 스키닝 변형은 두지 않았다(정적 메시 전용).
 - **검증 상태**: 파일 작성만 했다. 빌드·화면 확인은 하지 않았다. 미검증: 셰이더 컴파일, 재질 로드, Height 없을 때 일반 Lit과 같은 출력, `ParallaxDepth` 0·0.02·0.045의 깊이 차이, 머티리얼 선택 목록에 표시되는지.
 
 ### [2026-12-06] 레이트레이싱 히트 표면의 분리 데이터 맵 (재질 분리 맵 계획 6단계)
 
-- **목적**: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 2.4.3 6단계. RT 반사·프로브 GI의 히트 표면이 G-Buffer와 같은 Roughness·Metallic·AO를 쓴다.
+- **목적**: [MaterialShaderGraphIntegrationPlan.md](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md) 2.4.3 6단계. RT 반사·프로브 GI의 히트 표면이 G-Buffer와 같은 Roughness·Metallic·AO를 쓴다.
 - **인스턴스 표**: `RaytracingInstanceData`의 `Padding[3]`(오프셋 84~95)을 `RoughnessTexture`·`MetallicTexture`·`AOTexture`로 바꿨다. 크기 96바이트와 기존 오프셋은 그대로이며 오프셋 84 `static_assert`를 추가했다. `RaytracingSceneManager`가 슬롯 7~9를 기존 `findTexture`(인스턴스 → 기본 재질, 현재 올라간 밉)로 채운다. Cavity(슬롯 10)는 히트 표면에서 쓰지 않아 넣지 않았다.
 - **셰이더**: `raytracing.hlsli`의 `RaytracedInstance`에 세 필드를 더하고 `LoadRaytracedInstance`가 `Load3(address + 84)`로 읽는다. `raytracingSurface.hlsli`는 t2 묶음 뒤에 분리 맵이 값을 덮는다(G-Buffer와 같은 순서, 분리 맵에는 0.01 규칙 없음).
 - **검사**: `RaytracingSkinnedPolicyCheck`에 새 필드의 기본값이 무효 번호인지 확인을 추가했다. `BINDING_LAYOUT.md`의 인스턴스 표 설명을 갱신했다.
@@ -3898,7 +3902,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-06] 분리 데이터 맵 슬롯 t7~t10: 플래그·바인딩·G-Buffer 샘플링 (재질 분리 맵 계획 2·3단계)
 
-- **목적**: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 2.4.3 2·3단계. 표준 Lit 재질이 Roughness·Metallic·AO·Cavity를 각각 따로 받는다(패킹 없음).
+- **목적**: [MaterialShaderGraphIntegrationPlan.md](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md) 2.4.3 2·3단계. 표준 Lit 재질이 Roughness·Metallic·AO·Cavity를 각각 따로 받는다(패킹 없음).
 - **플래그**: `EMaterialFeatureFlags`(`MaterialInterface.h`)와 `shading_flags.hlsli`에 비트 4~7 추가. `TextureFeatureFlags`가 슬롯 7~10에 각 비트를 돌려준다(nullptr 입력에도 같은 값이라 인스턴스의 기본 재질 비트 지우기가 그대로 동작). HLSL의 `FLAG_RECEIVE_SHADOWS` 등도 비트 4~7이지만 G-Buffer `packedData` 전용이라 `materialFlags`와 섞이지 않는다.
 - **바인딩**: `MaterialInterface::Bind`·`MaterialInstance::Bind`의 `slotBound`를 5→11칸으로 늘려 t5~t10의 빈 슬롯도 nullptr로 비운다(이전 드로우의 텍스처 잔류 방지).
 - **셰이더**: `gbufferPS.hlsl`에 `roughnessMap`~`cavityMap`(`t7`~`t10, space1`)을 선언하고, t2 묶음을 읽은 뒤 켜진 분리 맵이 값을 덮는다. 분리 맵에는 t2의 "0.01 이하는 없음" 규칙을 적용하지 않는다. 샘플러는 공용 `s0`. `BINDING_LAYOUT.md`에 기록.
@@ -3908,7 +3912,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-06] 텍스처 접미사 역할 판정과 데이터 맵 선형 임포트 (재질 분리 맵 계획 1단계)
 
-- **목적**: [MaterialShaderGraphIntegrationPlan.md](MaterialShaderGraphIntegrationPlan.md) 2.4.3 1단계. Roughness·AO 등 데이터 맵이 BC7 sRGB로 임포트되어 값이 감마 디코딩되던 문제와 `_N` 부분 일치 오판정을 고친다.
+- **목적**: [MaterialShaderGraphIntegrationPlan.md](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md) 2.4.3 1단계. Roughness·AO 등 데이터 맵이 BC7 sRGB로 임포트되어 값이 감마 디코딩되던 문제와 `_N` 부분 일치 오판정을 고친다.
 - **역할 판정**: `Editor::ClassifyTextureMapRole`(`Editor/Source/AssetManager/Importer/Public|Private/TextureMapRole.*`). 확장자를 뺀 이름을 `_`·`-`·공백·`.`로 나눠 끝 토큰부터 표와 비교한다. 해상도(`4k`, `2048`)·노멀 규약(`gl`, `dx`) 토큰은 건너뛰고, 첫 토큰(에셋 이름)은 판정하지 않는다(토큰이 하나뿐이면 예외). 역할: BaseColor·Normal·Roughness·Metallic·AmbientOcclusion·Cavity·Height·PackedPbr(ORM·ARM·PBR)·Emissive·Ignored(Gloss·Specular·Bump)·Unknown. 5단계 분리 맵 머티리얼 생성이 같은 함수를 쓴다.
 - **기본 임포트 설정**(`TextureImporter::GetDefaultImportDesc`): Normal은 BC5(기존), PackedPbr는 BC7 선형, 그 밖의 데이터 역할은 BC4 선형, BaseColor·Emissive·Unknown은 BC7 sRGB(기존).
   - 동작 변화: 이전에는 이름 어디든 `_Normal`·`_N` 등이 있으면 노멀이었다. 이제 끝 토큰만 보므로 `Rock_Normal_LOD0`처럼 접미사 뒤에 다른 토큰이 붙은 이름은 Unknown(BC7 sRGB)이 된다.
@@ -3918,7 +3922,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-06] 뷰포트 스크린샷(`Viewport.Screenshot`)과 렌더링 품질 평가표
 
-- **목적**: 렌더링 품질 비교를 같은 조건의 캡처로 하기 위해 뷰포트 표시 이미지를 파일로 저장한다. 평가 항목과 촬영 조건은 [RenderingQualityScorecard.md](RenderingQualityScorecard.md)에 새로 정리했다.
+- **목적**: 렌더링 품질 비교를 같은 조건의 캡처로 하기 위해 뷰포트 표시 이미지를 파일로 저장한다. 평가 항목과 촬영 조건은 [RenderingQualityScorecard.md](../Testing/RenderingQualityScorecard.md)에 새로 정리했다.
 - **동작**: Scene·Game·Camera 뷰포트에 포커스를 두고 `F11` 또는 Render Target 메뉴의 스크린샷 저장을 실행하면 현재 표시 렌더 타깃을 렌더 해상도 그대로 `<프로젝트>/Saved/Screenshots/<패널이름>_<날짜_시간>_<ms>.png`로 저장하고 알림에 경로를 표시한다.
 - **구현**:
   - `BaseViewportPanel`: 마지막으로 포커스된 뷰포트(`s_ActiveViewport`)와 요청 플래그를 두고, `ProcessScreenshotRequest()`가 `RHI::ReadTexturePixels`로 읽어 `stbi_write_png_to_func` + wide 경로 `std::ofstream`으로 저장한다(한글 경로 대응). 알파는 255로 고정한다.
@@ -4007,21 +4011,21 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-06] 그래프 편집기 공용화 마무리와 복합 편집기 토의 (문서만)
 
-- 기록: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 6절. 상태 줄과 E2 제목을 완료로 고쳤다.
+- 기록: [GraphEditorCommonPlan.md](../Plans/Graph/GraphEditorCommonPlan.md) 6절. 상태 줄과 E2 제목을 완료로 고쳤다.
 - G3 1차 측정(정적 비교): GraphPanel·Material 캔버스는 같은 이름 함수 약 18개, 같은 줄 약 21%. G3는 보류 유지.
 - 토의 결론(사용자 확정): 복합 편집기·패널은 만들지 않고 이대로 마무리. 후속안(인스펙터 GraphEvent 이름 검사, 편집기 열기 동선)과 재검토 조건(프리팹이 행동 단위 에셋이 될 때)을 기록했다.
 - **검증 상태**: 코드 변경 없음.
 
 ### [2026-12-06] AI 의사결정 B5 2단계 (Lab 공격 예제·이벤트 시간)
 
-- 설계: [AIDecisionPlan.md](AIDecisionPlan.md) 3.2절 B5 2단계.
+- 설계: [AIDecisionPlan.md](../Plans/AI/AIDecisionPlan.md) 3.2절 B5 2단계.
 - 엔진: `GraphSystem::DispatchCustomEvent(..., deltaTime)`, `GraphAITask`가 AI Tick 시간을 넘긴다.
 - Test 프로젝트(저장소 밖) `Assets/Samples/AI`: `EnemyAttack.bamgraph.json`, `PatrolChaseAttack.bamaifsm.json`, `PatrolChaseAttack.bamaibt.json` 새로 작성. 씬 연결은 사용자가 인스펙터에서 한다.
 - **검증 상태**: 사용자 빌드·Lab PIE 확인(2026-12-06, 정상 동작 보고). 항목별 결과는 전달받지 않았다.
 
 ### [2026-12-06] AI 의사결정 B5 1단계 (Logic Graph Task: GraphEvent)
 
-- 설계: [AIDecisionPlan.md](AIDecisionPlan.md) 3.2절. B4는 사용자 결정으로 보류(그래프 노드로 대체).
+- 설계: [AIDecisionPlan.md](../Plans/AI/AIDecisionPlan.md) 3.2절. B4는 사용자 결정으로 보류(그래프 노드로 대체).
 - 엔진: `AITaskContext::scene`, `AIDecisionSystem::ProcessRegistry(world, dt, scene)`, `GraphSystem::DispatchCustomEvent(..., allowDestroy)`, `GraphAITask`(Task 종류 `GraphEvent`, GraphSystem 초기화 시 등록), `GraphGameplayLibrary.h`의 AI Blackboard·`AI.FinishTask` 노드 10개, `Engine.csv` 로캘.
 - 편집기: `AIGraphEditor` Task 필드에 GraphEvent 이벤트 이름, `Editor.AIGraph.csv` 2행.
 - 검사: `AIDecisionCheck` "GraphEvent task"(대기·실패 규칙, FinishTask, 재진입 초기화, scene 없음, Blackboard 노드 타입 규칙). 실제 그래프 실행은 2단계 Lab 예제에서 확인한다.
@@ -4029,27 +4033,27 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-06] AI 의사결정 B3 1단계 (FSM·BT 실행 비용 측정 도구)
 
-- 설계: [AIDecisionPlan.md](AIDecisionPlan.md) 3.1절.
+- 설계: [AIDecisionPlan.md](../Plans/AI/AIDecisionPlan.md) 3.1절.
 - `Engine/examples/AIDecisionBenchmark.cpp`, `Engine/CMake/Checks.cmake`에 실행 파일만 추가(CTest 미등록). 같은 Patrol↔Chase 행동의 FSM·BT 에이전트 1·100·1000개에서 `AIDecisionSystem` 프레임 시간 p50·p95·최대를 출력한다.
 - **검증 상태**: 사용자 Release 빌드·실행(2026-12-06, 1회). 1000개에서 판단 p50 FSM 0.286ms·BT 0.247ms, p95 0.680·0.579ms, Nav p50 약 5.3~5.4ms. 전체 표는 AIDecisionPlan.md 3.1절.
 - 결정(2026-12-06): 매 Tick 재평가 유지(추천안), Task 저작은 A+B 병행(B4 범용 내장 Task, B5 Logic Graph Task, AIDecisionPlan.md 3.2절). 내비게이션 성능 개선을 DevelopmentPriorities.md 11절에 후속 작업으로 등록.
 
 ### [2026-12-05] AI 그래프 편집기 E2 4단계 (저장 검증 경고·PIE 다시 읽기)
 
-- 설계: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 "E2 진행" 4단계(사용자 결정: 저장 A, PIE A).
+- 설계: [GraphEditorCommonPlan.md](../Plans/Graph/GraphEditorCommonPlan.md) 4절 "E2 진행" 4단계(사용자 결정: 저장 A, PIE A).
 - `AIGraphEditor::SaveResource`: 저장 후 검증 오류가 있으면 `AIGraph.SavedInvalid` 경고 알림. `ReloadPlayingControllers`: PIE 중 같은 에셋을 쓰는 컨트롤러의 `runtime.loadedAssetPath`를 비워 다음 Tick에 다시 읽게 한다.
 - **검증 상태**: 사용자 실행 확인(2026-12-06, 빌드·편집기·PIE 동작 보고). 항목별 결과는 전달받지 않았다.
 
 ### [2026-12-05] AI 그래프 편집기 E2 3단계 (구조 편집)
 
-- 설계: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 "E2 진행" 3단계.
+- 설계: [GraphEditorCommonPlan.md](../Plans/Graph/GraphEditorCommonPlan.md) 4절 "E2 진행" 3단계.
 - `AIGraphEditor`: 우클릭 메뉴(노드 추가·삭제·정렬·화면 맞춤), 핀 끌기 연결과 거부 사유 툴팁, `Graph.Delete`·`Graph.Align*` 지원, BT 종류 변경·자식 순서 이동, 구조 변경 후 전위 순서 정렬과 이름 기반 선택 복원. BT 모든 노드에 입력 핀을 두어 부모 없는 노드도 연결할 수 있다.
 - 로캘: `Editor.AIGraph.csv`에 메뉴·거부 사유·순서 문구 추가(CSV만 수정).
 - **검증 상태**: 사용자 실행 확인(2026-12-05, 빌드·편집기 동작 보고). 항목별 결과는 전달받지 않았다.
 
 ### [2026-12-05] AI 그래프 편집기 E2 2단계 (속성 패널 편집)
 
-- 설계: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 "E2 진행" 2단계.
+- 설계: [GraphEditorCommonPlan.md](../Plans/Graph/GraphEditorCommonPlan.md) 4절 "E2 진행" 2단계.
 - 엔진: `AIDecisionTypeRegistry::GetTaskTypes()`·`GetConditionTypes()`(등록 타입 이름순). `AIDecisionCheck` "StateMachine asset validation"에 목록 정렬·등록·해제 반영 확인 추가.
 - `AIGraphEditor`: 이름 변경(참조 함께 갱신), FSM 시작 상태·Task, 전환 우선순위·필요 결과·조건 목록, BT Decorator 반전·조건·Task, Blackboard 키 목록 편집. 읽기 전용 대상은 위젯 비활성.
 - 로캘: `Editor.AIGraph.csv`에 편집 UI 문구 추가(CSV만 수정).
@@ -4057,21 +4061,21 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-05] AI 그래프 편집기 E2 1단계 (Undo·저장·노드 위치)
 
-- 설계: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 "E2 진행".
+- 설계: [GraphEditorCommonPlan.md](../Plans/Graph/GraphEditorCommonPlan.md) 4절 "E2 진행".
 - `AIGraphEditor`: `ResourceDocumentHistory`로 Desc 사본 기록, 노드 이동 → `editorPosition`, 불러올 때 자동 배치를 문서에 씀, Undo/Redo 시 캔버스 위치 재적용, 저장·되돌리기(`RestoreSavedResource`), 편집 메뉴·툴바 버튼.
 - `EditorActionRegistry`: `AIGraph.Undo/Redo`(Ctrl+Z/Y), `AIGraph.Save`(Ctrl+S). 로캘 `AIGraph.SaveFailed`(CSV).
 - **검증 상태**: 사용자가 Editor 빌드 후 확인하고 커밋을 요청했다(노드 이동·Undo/Redo·저장 후 위치 유지).
 
 ### [2026-12-05] AI 그래프 편집기 E1 (보기·PIE 실행 강조)
 
-- 설계와 결과: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 "E1 구현 결과".
+- 설계와 결과: [GraphEditorCommonPlan.md](../Plans/Graph/GraphEditorCommonPlan.md) 4절 "E1 구현 결과".
 - 새 파일: `Editor/Source/ImGui/ResourceEditor/Public/AIGraphEditor.h`, `Private/AIGraphEditor.cpp`, `Editor/Resources/Data/Localization/Editor.AIGraph.csv`.
 - 변경: `ShortcutTypes.h`(`AIGraphEditor` 문맥, 상위 NodeGraph), `ResourceEditors.h`·`ImGuiManager::CreateResourceEditors`(등록), `Editor.ResourceEditor.csv`(`AIGraphTitle`).
 - **검증 상태**: 사용자가 Editor 빌드와 실환경(두 에셋 열기, PIE 중 FSM 현재 상태·BT 실행 경로 강조, 선택 엔티티 기준 관찰, 전환 세부 정보, F 화면 맞춤)을 확인했다. 미검증: `AIGraphEditor` 문맥의 `ShortcutManagerCheck` 전용 테스트는 없다.
 
 ### [2026-12-05] AI 의사결정 B2 (Behavior Tree 에셋·컨트롤러 연결·실행 경로 표시)
 
-- 설계: [AIDecisionPlan.md](AIDecisionPlan.md) 2.6절 "B2 BT 에셋 구현".
+- 설계: [AIDecisionPlan.md](../Plans/AI/AIDecisionPlan.md) 2.6절 "B2 BT 에셋 구현".
 - `AIBehaviorTreeAsset`(`.bamaibt.json`, 루트 키 `AIBehaviorTree`, `schemaVersion` 1): 노드 목록(`AIBTNodeDesc`)에 부모 이름을 적고 목록 순서가 자식 우선순위다. Task·Condition은 FSM의 `AITaskDesc`·`AIConditionDesc`와 `AIDecisionTypeRegistry`를 그대로 쓴다.
 - `AIDecisionAssetIO.h`(Private): FSM·BT 에셋 저장·로드·Blackboard 키 생성을 공용화했다. FSM 동작은 같고 로그 문구만 "AI decision asset"으로 바뀌었다.
 - `AIBehaviorTree`: `EAIBTNodeType`을 리플렉션 enum으로 등록하고 `GetParent()`를 추가했다(실행 경로 표시용).
@@ -4086,7 +4090,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-05] 그래프 편집기 공통 단축키 G2 (NodeGraph 상위 문맥)
 
-- 설계와 비교 근거: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 4절 "G2 설계와 구현 결과".
+- 설계와 비교 근거: [GraphEditorCommonPlan.md](../Plans/Graph/GraphEditorCommonPlan.md) 4절 "G2 설계와 구현 결과".
 - `ShortcutTypes.h`: `EShortcutContext::NodeGraph`, `GetParentContext()`. `ShortcutManager::ProcessShortcuts`가 현재 문맥→상위 문맥→Global 순서로 검사한다.
 - `GraphCommon/Public/GraphCanvasCommands.h`: GraphPanel·MaterialEditor·AnimatorGraphPanel이 구현하는 명령 인터페이스. 포커스된 편집기가 `MarkActiveCanvas()`로 대상이 된다.
 - `EditorActionRegistry.cpp`: 정렬 6·복제·삭제·주석·화면 맞춤(`Graph.ResetView` 새로 추가)을 NodeGraph에 한 번 등록하고 편집기별 중복 액션 12개와 `Viewport.Focus`의 그래프 분기를 지웠다. 메뉴·툴바·힌트를 공용 ID로 바꿨다.
@@ -4102,7 +4106,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-05] 그래프 편집기 공용 층 G1 (GraphCommon L1)
 
-- 계획: [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) G1. 착수 시 본문 비교로 범위를 조정했다(화면 맞춤 공용화 제외, 툴바는 G2로 이동).
+- 계획: [GraphEditorCommonPlan.md](../Plans/Graph/GraphEditorCommonPlan.md) G1. 착수 시 본문 비교로 범위를 조정했다(화면 맞춤 공용화 제외, 툴바는 G2로 이동).
 - 새 폴더 `Editor/Source/ImGui/GraphCommon`: `GraphLayout.h`(노드 맞춤·균등 배치·주석 경계, glm 헤더 전용), `GraphCanvas.h/.cpp`(컨텍스트 범위 RAII, 선택 ID 읽기, 노드 사각형 읽기, 정렬 하위 메뉴).
 - GraphPanel·MaterialEditor·AnimatorGraphPanel이 같은 정렬 계산·정렬 메뉴·컨텍스트 범위를 쓴다. GraphPanel·Material은 주석 경계와 선택 읽기도 공용 함수로 바꿨다.
 - 동작 변경: MaterialEditor 노드 우클릭 메뉴에 정렬(6방향)이 생겼다. 기존 Material 정렬 함수는 호출되지 않았고 좌·상단만 지원했다. Animator 정렬은 위치가 실제로 바뀐 경우에만 편집 이력을 남긴다.
@@ -4114,7 +4118,7 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-12-05] AI 의사결정 B1: Behavior Tree 런타임(코드 정의)
 
 - `Engine/Source/AI/Public/AIBehaviorTree.h`, `Private/AIBehaviorTree.cpp`: Selector·Sequence·Decorator(invert, 자식 없으면 조건 노드)·Task. 노드는 평면 배열(0번 루트)이고 추가 순서가 우선순위다. A1 Task·Condition을 그대로 사용한다.
-- 실행 규칙: 매 Tick 루트부터 재평가, Running Task 하나, 경로가 바뀌면 이전 Task Abort 후 새 Task Enter, 경로에서 빠진 Task는 Tick 끝 Abort, Sequence 진행은 직전 Tick 방문 시에만 이어감. 세부는 [AIDecisionPlan.md](AIDecisionPlan.md) 2.4절.
+- 실행 규칙: 매 Tick 루트부터 재평가, Running Task 하나, 경로가 바뀌면 이전 Task Abort 후 새 Task Enter, 경로에서 빠진 Task는 Tick 끝 Abort, Sequence 진행은 직전 Tick 방문 시에만 이어감. 세부는 [AIDecisionPlan.md](../Plans/AI/AIDecisionPlan.md) 2.4절.
 - `AIDecisionCheck`에 4종 추가: 구성 규칙(루트 1개, Decorator 자식 1개, Task 자식 금지, null 거부)과 경로 이탈 Abort, Selector 분기 전환의 Abort→Enter 순서·Stop, Sequence 진행 유지·완료 후 재시작·끼어들기 후 초기화·조건 실패, NavGrid에서 FSM과 같은 순찰·추적.
 - 컨트롤러 연결과 에셋은 B2에서 한다.
 - **검증 상태**: 사용자가 빌드와 `AIDecisionCheck`(18개) 통과를 확인했다.
@@ -4122,12 +4126,12 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-12-05] AI 의사결정 A4 마무리(KCC 회전) 및 그래프 편집기 공용화 계획
 
 - `NavigationSystem.cpp`: KCC 경로 추종(`FollowPathWithCharacterController`) 뒤 `controller->MoveInput`의 수평 방향으로 Yaw를 설정한다. KCC 없는 경로와 같은 +Z 전방 기준이다. Lab 씬에서 적이 진행 방향을 바라보지 않아 시야각 판정이 초기 방향으로 고정되던 문제. 즉시 회전이며 양보 후진 시 잠시 뒤를 본다.
-- 계획 문서 [GraphEditorCommonPlan.md](GraphEditorCommonPlan.md) 신설: 편집기 통합·`Engine::Graph` 데이터 통일은 하지 않고, 데이터 모델을 모르는 캔버스 공용 층(G1)과 공통 단축키(G2)를 만든 뒤 AI 그래프 편집기(E1 보기, E2 편집)를 올린다. `AIDecisionPlan.md` 순서 갱신, 머티리얼 계획 두 문서에 셰이더 그래프 이관 상태와 GraphCommon 이관을 표시.
+- 계획 문서 [GraphEditorCommonPlan.md](../Plans/Graph/GraphEditorCommonPlan.md) 신설: 편집기 통합·`Engine::Graph` 데이터 통일은 하지 않고, 데이터 모델을 모르는 캔버스 공용 층(G1)과 공통 단축키(G2)를 만든 뒤 AI 그래프 편집기(E1 보기, E2 편집)를 올린다. `AIDecisionPlan.md` 순서 갱신, 머티리얼 계획 두 문서에 셰이더 그래프 이관 상태와 GraphCommon 이관을 표시.
 - **검증 상태**: 커밋 `fd2edfb3` 이후 사용자가 `AIDecisionCheck`·`NavigationAICheck`·`SceneArchiveCheck` 통과와 Lab 씬에서 적이 진행 방향을 바라보는 것을 확인했다. A4 Blackboard 표시·Player 클릭 이동도 확인됨.
 
 ### [2026-12-05] AI 의사결정 A4: FSM 에셋 저장·로드·인스펙터 표시
 
-- 계획: [AIDecisionPlan.md](AIDecisionPlan.md) A4. 2.5·2.6절에 에셋 형식·연결 규칙·알려진 제약을 기록했다.
+- 계획: [AIDecisionPlan.md](../Plans/AI/AIDecisionPlan.md) A4. 2.5·2.6절에 에셋 형식·연결 규칙·알려진 제약을 기록했다.
 - `AIStateMachineAsset`(`.bamaifsm.json`, ReflectionArchive, `schemaVersion` 1): Blackboard 키·상태·전환 정의를 이름 기반으로 저장하고, `Instantiate`가 런타임 `AIStateMachine`과 Blackboard 키를 만든다. 알 수 없는 타입·잘못된 매개변수·없는 상태·중복 이름·미지원 schemaVersion은 실패. 저장·로드는 `AnimatorStateMachine`과 같은 가상 URI·프로젝트 상대 경로·pak 폴백 경로를 쓴다.
 - `AIDecisionTypeRegistry`: Task·Condition 문자열 타입 → 생성 함수. 내장 `MoveTo`·`Wait`·`Patrol`·`HasEntity`·`BoolKey`·`DistanceToKey`, 게임 모듈용 `Register`/`Unregister`.
 - `EAIBlackboardType`·`EAITransitionResult`·`EAIDistanceCompare`에 `ENUM()`을 붙여 에셋에 저장한다(정수 값).
@@ -4148,13 +4152,13 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-05] Temporal Upscaling 설계 문서 작성 및 Phase 1 코어·CTest 완료
 
-- [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md)를 신규 작성하고 [DevelopmentPriorities.md](DevelopmentPriorities.md) 1절에 등록했다.
+- [TemporalUpscalingPlan.md](../Plans/Rendering/TemporalUpscalingPlan.md)를 신규 작성하고 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md) 1절에 등록했다.
 - `Engine/Source/Render/Pipeline/Public/TemporalUpscaling.h` (`EUpscalerBackend`, `EUpscalingQuality`, `ComputeRenderResolution`, `ComputeTemporalJitterPhaseCount`, `ComputeTemporalMipBias`, `ResolveUpscalerBackend`, `IUpscaler`) 및 `TemporalAA.h` 동적 `phaseCount` 오버로드를 구현했다.
 - `Engine/examples/TemporalUpscalingCheck.cpp` 및 `Engine/CMake/Checks.cmake`에 `TemporalUpscalingCheck`를 등록했고, 사용자 Debug 빌드 및 CTest 통과를 확인했다.
 
 ### [2026-12-05] AI 의사결정 A3: AIControllerComponent·AIDecisionSystem·인지 동기화
 
-- 계획: [AIDecisionPlan.md](AIDecisionPlan.md) A3. 2.5절에 런타임 보관 방식과 실행 순서 결정을 기록했다.
+- 계획: [AIDecisionPlan.md](../Plans/AI/AIDecisionPlan.md) A3. 2.5절에 런타임 보관 방식과 실행 순서 결정을 기록했다.
 - `AIControllerComponent`(리플렉션 컴포넌트, `CATEGORY_AI`): `enabled`(`META("ComponentEnable")`), `tickInterval`(0이면 매 프레임). 실행 상태 `AIControllerRuntime`(Blackboard·상태 머신·누적 시간)은 비리플렉션 멤버다. 별도 런타임 컴포넌트는 `SceneArchive::CollectComponents`가 `UnsupportedType`으로 거부하므로 쓰지 않았다. 복사 생성은 빈 상태, 복사 대입은 대상의 실행 상태 유지.
 - `AIDecisionSystem`(Gameplay 단계): Editor·Client·`RegisterCommonRuntimeSystems`에서 `NavigationSystem` 바로 다음에 등록, `Systems.h`에 포함. 비활성화·Active 해제·Dead는 `Stop()`(실행 중 Task Abort) 후 재활성화 시 초기 상태부터 시작하고, Paused는 상태를 유지한 채 건너뛴다. 컴포넌트 제거는 `on_destroy<AIControllerComponent>` 신호(레지스트리당 1회 연결)에서 `Stop()`한다. `AssignStateMachine`이 예약 키(`TargetEntity`·`TargetLastKnownPos`·`HasLineOfSight`·`TimeSinceLastSeen`)를 준비하고 타입 충돌 시 거부한다. 매 Tick 인지 결과를 예약 키에 복사하며 비활성 인지는 "감지 없음"으로 쓴다.
 - `AIPerceptionComponent::targetMemoryDuration`(기본 10초, `ALLOW_MISSING`)을 추가해 `NavigationSystem`의 하드코딩 10초를 대체했다.
@@ -4165,7 +4169,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-05] AI 의사결정 A2: 상태 머신 런타임·기본 Condition·Patrol Task
 
-- 계획: [AIDecisionPlan.md](AIDecisionPlan.md) A2(코드 정의 FSM). 2.3절에 세부 실행 규칙을 추가 기록했다.
+- 계획: [AIDecisionPlan.md](../Plans/AI/AIDecisionPlan.md) A2(코드 정의 FSM). 2.3절에 세부 실행 규칙을 추가 기록했다.
 - `AIStateMachine`: 상태 = Task 1개, 전환 = from(상태 또는 `AIAnyState`)·to·priority·requiredResult(Any/Success/Failure)·Condition AND 목록. 전환은 우선순위 내림차순·추가 순서로 저장해 동시 참일 때 결정적으로 선택하고 Tick당 1회만 적용한다. Running Task는 전환·`Stop()` 시 Abort, 끝난 Task는 Tick에서 Exit 후 전환까지 머문다. 잘못된 상태·null Condition 전환은 거부(`Warn`). `dllexport` 클래스의 `unique_ptr` 멤버 때문에 복사를 명시적으로 삭제했다.
 - Condition: `AIHasEntityCondition`(HasTarget/대상 없음), `AIBoolKeyCondition`(HasLineOfSight 등), `AIDistanceToKeyCondition`(Less/Greater). 범용 BlackboardCompare(Int/Float 비교)는 사용처가 생길 때 추가한다.
 - `AIPatrolTask`: 웨이포인트 순환(끝나지 않음), 중단 후 재진입 시 가던 웨이포인트부터 재개.
@@ -4182,7 +4186,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-05] AI 의사결정 A1: Blackboard·Task 인터페이스·MoveTo/Wait
 
-- 계획: [AIDecisionPlan.md](AIDecisionPlan.md) A1. 새 기능 폴더 `Engine/Source/AI`(GLOB·Public 자동 include로 CMake 수정 없음).
+- 계획: [AIDecisionPlan.md](../Plans/AI/AIDecisionPlan.md) A1. 새 기능 폴더 `Engine/Source/AI`(GLOB·Public 자동 include로 CMake 수정 없음).
 - `AIBlackboard`: Bool/Int/Float/Vec3/Entity typed 키. 중복 키·타입 불일치·누락 키의 쓰기/읽기를 거부하고 `Warn` 로그를 남긴다. `GetKeyType`(경고 없는 타입 조회), `GetValidEntity`(삭제된 엔티티는 `entt::null`).
 - `AITask`/`AICondition`(`AITask.h`): `Enter`/`Tick`(Running·Success·Failure)/`Exit`/`Abort`(기본은 Exit). Task 객체가 엔티티별 런타임 인스턴스이며, Exit/Abort 1회 호출은 실행기(A2 이후) 책임이다.
 - `AIMoveToTask`: Vec3 또는 Entity 키로 `NavAgentComponent::SetDestination`. Entity 대상은 0.5m 이상 이동 시 재설정. 키 누락·대상 삭제·NavAgent 비활성·`movementFailed`·외부 `Stop()`은 Failure, 이동 중 Exit/Abort는 `Stop()`. `AIWaitTask`: 경과 시간 누적.
@@ -4227,7 +4231,7 @@ This document tracks implementation details, architectural decisions, and techni
 - 사용자는 태양광 샘플 8과 시선 배율 2에서 개선을 확인했으며 구름 음영을 더 부드럽게 해 달라고 했다. 기존 태양광 투과율을 재사용하는 `MultipleScatteringSoftness`를 추가해 적운 씬에서 0.65를 적용했다. 샘플 수와 노출을 고정하고 0과 0.65에서 그늘 전이를 비교한다. 저장·복원 검사 코드를 추가했으며 빌드와 변경 후 화면은 미확인이다.
 - 석양의 자체 그림자 밴딩을 비교할 수 있도록 기존과 같은 태양광 샘플 예산에서 직선과 원뿔을 선택하게 했다. 적운 씬은 원뿔 반각 1.5°를 사용한다. 불투명도, 현재 투과율, 직선 128샘플 기준 투과율을 화면 진단에 추가했다. 호출 경로와 데이터는 정적으로 확인했으며 빌드·화면·GPU 비용 비교는 미확인이다.
 - 사용자 확인에서 불투명도(1)에는 띠가 없었고, 현재 투과율(2)에서 가장 뚜렷했으며 기준 투과율(3)에도 띠가 남았다. 3과 같은 태양 방향 샘플을 쓰면서 시선 방향 샘플만 두 배 늘리는 진단 보기 4를 추가했다. 3과 4의 동일 구도 비교와 빌드는 미확인이다.
-- 후속 사용자 캡처에서 구름 외곽의 입자감은 줄었으나 저각도 태양광 투과율의 가로 띠는 남았다. 잔여 원인과 GPU 비용은 미확인으로 두고 [E3 후속 과제](EnvironmentAndFoliageAdvancementPlan.md#phase-e3-구름-그림자cloud-shadow--근거리-접지감contact-shadow)에 보류했다. 다음 그래픽 품질 작업은 E4 전역·국소 강우 비교다.
+- 후속 사용자 캡처에서 구름 외곽의 입자감은 줄었으나 저각도 태양광 투과율의 가로 띠는 남았다. 잔여 원인과 GPU 비용은 미확인으로 두고 [E3 후속 과제](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md#phase-e3-구름-그림자cloud-shadow--근거리-접지감contact-shadow)에 보류했다. 다음 그래픽 품질 작업은 E4 전역·국소 강우 비교다.
 - 낮은 태양 고도에서 구름이 층층이 분리되어 보인다는 사용자 제보를 E3 보류 항목에 추가했다. 일반 화면·불투명도·투과율에서 층 경계를 비교하는 재현 절차를 기록했다. 가로 띠와의 원인 연관성은 미확인이다.
 - 두 씬의 설정 일치, GPU 상수 오프셋, 기존 강도와 0의 셰이더 수식을 정적으로 확인했다. `SceneArchiveCheck`에 저장·복원 및 레거시 기본값 검사를 추가했다. 빌드·CTest와 실제 화면·GPU 시간은 미확인이다.
 
@@ -4338,7 +4342,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 - 재질과 재질 인스턴스는 슬롯 1의 실제 GPU 포맷이 BC5 UNORM일 때 `materialFlags` 비트 8을 설정한다. 슬롯을 덮어쓰면 상속된 노멀 플래그를 함께 지운다.
 - 기본 G-Buffer는 BC5의 X·Y로 Z를 복원하며 RGB 노멀의 기존 디코딩을 유지한다. 코드와 바인딩 계약을 정적으로 대조했다. 사용자는 화면에서 Quixel 바위의 노멀이 복원되어 적용된 것으로 보인다고 확인했다. `t1` 연결·제거 비교 캡처와 GPU 시간은 기록되지 않았다.
-- RGB 이미지에 XY만 담긴 노멀을 직접 연결하는 경우와 선형 BC5를 이용한 우회 방법, `t1`의 수동 디코딩 설정 후보를 [렌더링 개발 목표](RenderingDevelopmentPlan.md#rgb-이미지에-저장된-xy-노멀)에 기록했다.
+- RGB 이미지에 XY만 담긴 노멀을 직접 연결하는 경우와 선형 BC5를 이용한 우회 방법, `t1`의 수동 디코딩 설정 후보를 [렌더링 개발 목표](../Plans/Rendering/RenderingDevelopmentPlan.md#rgb-이미지에-저장된-xy-노멀)에 기록했다.
 
 ### [2026-12-05] Render Graph Phase 0·2-a·3-a·4 구현 및 에디터 뷰어 확인
 
@@ -4362,8 +4366,8 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-04] Render Graph 상세 설계 문서 작성 및 애니메이터·그래프 에디터 구현 현황 동기화
 
-- 현재 렌더링 구조(`RenderPipelineProfile`, `DeferredProfilePasses`, `RenderPassManager`, `RenderTargetManager`, `Renderer`, `RHI`/`DirectX12RHI`)를 분석하고, 버전 핸들 기반 DAG·컴파일 파이프라인(7단계)·RHI 명시적 배리어 확장·Phase 0~4 로드맵을 담은 [RenderGraphPlan.md](RenderGraphPlan.md)를 신규 작성했다.
-- 코드 대조로 확인된 미문서화 구현 현황을 [AnimatorGraphPlan.md](AnimatorGraphPlan.md)와 [DevelopmentPriorities.md](DevelopmentPriorities.md)에 동기화했다:
+- 현재 렌더링 구조(`RenderPipelineProfile`, `DeferredProfilePasses`, `RenderPassManager`, `RenderTargetManager`, `Renderer`, `RHI`/`DirectX12RHI`)를 분석하고, 버전 핸들 기반 DAG·컴파일 파이프라인(7단계)·RHI 명시적 배리어 확장·Phase 0~4 로드맵을 담은 [RenderGraphPlan.md](../Plans/Rendering/RenderGraphPlan.md)를 신규 작성했다.
+- 코드 대조로 확인된 미문서화 구현 현황을 [AnimatorGraphPlan.md](../Plans/Animation/AnimatorGraphPlan.md)와 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md)에 동기화했다:
   - `AnimatorGraphPanel` 메인 캔버스의 `imgui-node-editor` (`ax::NodeEditor`) 전환 완료 확인 (`GraphPanel`, `MaterialEditor` 포함 에디터 그래프 3종 통일).
   - `BlendTree2D`의 임의 좌표 배치 보간(`EvaluateGradientBand`, Johansen 2009 Freeform Cartesian Gradient Band) 및 `AnimationIK`, `AnimationRetarget`, `RootMotion`, `BoneMask` 구현 확인.
   - `DevelopmentPriorities.md` 1절 문서 색인에 `RenderGraphPlan.md`를 등록했다.
@@ -4378,16 +4382,16 @@ This document tracks implementation details, architectural decisions, and techni
 
 - 씬 환경·하늘/IBL, 물·디오라마, 구름 그림자, 날씨·젖음·전역 및 박스 강우를 기본 구현 기준으로 묶었다. 사용자 확인과 남은 Editor·PIE·Client 및 GPU 계측을 계획에 따로 기록했다.
 - 구름과 지면 그림자의 입자감, 수면의 반복 노이즈와 면 패턴, 웅덩이 경계·반사, 강우 범위와 표면 노출 품질을 후속 비교 항목으로 남겼다. E5의 Ocean·River·Water 및 부력 재수립은 환경 기반 안정화 이후로 유지한다.
-- 로컬 Environment Lab 씬·마테리얼과 `WeatherRain` 예제는 기존 프로젝트 Assets에 보존한다. 이 환경의 E 관련 빌드와 CTest는 실행하지 않았다. [기본 구현 마감과 품질 인계](EnvironmentAndFoliageAdvancementPlan.md#6-e1e4-기본-구현-마감과-품질-작업-인계)
+- 로컬 Environment Lab 씬·마테리얼과 `WeatherRain` 예제는 기존 프로젝트 Assets에 보존한다. 이 환경의 E 관련 빌드와 CTest는 실행하지 않았다. [기본 구현 마감과 품질 인계](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md#6-e1e4-기본-구현-마감과-품질-작업-인계)
 
 ### [2026-12-04] E4 씬 전체 강우와 박스 강우 렌더링
 
 - `Scene Weather`의 `Render Scene Rain`과 월드 좌표에 고정된 `Rain Volume`을 연결했다. 뷰별로 필요한 월드 셀만 평가해 기존 반투명 스프라이트 배치에 제출한다. 겹친 볼륨은 강도가 가장 높은 결과 하나를 사용한다.
-- 볼륨 활성 상태, 씬 강우 우선순위와 강도 0인 구역의 차단, 에디터 등록과 설정 저장을 검사할 코드를 추가했다. 빌드와 화면·성능 검증은 사용자 확인 대기다. 지붕 노출과 국소 젖음은 현재 빗줄기 단계와 별도다. [E4 검증 기준](EnvironmentAndFoliageAdvancementPlan.md#phase-e4-전역-환경날씨-통합-wetness--다중-local-fog-volume)
+- 볼륨 활성 상태, 씬 강우 우선순위와 강도 0인 구역의 차단, 에디터 등록과 설정 저장을 검사할 코드를 추가했다. 빌드와 화면·성능 검증은 사용자 확인 대기다. 지붕 노출과 국소 젖음은 현재 빗줄기 단계와 별도다. [E4 검증 기준](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md#phase-e4-전역-환경날씨-통합-wetness--다중-local-fog-volume)
 
 ### [2026-12-04] E4 강우의 공간 범위와 완료 기준
 
-- 배치형 `WeatherRain`은 강우 파티클 검증 샘플이다. 씬 전체 강우와 월드에 고정된 바이옴·국소 강우를 구분해 계획에 기록했다. 카메라는 그릴 빗줄기의 범위를 결정하고, 강우 강도와 표면 젖음은 월드 위치를 기준으로 평가한다. 현재 변경은 계획 문서에만 반영했다. [강우와 E4 완료 기준](EnvironmentAndFoliageAdvancementPlan.md#phase-e4-전역-환경날씨-통합-wetness--다중-local-fog-volume)
+- 배치형 `WeatherRain`은 강우 파티클 검증 샘플이다. 씬 전체 강우와 월드에 고정된 바이옴·국소 강우를 구분해 계획에 기록했다. 카메라는 그릴 빗줄기의 범위를 결정하고, 강우 강도와 표면 젖음은 월드 위치를 기준으로 평가한다. 현재 변경은 계획 문서에만 반영했다. [강우와 E4 완료 기준](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md#phase-e4-전역-환경날씨-통합-wetness--다중-local-fog-volume)
 
 ### [2026-12-04] E4 강우 파티클 예시
 
@@ -4398,32 +4402,32 @@ This document tracks implementation details, architectural decisions, and techni
 
 - 웅덩이가 보인다는 사용자 확인을 받았으며 가장자리와 반사 디테일은 후속으로 남겼다.
 - `Scene Weather`가 맑음·흐림·비·갬 사이 구름, 태양, 안개와 젖음을 보간한다. 전환 상태는 씬별로 보관한다. 배치한 연속 파티클 이미터에 `Use Scene Rain`을 켜면 CPU 경로에서 강우 강도로 방출량을 제어한다.
-- 전환·독립 씬·건조와 날씨 직렬화 검사를 추가했다. 빌드, Editor/PIE/Client 비교, 전환 중 `DynamicSkyIBL`과 파티클 비용은 사용자 검증 대기 상태다. 국소 강우 볼륨과 지붕 차폐는 후속 계획에 있다. [E4 계획](EnvironmentAndFoliageAdvancementPlan.md#phase-e4-전역-환경날씨-통합-wetness--다중-local-fog-volume)
+- 전환·독립 씬·건조와 날씨 직렬화 검사를 추가했다. 빌드, Editor/PIE/Client 비교, 전환 중 `DynamicSkyIBL`과 파티클 비용은 사용자 검증 대기 상태다. 국소 강우 볼륨과 지붕 차폐는 후속 계획에 있다. [E4 계획](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md#phase-e4-전역-환경날씨-통합-wetness--다중-local-fog-volume)
 
 ### [2026-12-04] E4 지형 웅덩이
 
 - 수동 표면 젖음의 씬 전체 적용을 사용자가 확인했다. 후속으로 기본 지형과 셰이더 그래프에 공용 웅덩이 함수를 연결했다. 네 방향의 주변 높이, 경사, 씬 젖음으로 마스크를 만들고 기존 G-Buffer에 반영한다.
-- 호환 이웃 높이맵을 기존 바인딩에서 읽는다. 새 그래프 생성에서 웅덩이 함수와 구멍 절단을 검사한다. 빌드와 오목 지형·타일 경계·조명 변화 화면 비교는 사용자 검증 대기 상태다. 기존에 컴파일된 지형 그래프는 Material Editor에서 다시 컴파일하고 저장해야 한다. [E4 검증 기준](EnvironmentAndFoliageAdvancementPlan.md#phase-e4-전역-환경날씨-통합-wetness--다중-local-fog-volume)
+- 호환 이웃 높이맵을 기존 바인딩에서 읽는다. 새 그래프 생성에서 웅덩이 함수와 구멍 절단을 검사한다. 빌드와 오목 지형·타일 경계·조명 변화 화면 비교는 사용자 검증 대기 상태다. 기존에 컴파일된 지형 그래프는 Material Editor에서 다시 컴파일하고 저장해야 한다. [E4 검증 기준](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md#phase-e4-전역-환경날씨-통합-wetness--다중-local-fog-volume)
 
 ### [2026-12-04] E4 강우 표현·국소 젖음 후속 계획
 
-- 씬 날씨 기반 강우와 월드 공간의 국소 강우 볼륨을 E4에 추가했다. 강우 노출도를 이용한 젖음·건조와 물방울 충돌 자국을 나누어 검증한다. 파도 물보라 연결은 E5 범위다. 이번 기록은 계획 변경이다. [E4 계획](EnvironmentAndFoliageAdvancementPlan.md#phase-e4-전역-환경날씨-통합-wetness--다중-local-fog-volume)
+- 씬 날씨 기반 강우와 월드 공간의 국소 강우 볼륨을 E4에 추가했다. 강우 노출도를 이용한 젖음·건조와 물방울 충돌 자국을 나누어 검증한다. 파도 물보라 연결은 E5 범위다. 이번 기록은 계획 변경이다. [E4 계획](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md#phase-e4-전역-환경날씨-통합-wetness--다중-local-fog-volume)
 
 ### [2026-12-04] E4 수동 전역 표면 젖음
 
 - `Surface Wetness` 컴포넌트를 씬 환경 조회에 등록했다. 값은 뷰의 `CameraBuffer`에 실어 보내고, 지형과 메시 G-Buffer의 알베도·거칠기를 공통 함수로 조절한다. 컴포넌트 없음·비활성·독립 미리보기는 건조 상태다.
-- 기존에 컴파일한 셰이더 그래프는 Material Editor에서 재컴파일과 저장이 필요하다. 씬별 값 범위·활성 상태·직렬화 및 새 그래프 생성 검사를 추가했다. 빌드와 Editor/PIE/Client 화면 검증은 사용자 확인 대기 상태다. [E4 계획](EnvironmentAndFoliageAdvancementPlan.md#phase-e4-전역-환경날씨-통합-wetness--다중-local-fog-volume)
+- 기존에 컴파일한 셰이더 그래프는 Material Editor에서 재컴파일과 저장이 필요하다. 씬별 값 범위·활성 상태·직렬화 및 새 그래프 생성 검사를 추가했다. 빌드와 Editor/PIE/Client 화면 검증은 사용자 확인 대기 상태다. [E4 계획](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md#phase-e4-전역-환경날씨-통합-wetness--다중-local-fog-volume)
 
 ### [2026-12-04] E4 파티클 씬 바람 연동 및 E3 품질 후속 과제
 
 - 단일 파티클 이미터와 파티클 이펙트의 이미터별 선택 옵션으로 씬 바람을 공기 속도에 더한다. 식생과 같은 방향·속도·세기 입력을 읽고, 이펙트의 CPU/GPU 적분에 같은 월드 바람 벡터를 전달한다. GPU 그리기 경계에는 최근 바람 최대치를 적용한다.
 - 구름과 지면 구름 그림자에서 보이는 거친 입자감과 파스텔 같은 질감은 사용자 보고다. 하늘과 지면을 분리해 원인을 비교하는 절차를 E3 후속 계획에 추가했다.
-- 공통 바람 입력의 방향 정규화와 바람 없는 씬을 `SkyLightDirectionCheck`에 추가했다. 빌드, CPU/GPU 월드·로컬 공간 비교, 강풍 전환 시 컬링 확인은 사용자 검증 대기 상태다. [E3·E4 계획](EnvironmentAndFoliageAdvancementPlan.md#phase-e3-구름-그림자cloud-shadow--근거리-접지감contact-shadow)
+- 공통 바람 입력의 방향 정규화와 바람 없는 씬을 `SkyLightDirectionCheck`에 추가했다. 빌드, CPU/GPU 월드·로컬 공간 비교, 강풍 전환 시 컬링 확인은 사용자 검증 대기 상태다. [E3·E4 계획](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md#phase-e3-구름-그림자cloud-shadow--근거리-접지감contact-shadow)
 
 ### [2026-12-04] E3 지면 구름 그림자
 
 - 활성 구름에서 `CastCloudShadows`를 켜면 구름층의 밀도 샘플로 씬 태양의 직접광을 감쇠한다. 하늘과 같은 바람 오프셋을 사용한다. 기존 섀도맵·접촉 그림자와 곱하고, 태양은 픽셀별 광원 검색 대신 광원 버퍼 작성 시 등록한 인덱스로 찾는다.
-- 구름 그림자 설정의 저장·복원과 이전 씬 기본값을 `SceneArchiveCheck`에 추가했다. 셰이더 빌드, 검사 실행, 동일 카메라에서 그림자·바람 전환 비교와 `LightingPass` 계측은 사용자 확인 대기 상태다. [E3 검증 기준](EnvironmentAndFoliageAdvancementPlan.md#phase-e3-구름-그림자cloud-shadow--근거리-접지감contact-shadow)
+- 구름 그림자 설정의 저장·복원과 이전 씬 기본값을 `SceneArchiveCheck`에 추가했다. 셰이더 빌드, 검사 실행, 동일 카메라에서 그림자·바람 전환 비교와 `LightingPass` 계측은 사용자 확인 대기 상태다. [E3 검증 기준](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md#phase-e3-구름-그림자cloud-shadow--근거리-접지감contact-shadow)
 
 ### [2026-12-04] 일반 파도·바다의 비늘 무늬와 수면 뒷면 표시
 
@@ -4461,7 +4465,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 - 재현 영상 `20261204-0857-22.1732975.mp4` (5.5초). 약 1.1초와 2.8초에 원경 수면의 촘촘한 곡선 줄무늬와 전경의 반복 패턴이 크게 보인다. 약 4.4초에는 거품과 옅은 얼룩이 사각형 가장자리까지 차오르면서 수면의 경계가 판처럼 드러난다.
 - 원경 모아레와 전경 반복 패턴은 재현으로 확인했다. 미세 법선, 거품, 바닥 빛무늬, 겹친 수면을 같은 카메라·노출에서 하나씩 분리하기 전까지 원인을 확정하지 않는다.
-- 시각 목표는 해안선과 바닥 경사가 이어지고, 윗면과 앞·옆면에서 같은 수면 높이와 물의 두께가 읽히는 해안 단면 디오라마다. `EnvironmentWater`는 수심별 기능 비교에 사용한다. 구현 방향과 레퍼런스는 [E2 계획](EnvironmentAndFoliageAdvancementPlan.md#e2-수면-품질-이슈와-포트폴리오-장면)에 기록했다.
+- 시각 목표는 해안선과 바닥 경사가 이어지고, 윗면과 앞·옆면에서 같은 수면 높이와 물의 두께가 읽히는 해안 단면 디오라마다. `EnvironmentWater`는 수심별 기능 비교에 사용한다. 구현 방향과 레퍼런스는 [E2 계획](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md#e2-수면-품질-이슈와-포트폴리오-장면)에 기록했다.
 
 ### [2026-12-04] E1b 마무리 및 E2 얕은 수면 디테일
 
@@ -4534,7 +4538,7 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-12-04] E1 달 원반과 후광 IBL
 
 - 공용 하늘 셰이더에서 태양 반대편에 보름달 원반과 후광을 더한다. 기존 야간 전환으로 밝기를 조절하고 구름 합성 전에 적용해 화면과 HDR 캡처에서 함께 가려지도록 했다.
-- DX12 셰이더 빌드와 같은 노출에서 보름달의 등장, 구름 가림, 저거칠기 금속 반사의 후광 확인은 사용자 검증 대기 중이다. [환경 조명 레퍼런스](EnvironmentLightingReference.md#3-환경광의-우선순위)
+- DX12 셰이더 빌드와 같은 노출에서 보름달의 등장, 구름 가림, 저거칠기 금속 반사의 후광 확인은 사용자 검증 대기 중이다. [환경 조명 레퍼런스](../Plans/World/EnvironmentLightingReference.md#3-환경광의-우선순위)
 
 ### [2026-12-04] E1 야간 하늘 및 구름 IBL
 
@@ -4546,42 +4550,42 @@ This document tracks implementation details, architectural decisions, and techni
 
 - DX12에서 공용 하늘 대기 산란을 선형 HDR 큐브로 씬당 한 면씩 캡처한다. 여섯 면을 채우면 확산광 큐브와 거칠기별 반사 5밉을 교체한다. 갱신 중에는 마지막 완성 맵을 유지하며 수동 IBL 맵이 우선한다.
 - 초기 대기 캡처는 카메라와 독립적인 지표 위 2m에서 평가했고 구름은 화면 렌더에만 사용했다. 기존 씬에서 동적 IBL은 기본 Off다.
-- `SceneArchiveCheck`에 옵션 저장과 이전 씬 기본값 검사를 추가했다. 셰이더 빌드·CTest·DX12 화면 및 `DynamicSkyIBL` GPU 시간은 사용자 검증 대기 중이다. [환경 조명 레퍼런스](EnvironmentLightingReference.md#3-환경광의-우선순위)
+- `SceneArchiveCheck`에 옵션 저장과 이전 씬 기본값 검사를 추가했다. 셰이더 빌드·CTest·DX12 화면 및 `DynamicSkyIBL` GPU 시간은 사용자 검증 대기 중이다. [환경 조명 레퍼런스](../Plans/World/EnvironmentLightingReference.md#3-환경광의-우선순위)
 
 ### [2026-12-04] E1 태양·시간대 동기화와 씬 환경 조회
 
 - `ResolveSceneEnvironment`로 씬의 대표 하늘·태양·구름·바람·전역 안개를 고른다. 디퍼드 렌더러는 같은 하늘에서 하늘색, 수동 IBL, 포그 색 동기화를 읽는다. 복수 하늘을 둔 기존 씬에서는 대표 하늘에 IBL 맵을 지정한다.
 - 시간 진행을 Engine의 Gameplay 업데이트로 옮겼다. 직접광과 그림자는 (LateUpdate)에서 하늘과 같은 태양 방향을 쓰며, 씬에 저장된 광원 Transform은 편집값을 보존한다. GameModule의 기존 시스템 등록을 제거했다.
-- `SkyLightDirectionCheck`에 대표 환경 선택, 씬 격리, 정오·노을 방향, 그림자 방향과 자동 동기화 해제 회귀 검사를 추가했다. 빌드·CTest와 Editor/PIE/Client의 화면 확인은 사용자 검증 범위다. [환경 조명 레퍼런스](EnvironmentLightingReference.md)
+- `SkyLightDirectionCheck`에 대표 환경 선택, 씬 격리, 정오·노을 방향, 그림자 방향과 자동 동기화 해제 회귀 검사를 추가했다. 빌드·CTest와 Editor/PIE/Client의 화면 확인은 사용자 검증 범위다. [환경 조명 레퍼런스](../Plans/World/EnvironmentLightingReference.md)
 
 ### [2026-12-04] 씬 카메라 매니저
 
 - 씬 편집 메뉴에 카메라 매니저를 추가했다. 메인 지정 콤보와 편집 대상 콤보를 두고, 선택한 카메라의 트랜스폼과 카메라 속성은 기존 리플렉션 UI로 편집한다.
 - 메인 교체는 씬의 카메라 플래그를 한 번에 바꾸고 영향받은 엔티티를 Undo 한 건으로 기록한다. 일반 속성 편집도 씬 이력을 사용한다.
-- 패널 등록·로캘·호출 경로와 이전 씬 이력 적용 범위를 정적으로 확인했다. 빌드, 실제 에디터, 저장·재열기 및 PIE 확인은 사용자 검증 범위다. [카메라 매니저 설계](ImGuiDevelopmentPlan.md#씬-카메라-매니저-2026-12-04)
+- 패널 등록·로캘·호출 경로와 이전 씬 이력 적용 범위를 정적으로 확인했다. 빌드, 실제 에디터, 저장·재열기 및 PIE 확인은 사용자 검증 범위다. [카메라 매니저 설계](../Plans/Editor/ImGuiDevelopmentPlan.md#씬-카메라-매니저-2026-12-04)
 
 ### [2026-12-04] 3인칭 컨트롤러 인스펙터 정리
 
 - 카메라 입력, 이동과 회전, 락온 속성을 기존 로캘 카테고리로 묶었다. 몸체 회전 보간 속도는 이동 방향 정렬이나 락온 중 하나가 활성화되면 표시한다. 파라미터의 기본값과 저장 키는 기존과 같다.
-- 이동 방향 정렬과 락온에서 `RotationSmoothSpeed`를 사용하는 위치를 정적으로 대조했다. 빌드와 인스펙터 표시 전환은 사용자 검증 대기다. [3인칭 캐릭터 계획](ThirdPersonCharacterSystemPlan.md#21-주요-컴포넌트-역할)
+- 이동 방향 정렬과 락온에서 `RotationSmoothSpeed`를 사용하는 위치를 정적으로 대조했다. 빌드와 인스펙터 표시 전환은 사용자 검증 대기다. [3인칭 캐릭터 계획](../Plans/Gameplay/ThirdPersonCharacterSystemPlan.md#21-주요-컴포넌트-역할)
 
 ### [2026-12-04] 셰이더 UV 노드 등록 복구
 
-- `Shader.TexCoord0`과 `Shader.TexCoord1`을 공통 순수 노드 목록 뒤의 독립 항목으로 선언했다. 기존 노드 ID와 UV 출력 핀을 사용한다. 등록 목록을 정적으로 대조했으며 빌드와 셰이더 그래프 로드는 사용자 검증 대기다. [머티리얼·셰이더 그래프 계획](MaterialShaderGraphIntegrationPlan.md)
+- `Shader.TexCoord0`과 `Shader.TexCoord1`을 공통 순수 노드 목록 뒤의 독립 항목으로 선언했다. 기존 노드 ID와 UV 출력 핀을 사용한다. 등록 목록을 정적으로 대조했으며 빌드와 셰이더 그래프 로드는 사용자 검증 대기다. [머티리얼·셰이더 그래프 계획](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md)
 
 ### [2026-12-04] 콘텐츠 브라우저 생성 메뉴 번역 카탈로그 동기화
 
-- 콘텐츠 브라우저 생성 메뉴와 후처리 프리셋 저장에 쓰는 16개 키를 에디터 영어·한국어 카탈로그에서 확인했다. [에셋 작업 가이드](UserGuide/AssetWorkflow.md#생성)
+- 콘텐츠 브라우저 생성 메뉴와 후처리 프리셋 저장에 쓰는 16개 키를 에디터 영어·한국어 카탈로그에서 확인했다. [에셋 작업 가이드](../UserGuide/AssetWorkflow.md#생성)
 
 ### [2026-12-04] 파티클과 VFX 번역 카탈로그 동기화
 
-- 파티클 예산·거리 제한용 에디터 키 6개와 파티클 충돌·이벤트·VFX 노드용 엔진 키 14개를 양쪽 언어에서 확인했다. 기존 CSV 값과 대조했으며 에디터 화면 확인은 사용자 검증 대기다. [파티클 계획](ParticleAndEffectSystemPlan.md)
+- 파티클 예산·거리 제한용 에디터 키 6개와 파티클 충돌·이벤트·VFX 노드용 엔진 키 14개를 양쪽 언어에서 확인했다. 기존 CSV 값과 대조했으며 에디터 화면 확인은 사용자 검증 대기다. [파티클 계획](../Plans/VFX/ParticleAndEffectSystemPlan.md)
 
 ### [2026-12-04] 좁은 에디터 패널의 콤보 폭 복구
 
 - 후처리의 뷰포트 선택, 텍스처 인스펙터의 대상 형식·압축 모드, 애니메이터 속성, 프로젝트·그래픽 설정의 공용 속성 표를 조사했다. 좁은 도킹 폭이나 큰 저장 라벨 폭에서 값 열이 ImGui의 최소 폭까지 줄어들 수 있었다.
 - `EditorUI::BeginPropertyTable`에서 값 열의 공간을 먼저 확보하도록 현재 프레임의 라벨 폭을 제한한다. 패널을 다시 넓히면 기존 라벨 폭으로 돌아온다. 후처리 프리셋 툴바는 콤보의 폭을 확보하고 버튼이 공간에 따라 개행하도록 했다.
-- 정적 코드 경로와 diff를 확인했다. `EditorUICheck`에 2배율·260px 축소와 라벨 폭 복구 검사를 추가했다. 빌드, CTest, 실제 에디터 확인은 사용자 검증 범위다. [에디터 UX 기준](EditorUXTestGuidelines.md#41-레이아웃-적응성-및-시각적-무결성-지침-1718절)
+- 정적 코드 경로와 diff를 확인했다. `EditorUICheck`에 2배율·260px 축소와 라벨 폭 복구 검사를 추가했다. 빌드, CTest, 실제 에디터 확인은 사용자 검증 범위다. [에디터 UX 기준](../Testing/EditorUXTestGuidelines.md#41-레이아웃-적응성-및-시각적-무결성-지침-1718절)
 
 ### [2026-12-04] 좁은 패널의 입력창과 버튼 개행
 
@@ -4594,11 +4598,11 @@ This document tracks implementation details, architectural decisions, and techni
 - 좌우·상하 경계에서 2px 선과 양쪽 2px 여백을 공용 함수가 배치한다. 파티클·복합 VFX, 그래프, 애니메이터, 애니메이션 타임라인, 머티리얼, 스프라이트, 플러그인 관리자와 공용 사이드바·상하 배치의 개별 간격을 제거했다. 콘솔의 별도 막대와 그립도 공용 규격으로 전환했다.
 - 타임라인 트랙 이름 경계는 기존처럼 다른 항목 위에 배치한다. 이 경계도 공용 판정 크기를 사용한다.
 - 사용자 빌드에서 SpriteAnimationTools의 좌우·상하 호출이 기존 7개 인자를 사용해 C2660으로 실패했다. 플러그인의 호출과 크기·여백 계산을 공용 규격으로 갱신했다. 플러그인을 포함한 저장소 전체에서 스플리터 선언·호출 26개의 인자 개수를 정적으로 대조했다.
-- `EditorUICheck`에 스타일 간격과 무관하게 두 방향 모두 6px을 차지하는 검사를 추가했다. 수정 후 빌드, CTest, 에디터 화면 확인은 사용자 검증 대기다. [공용 스플리터 지침](EngineEditorClientGuidelines.md#공통-구현-imguisplitterh)
+- `EditorUICheck`에 스타일 간격과 무관하게 두 방향 모두 6px을 차지하는 검사를 추가했다. 수정 후 빌드, CTest, 에디터 화면 확인은 사용자 검증 대기다. [공용 스플리터 지침](../Guidelines/EngineEditorClientGuidelines.md#공통-구현-imguisplitterh)
 
 ### [2026-12-04] 파티클 게임플레이 상호작용 검증과 미끄러짐 수정
 
-- 7절 1~5단계를 사용자가 실행 확인했다(검증 목록 1, 2, 4~12 통과, 3 히트스톱 보류). 결과는 [ParticleAndEffectSystemPlan 7.7절](ParticleAndEffectSystemPlan.md)에 기록했다.
+- 7절 1~5단계를 사용자가 실행 확인했다(검증 목록 1, 2, 4~12 통과, 3 히트스톱 보류). 결과는 [ParticleAndEffectSystemPlan 7.7절](../Plans/VFX/ParticleAndEffectSystemPlan.md)에 기록했다.
 - `ParticleEmitterComponent.h`에 `entt::entity` 포함이 빠져 생긴 빌드 오류(C2039)를 고쳤다.
 - 미끄러짐 충돌 응답이 위치를 충돌 지점에 고정해 바닥에 붙은 입자가 움직이지 않던 문제를 CPU 두 경로와 GPU Compute에서 고쳤다(남은 시간만큼 면을 따라 이동). 사용자가 가상 바닥면에서 실행 확인했다.
 
@@ -4606,48 +4610,48 @@ This document tracks implementation details, architectural decisions, and techni
 
 - 프리팹과 콘텐츠 브라우저의 좌우 영역은 공용 사이드바 배치를 사용한다. 후처리 효과 목록·속성과 에셋 참조의 사용처·의존성은 공용 상하 배치를 사용하며 각각 스크롤한다. 후처리 효과 순서 버튼은 위쪽 영역에 둔다.
 - 드래그한 폭·높이를 프로젝트 워크스페이스에 저장한다. 에셋 참조 플러그인은 워크스페이스 콜백과 리로드 상태로 높이만 전달한다. 콘텐츠 브라우저의 첫 기본 폭은 250px이다.
-- 레이아웃 계산, 호출부와 저장 경로를 정적으로 확인했다. 빌드와 실제 드래그, 좁은 폭·UI 배율, 폴더 드롭·효과 순서 변경 및 재시작·리로드 복원은 사용자 검증 대기다. [에디터 UX 검증](EditorUXTestGuidelines.md)
+- 레이아웃 계산, 호출부와 저장 경로를 정적으로 확인했다. 빌드와 실제 드래그, 좁은 폭·UI 배율, 폴더 드롭·효과 순서 변경 및 재시작·리로드 복원은 사용자 검증 대기다. [에디터 UX 검증](../Testing/EditorUXTestGuidelines.md)
 
 ### [2026-12-04] 비주얼 스크립트·셰이더 공용 노드 정리
 
 - 사용자 보고: 로직 그래프에 `Math.BreakFloat3`을 놓으면 로드에서 "실행 바인딩이 없는 노드 유형"으로 실패했다. 원인은 공용(`common`)으로 등록된 노드가 한쪽 도메인에만 구현된 것이다. 반대로 공용 `Core.Bool/Int`·비교·논리 노드는 셰이더 컴파일러가 지원하지 않아 머티리얼 팔레트에서 숨겨져 있었다.
 - 로직: `GraphExecutor`가 `Math.BreakFloat3/4`를 출력 핀별 성분으로 계산한다. `Math.MultiplyFloat2/3/4`를 공용으로 바꾸고 리플렉션 함수를 추가했다.
 - 셰이더: 비주얼 스크립트의 순수 수학·정수·비교·논리·벡터 노드 66개를 같은 핀의 공용 내장 정의로 등록하고, `ShaderGraphCompiler`의 `ShaderExpressions` 표(`{핀 키}` 치환)로 HLSL을 만든다. 기존 공용 `Core.Bool/Int`, `Math.Greater/LessFloat`, `Logic.And/Or/Not/SelectFloat`, `Core.Reroute.Bool/Int`도 컴파일한다.
-- 규칙과 차이(잘못된 입력에서 CPU는 진단, 셰이더는 NaN·무한대, 정수 폭)는 [GraphFoundation 5.1절](GraphFoundation.md)에 기록했다. 표의 자리표시와 레지스트리 핀 키, 생성 정의의 로캘 키는 정적으로 대조했다.
+- 규칙과 차이(잘못된 입력에서 CPU는 진단, 셰이더는 NaN·무한대, 정수 폭)는 [GraphFoundation 5.1절](../Technical/Graph/GraphFoundation.md)에 기록했다. 표의 자리표시와 레지스트리 핀 키, 생성 정의의 로캘 키는 정적으로 대조했다.
 - `GraphExecutionCheck`(`CheckCommonNodes`)와 `ShaderGraphCheck` 3-1에 회귀 검사를 추가했다. 빌드, 두 검사 실행, 에디터 팔레트 확인은 하지 않았다.
 
 ### [2026-12-04] 그래프 속성 패널 분할
 
 - 로직 그래프의 캔버스와 오른쪽 패널, 오른쪽 속성과 변수·진단·실행 추적 사이에 공용 스플리터를 적용했다. 두 오른쪽 영역은 독립적으로 스크롤한다. 선호 크기는 워크스페이스에 기록하고 창 축소 시에는 표시 크기만 제한한다.
-- 자식 창 배치와 워크스페이스 캡처·복원 경로를 정적으로 확인했다. 빌드와 UI 배율별 화면, 양쪽 드래그와 재시작 복원은 사용자 검증 대기다. [그래프 패널](GraphPanel.md#조작과-확인할-결과)
+- 자식 창 배치와 워크스페이스 캡처·복원 경로를 정적으로 확인했다. 빌드와 UI 배율별 화면, 양쪽 드래그와 재시작 복원은 사용자 검증 대기다. [그래프 패널](../Technical/Graph/GraphPanel.md#조작과-확인할-결과)
 
 ### [2026-12-04] 미저장 리소스 종료 확인 표
 
 - 미저장 리소스 종료 모달의 편집기명과 파일 열에 글꼴 기준 너비를 두고, 이동 버튼 열에는 번역된 버튼의 실제 너비를 예약한다. 긴 이름과 경로는 말줄임·툴팁을 사용하고 안내는 줄바꿈한다.
-- 열 너비를 정적으로 확인했다. 빌드와 한·영·UI 배율별 화면 확인은 사용자 검증 대기다. [에디터 UX 검증](EditorUXTestGuidelines.md)
+- 열 너비를 정적으로 확인했다. 빌드와 한·영·UI 배율별 화면 확인은 사용자 검증 대기다. [에디터 UX 검증](../Testing/EditorUXTestGuidelines.md)
 
 ### [2026-12-04] 콘텐츠 브라우저 생성 메뉴와 에셋 종류 확장
 
 - 빈 공간·폴더 트리·그리드 폴더에 동일한 생성 메뉴를 연결했다. Animator Controller, 합성 VFX, 셰이더 그래프, 후처리 프리셋, 스프라이트, 스프라이트 애니메이션과 일반 데이터 파일을 추가했다. 기존 이름 변경 요청과 프로젝트 경로 쓰기 검사를 재사용한다.
 - 셰이더 그래프는 Material Editor에서 연결하고, 후처리 프리셋 에셋은 Post FX 패널에서 열고 다시 저장한다. 스프라이트 애니메이션은 선택한 스프라이트를 첫 프레임으로 저장한다.
-- 세 메뉴의 대상 경로 전달, 파일 저장·열기 연결과 로캘 CSV를 정적으로 대조했다. 빌드, 실제 파일 생성·재열기, 읽기 제한 경로와 소스 선택 취소는 사용자 검증 대기다. [에셋 작업 가이드](UserGuide/AssetWorkflow.md#생성)
+- 세 메뉴의 대상 경로 전달, 파일 저장·열기 연결과 로캘 CSV를 정적으로 대조했다. 빌드, 실제 파일 생성·재열기, 읽기 제한 경로와 소스 선택 취소는 사용자 검증 대기다. [에셋 작업 가이드](../UserGuide/AssetWorkflow.md#생성)
 
 ### [2026-12-04] 로직 그래프 에셋 입력 피커
 
 - 노드 본문과 우측 속성 표에서 오디오 원샷·BGM, 파티클·복합 VFX, 프리팹, 씬, CSV 입력에 공용 경로 피커를 연결했다. 리플렉션 핀에 에셋 종류를 기록하고 기존 문자열 값 및 연결·Undo 경로를 사용한다. 파일명과 가상 경로로 찾을 수 있으며 Windows 구분자의 검색도 지원한다.
-- 핀 등록, 타입 필터, 가상 URI 처리 경로를 정적 확인하고 `GraphReflectionCheck`에 7개 노드의 타입과 비문자열 거부를 추가했다. 빌드, CTest, 에디터 화면과 실제 노드 실행은 사용자 검증 대기다. CSV 선택은 Client 패키징에 데이터 파일을 자동으로 추가하지 않는다. [그래프 패널](GraphPanel.md#조작과-확인할-결과)
+- 핀 등록, 타입 필터, 가상 URI 처리 경로를 정적 확인하고 `GraphReflectionCheck`에 7개 노드의 타입과 비문자열 거부를 추가했다. 빌드, CTest, 에디터 화면과 실제 노드 실행은 사용자 검증 대기다. CSV 선택은 Client 패키징에 데이터 파일을 자동으로 추가하지 않는다. [그래프 패널](../Technical/Graph/GraphPanel.md#조작과-확인할-결과)
 
 ### [2026-12-04] 로직 그래프 우측 입력 핀에 공용 PropertyDrawer 적용
 
 - `EditorUI` 속성 표의 값 열에서 Bool·Int·Float·String과 Float2/3/4를 `ReflectionPropertyDrawer`로 그린다. 벡터는 인스펙터의 축별 위젯을 재사용하고 핀 전체 기본값 복원은 벡터 아래에 둔다. 실행 설정의 이벤트 델타와 추적 토글도 공용 값 위젯을 사용한다.
-- 값 적용·복원과 문서 이력 연결을 정적으로 대조했다. 빌드와 실제 UI에서의 좁은 폭, 연결 잠금, Undo는 사용자 검증 대기다. [그래프 패널](GraphPanel.md#조작과-확인할-결과)
+- 값 적용·복원과 문서 이력 연결을 정적으로 대조했다. 빌드와 실제 UI에서의 좁은 폭, 연결 잠금, Undo는 사용자 검증 대기다. [그래프 패널](../Technical/Graph/GraphPanel.md#조작과-확인할-결과)
 
 ### [2026-12-03] 공간 안티앨리어싱 FXAA
 
 - Scene View, Game View, 네이티브 Client의 장면 후처리에 FXAA를 연결했다. 톤 매핑 뒤, UI와 격자 합성 앞에서 기존 LDR 타깃을 교대로 사용한다. 픽셀 퍼펙트 Game View와 Client는 FXAA를 건너뛴다.
 - 프로젝트·에디터 그래픽·Scene View의 선택 항목에 FXAA를 추가했다. 기존 저장 키와 값 0~2를 보존하며 FXAA는 3이다. 한·영 문구는 원본 CSV에 추가했다.
 - 셰이더 등록, 패스 순서, 모드 우선순위 및 저장 경로를 정적으로 대조했다. `TemporalAACheck`에 저장값과 우선순위 검사를, `EditorSettingsCheck`에 FXAA 저장·복원 사례를 추가했다.
-- 2026-12-04 사용자는 FXAA 결과에 만족한다고 확인했다. 사용자가 확인한 화면 범위와 빌드·CTest·Client 개별 결과는 보고되지 않았다. 다른 AA 기법은 현재 방식으로 해결하기 어려운 문제가 나타날 때 다시 검토한다. [렌더링 계획](RenderingDevelopmentPlan.md#fxaa)
+- 2026-12-04 사용자는 FXAA 결과에 만족한다고 확인했다. 사용자가 확인한 화면 범위와 빌드·CTest·Client 개별 결과는 보고되지 않았다. 다른 AA 기법은 현재 방식으로 해결하기 어려운 문제가 나타날 때 다시 검토한다. [렌더링 계획](../Plans/Rendering/RenderingDevelopmentPlan.md#fxaa)
 
 ### [2026-12-03] 파티클 상호작용 후속 1~5단계
 
@@ -4656,12 +4660,12 @@ This document tracks implementation details, architectural decisions, and techni
 - 3단계 규모 관리: 프로젝트 설정의 CPU 입자 예산(넘으면 새 방출 중지, 0.5초 유효)과 시뮬레이션 거리(무한 반복 이펙트·반복 복합 VFX 정지), GPU 이미터의 보수적 월드 경계와 절두체 컬링을 추가했다. 지표 패널에 정지 수·예산 도달을 표시한다.
 - 4단계 충돌 이벤트: 이미터 옵션 `sendCollisionEvents`·`maxCollisionEventsPerFrame`으로 `Particle.Collision`을 이펙트 엔티티의 `EventBindingComponent`에 보낸다(값 속력, 상대 맞은 엔티티, 위치 충돌 지점). 순회가 끝난 뒤 복사본으로 보내며, 그래프 노드 `EventBinding.GetPosition`·`GetValue`·`GetOther`로 읽는다.
 - 5단계 GPU 충돌: GPU 바닥 평면이 튕김·미끄러짐·멈춤·소멸과 로컬 시뮬레이션을 CPU와 같은 식으로 처리한다. 새 모드 `SceneDepth`는 같은 장면을 그린 지난 프레임 G-Buffer(t0·t1·t4, space3)와 카메라로 충돌하며, CPU로 돌면 레이캐스트로 대신한다. `GpuParticleSpawnConstants`는 416바이트가 됐다.
-- 세부 설계·한계는 [파티클 계획 7절](ParticleAndEffectSystemPlan.md), 바인딩은 `Shader/BINDING_LAYOUT.md`에 기록했다. 사용자가 1·2단계 빌드를 확인했다. 3~5단계 빌드, 셰이더 컴파일, `GraphExecutionCheck`, 실행 검증은 하지 않았고 계획 7.6절에 13개 항목으로 남겼다. 로캘 JSON은 재생성하지 않았다.
+- 세부 설계·한계는 [파티클 계획 7절](../Plans/VFX/ParticleAndEffectSystemPlan.md), 바인딩은 `Shader/BINDING_LAYOUT.md`에 기록했다. 사용자가 1·2단계 빌드를 확인했다. 3~5단계 빌드, 셰이더 컴파일, `GraphExecutionCheck`, 실행 검증은 하지 않았고 계획 7.6절에 13개 항목으로 남겼다. 로캘 JSON은 재생성하지 않았다.
 
 ### [2026-12-03] TerrainDataCheck와 ReflectionInspectorCheck 실패 수정
 
-- `TerrainDataCheck`의 저지대·정상 검사 정점과 경사 계산에 쓰이는 이웃의 높이를 맞춰 `Water`와 정상 레이어를 평탄한 지점에서 검사한다. [L6 지형 계획](TerrainLandscapeAdvancementPlan.md)
-- `ReflectionInspectorCheck`는 말줄임 이전의 공용 라벨 생성 결과를 양쪽 언어에서 검사한다. Spring Arm의 대상 엔티티 선택기가 조회하는 `SceneManager`를 테스트에서 생성하고 정리한다. [Reflection Inspector 검증](EngineReflectionIntegration.md)
+- `TerrainDataCheck`의 저지대·정상 검사 정점과 경사 계산에 쓰이는 이웃의 높이를 맞춰 `Water`와 정상 레이어를 평탄한 지점에서 검사한다. [L6 지형 계획](../Plans/World/TerrainLandscapeAdvancementPlan.md)
+- `ReflectionInspectorCheck`는 말줄임 이전의 공용 라벨 생성 결과를 양쪽 언어에서 검사한다. Spring Arm의 대상 엔티티 선택기가 조회하는 `SceneManager`를 테스트에서 생성하고 정리한다. [Reflection Inspector 검증](../Technical/Core/EngineReflectionIntegration.md)
 - 사용자가 두 실패가 해소됐고 전체 테스트가 통과했다고 확인했다. 테스트 구성 및 개별 출력과 에디터 화면은 별도로 확인하지 않았다.
 
 ### [2026-12-03] 에디터 입력 조회와 남은 표시 문구 정리
@@ -4682,7 +4686,7 @@ This document tracks implementation details, architectural decisions, and techni
 - Animator Graph, Build Profile, Content Browser에서 쉼표로 잘린 번역 3개를 복구했다. 그룹이 섞인 42개 행은 `PhysicsMaterialEditor`, `TerrainLayerEditor`, `TerrainMap` 원본으로 옮겼다. 최종 키와 양쪽 번역을 대조했으며 엔진 원본과 값이 일치하는 구형 후처리 키 14개를 정리했다.
 - Animator 레이어 제목, BamPak 요약, Inspector의 맵 키 열, DataTable의 행 개수를 번역 키로 표시한다. Sprite 재생 모드와 Material 렌더 패스는 기존 로캘을 재사용하며, Material 복제 액션은 `Action.Edit.Duplicate`를 조회한다.
 - 감사기가 파일 대화상자 이력, 도킹·작업 공간·툴바 ID와 등록 헬퍼의 액션 ID를 표시 키로 세지 않도록 보완했다. 제목 없는 창의 ID, 생성하는 C++ 코드, 단위·슬롯·좌표 기호를 구분하는 회귀 사례를 추가했다.
-- 에디터 원본 CSV 67개에서 기존 변환기 `--strict`로 영어·한국어 JSON을 각각 3,004개 키로 생성했다. 번역 및 키 감사 항목과 에디터 CSV 형식 오류는 0건이다. 전체 엄격 감사에는 원시 ImGui 입력 조회 5건이 남아 있다. 빌드·CTest와 실제 언어 전환은 사용자 실행 대기다. [로캘 검증 절차](EditorUXTestGuidelines.md#원본-이동과-분할-검증)
+- 에디터 원본 CSV 67개에서 기존 변환기 `--strict`로 영어·한국어 JSON을 각각 3,004개 키로 생성했다. 번역 및 키 감사 항목과 에디터 CSV 형식 오류는 0건이다. 전체 엄격 감사에는 원시 ImGui 입력 조회 5건이 남아 있다. 빌드·CTest와 실제 언어 전환은 사용자 실행 대기다. [로캘 검증 절차](../Testing/EditorUXTestGuidelines.md#원본-이동과-분할-검증)
 
 ### [2026-12-03] Engine.csv 비표준 키 재정리
 
@@ -4692,36 +4696,36 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-03] 엔진 표시 문구와 로캘 키 표준화
 
-- 리플렉션 함수 254개와 기본 그래프 노드 102개의 표시 이름, 분류, 핀과 툴팁을 표준 로캘 키로 변경했다. 두 경로에 중복 등록되는 32개 노드는 표시 이름과 분류 키를 공유한다. 그래프와 셰이더 그래프 진단을 키로 조회하고 노드·핀 이름과 리플렉션 위치 등 상세 데이터를 유지한다. [그래프 리플렉션](GraphReflection.md)
+- 리플렉션 함수 254개와 기본 그래프 노드 102개의 표시 이름, 분류, 핀과 툴팁을 표준 로캘 키로 변경했다. 두 경로에 중복 등록되는 32개 노드는 표시 이름과 분류 키를 공유한다. 그래프와 셰이더 그래프 진단을 키로 조회하고 노드·핀 이름과 리플렉션 위치 등 상세 데이터를 유지한다. [그래프 리플렉션](../Technical/Graph/GraphReflection.md)
 - 런타임 설정 메뉴의 고정 문구 23개를 `UI_SETTINGS_`로 통일했다. 품질 옵션은 선택값과 펼친 목록에서 현재 언어로 표시한다. 후처리 파라미터 37개는 `PROP_POST_PROCESS_` 키를 사용하며, 기존 머티리얼에 저장될 수 있는 키의 번역도 유지했다.
 - 그래프 로드 실패 알림에 기존 진단 번역 함수를 연결했다. 리라우트는 엔진 노드가 제공하는 카테고리 경로에 배치한다. 셰이더 컴파일러의 고정 진단 14개는 `SHADER_ERROR_` 서식으로 등록하고, 백그라운드 가져오기와 같은 컴파일 경로 밖에서 UI가 번역한다.
 - 엔진 리플렉션의 표시 메타데이터 문자열 3,012개를 `Engine.csv`와 대조했다. 기본 노드 타입·도메인과 핀 286개의 ID·기본값·리터럴 전용 상태를 기존 등록과 비교했다. 영어·한국어 각각 2,000개 키를 생성했고 중복과 빈 번역을 확인했다. 빌드, CTest와 에디터·클라이언트 UI 확인은 사용자 실행 대기다.
 
 ### [2026-12-03] 에디터 모듈 빌드의 단계별 시간 기록
 
-- 모듈 빌드 작업에서 CMake 구성과 빌드에 걸린 시간을 구분해 밀리초와 종료 코드로 기록한다. 사용자가 ProjectSlime에서 구성 456ms, 빌드 8,252ms, 두 단계 종료 코드 0을 확인했다. 빌드 내부의 리플렉션 생성·컴파일·링크 소요 시간은 미측정이다. [모듈 핫리로드](ModuleHotReloadOptimization.md)
+- 모듈 빌드 작업에서 CMake 구성과 빌드에 걸린 시간을 구분해 밀리초와 종료 코드로 기록한다. 사용자가 ProjectSlime에서 구성 456ms, 빌드 8,252ms, 두 단계 종료 코드 0을 확인했다. 빌드 내부의 리플렉션 생성·컴파일·링크 소요 시간은 미측정이다. [모듈 핫리로드](../Plans/Core/ModuleHotReloadOptimization.md)
 
 ### [2026-12-03] 리플렉션 Inspector의 속성 단위 표시
 
 - 공용 Drawer가 `UNITS` 메타데이터를 번역된 속성 라벨에 괄호로 덧붙인다. 다중 선택과 단일 필드 컨테이너 헤더에도 같은 라벨을 사용한다. Spring Arm의 목표 암 길이에 `UNITS("m")`를 적용했다.
-- 라벨 호출 경로와 실제 단위 등록을 정적으로 대조했다. `ReflectionInspectorCheck`에 한·영 단위 표시와 빈 괄호 방지 사례를 추가했다. 빌드, CTest, 실제 Inspector 표시는 사용자 확인 대기다. [리플렉션 Inspector](EngineReflectionIntegration.md)
+- 라벨 호출 경로와 실제 단위 등록을 정적으로 대조했다. `ReflectionInspectorCheck`에 한·영 단위 표시와 빈 괄호 방지 사례를 추가했다. 빌드, CTest, 실제 Inspector 표시는 사용자 확인 대기다. [리플렉션 Inspector](../Technical/Core/EngineReflectionIntegration.md)
 
 ### [2026-12-03] 컴포넌트 Inspector 카테고리·표시 이름·조건 정리
 
 - 표시 대상 컴포넌트의 편집 속성을 기능별 `CATEGORY_`로 묶고 이름·활성·ID 등은 상단에 펼쳤다. 추가 메뉴의 기존 타입 카테고리를 유지했다. 컴포넌트에서 펼쳐지는 IK, Animator 레이어, 지형 레이어의 메타데이터와 Mesh·Skeleton의 기존 카테고리 키도 정리했다.
 - 엔진 타입·속성의 빈 번역 22개와 컴포넌트 이름 5개를 채웠다. 일반 Inspector에서 조회하는 enum 키를 추가하고, 스프링 암 각도·구름 추적 거리를 오디오 라벨과 구분했다. VFX 오디오 클립과 식생 활성화는 기존 키를 재사용한다.
 - 파티클 에셋의 마찰과 SubUV 반복 횟수, 네트워크 최대 외삽 시간, NavMesh 링크 점프 높이의 표시 조건을 런타임 사용 경로에 맞췄다. Sky Atmosphere는 동기화할 방향광이 없을 때 쓰는 기본 태양 색과 강도를 계속 편집할 수 있다.
-- 현재 헤더의 표시 대상 컴포넌트 86개와 `Engine.csv`를 정적으로 대조했다. 이번 메타데이터 범위에서 카테고리 예외와 키의 누락·빈 번역·중복을 확인하고 `ReflectionInspectorCheck`에 파티클 조건과 로캘 조회 사례를 추가했다. 빌드, 번역 JSON 재생성, CTest, 에디터 언어 전환과 토글 실측은 사용자 실행 대기다. [리플렉션 Inspector 동작](EngineReflectionIntegration.md) · [Editor UX 검증](EditorUXTestGuidelines.md)
+- 현재 헤더의 표시 대상 컴포넌트 86개와 `Engine.csv`를 정적으로 대조했다. 이번 메타데이터 범위에서 카테고리 예외와 키의 누락·빈 번역·중복을 확인하고 `ReflectionInspectorCheck`에 파티클 조건과 로캘 조회 사례를 추가했다. 빌드, 번역 JSON 재생성, CTest, 에디터 언어 전환과 토글 실측은 사용자 실행 대기다. [리플렉션 Inspector 동작](../Technical/Core/EngineReflectionIntegration.md) · [Editor UX 검증](../Testing/EditorUXTestGuidelines.md)
 
 ### [2026-12-03] 에디터 알파 배포 전 UI 조사와 UX 개선
 
-- 에디터 자체의 알파 패키징 또는 Shipping 빌드 전에 UI 조사, 핵심 UX 문제 개선, 동일 시나리오 재확인을 완료하도록 개발 순서에 명시했다. 조사와 개선은 계획 단계다. [개발 우선순위](DevelopmentPriorities.md) · [에디터 알파 배포 선행 조건](EditorUXTestGuidelines.md#11-에디터-알파-배포-선행-조건)
+- 에디터 자체의 알파 패키징 또는 Shipping 빌드 전에 UI 조사, 핵심 UX 문제 개선, 동일 시나리오 재확인을 완료하도록 개발 순서에 명시했다. 조사와 개선은 계획 단계다. [개발 우선순위](../Plans/Roadmap/DevelopmentPriorities.md) · [에디터 알파 배포 선행 조건](../Testing/EditorUXTestGuidelines.md#11-에디터-알파-배포-선행-조건)
 
 ### [2026-12-03] 지형 타일 공유 경계 노멀 보정
 
 - 사용자 `GBuffer_Normal` 캡처에서 식생이 없어도 타일 경계의 노멀 색이 갈렸다. FoliageStress의 인접 경계 680쌍에서 높이·스플랫은 일치했고, 280쌍에서 양쪽 한 칸 기울기가 달랐다.
 - 각 씬의 타일 높이맵 갱신을 마친 뒤 정렬된 이웃의 높이맵을 Geometry 패스에 연결한다. `terrainVS`는 공유 경계 양쪽에서 같은 중앙차분을 사용하고, 이웃이 없거나 격자가 맞지 않으면 한쪽 차분을 사용한다.
-- 셰이더 슬롯과 높이 변위 경로를 정적으로 대조했다. 샘플 데이터에 셰이더 차분식을 대입해 경계 680쌍의 기울기 불일치가 280쌍에서 0쌍으로 줄어드는 것을 확인했고, `TerrainDataCheck`에 이웃 맞닿음·간격·축·높이 스케일 검사를 추가했다. Release 빌드 및 경계 재캡처는 사용자 검증 대기 중이다. [셰이더 바인딩](Shader/BINDING_LAYOUT.md#지형-바인딩)
+- 셰이더 슬롯과 높이 변위 경로를 정적으로 대조했다. 샘플 데이터에 셰이더 차분식을 대입해 경계 680쌍의 기울기 불일치가 280쌍에서 0쌍으로 줄어드는 것을 확인했고, `TerrainDataCheck`에 이웃 맞닿음·간격·축·높이 스케일 검사를 추가했다. Release 빌드 및 경계 재캡처는 사용자 검증 대기 중이다. [셰이더 바인딩](../Shader/BINDING_LAYOUT.md#지형-바인딩)
 
 ### [2026-12-03] 생성 로캘 카탈로그 동기화
 
@@ -4733,7 +4737,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-03] 지형 고도화 L6·L7 문서 동기화
 
-- L6 절차적 지형 제작, L7 편집기·브러시 항목과 상위 색인을 정리했다. `TerrainDataCheck`의 계단 브러시 주석에 입력이 0.50으로 스냅되는 계산을 명시했다. 지형 런타임 변경은 없으며 L7 실환경 검증은 대기 중이다. [지형 고도화 계획](TerrainLandscapeAdvancementPlan.md)
+- L6 절차적 지형 제작, L7 편집기·브러시 항목과 상위 색인을 정리했다. `TerrainDataCheck`의 계단 브러시 주석에 입력이 0.50으로 스냅되는 계산을 명시했다. 지형 런타임 변경은 없으며 L7 실환경 검증은 대기 중이다. [지형 고도화 계획](../Plans/World/TerrainLandscapeAdvancementPlan.md)
 
 ### [2026-12-02] 프리팹 내부 참조 테스트 기대값 정정
 
@@ -4743,14 +4747,14 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-03] 액션 타임라인 파티클 에셋 노티파이
 
-- `Particle` 노티파이에서 `.bameffect`를 선택하고 게임과 타임라인 미리보기의 소켓에서 재생한다. 에셋의 방출 길이가 지나고 CPU·GPU 입자가 사라지면 자동 정리한다. 에셋 경로가 없는 기존 노티파이는 게임에서 이전 버스트 값으로 재생한다. [파티클 에셋 노티파이](AnimationTimelineEditorPlan.md#13-파티클-에셋-노티파이)
+- `Particle` 노티파이에서 `.bameffect`를 선택하고 게임과 타임라인 미리보기의 소켓에서 재생한다. 에셋의 방출 길이가 지나고 CPU·GPU 입자가 사라지면 자동 정리한다. 에셋 경로가 없는 기존 노티파이는 게임에서 이전 버스트 값으로 재생한다. [파티클 에셋 노티파이](../Plans/Animation/AnimationTimelineEditorPlan.md#13-파티클-에셋-노티파이)
 - 타임라인 저장 필드(`ALLOW_MISSING`), 씬 준비 선로드, 애셋 이동 및 패키징 참조, 에디터 메뉴 로캘 CSV를 연결했다. `ActionTimelinePlaybackCheck`에 지연 이미터 2개, 방출 종료 뒤 잔존 입자, 자동 소멸 확인을 추가했다. `AssetReferenceCheck`에 파티클 경로의 파일·메모리 이동 및 되돌리기 확인을 추가했다.
 - 정적 검토 기준으로 연결했다. 빌드·CTest, 에디터 저장/재열기, 미리보기·PIE·독립 Client의 CPU/GPU 재생은 실행 확인 대기다.
 
 ### [2026-12-02] 배치형 구형 국소 안개
 
 - `LocalFogVolumeComponent`를 씬에 저장하고 인스펙터에서 반경·밀도·색·감쇠를 조절할 수 있게 했다. `Volumetric Atmosphere`가 뷰에서 가장 가까운 활성 볼륨을 선택하고, 교차 구간을 전역 포그 및 섀도맵과 함께 적분한다. Stage01의 아치 아래에 볼륨 하나를 배치했다.
-- C++·HLSL 필드 순서와 씬 설정을 대조하고, 카메라가 구 내부·외부에 있을 때의 교차 및 표면 깊이 제한을 정적으로 확인했다. 빌드·PIE·GPU 비용은 미검증이다. [구현과 검증 기준](AtmosphereAndLensEffectsPlan.md#5-배치형-국소-안개)
+- C++·HLSL 필드 순서와 씬 설정을 대조하고, 카메라가 구 내부·외부에 있을 때의 교차 및 표면 깊이 제한을 정적으로 확인했다. 빌드·PIE·GPU 비용은 미검증이다. [구현과 검증 기준](../Plans/Rendering/AtmosphereAndLensEffectsPlan.md#5-배치형-국소-안개)
 
 ### [2026-12-03] ProjectSlime 점액 흔적을 반투명 깊이에서 제외
 
@@ -4759,12 +4763,12 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-03] 통합 설정 패널 바깥 스크롤 수정
 
-- 하단 공간을 공통 텍스트 버튼의 실제 높이와 본문·구분선 뒤 간격으로 계산한다. 좁은 창에서는 레이블을 말줄임하고 버튼을 한 줄에 유지한다. [통합 설정 레이아웃](ImGuiDevelopmentPlan.md#31-레이아웃-구조)
+- 하단 공간을 공통 텍스트 버튼의 실제 높이와 본문·구분선 뒤 간격으로 계산한다. 좁은 창에서는 레이블을 말줄임하고 버튼을 한 줄에 유지한다. [통합 설정 레이아웃](../Plans/Editor/ImGuiDevelopmentPlan.md#31-레이아웃-구조)
 - 사용자가 에디터에서 패널 바깥 스크롤바가 사라졌음을 확인했다. 높이 계산과 내부 스크롤 구조는 정적으로 확인했다. 좁은 창·UI 배율별 재확인 및 자동 검사는 별도 실행 기록이 없다.
 
 ### [2026-12-03] GPU 파티클 G1·G2·G4(생성·적분 Compute, 컬 노이즈, 스킨드 추종) (사용자 확인: 시뮬레이션 시간 감소, 렌더링 정상)
 
-- 배경: Release 2만 입자에서 CPU 시뮬레이션 6ms. 여러 변환이 동시에 돌 때 5만 이상을 감당하려고 GPU로 옮겼다. [계획](MeshAndSplineParticlePlan.md#124-순서)
+- 배경: Release 2만 입자에서 CPU 시뮬레이션 6ms. 여러 변환이 동시에 돌 때 5만 이상을 감당하려고 GPU로 옮겼다. [계획](../Plans/VFX/MeshAndSplineParticlePlan.md#124-순서)
 - 이미터 옵션 `ParticleEmitterData::gpuSimulation`(기본 꺼짐)을 추가했다. 최대 입자 수 범위는 5000 → 200000이다. 켜면 이미터는 `maxParticles`칸의 80바이트 `GpuParticleState` Storage 버퍼를 갖고 CPU 입자를 쓰지 않는다.
 - 생성(`gpuParticleSpawnCS.hlsl`, `Renderer::DispatchGpuParticleUpdates`, 패스 전 버퍼당 한 번): 칸마다 생성값(위치, 속도, 수명, 법선, 회전, 표면 색, 태어난 시각, 풀리는 시각)을 쓴다. 형상(점·구·상자·메시 표면), 원뿔 방향, 월드/로컬 공간은 CPU `SpawnEffectParticle`과 같은 식이고 난수만 (시드, 입자 번호) 해시다.
   - G1 연속 방출: k번째 입자는 방출률(또는 버스트 간격)로 정해진 시각에 태어나 칸 k mod 칸 수를 차지한다. 칸 주인이 바뀔 때만 다시 쓴다. 방출 시작·기간·이펙트 길이·`stopEmission`을 따른다. 칸이 모자라면 가장 오래된 입자를 덮어쓴다(CPU는 생성을 멈춘다).
@@ -4775,25 +4779,25 @@ This document tracks implementation details, architectural decisions, and techni
 - CPU로 남는 경우: 커스텀 메시, 스플라인 형상, 연속이 아닌 트리거, 방출률과 버스트 동시 사용, 바닥 '지우기'가 아닌 충돌, 즉시 교체가 아닌 경계 방출, DX12가 아닌 장치, 생성 셰이더 로드 실패. 그림자 패스에는 그리지 않는다.
 - 메트릭 패널에 GPU 입자 줄(칸 수, 인스턴스, 그리기)을 추가했다.
 - 사용자 확인: 셰이더·엔진 빌드 뒤 2만 입자(컬 노이즈 사용) 효과에서 시뮬레이션 시간이 줄었고 렌더링에 문제가 없었다(수치 미수령). 첫 셰이더 빌드는 HLSL 예약어(`triangle`)를 변수 이름으로 써서 실패해 이름을 바꿨다. 앞서 15ms가 나온 것은 컬 노이즈 이미터가 CPU로 대체됐기 때문이며, B안(적분 Compute)으로 해결했다.
-- 바람·항력: 이미터 `wind`는 항력으로만 작용해(기본 `drag` 0.1) 거의 보이지 않고, 씬 `WindComponent`는 파티클에 연결되어 있지 않다. 환경 설정 개편 때 함께 정리한다. [환경 E4](EnvironmentAndFoliageAdvancementPlan.md#phase-e4-전역-환경날씨-통합-wetness--다중-local-fog-volume)
-- 바인딩: [GPU 파티클 바인딩](Shader/BINDING_LAYOUT.md#gpu-파티클-바인딩-d3d12-전용-2026-12-03)
+- 바람·항력: 이미터 `wind`는 항력으로만 작용해(기본 `drag` 0.1) 거의 보이지 않고, 씬 `WindComponent`는 파티클에 연결되어 있지 않다. 환경 설정 개편 때 함께 정리한다. [환경 E4](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md#phase-e4-전역-환경날씨-통합-wetness--다중-local-fog-volume)
+- 바인딩: [GPU 파티클 바인딩](../Shader/BINDING_LAYOUT.md#gpu-파티클-바인딩-d3d12-전용-2026-12-03)
 - 미검증(사용자 확인 범위 밖): SPIR-V 경로, 컬 노이즈의 CPU·GPU 겉보기 일치, 미리보기·PIE에서 CPU 경로와의 겉보기 일치(풀림 순서, 색 전환, 원판 방향), 연속 방출 이펙트, 로컬 공간 이미터, 걷는 캐릭터 추종, 5만·10만 입자 프레임 시간, D3D12 디버그 레이어 오류. 엔진 구조(`ParticleEmitterInstance`, `ParticleSurfaceEdgeFilter`, `SpriteFrameStats`, `FrameStats`, `ParticleEmitterData`)가 바뀌었으므로 Slime 모듈 DLL도 다시 빌드해야 한다.
 
 ### [2026-12-03] 뭉게구름 윗면의 높이 감쇠 조정
 
 - 윗면 밀도 감쇠 시작점을 웨더 맵 꼭대기 높이의 고정 65%에서 50~75%로 바꿨다. 기존 3D 형상 노이즈가 낮은 곳은 더 일찍 옅어지고 높은 곳은 밀도를 더 오래 유지한다. 시선과 태양광 투과에 함께 적용된다.
-- 정적으로 밑면 감쇠식과 웨더 맵 상한을 유지하고 새 텍스처 샘플링 지점을 추가하지 않았음을 확인했다. 셰이더 빌드, Sponza 윗면의 전후 화면, 역광과 GPU 시간은 미검증이다. [환경 조명 레퍼런스](EnvironmentLightingReference.md#45-volumetric-cloud-volumetriccloudcomponent)
+- 정적으로 밑면 감쇠식과 웨더 맵 상한을 유지하고 새 텍스처 샘플링 지점을 추가하지 않았음을 확인했다. 셰이더 빌드, Sponza 윗면의 전후 화면, 역광과 GPU 시간은 미검증이다. [환경 조명 레퍼런스](../Plans/World/EnvironmentLightingReference.md#45-volumetric-cloud-volumetriccloudcomponent)
 
 ### [2026-12-03] 대기 산란의 원거리 구름 그림자 비용 감소
 
 - 대기 샘플의 지표 기준 고도와 구름층 상단의 행성 중심 기준 반지름을 비교하던 조건을 제거했다. 대기 산란에만 쓰는 추가 구름 마칭은 카메라 거리 20~30km에서 영향도를 줄이고 30km부터 생략한다.
-- 정적으로 20km 이내 가중치 1, 30km 이후 추가 호출 0, 구름 자체의 태양광 투과 경로 유지 여부를 확인했다. 셰이더 빌드, 낮·해질녘 지평선 화면과 GPU 시간은 미검증이다. [환경 조명 레퍼런스](EnvironmentLightingReference.md#45-volumetric-cloud-volumetriccloudcomponent)
+- 정적으로 20km 이내 가중치 1, 30km 이후 추가 호출 0, 구름 자체의 태양광 투과 경로 유지 여부를 확인했다. 셰이더 빌드, 낮·해질녘 지평선 화면과 GPU 시간은 미검증이다. [환경 조명 레퍼런스](../Plans/World/EnvironmentLightingReference.md#45-volumetric-cloud-volumetriccloudcomponent)
 
 ### [2026-12-03] 지평선 원거리 구름 샘플링 개선
 
 - 시선 샘플 거리와 레이마칭 간격에 따라 디테일 침식을 줄인다. 카메라 거리 20~30km에서는 샘플 밀도를 감쇠하고 30km에서 시선 추적을 끝낸다. RGB와 알파는 같은 적분 결과에서 얻는다.
 - 정적으로 구름층 진입이 18km인 광선의 유효 추적 길이가 최대 12km이고, 30km 이후에 진입하면 마칭을 시작하지 않음을 확인했다. 태양광 투과는 디테일 없이 기존 밀도를 읽는다.
-- 셰이더 빌드, 지평선 이동 시 깜빡임과 GPU 비용은 미검증이다. 지평선 비용이 남으면 대기 산란 루프의 구름 그림자 비용을 확인한다. [환경 조명 레퍼런스](EnvironmentLightingReference.md#45-volumetric-cloud-volumetriccloudcomponent)
+- 셰이더 빌드, 지평선 이동 시 깜빡임과 GPU 비용은 미검증이다. 지평선 비용이 남으면 대기 산란 루프의 구름 그림자 비용을 확인한다. [환경 조명 레퍼런스](../Plans/World/EnvironmentLightingReference.md#45-volumetric-cloud-volumetriccloudcomponent)
 
 ### [2026-12-03] 라이팅 셰이더 노이즈 중복 정의 수정
 
@@ -4804,65 +4808,65 @@ This document tracks implementation details, architectural decisions, and techni
 
 - 포인트 그림자를 그린 사용자 캡처에서 프레임당 CPU 식생 명령은 102,400개, 명령 생성·큐 등록은 평균 37.91 ms였다.
 - 첫 번째 그림자 포인트 광원의 위치·원거리 클립 값을 광원 선택 결과에 기록해 조명과 식생 제출에서 공유한다. 식생 타일·레이어의 캐시된 경계가 큐브맵 6면 범위와 겹치지 않을 때 CPU 명령을 만들지 않는다.
-- 정적으로 큐브맵 범위, 경계 접촉 처리와 유효 경계가 없을 때의 제출 경로를 확인했다. `ShadowLightAssignmentCheck`에 첫 유효 점광원의 위치·범위 유지 검사를 추가했다. Release 빌드·검사 실행·CSV 재측정과 화면 비교는 사용자 검증 대기 중이다. [측정 기준](EnvironmentAndFoliageAdvancementPlan.md#f4-스트레스-씬-지형-제출-계측)
+- 정적으로 큐브맵 범위, 경계 접촉 처리와 유효 경계가 없을 때의 제출 경로를 확인했다. `ShadowLightAssignmentCheck`에 첫 유효 점광원의 위치·범위 유지 검사를 추가했다. Release 빌드·검사 실행·CSV 재측정과 화면 비교는 사용자 검증 대기 중이다. [측정 기준](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md#f4-스트레스-씬-지형-제출-계측)
 
 ### [2026-12-03] 그림자 광원이 없는 패스의 식생 CPU 제출 생략
 
 - 사용자 캡처에서 섀도 아틀라스와 포인트 섀도 패스는 각각 프레임당 CPU 식생 명령 102,400개를 받았다. 두 패스를 모두 끈 Foliage On 캡처에서 Geometry GPU 배치 25개와 CPU 전체 제출 평균 6.87 ms를 확인했다.
 - `TerrainSystem::OnSubmit`은 그 프레임 활성 씬의 그림자 광원 선택 결과를 한 번 구하고, 대상 섀도 패스에 맞는 광원이 있을 때만 식생을 제출한다. 지형 및 다른 메시의 제출과 패스 등록·클리어는 기존 렌더 경로를 따른다.
-- 렌더러의 광원 선택과 깊이 타깃 분류를 정적으로 대조했다. 새 코드의 Release 빌드, Shadow 설정 조합별 CSV와 식생 그림자는 사용자 검증 대기 중이다. [측정 기준](EnvironmentAndFoliageAdvancementPlan.md#f4-스트레스-씬-지형-제출-계측)
+- 렌더러의 광원 선택과 깊이 타깃 분류를 정적으로 대조했다. 새 코드의 Release 빌드, Shadow 설정 조합별 CSV와 식생 그림자는 사용자 검증 대기 중이다. [측정 기준](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md#f4-스트레스-씬-지형-제출-계측)
 
 ### [2026-12-03] FoliageStress 패스별 CPU 명령 계측
 
 - 사용자 A/B에서 Foliage On 패스 제출이 평균 39.70 ms(P95 44.73 ms), 배치 준비는 평균 0.014 ms였다.
 - 기존 성능 CSV에 대상 패스별 CPU 경로 호출·생성 명령·GPU 배치 수와 CPU 명령 생성·큐 등록 시간을 추가했다. 패스가 제출 대상이었으나 명령이 없으면 해당 값은 0이다.
-- 정적 검토와 CSV 열 순서 대조를 마쳤다. Release 빌드와 새 CSV 측정은 사용자 검증 대기 중이다. [측정 방법](EnvironmentAndFoliageAdvancementPlan.md#f4-스트레스-씬-지형-제출-계측)
+- 정적 검토와 CSV 열 순서 대조를 마쳤다. Release 빌드와 새 CSV 측정은 사용자 검증 대기 중이다. [측정 방법](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md#f4-스트레스-씬-지형-제출-계측)
 
 ### [2026-12-03] FoliageStress 식생 준비·패스 제출 분리 계측
 
 - 사용자 300프레임 A/B에서 `TerrainSubmitCPUMs` 평균은 Foliage On 40.77 ms, Off 0.044 ms였다. 같은 CSV의 전체 CPU 제출은 각각 43.84 ms, 6.93 ms였다.
 - `FoliagePrepareCPUMs`는 설정 해시, 배치 재생성과 드로우 소스 갱신을, `FoliagePassSubmitCPUMs`는 타깃 패스별 경로 선택과 렌더러 큐 제출을 집계한다. 프레임별 값과 평균·P95·최댓값을 기록한다.
-- 기존 호출 경로, 시간 경계, CSV 열 순서를 정적으로 확인했다. Release 빌드 및 새 CSV 생성은 사용자 검증 대기 중이다. [측정 방법](EnvironmentAndFoliageAdvancementPlan.md#f4-스트레스-씬-지형-제출-계측)
+- 기존 호출 경로, 시간 경계, CSV 열 순서를 정적으로 확인했다. Release 빌드 및 새 CSV 생성은 사용자 검증 대기 중이다. [측정 방법](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md#f4-스트레스-씬-지형-제출-계측)
 
 ### [2026-12-03] FoliageStress 지형 제출 CPU 계측
 
 - 사용자가 수집한 300프레임 CSV(TAA Off, GPU Geometry On, Foliage On, Shadow Off)의 CPU 전체 제출은 평균 43.53 ms, P95 48.50 ms였다. 기록된 CPU 패스 합계는 평균 1.87 ms였다.
 - 메트릭 패널의 기존 CSV에 `TerrainSubmitCPUMs`를 추가했다. 같은 RHI 렌더 호출 안의 `TerrainSystem::OnSubmit`을 합산해 프레임별 값과 평균·P95·최댓값을 기록한다.
-- 프레임 초기화, 조기 반환과 CSV 열 순서를 정적으로 대조했다. Release 빌드 및 Foliage On/Off 재측정은 사용자 검증 대기 중이다. [측정 방법](EnvironmentAndFoliageAdvancementPlan.md#f4-스트레스-씬-지형-제출-계측)
+- 프레임 초기화, 조기 반환과 CSV 열 순서를 정적으로 대조했다. Release 빌드 및 Foliage On/Off 재측정은 사용자 검증 대기 중이다. [측정 방법](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md#f4-스트레스-씬-지형-제출-계측)
 
 ### [2026-12-03] 식생 렌더링 F4 코드 반영
 
 - 타일·레이어 원본을 캐시하고 DX12 Compute가 프러스텀·거리 컬링, LOD별 인스턴스 압축 및 간접 인자를 준비한다. GPU 사용은 씬 속성 또는 기존 Editor 옵션으로 선택한다. CPU 경로도 거리 LOD 전환을 사용한다.
 - LOD1, 축 고정 빌보드, 상보 디더링, 높이 기반 수관 법선 옵션을 추가했다. 그림자는 거리별 메시 LOD를 사용한다.
-- 셰이더 및 인스턴스 바이트 계약을 정적으로 대조하고 LOD 경계 검사 코드를 추가했다. 빌드·CTest·실환경과 대규모 성능 비교는 대기 중이다. [F4 구현 및 측정 기준](EnvironmentAndFoliageAdvancementPlan.md)
+- 셰이더 및 인스턴스 바이트 계약을 정적으로 대조하고 LOD 경계 검사 코드를 추가했다. 빌드·CTest·실환경과 대규모 성능 비교는 대기 중이다. [F4 구현 및 측정 기준](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md)
 
 ### [2026-12-03] 식생 렌더링 F3 코드 반영
 
 - 씬의 Wind와 최대 8개의 Foliage Interactor를 수집한다. 내장 잔디의 두 주파수 변위·눕힘과 외부 식생 레이어의 선택적 줄기·수관 변위를 기본/그래프 Geometry와 섀도맵에서 공유한다.
 - 카메라 버퍼에 160바이트의 바람 데이터를 추가하고 기존 바인딩 슬롯과 정적 인스턴스 스트라이드를 유지했다. 구름은 선택적으로 씬의 방향·속도를 사용한다.
-- 바인딩·기본값을 정적으로 확인하고 컴포넌트 아카이브 및 ShaderGraph 검사를 추가했다. 빌드·CTest·실환경 확인은 사용자 검증 대기 중이다. [F3 구현 및 제약](EnvironmentAndFoliageAdvancementPlan.md)
+- 바인딩·기본값을 정적으로 확인하고 컴포넌트 아카이브 및 ShaderGraph 검사를 추가했다. 빌드·CTest·실환경 확인은 사용자 검증 대기 중이다. [F3 구현 및 제약](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md)
 
 ### [2026-12-03] 식생 렌더링 F2 코드 반영
 
 - 식생 레이어의 내장 카드 3종을 프로시저럴 메시로 생성하고 Terrain Editor에서 공용 반사 위젯으로 편집한다. 기존 씬은 지정 메시 경로를 사용한다.
 - 카드 면의 시선 각도에 F1 거리 디더링을 적용하고, 카드 아래 35%를 두 스플랫맵의 가중 대표색과 타일 법선으로 접합한다. UV 높이와 정점 알파의 바람 가중치를 분리해 기본 Masked 그림자의 컷아웃을 유지한다.
-- C++/HLSL 입출력과 기존 메시 폴백을 정적으로 확인했다. `TerrainDataCheck`와 `ShaderGraphCheck` 검사를 추가했으며 빌드·CTest·실환경 확인은 사용자 검증 대기 중이다. [식생 고도화 계획](EnvironmentAndFoliageAdvancementPlan.md)
+- C++/HLSL 입출력과 기존 메시 폴백을 정적으로 확인했다. `TerrainDataCheck`와 `ShaderGraphCheck` 검사를 추가했으며 빌드·CTest·실환경 확인은 사용자 검증 대기 중이다. [식생 고도화 계획](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md)
 
 ### [2026-12-03] 식생 렌더링 F1 코드 반영
 
 - 기본 및 Surface ShaderGraph G-Buffer의 뒷면 노멀을 보정하고, 머티리얼의 셰이딩 모델을 `MaterialConstants`의 기존 비트 필드로 전달한다. 인스턴스는 기본 머티리얼 값을 상속한다.
 - 식생 레이어의 선택적 거리 페이드를 정적 인스턴스 데이터에 담아 G-Buffer와 기본 Masked 섀도맵에서 디더링한다. `MaterialConstants` 48바이트와 `InstanceData` 96바이트를 유지한다.
-- 정적으로 셰이더 연결과 비트 구성을 대조하고 `ShaderGraphCheck`에 소스 출력 및 상수 버퍼 캐시 회귀 검사를 추가했다. 빌드·CTest 및 Scene View·PIE·Client 확인은 사용자 검증 대기 중이다. [F1 계획 및 제한](EnvironmentAndFoliageAdvancementPlan.md#phase-f1-셰이더-기반-기본-입체감-양면-노멀-반전--subsurface--dithered-fade)
+- 정적으로 셰이더 연결과 비트 구성을 대조하고 `ShaderGraphCheck`에 소스 출력 및 상수 버퍼 캐시 회귀 검사를 추가했다. 빌드·CTest 및 Scene View·PIE·Client 확인은 사용자 검증 대기 중이다. [F1 계획 및 제한](../Plans/World/EnvironmentAndFoliageAdvancementPlan.md#phase-f1-셰이더-기반-기본-입체감-양면-노멀-반전--subsurface--dithered-fade)
 
 ### [2026-12-03] 뭉게구름 밀도와 가장자리 조정
 
 - `cloud.hlsli`의 기본 밀도 임계값을 높여 덩어리 사이에 남는 옅은 밀도를 줄이고, 저밀도 경계를 부드럽게 감쇠했다. 카메라와 태양광 투과가 같은 기본 밀도식을 사용한다.
 - 정적 확인에서 지역 커버리지가 0~1이면 밀도 재매핑의 분모가 0.4 이상이고, 커버리지 0의 표시 차단이 유지됨을 확인했다. 텍스처 샘플 수와 레이마칭 한도는 기존과 같다.
-- 셰이더 빌드, Sponza 전후 화면, PIE·Client, GPU 비용은 미검증이다. [환경 조명 레퍼런스](EnvironmentLightingReference.md#45-volumetric-cloud-volumetriccloudcomponent)
+- 셰이더 빌드, Sponza 전후 화면, PIE·Client, GPU 비용은 미검증이다. [환경 조명 레퍼런스](../Plans/World/EnvironmentLightingReference.md#45-volumetric-cloud-volumetriccloudcomponent)
 
 ### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L7: 지형 편집기 및 브러시 툴 전문 고도화 (워크트리 코드 반영, 빌드·테스트 미검증)
 
-- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l7-brushes` (`feat/terrain-l7-brushes`), [계획서](TerrainLandscapeAdvancementPlan.md)
+- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l7-brushes` (`feat/terrain-l7-brushes`), [계획서](../Plans/World/TerrainLandscapeAdvancementPlan.md)
 - **L7-1 (알파 스탬프 & 커스텀 폴오프 커브)**: `ETerrainFalloffCurve`(`Smooth`/`Linear`/`Spherical`/`Tip`)와 `TerrainUtility::EvaluateFalloff`, `TerrainAlphaStamp`(`MakeBuiltinAlphaStamp` 4종 프리셋 + `LoadAlphaStampFromFile`), 회전·스트로크 방향 추종(`FollowStrokeDirection`)·결정적 회전/스케일 지터·스트로크 간격(`Spacing`)을 구현했다.
 - **L7-2 (표면 투영 3D 브러시 데칼 & 단축키/스포이드 UX)**: `TerrainUtility::SampleHeightWorld`로 지형 기복에 밀착 투영되는 3D 브러시 데칼(알파 회전 방향 지시선 + 대칭 미러 프리뷰 포함)을 `SceneViewportPanel`에 구현했다. `Alt+클릭` 높이 스포이드(Flatten 목표 높이 샘플링), `Shift+드래그` 임시 Smooth, `Ctrl+드래그` 반전(Raise↔Lower), `ShortcutManager` 액션 4종(`BrushWeaker`/`BrushStronger`/`MirrorX`/`MirrorZ`)을 등록했다.
 - **L7-3 (국소 고급 브러시 · 영역 복사/붙여넣기 · 대칭 스컬프트)**: `Erode`(국소 침식)·`Pinch`(능선 날카롭게)·`Clay`(클레이 조형) 브러시 모드, `CopyTerrainRegion`/`PasteTerrainRegion`(높이 오프셋 + 8레이어 스플랫 복사/붙여넣기, `CopyPaste` 도구), X/Z 축 대칭(`MirrorX`/`MirrorZ`) 스컬프트·페인팅을 구현했다.
@@ -4872,7 +4876,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L6: Procedural Landscape Making (워크트리 코드 반영, 빌드·테스트 미검증)
 
-- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l6-procedural` (`feat/terrain-l6-procedural`), [계획서](TerrainLandscapeAdvancementPlan.md)
+- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l6-procedural` (`feat/terrain-l6-procedural`), [계획서](../Plans/World/TerrainLandscapeAdvancementPlan.md)
 - **L6-1 (비파괴 Heightfield 레시피 & 월드 연속 노이즈)**: `TerrainProceduralOp`/`TerrainProceduralRecipe`와 `TerrainUtility::EvaluateProceduralRecipe`를 구현했다. 월드 좌표 기반 Fbm·Ridged·Billow·Voronoi·DomainWarp·Terrace·Clamp·ThermalErosion·HydraulicErosion 연산자와 6종 블렌드 모드를 조합하며, 대표 프리셋 3종(`Mountain`/`Canyon`/`Archipelago`)을 제공한다.
 - **L6-2 (바이옴 규칙 기반 자동 스플랫·속성 베이크)**: `TerrainBiomeRule`과 `TerrainUtility::ApplyBiomeAutoSplat`으로 고도·경사·감쇠 범위 기반 8레이어 스플랫 자동 베이크 및 저지대 `Water`·급경사 `Blocked` 자동 마킹(기존 `Hole` 보존)을 구현했다.
 - **L6-3 (시드 기반 멀티 타일 절차적 월드 일괄 생성 & 에디터 UI)**: `TerrainUtility::GenerateWorldProceduralTiles`로 씬 내 모든 멀티 타일을 `(TileX * Width, TileZ * Length)` 월드 연속 좌표로 일괄 생성·스플랫 베이크·심 동기화한다. `TerrainEditor`에 레시피 프리셋·자동 스플랫·월드 일괄 생성 버튼(Undo 통합)을 연결했다. (L6-4 GPU Compute 프리뷰는 실측 병목 확인 시 선택 확장으로 유지.)
@@ -4881,7 +4885,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L5: 프로시저럴 식생 인스턴싱 및 지형 편집 재스냅 (워크트리 코드 반영, 빌드·테스트 미검증)
 
-- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l5-foliage` (`feat/terrain-l5-foliage`), [계획서](TerrainLandscapeAdvancementPlan.md)
+- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l5-foliage` (`feat/terrain-l5-foliage`), [계획서](../Plans/World/TerrainLandscapeAdvancementPlan.md)
 - **L5-1 (프로시저럴 식생 규칙 & 인스턴싱 제출)**: `TerrainComponent`에 `TerrainFoliageLayer`(`ALLOW_MISSING`, 메시·머티리얼·대상 스플랫 레이어·최소 가중치·밀도·높이/경사/스케일 범위·법선 정렬·컬링 거리·시드)와 런타임 캐시(`FoliageInstances`, `FoliageConfigHash`)를 추가했다. `TerrainUtility::GenerateFoliageInstances`로 결정적 지터 그리드 배치(Hole/Water 속성 자동 제외)를 구현하고, `TerrainSystem::OnSubmit`에서 거리 컬링 후 `Renderer::SubmitStatic`으로 하드웨어 인스턴싱 배칭 제출한다.
 - **L5-2 (지형 편집 연동 재스냅)**: `MarkHeightDirty`/`MarkSplatDirty`/`MarkAttributeDirty` 호출 시 `IsFoliageDirty = true`를 자동 설정해 스컬프트·페인트·구멍·스플라인·침식 후 식생이 자동 갱신되며, 기존 인스턴스 재스냅·구멍 제거용 `TerrainUtility::ResnapFoliageInstances`도 함께 구현했다.
 - **로캘 & 검사**: `Engine.csv`에 `PROP_TERRAIN_FOLIAGE_*` 16행 추가(JSON 미수정). `TerrainDataCheck::CheckProceduralFoliageAndResnap`에 결정성·Hole 제외·높이 재스냅·Dirty 무효화 검사를 추가했다.
@@ -4889,7 +4893,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L4: 멀티 타일·심 동기화·비동기 스트리밍·파티션 패널 2단계 (워크트리 코드 반영, 빌드·테스트 미검증)
 
-- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l4-landscape` (`feat/terrain-l4-landscape`), [계획서](TerrainLandscapeAdvancementPlan.md)
+- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l4-landscape` (`feat/terrain-l4-landscape`), [계획서](../Plans/World/TerrainLandscapeAdvancementPlan.md)
 - **L4-1 (멀티 타일 그리드 & 경계 심 동기화)**: `TerrainComponent`에 `TileX`/`TileZ`/`IsTilePinned`/`TileStreamingDistance`/`ProxyLodDistance`(`ALLOW_MISSING`)를 추가했다. `TerrainUtility::SyncTileEdgeSeam`과 `SyncSceneTerrainSeams`로 인접 4방향 타일의 공유 경계 높이·스플랫 가중치를 평균 동기화하고 부분 `DirtyRegion`을 마킹하며, `SceneViewportPanel` 브러시 스트로크 종료 시 자동 호출되도록 연결했다.
 - **L4-2 (비동기 타일 디스크 스트리밍 & 원거리 프록시 LOD)**: `TerrainSystem`에 `std::async` 기반 비동기 `.bamterrain` 백그라운드 로드(`StartAsyncTileLoad`/`PollAsyncTileLoad`, `TerrainComponent` 복사 안전성 유지) 및 거리·수동 언로드(`IsTileManuallyUnloaded`)·핀 고정(`IsTilePinned`) 판정을 구현했다. `ProxyLodDistance` 초과 초원거리 타일은 `CreateProxyGridMesh`(최대 16×16 분할+스커트) 단일 프록시 메시 1개로 대체 제출한다.
 - **L4-3 (월드 파티션·멀티 타일 통합 오버뷰 패널 2단계)**: `WorldLandscapeMapPanel`에 `Chunk Minimap` / `World Tiles & Partition` 뷰 모드 전환을 추가했다. 타일 격자별 상태(Loaded/Proxy/Loading/Unloaded/Pinned) 시각화, 더블클릭 카메라 안내, Load/Unload/Pin/전체 심 동기화 버튼, 인접 빈 칸 `+` 원클릭 타일 생성을 구현했다.
@@ -4898,7 +4902,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L3: Terrain ↔ Spline 연동 (워크트리 코드 반영, 빌드·테스트 미검증)
 
-- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l3-spline` (`feat/terrain-l3-spline`), [계획서](TerrainLandscapeAdvancementPlan.md)
+- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l3-spline` (`feat/terrain-l3-spline`), [계획서](../Plans/World/TerrainLandscapeAdvancementPlan.md)
 - **L3-1 (스플라인 기반 지형 높이 변형)**: `TerrainUtility::ApplySplineDeform`을 구현했다. `SplineComponent` 제어점을 `SplineCurve::Evaluate`로 샘플링해 지형 로컬 폴리라인으로 변환하고, 중심 폭(`Width`)·감쇠 폭(`FalloffWidth`)·높이 오프셋(`HeightOffset`)·모드(`Flatten`/`RaiseOnly`/`LowerOnly`)로 높이를 변형하며 부분 `HeightDirtyRegion`을 기록한다.
 - **L3-2 (스플라인 자동 레이어·속성 페인팅 & 에디터 UI)**: `TerrainUtility::ApplySplinePaint`로 경로 폭에 맞춘 8레이어 스플랫 정규화 페인팅 및 중심 폭 속성(`Water`/`Blocked`/`Hole`/`None`) 페인팅(부분 `SplatDirtyRegion`·`AttributeDirtyRegion`)을 구현했다. `TerrainEditor`에 `Spline Deform & Paint` 섹션을 추가해 씬 스플라인 선택 및 Undo 통합 일괄 적용 버튼을 연결했다.
 - **로캘 & 검사**: `Editor.TerrainEditor.csv`에 스플라인 섹션 로캘 키 20행을 추가했다(JSON 미수정). `TerrainDataCheck::CheckSplineDeformAndPaint`에 Flatten/LowerOnly 변형·자동 레이어/Water 페인팅·부분 DirtyRegion 검사를 추가했다.
@@ -4932,7 +4936,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-02] 메시→파티클 A2~A4: 표면 텍스처 색, 표면 정렬 원판·자동 크기, 조명 받는 입자, 런타임 노티파이 동등화 (코드 반영, 빌드·실행 미검증)
 
-- 계획: [MeshAndSplineParticlePlan.md](MeshAndSplineParticlePlan.md) 12절
+- 계획: [MeshAndSplineParticlePlan.md](../Plans/VFX/MeshAndSplineParticlePlan.md) 12절
 - **A2 색:** `PrepareMeshToParticles`가 소스 머티리얼 슬롯 0(디퓨즈) PNG를 stb로 다시 읽어 `surfaceEdge.albedo`(RGBA8)에 둔다. 입자 `tint = baseColor × 텍셀`(UNORM으로 올라가므로 sRGB 변환 없음). 풀린 뒤 `colorBlendTime`초에 걸쳐 `mix(tint, 수명 색, age/blend)`. 0이면 바로 수명 색(이전과 달리 tint를 곱하지 않는다).
 - **A3 모양:** `Particle.normal` 추가. 멈춘(`release >= 0`) 입자는 표면 법선 원판, 풀리면 기존 빌보드. `autoSize > 0`이면 크기 = √(표면적 ÷ 표면 점 수) × autoSize(수명 크기 곡선 비율 유지).
 - **조명(결정 ③):** `gbufferSpriteLitPS.hlsl`(DEFAULT_LIT, 실제 법선·양면 뒤집기, 알파 0.5 clip, 1 초과분 발광)과 `Engine/Resources/Material/ParticleMaterial_Lit.bammat.json`(Masked) 추가, `02_Shaders.json` 등록. 이미터 머티리얼로 지정해야 쓰인다.
@@ -4943,7 +4947,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L2: 에디터 저작·절차적 생성·청크 미니맵 패널 (워크트리 코드 반영, 빌드·테스트 미검증)
 
-- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l2-authoring` (`feat/terrain-l2-authoring`), [계획서](TerrainLandscapeAdvancementPlan.md)
+- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l2-authoring` (`feat/terrain-l2-authoring`), [계획서](../Plans/World/TerrainLandscapeAdvancementPlan.md)
 - **L2-1 (팔레트 썸네일 & 뷰포트 브러시 링)**: `TerrainEditor::DrawPalette`가 `TerrainLayerAsset`의 실제 알베도 텍스처 썸네일(`ImGuiManager::GetImGuiTextureID`)과 말줄임 라벨을 표시하도록 개선했다(미지정 시 기존 단색 견본 폴백). `SceneViewportPanel::HandleTerrainSculpting`에 내부 감쇠(Falloff) 보조 링과 Ramp 드래그 연결선·마커를 추가했다.
 - **L2-2 (고급 브러시 & 자동 마스크 페인팅)**: `ETerrainBrushMode`에 `Noise`, `Terrace`, `Ramp`(`TerrainUtility::ApplyRamp`)를 추가하고, `TerrainUtility::ApplyPaint`에 `TerrainPaintMask`(높이·경사 범위 필터)를 연결했다.
 - **L2-3 (절차적 생성 & 침식 필터)**: `TerrainUtility::GenerateProceduralHeightmap`(fBM/Ridged/Billow), `ApplyThermalErosion`, `ApplyHydraulicErosion`을 구현하고 `TerrainEditor`에서 `SceneEditHistory` Undo 통합으로 실행할 수 있게 연결했다.
@@ -4971,7 +4975,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L1: PBR·Height-Blend·Triplanar·매크로 타일링 (워크트리 코드 반영, 빌드·테스트 미검증)
 
-- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l1-shading` (`feat/terrain-l1-shading`), [계획서](TerrainLandscapeAdvancementPlan.md)
+- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l1-shading` (`feat/terrain-l1-shading`), [계획서](../Plans/World/TerrainLandscapeAdvancementPlan.md)
 - **L1-1 (ORMH 텍스처 & 바인딩 확장)**: `MAX_PASS_TEXTURE_SLOTS`를 16→24(`t0~t23, space3`)로 확장해 `t16~t23, space3`(`TerrainLayerOrmhBaseSlot`)에 레이어 0~7 ORMH 팩 텍스처(R=AO, G=Roughness, B=Metallic, A=Height)를 바인딩했다. `TerrainLayerSettings`에 `ORMHTexture`·`UseTriplanar`(`ALLOW_MISSING`), `TerrainComponent`에 `HeightBlendContrast`·`MacroTilingScale`·`MacroBlendStartDistance`·`MacroBlendEndDistance`·`MacroBlendStrength`(`ALLOW_MISSING`)를 추가하고 `TerrainObjectData`를 416바이트로 확장해 `Renderer.cpp`·`terrainLayers.hlsli`·`BINDING_LAYOUT.md`를 동기화했다.
 - **L1-2 (Height-based Layer Blending)**: `terrainLayers.hlsli`의 `TerrainBlendLayersPBR`에 높이 기반 레이어 경계 블렌딩(ORMH A 채널, 미지정 시 알베도 휘도 폴백, `HeightBlendContrast == 0` 시 기존 선형 블렌딩)과 G-Buffer AO(`PBR.a`) 출력을 구현했다. 절벽 레이어 1 합성에도 ORMH AO/Roughness/Metallic을 반영했다.
 - **L1-3 (Triplanar 매핑)**: `TerrainLayerSettings::UseTriplanar`가 켜진 레이어에 대해 3D 월드 기울기(`ddx/ddy(worldPos)`) 기반 X/Y/Z `SampleGrad` Triplanar 샘플링을 적용했다(가중치 `> 0.01` 가드로 평지 비용 최소화).
@@ -4981,7 +4985,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-02] 에디터 텍스트 오버플로 생략·툴팁 및 버튼·FA 아이콘 정중앙 정렬 전수 정비
 
-- **지침 원칙 추가**: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) (18절 2항, 19절 4항), [AGENTS.md](../AGENTS.md) (12절), [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md) (4.1절 UX-1.1·UX-1.3)에 단일 행 텍스트 `...` 생략+호버 툴팁과 FA 아이콘·텍스트 버튼 박스 정중앙 정렬 원칙을 명문화했다.
+- **지침 원칙 추가**: [EngineEditorClientGuidelines.md](../Guidelines/EngineEditorClientGuidelines.md) (18절 2항, 19절 4항), [AGENTS.md](../../AGENTS.md) (12절), [EditorUXTestGuidelines.md](../Testing/EditorUXTestGuidelines.md) (4.1절 UX-1.1·UX-1.3)에 단일 행 텍스트 `...` 생략+호버 툴팁과 FA 아이콘·텍스트 버튼 박스 정중앙 정렬 원칙을 명문화했다.
 - **1단계 (공통 기반)**:
   - `ImGuiManager.cpp`: FontAwesome 머지 폰트 크기를 고정 `16.0f`에서 `std::round(fontSize * 0.85f)` 및 `GlyphMinAdvanceX` 비례 로드로 변경했다.
   - `EditorUI.h/.cpp`: `ImFontBaked::FindGlyph()`의 실제 잉크 경계(`X0..X1, Y0..Y1`) 기준 정중앙 렌더링 `DrawCenteredGlyph`를 추가해 `IconButton`에 적용했고, `TextButtonRaw`에 가용 폭/`MaxWidth` 클램핑·`EllipsizeText` 축약·정중앙 배치·잘림 자동 툴팁을 적용했다. `EllipsizeText`·`TextEllipsisDisabled`·`TextEllipsisColored`를 추가하고 `TextEllipsis`에 `ImGuiHoveredFlags_AllowWhenDisabled`를 적용했다. 명시적 `options.Size`를 지정한 `IconButton`이 행 높이를 초과하지 않도록 Compact 패딩과 크기 결정을 보정했다.
@@ -4997,7 +5001,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-02] 터레인·랜드스케이프 고도화 Phase L0: 코어 안정화 (워크트리 코드 반영, 빌드·테스트 미검증)
 
-- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l0-stability` (`feat/terrain-l0-stability`), [계획서](TerrainLandscapeAdvancementPlan.md)
+- 작업 워크트리/브랜치: `.claude/worktrees/terrain-l0-stability` (`feat/terrain-l0-stability`), [계획서](../Plans/World/TerrainLandscapeAdvancementPlan.md)
 - **L0-1 (청크 LOD 경계 크랙 방지)**: `TerrainUtility::CreateChunkGridMesh`에 `skirtDepth` 인자(기본 0.0f 하위 호환)를 추가해 4변 경계 스커트(바깥 법선 CW/RH 와인딩 일치)를 생성하고, `TerrainSystem::EnsureChunkLodMesh`에서 셀 간격·`MaxHeight` 기반 스커트 깊이를 전달했다. 기존 `terrainVS`/`terrainShadowDepthVS`/`motionVectorTerrainVS`의 `+ input.Position.y` 경로를 그대로 활용한다.
 - **L0-2 (다중 뷰포트 청크 상태 격리 및 4단계 LOD)**: `TerrainComponent::MaxLODLevels`를 4(0~3, step 1/2/4/8)로 확장하고 미사용 `LOD2Distance`를 `SelectChunkLOD`의 LOD2↔LOD3 임계치 및 히스테리시스에 연결했다. `TerrainChunkRuntime::PassLODs`로 패스별 이전 LOD를 격리하고, `TerrainSystem::OnSubmit`에서 모든 활성 참조 카메라 중 최소 거리로 프레임당 청크별 1회 스트리밍 로드/언로드를 판정하도록 분리해 다중 뷰포트 메시 스래싱을 차단했다.
 - **L0-3 (물리 Raycast 구멍 반영 및 청크 AABB 가속)**: `Collision::Raycast(..., TerrainComponent&, ...)`에서 `ETerrainAttribute::Hole` 정점이 포함된 삼각형을 건너뛰어 렌더링·내비게이션과 SSOT 정합성을 맞췄다. 매 호출 전체 `HeightData` 스캔 및 `xCoordinates`/`zCoordinates` 동적 배열 할당을 제거하고, 청크 AABB 교차 거리순 정렬·조기 탈출과 등간격 산술 셀 클램핑으로 후보 셀만 검사하도록 개선했다.
@@ -5014,7 +5018,7 @@ This document tracks implementation details, architectural decisions, and techni
 - 한계(`shortcut:` 주석): map·set·optional·포인터 안과 기반 클래스 프로퍼티는 순회하지 않는다. 같은 씬 안 복제도 서브트리 밖 참조를 0으로 만든다.
 - 빌드: unity build에서 익명 네임스페이스 상수 `MaxDepth`가 `SceneHierarchy.cpp`와 충돌해(C2371) `MaxReferenceWalkDepth`·`WalkEntityReferences`로 이름을 바꿨다.
 - 검사: `SceneArchiveCheck::CheckNestedSceneEntityReferences`(서브트리 안 참조는 각 인스턴스의 자식으로, 밖 참조는 0, 두 인스턴스가 서로 다른 id, 삭제 시 중첩 참조 정리).
-- 검증: 사용자 보고로 빌드, CTest(`SceneArchiveCheck`, `HierarchyEditorCheck`), 에디터 수동 확인(프리팹 두 번 배치, 복사 붙여넣기, 서브트리 밖 참조, 대상 삭제) 모두 의도대로 동작. 항목별 출력은 받지 않았다. [계획](EventBindingPlan.md)
+- 검증: 사용자 보고로 빌드, CTest(`SceneArchiveCheck`, `HierarchyEditorCheck`), 에디터 수동 확인(프리팹 두 번 배치, 복사 붙여넣기, 서브트리 밖 참조, 대상 삭제) 모두 의도대로 동작. 항목별 출력은 받지 않았다. [계획](../Plans/Graph/EventBindingPlan.md)
 
 ### [2026-12-02] 계층 패널: 선택 밖 행을 드래그해도 선택 유지 (사용자 확인)
 
@@ -5033,7 +5037,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 - HDR 후처리 `Volumetric Atmosphere`를 자동 노출·블룸 전 기본 비활성으로 등록했다. 방향광 섀도맵을 최대 16개 구간에서 읽어 높이 포그의 산란을 계산하고, 화면 속 태양의 밝기와 불투명 깊이로 플레어 차폐를 추정한다.
 - Scene View·Game View·Client 입력과 에디터 로캘 원본을 연결했다. ProjectSlime의 `Stage01`은 기존 구름을 유지하고 새 효과를 켰다. 기존 높이 안개는 중복 적용을 막기 위해 비활성화했다.
-- 정적 검증은 C++·HLSL 필드 순서와 크기, 렌더 입력, Stage01 JSON, 균일 밀도 소광과 플레어 페이드 조건을 확인했다. 셰이더·C++ 빌드, PIE/Client 화면 및 GPU 비용은 미검증이다. [계획과 검증 기준](AtmosphereAndLensEffectsPlan.md)
+- 정적 검증은 C++·HLSL 필드 순서와 크기, 렌더 입력, Stage01 JSON, 균일 밀도 소광과 플레어 페이드 조건을 확인했다. 셰이더·C++ 빌드, PIE/Client 화면 및 GPU 비용은 미검증이다. [계획과 검증 기준](../Plans/Rendering/AtmosphereAndLensEffectsPlan.md)
 - 사용자 빌드에서 DXIL과 SPIR-V 컴파일러가 HLSL 예약어 `point`를 지역 변수로 사용한 부분을 거부했다. 선언과 두 참조를 `samplePosition`으로 변경했다. 재빌드 결과는 대기 중이다.
 
 ### [2026-12-02] 이벤트 바인딩 6단계 완료: 값 인자·상수 인자 (PIE 확인)
@@ -5081,7 +5085,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-12-01] 이벤트 바인딩 설계 초안 (조사와 문서만, 코드 없음)
 
-- 요구: 버튼 클릭·트리거 Enter/Stay/Exit 같은 이벤트에 인스펙터에서 함수, Native Script 메서드, 그래프를 연결한다. 동작 선택은 리플렉션을 쓴다. 설계: [EventBindingPlan.md](EventBindingPlan.md).
+- 요구: 버튼 클릭·트리거 Enter/Stay/Exit 같은 이벤트에 인스펙터에서 함수, Native Script 메서드, 그래프를 연결한다. 동작 선택은 리플렉션을 쓴다. 설계: [EventBindingPlan.md](../Plans/Graph/EventBindingPlan.md).
 - 조사 결과: 트리거 분배(`PhysicsSystem::DispatchTriggerEvents`)에 이미 델리게이트·스크립트 가상 함수·그래프의 세 경로가 있고 네 번째로 바인딩을 끼울 자리가 있다. UI 클릭은 `GetRuntimeUIPointerEvents` 폴링으로 받는다. 리플렉션 동적 호출(`InvokeDynamicWithoutObject`)은 자유·정적 함수만 지원해서(인자는 스칼라·문자열·수치 배열, 참조 불가) 함수 대상은 현재 리플렉션으로 바로 가능하다. 스크립트 메서드는 타입 소거 멤버 호출과 스크립트 id ↔ 반사 타입 연결이 없어 리플렉션 라이브러리 확장이 필요하다. `ScriptableEntity` 파생 클래스를 코드 생성기가 처리하는지는 확인하지 못했다.
 - 결정: 새 `ActionRegistry`를 만들지 않고 `EVENT_CALLABLE` 메타데이터가 붙은 자유 함수를 인스펙터 목록으로 쓴다. 대상은 이름 문자열로 저장해 DLL 언로드와 프리팹에 안전하게 한다. 1단계(함수 대상 + 트리거 소스)부터 시작하고 스크립트 대상은 리플렉션 변경이 필요해 마지막에 둔다.
 - 미검증: 모두 정적 읽기. 인스펙터에서 구조체 벡터 편집 UI 지원 여부, 그래프의 태그 발행 API, UI 이벤트 소비 시점(호스트별 시스템 순서)은 구현 전에 다시 확인해야 한다.
@@ -5176,7 +5180,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 - **검증 결과(사용자 보고, 2026-12-02):** 로캘 JSON 재생성, 빌드, `MeshSurfaceSamplerCheck`, 에디터 형상 UI·부피 생성, 기존 이펙트 재생 불변을 모두 확인했다고 보고받았다. 항목별 수치와 로그는 받지 못했다. 아래 "미검증" 중 `BuildFromMesh`와 실제 `Mesh` 연결, Local 공간 모양은 여전히 확인되지 않았다.
 
-- 범위: [MeshAndSplineParticlePlan.md](MeshAndSplineParticlePlan.md) 7절 P1. 컴포넌트 경로(`SpawnParticle`)는 제외하고 `.bameffect` 경로(`SpawnEffectParticle`)만 적용한다.
+- 범위: [MeshAndSplineParticlePlan.md](../Plans/VFX/MeshAndSplineParticlePlan.md) 7절 P1. 컴포넌트 경로(`SpawnParticle`)는 제외하고 `.bameffect` 경로(`SpawnEffectParticle`)만 적용한다.
 - `MeshSurfaceSampler`(`VFX/Public·Private`): 삼각형 면적 누적표 + 이진 탐색 + 무게중심 보간. 난수는 호출자가 넘겨 같은 입력은 같은 점이다. 점은 삼각형 번호(입력 인덱스 기준)·(u, v)·위치·법선·UV를 가진다. 면적 0·범위 밖 인덱스·3의 배수가 아닌 개수는 실패하고, 삼각형 상한(기본 20만)을 넘으면 일정 간격으로 건너뛴다. `BuildFromMesh`는 상주하지 않았거나 `TriangleList`가 아니면 기다리지 않고 실패한다. 인덱스가 없으면 정점 순서대로 삼각형을 이룬다.
 - `EParticleSpawnShape { Cone, Sphere, Box }`와 `spawnShape`·`spawnShapeRadius`·`spawnShapeExtents`(`ALLOW_MISSING`, 기본 Cone=기존 동작)를 `ParticleEmitterData`에 추가. `SpawnEffectParticle`에서 부모 이벤트가 아닌 스폰의 위치만 이미터 로컬 오프셋으로 바꾼다. Cone은 난수를 쓰지 않아 기존 이펙트의 난수 순서가 같다. 로캘 키는 `Engine.csv`에만 추가했다.
 - 검사: `MeshSurfaceSamplerCheck`(정사각형 분포, 면적 비례, 결정성·보간, 잘못된 입력, 삼각형 상한)를 `Checks.cmake`에 등록.
@@ -5260,7 +5264,7 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-12-01] 플러그인 DLL 재빌드 자동 재로드와 재빌드 자동 승인
 
 - 변경: 설치된 사용자(Custom) 플러그인의 DLL 변경을 0.5초 폴링으로 감지해 `Reload`를 자동 요청한다(`PluginHost::PollInstalledBinaries`, 빌드 완료 판단은 한 폴링 동안 변화 없음). 승인 창이 필요하면 닫혀 있는 플러그인 관리자 창을 자동으로 연다. 플러그인별 "재빌드 자동 승인" 옵션(관리자 상세 체크박스, `PluginAutoApprovals.json`)을 추가했다. 새 로캘 키는 `Editor.PluginManager.csv`에만 추가했다.
-- 검증: 코드 작성만 했다. 빌드와 실환경 확인(패널 DLL 재빌드 후 자동 재로드, 승인 창, 옵션 저장), `English.json`/`Korean.json` 재생성은 미확인이다. 상세와 한계: [EditorPluginArchitecturePlan.md](EditorPluginArchitecturePlan.md) "재빌드 자동 재로드".
+- 검증: 코드 작성만 했다. 빌드와 실환경 확인(패널 DLL 재빌드 후 자동 재로드, 승인 창, 옵션 저장), `English.json`/`Korean.json` 재생성은 미확인이다. 상세와 한계: [EditorPluginArchitecturePlan.md](../Plans/Editor/EditorPluginArchitecturePlan.md) "재빌드 자동 재로드".
 
 ### [2026-12-01] 래그돌, 발 IK 보강, 엔티티별 히트스톱 (Orca 워커 3명, 코드 작성만 — 빌드·실행 전)
 
@@ -5390,25 +5394,25 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-11-30] Slime 시연 기록·재생 도구 (강화학습 단계 2의 2번)
 
 - 확인(사용자 보고): 1번의 가상 입력 계층은 빌드 성공, 모든 테스트 통과, 에디터 입력 평소와 같음.
-- 변경: ProjectSlime 모듈에 `SlimeDemoSystem`(F9 기록, F10 재생)을 추가했다. 물리 스텝 단위로 키·마우스·카메라 스프링 암·플레이어 위치를 CSV로 저장하고, 재생 시 가상 입력을 주입해 위치 오차를 로그로 남긴다. 상세와 한계: [SlimeRLPlan.md](SlimeRLPlan.md) 9.4절. 프로젝트 코드는 git 저장소가 아니라 이 저장소 커밋에는 문서만 담긴다.
+- 변경: ProjectSlime 모듈에 `SlimeDemoSystem`(F9 기록, F10 재생)을 추가했다. 물리 스텝 단위로 키·마우스·카메라 스프링 암·플레이어 위치를 CSV로 저장하고, 재생 시 가상 입력을 주입해 위치 오차를 로그로 남긴다. 상세와 한계: [SlimeRLPlan.md](../Plans/AI/SlimeRLPlan.md) 9.4절. 프로젝트 코드는 git 저장소가 아니라 이 저장소 커밋에는 문서만 담긴다.
 - 미검증: 빌드, PIE에서 F9·F10 동작, 재생 오차, 새총·스윙의 가상 입력 재현(사용자 실행 대기).
-- 실행 결과(사용자): 5022스텝 재생, 0~472스텝 오차 0, 이후 최대 21.8 m(접촉 이후 증폭). 합격 기준을 오차 수치에서 "같은 지점 도달"로 바꿨다. 원인(프레임 타이밍·숨은 상태)은 코드로 확인하지 않았다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.4절.
-- 헤드리스 호스트 검사 `SlimeHeadlessCheck`(렌더러 없이 모듈·코스 씬을 올려 시연 CSV 재생)를 게임 프로젝트(`ProjectSlime/Source/SlimeHeadlessCheck`)에 추가했다. 엔진에 게임 규칙이 들어가지 않도록 `Engine/examples`에서 옮겼다. 빌드 후 단계로 엔진 DLL을 실행 파일 옆에 복사한다. 사용자 실행 결과: 5022스텝 재생 완료, 최종 위치가 기록과 0.0001 m 이내로 일치, 체크포인트·슬링샷 목표 도달, 평균 오차 0.247 m(PIE 3.3 m). 결정성·처리량·누수는 미검증. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.7·9.8절.
-- `SlimeEnvironment`(`IRLEnvironment`, 게임 모듈)와 RL 서버 호스트 `SlimeRLServer`, 연결 확인 스크립트를 게임 프로젝트에 작성했다. 호스트 초기화는 `SlimeHeadlessHost.h`로 공통화했다. 코드 작성만 했고 빌드·실행은 미확인이다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.9절.
-- Slime 관측을 36차원으로 확장하고(이동 시스템 읽기 전용 상태 조회), 연속 행동 gymnasium 환경·SB3 PPO 학습 스크립트, 코스 전체 reset 재현성 검사(`SlimeHeadlessCheck twice`)를 작성했다. 처리량 측정(Release 약 2800행동/초, reset 500회 메모리 증가 없음)은 사용자가 실행해 확인했고, 이번 코드는 빌드·실행 미확인이다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.13·9.14절.
-- 환경 구성: Slime 행동을 5차원(Ctrl·Shift 추가)으로 늘리고, 커리큘럼 단계 프리셋(`Saved/RL/stage.cfg`, `Tools/stages`), 체크포인트별 에피소드 수집(`rollout_checkpoints.py`), PIE 고스트 재생(`SlimeGhostSystem`, F4), 학습 상태·제어 파일과 터미널 CLI(`slime_rl_ctl.py`), 에디터 모니터 패널 플러그인(`SlimeRLMonitorPlugin`)을 게임 프로젝트에 작성했다. 코드 작성만 했고 빌드·실행은 미확인이다. 사용자 평가(path1): 20회 모두 낙사, 진행 거리 12.21 m(벽 앞 추정)이며 벽 붙기 키(Ctrl)가 행동 공간에 없던 것이 한 원인 후보다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.18절.
-- 검증 기록(2026-12-01): 에디터 패널의 프로젝트 루트 자동 탐색과 서버·학습 시작/정지 버튼 동작, 고스트 재생(시각 전용 슬라임) 확인 항목을 사용자가 확인했다. 단계 1(WASD) 학습은 goal_rate 1.0(최근 50 에피소드), 진행 2.42 m. 고스트 키 F3이 DebugDraw 토글과 겹쳐 F4로 옮겼고, rollout이 멈추던 원인(`SlimeEnv.close()`가 reader를 닫지 않음)을 고쳤다. 사람 시연(5022스텝) 분석으로 마지막 구간이 새총 발사이고 G(스윙)·마우스 왼쪽이 행동 공간에 없다는 것을 확인해 학습 단계를 S1~S7로 다시 정리했다. 학습 계획 단계 2~7은 미실행. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.19·9.20절.
-- 학습 구역 씬 `SlimeMovementLearningZone`: 플레이어 위치의 (X, Z) 점대칭에 골(`Learning_Goal`)을 추가하고, 코스 경로가 없을 때 목표까지 거리 감소로 채점하는 보상(거리 기준 `score` 0~100 포함), 무작위 골 옵션(`goal_area`), 구역용 단계 프리셋과 CLI 기본 씬을 작성했다. 코드·씬 작성만 했고 빌드·학습은 미실행이다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.21절.
-- RL Monitor 재구성(탭 4개: 제어·상태·에피소드·로그, 폭을 넘는 글자는 `...`+툴팁, 서버 시작/중지/씬·단계 선택·학습·평가·연결 확인·TensorBoard를 모두 패널 버튼으로)과 학습 장면 실시간 보기(서버가 에피소드 표본을 live 링에 남기고 에디터 고스트가 실제 속도로 재생, 에피소드 단위 지연 재생이며 물리 실시간은 아님)를 작성했다. 코드 작성만 했고 빌드·실행은 미확인이다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.22절.
-- 고스트 씬 태그: F4가 다른 씬(FirstStage 단계 1)의 에피소드를 학습 구역 씬에서 재생하던 문제의 원인을 확인했다. 에피소드·학습에 씬 이름을 기록하고(`server_scene.txt`, `index.tsv`, `run_info.json`, `live/scene.txt`), 고스트가 현재 씬과 다르거나 태그가 없으면 재생하지 않으며, 같은 실행 이름으로 다시 학습하는 것과 학습 중 평가·굴리기를 막는다. 코드 작성만 했고 빌드·실행은 미확인이다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.23절.
-- 빠른 도달 보너스(목표 도달 시 남은 행동 수 × `time_bonus`)와 성적순 필터(실시간 보기: 1초 구간 최고 보상·목표 도달만·최소 점수, F4 비교: 체크포인트마다 상위 K개)를 작성했다. 학습 상태에 도달까지 평균 행동 수(`mean_goal_steps`)가 추가되었다. 코드 작성만 했고 빌드·학습은 미확인이다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.24절.
-- 장애물 회피 학습 준비: 관측에 장애물 레이 16개를 추가(40→56차원)하고, stage.cfg의 `obstacles` 등으로 Reset마다 무작위 박스 장애물과 무작위 골을 배치하며(씬의 기존 구조물과 겹치지 않게 검사), 에피소드 파일에 배치를 남겨 에디터 고스트가 와이어 박스로 그리게 했다. 서버가 씬을 시작 때 한 번만 읽어 새 큐브를 못 본 원인도 확인했다. 코드 작성만 했고 빌드·학습은 미확인이다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.25절.
-- 이어 학습: `train`에 이어받을 실행(및 체크포인트 스텝)을 줄 수 있게 했다(이전 정책과 관측 정규화 통계에서 시작, 새 실행 폴더에 저장). 패널 제어 탭에 "이어받을 실행" 선택을 추가했고, 단계·씬 목록이 패널을 연 뒤에 추가된 파일을 놓치던 문제를 고쳤다. 코드 작성만 했고 빌드·학습은 미확인이다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.26·9.27절.
-- 슬라임 RL 남은 작업 정리: 빌드·실행 전 항목, 확인 순서, 미조사 관찰(골 근처 맴돌기), 합의했으나 시작하지 않은 3~5단계를 기록했다. 상세: [SlimeRLPlan.md](SlimeRLPlan.md) 9.28절.
+- 실행 결과(사용자): 5022스텝 재생, 0~472스텝 오차 0, 이후 최대 21.8 m(접촉 이후 증폭). 합격 기준을 오차 수치에서 "같은 지점 도달"로 바꿨다. 원인(프레임 타이밍·숨은 상태)은 코드로 확인하지 않았다. 상세: [SlimeRLPlan.md](../Plans/AI/SlimeRLPlan.md) 9.4절.
+- 헤드리스 호스트 검사 `SlimeHeadlessCheck`(렌더러 없이 모듈·코스 씬을 올려 시연 CSV 재생)를 게임 프로젝트(`ProjectSlime/Source/SlimeHeadlessCheck`)에 추가했다. 엔진에 게임 규칙이 들어가지 않도록 `Engine/examples`에서 옮겼다. 빌드 후 단계로 엔진 DLL을 실행 파일 옆에 복사한다. 사용자 실행 결과: 5022스텝 재생 완료, 최종 위치가 기록과 0.0001 m 이내로 일치, 체크포인트·슬링샷 목표 도달, 평균 오차 0.247 m(PIE 3.3 m). 결정성·처리량·누수는 미검증. 상세: [SlimeRLPlan.md](../Plans/AI/SlimeRLPlan.md) 9.7·9.8절.
+- `SlimeEnvironment`(`IRLEnvironment`, 게임 모듈)와 RL 서버 호스트 `SlimeRLServer`, 연결 확인 스크립트를 게임 프로젝트에 작성했다. 호스트 초기화는 `SlimeHeadlessHost.h`로 공통화했다. 코드 작성만 했고 빌드·실행은 미확인이다. 상세: [SlimeRLPlan.md](../Plans/AI/SlimeRLPlan.md) 9.9절.
+- Slime 관측을 36차원으로 확장하고(이동 시스템 읽기 전용 상태 조회), 연속 행동 gymnasium 환경·SB3 PPO 학습 스크립트, 코스 전체 reset 재현성 검사(`SlimeHeadlessCheck twice`)를 작성했다. 처리량 측정(Release 약 2800행동/초, reset 500회 메모리 증가 없음)은 사용자가 실행해 확인했고, 이번 코드는 빌드·실행 미확인이다. 상세: [SlimeRLPlan.md](../Plans/AI/SlimeRLPlan.md) 9.13·9.14절.
+- 환경 구성: Slime 행동을 5차원(Ctrl·Shift 추가)으로 늘리고, 커리큘럼 단계 프리셋(`Saved/RL/stage.cfg`, `Tools/stages`), 체크포인트별 에피소드 수집(`rollout_checkpoints.py`), PIE 고스트 재생(`SlimeGhostSystem`, F4), 학습 상태·제어 파일과 터미널 CLI(`slime_rl_ctl.py`), 에디터 모니터 패널 플러그인(`SlimeRLMonitorPlugin`)을 게임 프로젝트에 작성했다. 코드 작성만 했고 빌드·실행은 미확인이다. 사용자 평가(path1): 20회 모두 낙사, 진행 거리 12.21 m(벽 앞 추정)이며 벽 붙기 키(Ctrl)가 행동 공간에 없던 것이 한 원인 후보다. 상세: [SlimeRLPlan.md](../Plans/AI/SlimeRLPlan.md) 9.18절.
+- 검증 기록(2026-12-01): 에디터 패널의 프로젝트 루트 자동 탐색과 서버·학습 시작/정지 버튼 동작, 고스트 재생(시각 전용 슬라임) 확인 항목을 사용자가 확인했다. 단계 1(WASD) 학습은 goal_rate 1.0(최근 50 에피소드), 진행 2.42 m. 고스트 키 F3이 DebugDraw 토글과 겹쳐 F4로 옮겼고, rollout이 멈추던 원인(`SlimeEnv.close()`가 reader를 닫지 않음)을 고쳤다. 사람 시연(5022스텝) 분석으로 마지막 구간이 새총 발사이고 G(스윙)·마우스 왼쪽이 행동 공간에 없다는 것을 확인해 학습 단계를 S1~S7로 다시 정리했다. 학습 계획 단계 2~7은 미실행. 상세: [SlimeRLPlan.md](../Plans/AI/SlimeRLPlan.md) 9.19·9.20절.
+- 학습 구역 씬 `SlimeMovementLearningZone`: 플레이어 위치의 (X, Z) 점대칭에 골(`Learning_Goal`)을 추가하고, 코스 경로가 없을 때 목표까지 거리 감소로 채점하는 보상(거리 기준 `score` 0~100 포함), 무작위 골 옵션(`goal_area`), 구역용 단계 프리셋과 CLI 기본 씬을 작성했다. 코드·씬 작성만 했고 빌드·학습은 미실행이다. 상세: [SlimeRLPlan.md](../Plans/AI/SlimeRLPlan.md) 9.21절.
+- RL Monitor 재구성(탭 4개: 제어·상태·에피소드·로그, 폭을 넘는 글자는 `...`+툴팁, 서버 시작/중지/씬·단계 선택·학습·평가·연결 확인·TensorBoard를 모두 패널 버튼으로)과 학습 장면 실시간 보기(서버가 에피소드 표본을 live 링에 남기고 에디터 고스트가 실제 속도로 재생, 에피소드 단위 지연 재생이며 물리 실시간은 아님)를 작성했다. 코드 작성만 했고 빌드·실행은 미확인이다. 상세: [SlimeRLPlan.md](../Plans/AI/SlimeRLPlan.md) 9.22절.
+- 고스트 씬 태그: F4가 다른 씬(FirstStage 단계 1)의 에피소드를 학습 구역 씬에서 재생하던 문제의 원인을 확인했다. 에피소드·학습에 씬 이름을 기록하고(`server_scene.txt`, `index.tsv`, `run_info.json`, `live/scene.txt`), 고스트가 현재 씬과 다르거나 태그가 없으면 재생하지 않으며, 같은 실행 이름으로 다시 학습하는 것과 학습 중 평가·굴리기를 막는다. 코드 작성만 했고 빌드·실행은 미확인이다. 상세: [SlimeRLPlan.md](../Plans/AI/SlimeRLPlan.md) 9.23절.
+- 빠른 도달 보너스(목표 도달 시 남은 행동 수 × `time_bonus`)와 성적순 필터(실시간 보기: 1초 구간 최고 보상·목표 도달만·최소 점수, F4 비교: 체크포인트마다 상위 K개)를 작성했다. 학습 상태에 도달까지 평균 행동 수(`mean_goal_steps`)가 추가되었다. 코드 작성만 했고 빌드·학습은 미확인이다. 상세: [SlimeRLPlan.md](../Plans/AI/SlimeRLPlan.md) 9.24절.
+- 장애물 회피 학습 준비: 관측에 장애물 레이 16개를 추가(40→56차원)하고, stage.cfg의 `obstacles` 등으로 Reset마다 무작위 박스 장애물과 무작위 골을 배치하며(씬의 기존 구조물과 겹치지 않게 검사), 에피소드 파일에 배치를 남겨 에디터 고스트가 와이어 박스로 그리게 했다. 서버가 씬을 시작 때 한 번만 읽어 새 큐브를 못 본 원인도 확인했다. 코드 작성만 했고 빌드·학습은 미확인이다. 상세: [SlimeRLPlan.md](../Plans/AI/SlimeRLPlan.md) 9.25절.
+- 이어 학습: `train`에 이어받을 실행(및 체크포인트 스텝)을 줄 수 있게 했다(이전 정책과 관측 정규화 통계에서 시작, 새 실행 폴더에 저장). 패널 제어 탭에 "이어받을 실행" 선택을 추가했고, 단계·씬 목록이 패널을 연 뒤에 추가된 파일을 놓치던 문제를 고쳤다. 코드 작성만 했고 빌드·학습은 미확인이다. 상세: [SlimeRLPlan.md](../Plans/AI/SlimeRLPlan.md) 9.26·9.27절.
+- 슬라임 RL 남은 작업 정리: 빌드·실행 전 항목, 확인 순서, 미조사 관찰(골 근처 맴돌기), 합의했으나 시작하지 않은 3~5단계를 기록했다. 상세: [SlimeRLPlan.md](../Plans/AI/SlimeRLPlan.md) 9.28절.
 
 ### [2026-11-30] `InputManager` 가상 입력 계층 (Slime 강화학습 단계 2의 1번)
 
-- 변경: `InputManager`에 가상 입력 계층 추가(`SetVirtualInputEnabled`, `SetVirtualKey`, `SetVirtualMouseButton`, `AddVirtualMouseDelta/Scroll`, `SetVirtualGameplayInput`, `ClearVirtualInput`). 켜면 `Update()`가 SDL을 읽지 않고 가상 값만 쓰며 상대 마우스 캡처를 창 없이 기록한다. 기본 꺼짐이라 기존 경로는 바뀌지 않는다. 계획: [SlimeRLPlan.md](SlimeRLPlan.md) 9절.
+- 변경: `InputManager`에 가상 입력 계층 추가(`SetVirtualInputEnabled`, `SetVirtualKey`, `SetVirtualMouseButton`, `AddVirtualMouseDelta/Scroll`, `SetVirtualGameplayInput`, `ClearVirtualInput`). 켜면 `Update()`가 SDL을 읽지 않고 가상 값만 쓰며 상대 마우스 캡처를 창 없이 기록한다. 기본 꺼짐이라 기존 경로는 바뀌지 않는다. 계획: [SlimeRLPlan.md](../Plans/AI/SlimeRLPlan.md) 9절.
 - 검사: `InputManagerCheck`에 반환 코드 28~42를 추가했다.
 - 미검증: 빌드와 `InputManagerCheck` 실행(사용자 실행 대기). 기존 반환 코드 1~27이 그대로 통과하는지, 에디터·Client 입력에 회귀가 없는지(가상 입력이 꺼진 상태에서 `Update()` 앞의 분기만 추가됨, 정적 확인). 새총 조준이 가상 입력으로 실제 재현되는지는 단계 2의 시연 재생에서 확인한다.
 
@@ -5466,7 +5470,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-11-29] M1 GPU Driven Geometry 1단계 측정과 성능 기록 도구
 
-- 구현: DX12 간접 그리기(`ExecuteIndirect`), GPU 프러스텀 컬링 Compute, Geometry 패스 선택 옵션(기본 꺼짐, 에디터 설정에 저장). 변경 요약과 사용법은 [GpuDrivenM1Stage1.md](GpuDrivenM1Stage1.md).
+- 구현: DX12 간접 그리기(`ExecuteIndirect`), GPU 프러스텀 컬링 Compute, Geometry 패스 선택 옵션(기본 꺼짐, 에디터 설정에 저장). 변경 요약과 사용법은 [GpuDrivenM1Stage1.md](../Technical/Render/GpuDrivenM1Stage1.md).
 - 재측정(비교 끄기 포함, 각 100프레임, 씬 이름 확인됨): 켬 대비 끔의 총 CPU 차이 0.05~0.2ms, 이전 +4ms는 재현 안 됨(환경 차이 추정, 미확정). 컬링 CPU 약 0.23ms, 비교 비용 약 0.1ms. Open에서 Geometry GPU 0.17→0.23ms로 오히려 증가. 가시 수 일치(Dense 3807, Open 1304), 불일치 0. 판단 유지.
 - 1차 측정(릴리스, RTX 4090, 후보 5000개 씬 2개, 각 300프레임, 씬 뷰 프레임만): CPU·GPU 가시 수 일치(불일치 0). 켜면 총 CPU 약 +4ms(8.0/6.7 → 11.7ms), Geometry 패스 GPU 약 2배, 드로우 수는 줄지 않음(배치 3개라 CPU 경로도 이미 7~10 드로우). 이 씬들에서 Geometry 제출은 병목이 아니다. 씬 짝지음은 후보 수 기반 추정이다.
 - 판단: M1 보류. Hi-Z는 시작하지 않았다. 1차의 총 CPU +4ms는 재측정에서 재현되지 않았고 원인은 확정하지 못했다.
@@ -5486,7 +5490,7 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-11-29] ProjectSlime 첫 스테이지 블록아웃
 
 - `SlimeFirstStage.bamscene.json`에 시작 점프, 벽타기 면, 천장 이동 구간, 체크포인트/복귀점, 스윙 앵커, 새총 도착 발판과 기존 목표 트리거를 배치했다. 타이틀 Start는 새 씬을 연다. Playground는 보존했다.
-- 씬 JSON 파싱, 엔티티 ID 중복 여부와 체크포인트 자식 참조를 정적으로 확인했다. Editor/PIE 및 Client 실행은 사용자가 확인해야 한다. 목표 트리거는 현재 도착 이펙트만 주며 클리어 UI는 아직 없다. 필요한 폴리지·환경 모델·추가 사운드는 [첫 스테이지 개발 계획](ProjectSlimeStageDevelopmentPlan.md#블록아웃-이후-필요한-에셋)에 정리했다.
+- 씬 JSON 파싱, 엔티티 ID 중복 여부와 체크포인트 자식 참조를 정적으로 확인했다. Editor/PIE 및 Client 실행은 사용자가 확인해야 한다. 목표 트리거는 현재 도착 이펙트만 주며 클리어 UI는 아직 없다. 필요한 폴리지·환경 모델·추가 사운드는 [첫 스테이지 개발 계획](../ProjectSlimeStageDevelopmentPlan.md#블록아웃-이후-필요한-에셋)에 정리했다.
 
 ### [2026-11-29] ProjectSlime 촉수 스윙과 정밀 홉 표시
 
@@ -5497,7 +5501,7 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-11-29] ProjectSlime 체크포인트와 낙사 복귀
 
 - Editor 로그에서 약 50 ms 간격의 수동 재시작 쌍을 확인했다. R/F8은 프레임 업데이트에서 한 번 처리하며 낙사는 콜라이더 없는 높이 기준으로 판정한다. Trail, 접촉 그림자, 구르기 연출은 해당 자식의 변환만 즉시 갱신한다. 빌드와 프레임 시간 재측정은 남아 있다.
-- Playground 서쪽에 체크포인트와 안전한 복귀 위치를 추가했다. 플레이어가 낙사 구역에 들어오면 마지막 체크포인트나 시작점으로 이동하고 속도, 부착, 조준 및 Trail을 초기화한다. `R`은 체크포인트를 지운다. 씬 JSON과 연결을 확인했으며 모듈 빌드, 낙사 후 조작, 반복 복귀는 미검증이다. [첫 스테이지 계획](ProjectSlimeStageDevelopmentPlan.md)
+- Playground 서쪽에 체크포인트와 안전한 복귀 위치를 추가했다. 플레이어가 낙사 구역에 들어오면 마지막 체크포인트나 시작점으로 이동하고 속도, 부착, 조준 및 Trail을 초기화한다. `R`은 체크포인트를 지운다. 씬 JSON과 연결을 확인했으며 모듈 빌드, 낙사 후 조작, 반복 복귀는 미검증이다. [첫 스테이지 계획](../ProjectSlimeStageDevelopmentPlan.md)
 
 ### [2026-11-29] ProjectSlime Trail 방향과 구르기 입자 가림
 
@@ -5523,7 +5527,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 - 프로젝트 생성기가 엔진의 기본 매니페스트를 참조하도록 변경했다. Editor와 Client 시작 및 패키지 검증이 공용 로더에서 같은 파일을 사용한다. 기존 기본 경로가 없는 ProjectSlime도 엔진 매니페스트를 찾을 수 있다.
 - 엔진 리소스에 매니페스트와 하위 목록을 추가했다. 샘플 프로젝트에만 있는 리소스는 공용 목록에서 제외하고 스프라이트 생성에 공용 흰색 스프라이트를 제공한다.
-- `VirtualPathCheck`에 새 프로젝트 설정, 구형 경로 처리, 프로젝트 매니페스트 우선 및 명시한 경로 누락 검사 코드를 추가했다. JSON 참조와 변경분을 정적으로 확인했다. 실제 빌드·CTest·패키지 및 독립 Client 실행은 대기 중이다. [설정 규칙](BuildAndPackagingPlan.md)
+- `VirtualPathCheck`에 새 프로젝트 설정, 구형 경로 처리, 프로젝트 매니페스트 우선 및 명시한 경로 누락 검사 코드를 추가했다. JSON 참조와 변경분을 정적으로 확인했다. 실제 빌드·CTest·패키지 및 독립 Client 실행은 대기 중이다. [설정 규칙](../Build/BuildAndPackagingPlan.md)
 
 ### [2026-11-29] ProjectSlime SDF 전환 시간과 부피 보정 착수
 
@@ -5556,7 +5560,7 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-11-28] A06 C++·Lua·C# 스크립트 바인딩
 
 - `NativeScriptComponent`에 스크립트 타입 ID와 공통 활성화 속성을 Reflection 필드로 추가했다. 표시 이름은 Engine 로캘 CSV에서 관리한다.
-- 기존 `Bind<T>()`와 물리 트리거 경로를 유지한다. 타입 등록, 선택 목록과 ID 기반 인스턴스 복원은 후속 단계다. [Native Script API](APIReference/Core/NativeScript.md)
+- 기존 `Bind<T>()`와 물리 트리거 경로를 유지한다. 타입 등록, 선택 목록과 ID 기반 인스턴스 복원은 후속 단계다. [Native Script API](../APIReference/Core/NativeScript.md)
 - Native Script 추가 후 Inspector 전체가 비활성화되던 원인은 편집 이력의 컴포넌트 복사 실패였다. 스냅샷은 설정과 생성 함수를 복사하며 실행 중인 인스턴스는 새로 생성할 수 있도록 비워 둔다.
 - 사용자가 Inspector 편집 잠금 해제를 확인했다. 다음 변경에서 GameModule의 타입 등록과 해제를 연결하고 Inspector 문자열 입력을 등록 목록으로 교체했다. 목록 표시, 선택 후 Undo/Redo, 씬 재열기는 실행 검증이 남아 있다.
 - 스크립트 선택 목록에서 등록된 타입이 없거나 씬의 ID를 찾지 못할 때 안내한다. 기존 ID는 사용자가 다른 항목을 선택할 때까지 유지한다. 예제 타입은 해당 GameModule이 로드된 프로젝트에서 선택할 수 있다.
@@ -5577,7 +5581,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-11-28] ProjectSlime 첫 스테이지 개발 계획
 
-- 현재 타이틀과 이동 플레이그라운드의 소스를 대조해 첫 코스, 체크포인트·리스폰, 클리어·재시작 순서를 정리했다. 첫 코스 구현, PIE와 독립 Client 검증은 예정 작업이다. [ProjectSlime 첫 스테이지 개발 계획](ProjectSlimeStageDevelopmentPlan.md)
+- 현재 타이틀과 이동 플레이그라운드의 소스를 대조해 첫 코스, 체크포인트·리스폰, 클리어·재시작 순서를 정리했다. 첫 코스 구현, PIE와 독립 Client 검증은 예정 작업이다. [ProjectSlime 첫 스테이지 개발 계획](../ProjectSlimeStageDevelopmentPlan.md)
 
 ### [2026-11-28] NavMesh 군중 이동 사용자 검증
 
@@ -5678,7 +5682,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 - PIE와 Client의 클릭 이동이 Gameplay 액션의 유효한 마우스 누름부터 버튼을 뗄 때까지 커서 위치를 추적한다. 간격과 이동 거리 조건으로 연속 경로 재계산을 제한한다.
 - 씬 Jump 링크에 Bidirectional 설정을 추가하고 양 끝 방향을 표시한다. 클릭 이동 테스트 씬의 기본 점프 링크에서 설정을 켰다.
-- `InputManagerCheck`와 `NavigationAICheck`에 누름 유지·필터 해제, 연속 목적지 갱신 및 점프 역방향 경로 사례를 추가했다. 빌드·CTest·PIE·Client 실행은 대기 중이다. [사용법](EngineDevelopmentPlan.md)
+- `InputManagerCheck`와 `NavigationAICheck`에 누름 유지·필터 해제, 연속 목적지 갱신 및 점프 역방향 경로 사례를 추가했다. 빌드·CTest·PIE·Client 실행은 대기 중이다. [사용법](../Plans/Roadmap/EngineDevelopmentPlan.md)
 
 ### [2026-11-28] ProjectSlime 점액 자국 표면 클리핑
 
@@ -5739,7 +5743,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 - Nav Agent의 Click to Move 설정과 프로젝트의 `Gameplay/NavClickMove` 액션을 연결했다. UI 입력 필터를 통과한 실제 마우스 누름 위치와 렌더 카메라로 목적지를 계산한다.
 - Test 프로젝트에 클릭 이동 전용 씬과 별도 NavMesh 파일을 만들고 `Mouse:Left` 입력을 추가했다. `NavigationAICheck`에 발판 클릭과 빈 공간 클릭 시 목적지 유지 사례를 추가했다.
-- 정적 확인과 씬·입력 JSON 파싱을 수행했다. 빌드·CTest·PIE·Client 실행은 대기 중이다. [사용법](EngineDevelopmentPlan.md)
+- 정적 확인과 씬·입력 JSON 파싱을 수행했다. 빌드·CTest·PIE·Client 실행은 대기 중이다. [사용법](../Plans/Roadmap/EngineDevelopmentPlan.md)
 
 ### [2026-11-28] ProjectSlime 스플라인 원형 압축 통로
 
@@ -5763,7 +5767,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 - Auto Repath가 켜진 KCC 에이전트는 실패한 링크를 해당 목적지의 경로 질의에서 제외하고, 접지 후 대체 경로를 찾는다. 대체 경로가 없거나 NavMesh에서 벗어난 위치에 착지한 경우 이동을 종료한다.
 - Test 씬에 대체 점프 링크를 추가하고, 벽에 막힌 에이전트가 출발 발판에 내려올 수 있도록 벽 위치를 주 발판 가장자리로 옮겼다. 벽의 기존 활성 상태와 베이크 파일은 유지했다.
-- `NavigationAICheck`에 에이전트별 링크 제외, 직행·우회·대체 링크가 없을 때 정지를 확인하는 사례를 추가했다. 빌드·CTest·PIE는 대기 중이다. [검증 절차](EngineDevelopmentPlan.md)
+- `NavigationAICheck`에 에이전트별 링크 제외, 직행·우회·대체 링크가 없을 때 정지를 확인하는 사례를 추가했다. 빌드·CTest·PIE는 대기 중이다. [검증 절차](../Plans/Roadmap/EngineDevelopmentPlan.md)
 
 ### [2026-11-28] DataTableEditor 컬럼 편집과 중복 키 표시
 
@@ -5775,7 +5779,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 - NavMesh가 활성 KCC에 걷기 속도·방향과 점프 요청을 전달하고, KCC가 중력·충돌·접지를 처리한다. Editor와 Client에서 NavMesh가 KCC보다 먼저 업데이트된다.
 - 지정 위치 근처의 접지를 완료 조건으로 사용한다. 막힘, 시간 초과, 다른 위치 착지는 경로를 중단한다. Test 씬에 KCC와 비교용 벽을 추가했고 `NavigationAICheck`에 완주 및 벽 차단 사례를 작성했다.
-- 변경분과 Test 씬 JSON을 정적으로 확인했다. 실제 빌드·CTest·PIE 실행은 대기 중이다. [사용법](EngineDevelopmentPlan.md)
+- 변경분과 Test 씬 JSON을 정적으로 확인했다. 실제 빌드·CTest·PIE 실행은 대기 중이다. [사용법](../Plans/Roadmap/EngineDevelopmentPlan.md)
 
 ### [2026-11-28] ProjectSlime 내려찍기 액막과 물방울 분리
 
@@ -5845,13 +5849,13 @@ This document tracks implementation details, architectural decisions, and techni
 
 - Gameplay Gizmos에 단방향 화살표를 추가했다. 실제 등록과 동일한 스냅 검사를 사용해 등록 가능한 링크와 경고 상태를 색상으로 구분한다.
 - 선택한 링크의 착지점에 Translate 기즈모를 추가했다. 월드 위치를 엔티티 로컬 오프셋으로 변환하고 한 드래그를 Undo/Redo 한 단계로 기록한다.
-- 경고 판정에 대한 `NavigationAICheck` 사례를 추가했다. 빌드·CTest 및 Scene View의 드래그, Undo/Redo, 저장·재열기, PIE 착지는 확인 대기 중이다. [사용법](EngineDevelopmentPlan.md)
+- 경고 판정에 대한 `NavigationAICheck` 사례를 추가했다. 빌드·CTest 및 Scene View의 드래그, Undo/Redo, 저장·재열기, PIE 착지는 확인 대기 중이다. [사용법](../Plans/Roadmap/EngineDevelopmentPlan.md)
 
 ### [2026-11-28] 씬 저장형 NavMesh 이동 링크
 
 - `NavMeshLinkComponent`를 Inspector와 씬 아카이브에 연결했다. 씬 로드·NavMesh 베이크·PIE 시작에 저장형 링크를 반영하고, 갱신 시 게임 코드에서 등록한 링크는 유지한다. Client 초기화에도 `NavigationSystem`을 등록했다.
 - Test 프로젝트의 `NavMeshMovementTest`는 점프·낙하 링크와 목적지를 씬에 저장한다. TestModule에서 같은 링크를 등록하던 시스템을 제거했다.
-- 비활성화한 씬 링크의 경로가 사라지고 런타임 링크는 유지되는 검사 코드를 추가했다. 변경분과 씬 JSON을 정적으로 확인했으며 Editor·Client 빌드, CTest 및 PIE 저장·재열기는 대기 중이다. [사용법](EngineDevelopmentPlan.md)
+- 비활성화한 씬 링크의 경로가 사라지고 런타임 링크는 유지되는 검사 코드를 추가했다. 변경분과 씬 JSON을 정적으로 확인했으며 Editor·Client 빌드, CTest 및 PIE 저장·재열기는 대기 중이다. [사용법](../Plans/Roadmap/EngineDevelopmentPlan.md)
 
 ### [2026-11-28] 툴바 최근 프로젝트 전환
 
@@ -5883,7 +5887,7 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-11-28] 3D NavMesh 점프·낙하 링크
 
 - `NavMesh::AddMovementLink`로 단방향 점프와 낙하를 등록한다. 경로 탐색은 링크 앞뒤의 걷기 구간을 각각 스무딩하고 이동 구간의 출발점과 착지점을 보존한다.
-- `NavigationSystem`은 링크 진입 후 점프 또는 낙하 궤적을 따라 이동하고 착지 후 걷기 경로를 재개한다. 공중에서 받은 새 목적지는 착지한 뒤 처리한다. [등록 방법과 제약](EngineDevelopmentPlan.md)
+- `NavigationSystem`은 링크 진입 후 점프 또는 낙하 궤적을 따라 이동하고 착지 후 걷기 경로를 재개한다. 공중에서 받은 새 목적지는 착지한 뒤 처리한다. [등록 방법과 제약](../Plans/Roadmap/EngineDevelopmentPlan.md)
 - `NavigationAICheck`에 정방향 연결, 역방향 차단, 점프 아크, 공중 재지정 및 같은 XZ 위치로 떨어지는 낙하를 추가했다. 변경분 정적 확인을 수행했으며, 빌드·CTest·PIE 실행은 대기 중이다.
 
 ### [2026-11-28] ProjectSlime 내려찍기와 착지 새총 연계
@@ -5896,10 +5900,10 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-11-28] 리소스 수명 관리, 이벤트 구독, 프로젝트 모듈 빌드 및 개발 문서
 
-- 리소스 핸들의 타입과 슬롯을 참조 획득 시 확인한다. 리소스 매니저는 등록·해제, 유휴 캐시 수거와 지연 삭제를 관리하며, 의존성 스냅샷으로 등록된 리소스 간 참조를 조회한다. 비동기 로더와 씬 스트리밍 경로도 함께 갱신했다. [리소스 API](APIReference/Resource/ResourceManagement.md)
-- EventBus는 발행 중 이벤트 저장소의 수명을 유지하고, 구독 핸들을 버스에서 발급한다. Delegate의 구독 변경 처리와 함께 확인할 수 있다. [이벤트 API](APIReference/Core/Event.md)
-- Windows 게임 모듈 산출물을 Editor, Client, Shipping 역할과 빌드 구성별로 분리하고, 외부 CMake 소비자와 Editor 모듈 빌드·Client 패키징 경로를 갱신했다. 파일 경계에서는 공용 Unicode 변환을 사용한다. [프로젝트 모듈 API](APIReference/Core/ProjectModule.md)
-- 사용자 가이드와 API 레퍼런스에 목차와 소스 근거를 추가했다. 각 문서에 표시한 기준 커밋은 최초 조사 시점을 가리킨다. [사용자 가이드](UserGuide/README.md) · [API 레퍼런스](APIReference/README.md)
+- 리소스 핸들의 타입과 슬롯을 참조 획득 시 확인한다. 리소스 매니저는 등록·해제, 유휴 캐시 수거와 지연 삭제를 관리하며, 의존성 스냅샷으로 등록된 리소스 간 참조를 조회한다. 비동기 로더와 씬 스트리밍 경로도 함께 갱신했다. [리소스 API](../APIReference/Resource/ResourceManagement.md)
+- EventBus는 발행 중 이벤트 저장소의 수명을 유지하고, 구독 핸들을 버스에서 발급한다. Delegate의 구독 변경 처리와 함께 확인할 수 있다. [이벤트 API](../APIReference/Core/Event.md)
+- Windows 게임 모듈 산출물을 Editor, Client, Shipping 역할과 빌드 구성별로 분리하고, 외부 CMake 소비자와 Editor 모듈 빌드·Client 패키징 경로를 갱신했다. 파일 경계에서는 공용 Unicode 변환을 사용한다. [프로젝트 모듈 API](../APIReference/Core/ProjectModule.md)
+- 사용자 가이드와 API 레퍼런스에 목차와 소스 근거를 추가했다. 각 문서에 표시한 기준 커밋은 최초 조사 시점을 가리킨다. [사용자 가이드](../UserGuide/README.md) · [API 레퍼런스](../APIReference/README.md)
 - 검증 상태는 변경분 정적 확인이다. 빌드와 CTest, Editor 핫 리로드, Client 패키징과 독립 실행 검증이 남아 있다.
 
 ### [2026-11-27] 정적 메시 `InstanceData::customData` 확장(96B) · 공용 `instanceData.hlsli` · 프로젝트 셰이더 자동 컴파일
@@ -6339,7 +6343,7 @@ This document tracks implementation details, architectural decisions, and techni
      - `SceneArchive::PreloadDocumentResources`에서 `Engine://Texture/DefaultBRDFLut` 미등록 시 즉시 생성·등록하도록 보강, `ClientPackage::MovePackage` 10회 재시도(100ms) 및 잠금 안내 보강.
      - `Assets/` 및 `Engine/Resources/` 구버전 바이너리·중복 `.zip`·미사용 JSON 전수 감사 완료(삭제 승인 대기).
 - **검증 상태**:
-  - 실환경에서 IBL `.hdr` 반사, 외부 폴더 연결 모달 오픈, `IBL-Capture` 6면 HDR 캡처·저장 실행 확인, AO/RT 그림자 깜빡임 재빌드 후 해소 확인, Probe GI 코너 빛샘은 `ShadowBias`로 미해소 확인([DevelopmentPriorities.md](DevelopmentPriorities.md) 11.7.1절에 후속 과제 기록).
+  - 실환경에서 IBL `.hdr` 반사, 외부 폴더 연결 모달 오픈, `IBL-Capture` 6면 HDR 캡처·저장 실행 확인, AO/RT 그림자 깜빡임 재빌드 후 해소 확인, Probe GI 코너 빛샘은 `ShadowBias`로 미해소 확인([DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md) 11.7.1절에 후속 과제 기록).
   - 최근 추가 반영된 `UI-Mount`, `Thumb-HDR` + HDR 피커 썸네일, `MaterialBall` 프리뷰, `ClientPackage` 잠금 재시도는 에디터 빌드·확인 대기(`cmake --build --preset x64-ninja-debug --target GenerateLocalization Editor`).
 
 ### [2026-11-24] P2 차기 개발·트랙 1(스탠드얼론 Client/지형·머티리얼 실환경 수정)·트랙 2(에디터 UI/UX 공통화)·멀티 프로젝트 Phase 5·DXR M3 통합 반영
@@ -6367,7 +6371,7 @@ This document tracks implementation details, architectural decisions, and techni
      - 로캘 CSV 보완 및 `LocalizationManager::TranslateLogMessage`·`ConsolePanel::OnLanguageChanged` 실시간 콘솔 로그 재번역 적용.
 - **검증 상태**:
   - `x64-ninja-debug` 빌드 및 CTest(10종 + `RLSimulationCheck`) 통과 후 `AssetReferenceCheck` check 51 수정 반영.
-  - 이후 추가 반영된 트랙 1(로그 분석 조치, 이름변경 최적화, 빌드패널 사이드바, 프로퍼티 테이블) 및 트랙 2·`AssetReferenceCheck` 수정분은 재빌드 및 실환경 UI/스탠드얼론 Client 확인 대기([DevelopmentPriorities.md](DevelopmentPriorities.md) 11.7.1절).
+  - 이후 추가 반영된 트랙 1(로그 분석 조치, 이름변경 최적화, 빌드패널 사이드바, 프로퍼티 테이블) 및 트랙 2·`AssetReferenceCheck` 수정분은 재빌드 및 실환경 UI/스탠드얼론 Client 확인 대기([DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md) 11.7.1절).
 
 ### [2026-11-24] 순수 Additive(One/One) 블렌드 분리 및 VFX 패스 수집/필터 공용화 (후보 A-4)
 
@@ -6530,91 +6534,91 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-11-24] 기본 지형 그래프 (T3-c)
 
-- **수정.** `ShaderGraphCompiler::BuildDefaultTerrainGraph`가 `terrainPS`와 같은 지형 표면 그래프를 만들고, 머티리얼 편집기가 지형 도메인 머티리얼의 새 그래프를 이것으로 시작한다. 엔진 `TerrainMaterial`은 고정 셰이더를 계속 쓴다(공유 리소스·Client 이유). 세부는 [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) 6.13절.
+- **수정.** `ShaderGraphCompiler::BuildDefaultTerrainGraph`가 `terrainPS`와 같은 지형 표면 그래프를 만들고, 머티리얼 편집기가 지형 도메인 머티리얼의 새 그래프를 이것으로 시작한다. 엔진 `TerrainMaterial`은 고정 셰이더를 계속 쓴다(공유 리소스·Client 이유). 세부는 [TerrainSystemExpansionPlan.md](../Plans/World/TerrainSystemExpansionPlan.md) 6.13절.
 - **검사.** `ShaderGraphCheck`에 기본 지형 그래프 사례.
-- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](DevelopmentPriorities.md) 11.7.1절.
+- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md) 11.7.1절.
 
 ### [2026-11-24] 머티리얼 편집기의 Terrain 도메인 연결 (T3-b2)
 
-- **수정.** `EMaterialDomain`(`Surface`·`Terrain`)과 머티리얼 필드 `m_Domain`을 추가하고, 엔진 기본 지형 머티리얼을 Terrain으로 표시했다. 머티리얼 편집기는 지형 도메인에서 그래프로 픽셀 셰이더만 만들고 엔진 `terrainVS`와 짝지어 적용한다(주 패스는 지오메트리만). 세부는 [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) 6.12절.
+- **수정.** `EMaterialDomain`(`Surface`·`Terrain`)과 머티리얼 필드 `m_Domain`을 추가하고, 엔진 기본 지형 머티리얼을 Terrain으로 표시했다. 머티리얼 편집기는 지형 도메인에서 그래프로 픽셀 셰이더만 만들고 엔진 `terrainVS`와 짝지어 적용한다(주 패스는 지오메트리만). 세부는 [TerrainSystemExpansionPlan.md](../Plans/World/TerrainSystemExpansionPlan.md) 6.12절.
 - **로캘.** `Engine.csv` 3행(도메인 열거값 2, 속성 1), `Editor.MaterialEditor.csv` 1행.
-- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](DevelopmentPriorities.md) 11.7.1절.
+- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md) 11.7.1절.
 
 ### [2026-11-24] 셰이더 그래프 Terrain 도메인 컴파일러 (T3-b1)
 
-- **수정.** 지형 노드 5종(`Terrain.LayerWeight`·`LayerSample`·`LayerBlend`·`Slope`·`Height`)과 `ShaderGraphCompiler::GenerateTerrainMaterialHlsl`을 추가했다. 지형 픽셀 공용 선언을 `terrainLayers.hlsli`로 옮기고 `terrainPS.hlsl`을 그 위에 다시 썼다(동작 같음). 지형 노드는 지형 생성기·픽셀 단계에서만 컴파일된다. 세부는 [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) 6.11절.
+- **수정.** 지형 노드 5종(`Terrain.LayerWeight`·`LayerSample`·`LayerBlend`·`Slope`·`Height`)과 `ShaderGraphCompiler::GenerateTerrainMaterialHlsl`을 추가했다. 지형 픽셀 공용 선언을 `terrainLayers.hlsli`로 옮기고 `terrainPS.hlsl`을 그 위에 다시 썼다(동작 같음). 지형 노드는 지형 생성기·픽셀 단계에서만 컴파일된다. 세부는 [TerrainSystemExpansionPlan.md](../Plans/World/TerrainSystemExpansionPlan.md) 6.11절.
 - **로캘.** `Engine.csv` 10행(노드 이름 5, 핀 1, 오류 4).
 - **검사.** `ShaderGraphCheck`에 지형 도메인 사례.
-- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](DevelopmentPriorities.md) 11.7.1절.
+- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md) 11.7.1절.
 
 ### [2026-11-24] 지형 바인딩을 머티리얼 텍스처 범위에서 분리 (T3-a)
 
-- **수정.** 지형 높이맵을 `t8, space3`, 스플랫을 `t9`·`t10, space3`로 옮겨 머티리얼 범위 `t0`~`t7, space1`(셰이더 그래프 슬롯)을 비웠다. 지형 셰이더 4개와 `Renderer.cpp` 지형·모션 벡터 드로우, `RenderCommands.h` 슬롯 상수, [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)를 고쳤다. 세부는 [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) 6.10절.
-- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](DevelopmentPriorities.md) 11.7.1절.
+- **수정.** 지형 높이맵을 `t8, space3`, 스플랫을 `t9`·`t10, space3`로 옮겨 머티리얼 범위 `t0`~`t7, space1`(셰이더 그래프 슬롯)을 비웠다. 지형 셰이더 4개와 `Renderer.cpp` 지형·모션 벡터 드로우, `RenderCommands.h` 슬롯 상수, [Shader/BINDING_LAYOUT.md](../Shader/BINDING_LAYOUT.md)를 고쳤다. 세부는 [TerrainSystemExpansionPlan.md](../Plans/World/TerrainSystemExpansionPlan.md) 6.10절.
+- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md) 11.7.1절.
 
 ### [2026-11-24] 지형 8레이어 렌더링 (T2-e)
 
-- **수정.** `terrainPS.hlsl`이 레이어 에셋 알베도(`t8`~`t15`)·반복 길이·색 배율과 레이어 4~7 스플랫(`t5`)을 읽어 8개 레이어를 합성한다. 지형 드로우 상수 `TerrainObjectData`(256바이트), `HeightfieldDrawData` 레이어 필드, `SplatmapExtraTexture` 생성·업로드, 에셋 없는 칸의 기본 색·반복 길이를 추가했다. [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)에 지형 바인딩 절을 추가했다. 세부는 [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) 6.9절.
+- **수정.** `terrainPS.hlsl`이 레이어 에셋 알베도(`t8`~`t15`)·반복 길이·색 배율과 레이어 4~7 스플랫(`t5`)을 읽어 8개 레이어를 합성한다. 지형 드로우 상수 `TerrainObjectData`(256바이트), `HeightfieldDrawData` 레이어 필드, `SplatmapExtraTexture` 생성·업로드, 에셋 없는 칸의 기본 색·반복 길이를 추가했다. [Shader/BINDING_LAYOUT.md](../Shader/BINDING_LAYOUT.md)에 지형 바인딩 절을 추가했다. 세부는 [TerrainSystemExpansionPlan.md](../Plans/World/TerrainSystemExpansionPlan.md) 6.9절.
 - **로캘.** `Editor.TerrainEditor.csv`에서 `TerrainEditor.LayerNotRendered` 삭제.
-- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](DevelopmentPriorities.md) 11.7.1절.
+- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md) 11.7.1절.
 - **미확인.** D3D12 외 백엔드의 256바이트 상수, 밉맵 없는 레이어 텍스처의 반짝임.
 
 ### [2026-11-24] 지형 레이어 독립 에셋 (T2-d)
 
 - **결정.** 사용자: 레이어 정의를 독립 에셋으로 한다(T2-c의 컴포넌트 내장 목록 대체).
-- **수정.** `TerrainLayerAsset`·`TerrainLayerSettings`, 리소스 종류·로더, 지형 칸의 에셋 참조, `TerrainLayerEditor`(저장·Ctrl+S·실행 취소), 콘텐츠 브라우저 만들기·아이콘, 피커·인스펙터 형식 목록, 에셋 핫 리로드, 팔레트 이름·요약. 세부는 [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) 6.8절.
+- **수정.** `TerrainLayerAsset`·`TerrainLayerSettings`, 리소스 종류·로더, 지형 칸의 에셋 참조, `TerrainLayerEditor`(저장·Ctrl+S·실행 취소), 콘텐츠 브라우저 만들기·아이콘, 피커·인스펙터 형식 목록, 에셋 핫 리로드, 팔레트 이름·요약. 세부는 [TerrainSystemExpansionPlan.md](../Plans/World/TerrainSystemExpansionPlan.md) 6.8절.
 - **로캘.** `Engine.csv` 1행, `Editor.ContentBrowser.csv`·`Editor.ResourceEditor.csv`·`Editor.Notification.csv` 각 1행, `Editor.TerrainEditor.csv` 3행 추가·1행 문구 변경.
 - **검사.** `TerrainDataCheck`에 `CheckTerrainLayerAsset`.
-- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](DevelopmentPriorities.md) 11.7.1절.
+- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md) 11.7.1절.
 
 ### [2026-11-24] 지형 레이어 정의와 속성 맵 표시 (T2-c)
 
 - **결정(계획 변경).** `TerrainLayer` 독립 에셋 대신 `TerrainComponent::Layers`(`TerrainLayerSlot`)로 구현했다. 인스펙터가 에셋을 편집하지 않아 전용 편집기가 필요했기 때문이다. 지형 사이 공유는 잃는다.
-- **수정.** 레이어 정의 필드, 팔레트의 레이어 이름·속성 요약, 속성 페인트 중 속성 맵 점 표시. 세부는 [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) 6.7절.
+- **수정.** 레이어 정의 필드, 팔레트의 레이어 이름·속성 요약, 속성 페인트 중 속성 맵 점 표시. 세부는 [TerrainSystemExpansionPlan.md](../Plans/World/TerrainSystemExpansionPlan.md) 6.7절.
 - **로캘.** `Engine.csv` 6행, `Editor.TerrainEditor.csv` 4행.
-- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](DevelopmentPriorities.md) 11.7.1절.
+- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md) 11.7.1절.
 
 ### [2026-11-24] 지형 편집기 브러시 도구·레이어 팔레트·단축키 (T2-b)
 
-- **수정.** 지형 편집기에 조형·레이어 페인트·속성 페인트 도구와 8칸 레이어 팔레트, 속성 선택을 추가하고 뷰포트 입력을 도구별 함수에 연결했다. 레이어 선택(1~8)과 브러시 반경(`[`·`]`)을 `ShortcutManager`에 등록했다. 세부는 [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) 6.6절.
+- **수정.** 지형 편집기에 조형·레이어 페인트·속성 페인트 도구와 8칸 레이어 팔레트, 속성 선택을 추가하고 뷰포트 입력을 도구별 함수에 연결했다. 레이어 선택(1~8)과 브러시 반경(`[`·`]`)을 `ShortcutManager`에 등록했다. 세부는 [TerrainSystemExpansionPlan.md](../Plans/World/TerrainSystemExpansionPlan.md) 6.6절.
 - **로캘.** `Editor.TerrainEditor.csv`·`Editor.Action.csv`·`Editor.Shortcuts.csv`.
-- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](DevelopmentPriorities.md) 11.7.1절.
+- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md) 11.7.1절.
 
 ### [2026-11-24] 지형 8레이어 데이터·속성 맵·페인트 위치 (T2-a)
 
 - **결정.** 사용자: 레이어 최대 8개, 최대 해상도 1025 정점.
-- **수정.** 레이어 4~7(`SplatDataExtra`)과 속성 맵(`AttributeData`, `ETerrainAttribute`)을 추가하고 `.bamterrain`을 v2로 올렸다(v1 읽기 유지). 해상도 상한 1024를 `RANGE`와 `TryGetGridLayout`에 넣었다. 페인트가 `worldMatrix`를 반영하고 8레이어를 정규화하며, 속성 페인트를 추가했다. 세부는 [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) 6.5절.
+- **수정.** 레이어 4~7(`SplatDataExtra`)과 속성 맵(`AttributeData`, `ETerrainAttribute`)을 추가하고 `.bamterrain`을 v2로 올렸다(v1 읽기 유지). 해상도 상한 1024를 `RANGE`와 `TryGetGridLayout`에 넣었다. 페인트가 `worldMatrix`를 반영하고 8레이어를 정규화하며, 속성 페인트를 추가했다. 세부는 [TerrainSystemExpansionPlan.md](../Plans/World/TerrainSystemExpansionPlan.md) 6.5절.
 - **검사.** `TerrainDataCheck`에 `CheckLayersAndAttributes`.
-- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](DevelopmentPriorities.md) 11.7.1절.
+- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md) 11.7.1절.
 - **남은 것.** 레이어 4~7 렌더링, `TerrainLayer` 에셋, 팔레트 UI·에디터 브러시 연결(T2-b 이후).
 
 ### [2026-11-24] 지형 기본 머티리얼 정리와 패키징 확인 (T1-d)
 
-- **수정.** 지형 기본 머티리얼을 추적되는 `Engine/Resources/Material/TerrainMaterial.bammat.json`으로 옮기고, 새 지형은 파일에서 불러오며, 머티리얼이 없는 지형은 그릴 때 기본 머티리얼을 쓴다. 세부는 [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) 6.4절.
+- **수정.** 지형 기본 머티리얼을 추적되는 `Engine/Resources/Material/TerrainMaterial.bammat.json`으로 옮기고, 새 지형은 파일에서 불러오며, 머티리얼이 없는 지형은 그릴 때 기본 머티리얼을 쓴다. 세부는 [TerrainSystemExpansionPlan.md](../Plans/World/TerrainSystemExpansionPlan.md) 6.4절.
 - **확인.** 일반 파일 패키지는 `.bamterrain`을 포함한다(코드 변경 없음). pak 패키지에서 리소스를 읽는 로더가 없는 것은 지형 밖 기존 한계로 기록했다.
-- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](DevelopmentPriorities.md) 11.7.1절.
+- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md) 11.7.1절.
 
 ### [2026-11-24] 하이트맵 16비트 입출력·UTF-8 경로·가져오기 Undo (T1-c)
 
-- **수정.** 하이트맵 가져오기·내보내기를 16비트 PNG와 RAW(`.raw`·`.r16`)로 바꾸고, 파일을 넓은 문자 경로로 읽고 써 한글 경로를 지원한다. 가져오기 실패 시 높이를 바꾸지 않는다. 지형 편집기의 가져오기·초기화를 편집 이력에 기록하고 결과를 알린다. 세부는 [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) 6.3절.
+- **수정.** 하이트맵 가져오기·내보내기를 16비트 PNG와 RAW(`.raw`·`.r16`)로 바꾸고, 파일을 넓은 문자 경로로 읽고 써 한글 경로를 지원한다. 가져오기 실패 시 높이를 바꾸지 않는다. 지형 편집기의 가져오기·초기화를 편집 이력에 기록하고 결과를 알린다. 세부는 [TerrainSystemExpansionPlan.md](../Plans/World/TerrainSystemExpansionPlan.md) 6.3절.
 - **로캘.** `Editor.TerrainEditor.csv` 8행.
 - **검사.** `TerrainDataCheck`에 `CheckHeightmapImportExport`.
-- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](DevelopmentPriorities.md) 11.7.1절.
+- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md) 11.7.1절.
 
 ### [2026-11-24] 저장하지 않은 지형 편집의 PIE·복구 보존 (T1-b)
 
 - **결정.** "하이트맵 자동 저장" = 복구용 스냅샷(계획 기본안). 원본 `.bamterrain`은 씬 저장 때만 바뀐다.
-- **수정.** PIE 시작·종료에 지형 메모리 사본(`TerrainDataFile::CaptureMemory`·`RestoreMemory`), 복구 스냅샷에 임시 지형 파일과 `TerrainComponent::RecoveryDataPath`(`ScopedRecoveryCopies`)를 추가했다. 세부는 [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) 6.2절.
+- **수정.** PIE 시작·종료에 지형 메모리 사본(`TerrainDataFile::CaptureMemory`·`RestoreMemory`), 복구 스냅샷에 임시 지형 파일과 `TerrainComponent::RecoveryDataPath`(`ScopedRecoveryCopies`)를 추가했다. 세부는 [TerrainSystemExpansionPlan.md](../Plans/World/TerrainSystemExpansionPlan.md) 6.2절.
 - **검사.** `TerrainDataCheck`에 `CheckUnsavedTerrainPreservation`.
-- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](DevelopmentPriorities.md) 11.7.1절.
+- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md) 11.7.1절.
 
 ### [2026-11-24] 지형 데이터 파일 저장·복원 (T1-a)
 
 - **원인.** `TerrainComponent`의 `HeightData`·`SplatData`가 `PROPERTY`가 아니어서 스컬프트·페인트 결과가 씬 저장·재시작·Client에서 사라졌다.
-- **수정.** `.bamterrain` v1 형식과 `TerrainDataFile`(쓰기·읽기·씬 저장·변경 시 읽기)을 추가했다. 컴포넌트는 `DataPath`만 직렬화하고, `SceneDocument::SaveTo`가 씬 JSON보다 먼저 모든 지형 데이터를 쓴다(실패 시 씬 저장 실패). `TerrainSystem`이 `DataPath` 변경 시 파일을 읽는다. 세부는 [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md) 6.1절.
+- **수정.** `.bamterrain` v1 형식과 `TerrainDataFile`(쓰기·읽기·씬 저장·변경 시 읽기)을 추가했다. 컴포넌트는 `DataPath`만 직렬화하고, `SceneDocument::SaveTo`가 씬 JSON보다 먼저 모든 지형 데이터를 쓴다(실패 시 씬 저장 실패). `TerrainSystem`이 `DataPath` 변경 시 파일을 읽는다. 세부는 [TerrainSystemExpansionPlan.md](../Plans/World/TerrainSystemExpansionPlan.md) 6.1절.
 - **로캘.** `Engine.csv`에 `PROP_TERRAIN_DATA_PATH` 1행.
 - **검사.** `TerrainDataCheck`에 `CheckTerrainDataFile` 추가.
-- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](DevelopmentPriorities.md) 11.7.1절.
+- **검증.** AI는 빌드·실행하지 않았다. 확인 항목은 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md) 11.7.1절.
 - **남은 한계.** PIE·복구 스냅샷의 미저장 지형 편집 보존, Import·Reset Undo, 16비트 입출력, 다른 이름으로 저장 시 데이터 파일 공유.
 
 ### [2026-11-24] 그래프 바인딩 로직 그래프 경로 피커 (1-C)
@@ -6643,8 +6647,8 @@ This document tracks implementation details, architectural decisions, and techni
 - **갱신(2단계).** 조명 패스 안에서 반사 다음에 Compute로 프로브 광선을 추적하고(`probeGITraceRTCS`), 조도·거리 아틀라스에 이력 비율로 섞는다(`probeGIBlend*RTCS`). 닿은 면의 재질 복원은 반사와 함께 쓰는 `raytracingSurface.hlsli`로 옮겼다.
 - **조명 적용(3단계).** `lightingPS`가 둘러싼 8개 프로브를 3선형·법선·체비쇼프 가중치로 읽어(`probeGISample.hlsli`) 볼륨 안의 확산 환경광을 바꾼다. 확산 IBL과 `ShadowAmbientFloor`는 볼륨 안에서 더하지 않고 AO는 곱한다. 씬 뷰 메뉴에 "GI만 보기"를 두었다.
 - **빛샘과 안정성(4단계).** 벽 속 프로브를 옮기거나 끄고(`probeGIRelocateRTCS`), 닿은 면이 볼륨 안이면 지난 프레임 프로브 조도를 써서 다중 반사를 만든다. 크게 바뀐 조도 텍셀은 이력 비율을 낮춘다. 뷰마다 카메라를 담거나 가장 가까운 볼륨을 쓴다.
-- **바인딩.** `lightingPS`는 `t2`·`t3`·`t4, space1`(조도·거리·상태), `LightingPassData` 624바이트. 갱신 상수 `ProbeGIUpdateParams` 192바이트. [BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)
-- **확인 중 고친 결함.** 볼륨이 여럿인 씬에서 저장 순서에 따라 다른 방 볼륨이 쓰여 GI가 보이지 않았다(4단계에서 카메라 기준 선택). 시험 씬 GI 상자의 볼륨이 벽보다 커서 바깥 줄 프로브가 방 밖에서 햇빛을 담아 샜다. 엔진 결함이 아니라 배치 문제로, 볼륨을 방 안쪽에 맞췄다(배치 지침은 [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md) M4).
+- **바인딩.** `lightingPS`는 `t2`·`t3`·`t4, space1`(조도·거리·상태), `LightingPassData` 624바이트. 갱신 상수 `ProbeGIUpdateParams` 192바이트. [BINDING_LAYOUT.md](../Shader/BINDING_LAYOUT.md)
+- **확인 중 고친 결함.** 볼륨이 여럿인 씬에서 저장 순서에 따라 다른 방 볼륨이 쓰여 GI가 보이지 않았다(4단계에서 카메라 기준 선택). 시험 씬 GI 상자의 볼륨이 벽보다 커서 바깥 줄 프로브가 방 밖에서 햇빛을 담아 샜다. 엔진 결함이 아니라 배치 문제로, 볼륨을 방 안쪽에 맞췄다(배치 지침은 [RenderingDevelopmentPlan.md](../Plans/Rendering/RenderingDevelopmentPlan.md) M4).
 - **검사.** `ProbeGridCheck`(격자·보간·옥타헤드럴·아틀라스·테두리·일정·회전·메모리·볼륨 거리·프로브 이동)를 추가하고 `EditorSettingsCheck`에 뷰포트 설정 저장을 더했다.
 - **확인된 결과.** 사용자가 에디터 씬 뷰에서 아틀라스 채움, 색 번짐, 볼륨 선택, 볼륨을 맞춘 뒤 빛샘이 없음을 확인했다.
 - **확인하지 못한 것.** 패스별 GPU 시간·메모리, 조명 변화 지연·깜빡임, 검사 실행 기록, Game View·Release·Client.
@@ -6652,7 +6656,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-11-23] 에셋 이동·이름 변경 차단 사유 표시와 작업 계획 재정립
 
-- **계획.** 지형 확장·그래프 바인딩 피커·이름 변경 실패·액션 3초 지연·디스토션·시퀀서 필요성을 점검했다. 작업 순서는 [DevelopmentPriorities.md](DevelopmentPriorities.md) 11.7절, 지형 설계는 [TerrainSystemExpansionPlan.md](TerrainSystemExpansionPlan.md)에 기록했다. 지형 높이·스플랫 데이터가 직렬화되지 않아 저장 후 사라지는 결함을 T1로 올렸다.
+- **계획.** 지형 확장·그래프 바인딩 피커·이름 변경 실패·액션 3초 지연·디스토션·시퀀서 필요성을 점검했다. 작업 순서는 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md) 11.7절, 지형 설계는 [TerrainSystemExpansionPlan.md](../Plans/World/TerrainSystemExpansionPlan.md)에 기록했다. 지형 높이·스플랫 데이터가 직렬화되지 않아 저장 후 사라지는 결함을 T1로 올렸다.
 - **원인(정적 분석).** 참조가 0건이어도 `ImGuiManager::PrepareAssetFileChanges`가 미저장 리소스 편집기·미저장 씬·프리팹 모드·PIE·씬 로딩·경로를 쥔 편집기에서 이동을 거부했다. 확인 모달은 모든 경우에 같은 `MoveDocumentConflict` 문구를 보여 원인을 알 수 없었다.
 - **수정(1-A).** `EAssetMoveBlockReason`과 `AssetMoveBlock`(`AssetPathRelocation.h`)을 추가했다. `PrepareAssetFileChanges`가 첫 거부 사유와 대상 이름(편집기 표시 이름 또는 문서 파일명)을 돌려주고, `ContentBrowserPanel::DrawFileMoveBlockReason`이 사유별 로캘 문구를 표시한다. 참조 스캔이 실패한 경우에는 스캔 실패 문구만 보이도록 중복 문구를 없앴다. 거부 조건 자체는 바꾸지 않았다(문서의 미저장 검사는 기존 `PrepareAssetPathRelocation`과 같은 조건을 앞에서 먼저 판정한다).
 - **로그.** `ResourceManager::RelocateFileResources`가 로그 없이 실패하던 인덱스 불일치 경로에 경고 로그를 추가했다.
@@ -6917,7 +6921,7 @@ This document tracks implementation details, architectural decisions, and techni
 - **결함.** Sky Light의 반구 위쪽이 엔티티 전방(+Z)이어서, 회전하지 않은 Sky Light의 하늘색이 옆면에 들어왔다.
 - **수정.** Sky Light에는 엔티티의 위(+Y)를 넘긴다. 회전하면 반구도 기운다. Scene View의 방향 표시도 맞췄다. 셰이더는 바꾸지 않았다.
 - **검사.** `SkyLightDirectionCheck`에 회전, 크기, 잘못된 축과 다른 광원의 방향 유지를 추가했다.
-- **문서.** Directional Light·Sky Light·Sky Atmosphere·Fog·Volumetric Cloud의 관계, 변수 사용 여부와 문제를 [환경 조명 정리](EnvironmentLightingReference.md)에 기록했다.
+- **문서.** Directional Light·Sky Light·Sky Atmosphere·Fog·Volumetric Cloud의 관계, 변수 사용 여부와 문제를 [환경 조명 정리](../Plans/World/EnvironmentLightingReference.md)에 기록했다.
 - **확인된 결과.** 사용자가 CTest 통과와 회전 반응을 확인했다. `DXRShadowLab`에서 Directional Light를 끈 화면의 색은 바닥(200, 212, 222), 기둥 옆면(158, 173, 188)으로 위를 보는 면이 더 밝았다. 강도를 올린 화면이며 아래를 보는 면은 확인하지 않았다.
 
 ### [2026-11-22] 에디터 카메라 Near·Far 조절
@@ -6938,7 +6942,7 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-11-22] Masked 재질의 알파 테스트 그림자 (래스터)
 
 - **결함.** 섀도맵 셰이더가 텍스처를 읽지 않아 Masked 재질도 구멍 없는 그림자를 만들었다. GBuffer는 블렌드 모드와 무관하게 알파 0.01 미만만 버렸다.
-- **재질.** Masked의 알파 기준값(`AlphaCutoff`, 기본 0.5)을 추가했다. 인스턴스는 원본 값을 상속하거나 덮어쓴다. `materialFlags`의 상위 8비트에 담아 상수 버퍼 크기를 유지한다. [바인딩](Shader/BINDING_LAYOUT.md)
+- **재질.** Masked의 알파 기준값(`AlphaCutoff`, 기본 0.5)을 추가했다. 인스턴스는 원본 값을 상속하거나 덮어쓴다. `materialFlags`의 상위 8비트에 담아 상수 버퍼 크기를 유지한다. [바인딩](../Shader/BINDING_LAYOUT.md)
 - **렌더링.** GBuffer와 Masked 섀도맵 셰이더가 같은 알파 식과 기준값을 쓴다. 정적·스킨드 메시와 방향광·스포트·점광원에 적용하며, 섀도 패스에서 Masked 재질은 다른 재질과 합치지 않는다.
 - **편집.** 머티리얼 에디터에서 블렌드 모드가 Masked일 때 알파 기준값을 조절한다.
 - **검사.** `SceneArchiveCheck`에 기본값, 상속, 오버라이드와 범위 사례를 추가했다.
@@ -6990,8 +6994,8 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-11-22] DXR 방향광 그림자 1차
 
 - **장치와 셰이더.** D3D12 장치를 고성능 어댑터에서 만들고 DXR Tier와 최고 Shader Model을 조회한다. VRAM 통계도 실제 장치의 어댑터를 사용한다. `RTCS` 셰이더는 `cs_6_5` DXIL만 생성한다.
-- **RHI.** Compute 쓰기 텍스처 UAV 테이블, BLAS/TLAS 빌드와 TLAS 바인딩을 추가했다. 루트 시그니처 구성 버전을 PSO 디스크 캐시 키에 넣었다. [바인딩](Shader/BINDING_LAYOUT.md)
-- **그림자.** `RaytracingSceneManager`가 정적 불투명 캐스터를 모으고, RayQuery 마스크와 나머지 캐스터의 섀도맵을 합친다. 같은 아틀라스의 스포트 그림자는 모든 캐스터를 그대로 그린다. [M3 상태와 범위](RenderingDevelopmentPlan.md#m3-dxr-그림자--반사)
+- **RHI.** Compute 쓰기 텍스처 UAV 테이블, BLAS/TLAS 빌드와 TLAS 바인딩을 추가했다. 루트 시그니처 구성 버전을 PSO 디스크 캐시 키에 넣었다. [바인딩](../Shader/BINDING_LAYOUT.md)
+- **그림자.** `RaytracingSceneManager`가 정적 불투명 캐스터를 모으고, RayQuery 마스크와 나머지 캐스터의 섀도맵을 합친다. 같은 아틀라스의 스포트 그림자는 모든 캐스터를 그대로 그린다. [M3 상태와 범위](../Plans/Rendering/RenderingDevelopmentPlan.md#m3-dxr-그림자--반사)
 - **설정.** 조명, 프로젝트, 그래픽, Scene View 패스 메뉴에 사용 여부를 두고 뒤의 설정이 앞을 덮어쓰게 했다. 지원하지 않는 장치와 셰이더 누락은 섀도맵을 쓴다. Client 패키지의 프로필 셰이더 목록에 마스크 셰이더를 넣었다.
 - **계측.** 패스 계측을 중첩할 수 있게 하고 가속 구조 빌드와 뷰포트별 마스크 시간을 나눴다. GPU 합계는 최상위 구간만 더한다. 메트릭 패널에 인스턴스, BLAS/TLAS 메모리와 섀도맵 캐스터 수를 표시한다.
 - **실행 중 고친 문제.** 기본 머티리얼이 그림자 셰이더를 명시해 모든 캐스터가 제외되던 판정, 비포커스 뷰포트의 15 FPS 제한 때문에 반복되던 TLAS 재생성, 스크래치 버퍼 초기 상태 경고를 수정했다. 중단된 프레임의 TLAS 요청과 다른 활성 씬의 캐스터 제외도 정적 검토에서 고쳤다.
@@ -7004,21 +7008,21 @@ This document tracks implementation details, architectural decisions, and techni
 
 - 체크를 끄면 텍스트 원문을 그리며, 로캘 키 값은 유지한다. 인스펙터는 체크가 켜져 있을 때만 키 입력란을 표시한다.
 - 캔버스와 인스펙터에서 새로 추가한 UIText는 번역을 끈 상태로 시작한다. 체크 상태가 없는 이전 레코드는 기존 로캘 키를 계속 적용한다.
-- UILayoutCheck에 이전 레코드 기본값과 체크 해제 상태의 키 보존 사례를 추가했다. 빌드·CTest·에디터 실행은 사용자 확인 대기다. [로캘 텍스트 사용](UIEditorFoundation.md#로캘-텍스트-사용)
+- UILayoutCheck에 이전 레코드 기본값과 체크 해제 상태의 키 보존 사례를 추가했다. 빌드·CTest·에디터 실행은 사용자 확인 대기다. [로캘 텍스트 사용](../Technical/UI/UIEditorFoundation.md#로캘-텍스트-사용)
 
 ### [2026-11-22] 기존 UI 텍스트 씬 호환과 프로젝트 번역
 
 - UIText의 글꼴과 세로 정렬을 선택적 Archive 필드로 지정했다. 두 필드가 없는 이전 레코드를 기본값으로 복원하는 사례를 UILayoutCheck에 추가했다.
 - UI 텍스트 인스펙터에서 설치 글꼴을 검색하고 선택한다. 결과는 UI 뷰 캔버스에 표시한다.
 - 프로젝트 카탈로그를 Engine·Editor 사전과 별도로 읽고, 프로젝트 설정에 가져오기·다시 읽기와 파일 변경 감지를 연결했다. Windows Client 시작과 내보내기에 카탈로그를 포함하며 샘플 재시작 문구는 프로젝트 Game.csv로 옮겼다.
-- 호출부와 UTF-8 CSV 원본을 정적으로 확인했다. 빌드·CTest·실환경 핫로드와 독립 Client 표시는 사용자 확인 대기다. [UI 편집기](UIEditorFoundation.md)
+- 호출부와 UTF-8 CSV 원본을 정적으로 확인했다. 빌드·CTest·실환경 핫로드와 독립 Client 표시는 사용자 확인 대기다. [UI 편집기](../Technical/UI/UIEditorFoundation.md)
 
 ### [2026-11-22] UI 뷰 편집과 텍스트 로캘 개선
 
 - 텍스트 상자를 UI 뷰에서 직접 선택·이동하고 네 모서리 크기 조절을 할 수 있다. 텍스트에는 Windows 설치 글꼴 이름과 세로 정렬을 추가했다.
 - UI 뷰의 메뉴 툴바와 퀵액세스 바를 나눴다. 캔버스 배율과 상호작용·화면 맞춤 동작을 퀵액세스에서 사용한다.
 - Engine CSV에서 이전 그룹을 상속했던 번역을 원래 키로 복구하고, Rect Transform의 크기와 배율 라벨을 구분했다. 로캘 텍스트 사용법을 UI 문서에 기록했다.
-- 빌드, 생성 로캘과 Editor 실행 확인은 사용자 검증 대기다. [UI 편집기](UIEditorFoundation.md)
+- 빌드, 생성 로캘과 Editor 실행 확인은 사용자 검증 대기다. [UI 편집기](../Technical/UI/UIEditorFoundation.md)
 
 
 ### [2026-11-22] 게임 UI 병합 후 MSVC 빌드 오류 수정
@@ -7037,14 +7041,14 @@ This document tracks implementation details, architectural decisions, and techni
 
 - **이미지 마스크** 프리셋과 텍스처·스프라이트 리소스 선택을 연결했다. 적용 대상은 자식 UI이며 이미지가 알파 경계를 제공한다.
 - 사각 및 타원 마스크와 조합하고, 이미지 마스크는 최대 두 개까지 알파를 곱한다. 포인터는 같은 원본 픽셀과 아틀라스 범위를 사용한다.
-- CSV 로캘 키 및 C++/셰이더 연결을 정적으로 검토했다. UILayoutCheck에 회전한 마스크, 아틀라스 경계, 두 마스크 합성, 비활성화 사례를 추가했다. 빌드·CTest와 실제 Editor·PIE·Client 및 DirectX12·SDL GPU 출력은 사용자 확인 대기다. [이미지 마스크 사용법](UIEditorFoundation.md#이미지-마스크-만들기)
+- CSV 로캘 키 및 C++/셰이더 연결을 정적으로 검토했다. UILayoutCheck에 회전한 마스크, 아틀라스 경계, 두 마스크 합성, 비활성화 사례를 추가했다. 빌드·CTest와 실제 Editor·PIE·Client 및 DirectX12·SDL GPU 출력은 사용자 확인 대기다. [이미지 마스크 사용법](../Technical/UI/UIEditorFoundation.md#이미지-마스크-만들기)
 
 ### [2026-11-22] Canvas UI 부모 변경과 스크롤바·타원 마스크
 
 - 같은 Canvas 안에서 계층 드래그와 **UI 루트로 이동**을 지원한다. 자유 배치에서 표현할 수 있는 Canvas 변환은 보존하고, 배치 그룹은 새 슬롯을 계산한다. 프리팹 편집에서는 저장 대상 서브트리 안에서 이동한다.
 - Scroll View가 넘칠 때 세로 스크롤바를 표시한다. 휠, 트랙 클릭과 손잡이 드래그를 지원하고 인스펙터에서 표시 여부를 변경할 수 있다. UI 뷰에서 Scroll View를 선택한 상태로 위젯을 만들면 콘텐츠 아래에 둔다.
 - **타원 마스크**를 UI 프리셋에 추가했다. 기본 HLSL·GLSL 셰이더와 포인터 판정에 같은 타원 경계를 사용한다. 네 개를 넘는 상위 타원은 사각 경계만 적용하며 키보드 탐색은 사각 경계를 사용한다.
-- 호출부와 변경 파일을 정적으로 검토했다. UILayoutCheck와 UIInteractionCheck에 회귀 검사 사례를 추가했다. Windows 빌드, CTest, Editor·PIE·독립 Client와 두 GPU 백엔드의 결과는 사용자 확인 대기다. [UI 뷰 사용법](UIEditorFoundation.md) · [위젯 개발 계획](UIWidgetsAndLayoutPlan.md)
+- 호출부와 변경 파일을 정적으로 검토했다. UILayoutCheck와 UIInteractionCheck에 회귀 검사 사례를 추가했다. Windows 빌드, CTest, Editor·PIE·독립 Client와 두 GPU 백엔드의 결과는 사용자 확인 대기다. [UI 뷰 사용법](../Technical/UI/UIEditorFoundation.md) · [위젯 개발 계획](../Plans/UI/UIWidgetsAndLayoutPlan.md)
 
 ### [2026-11-21] 게임 UI 입력과 Canvas 제작 기능
 
@@ -7052,57 +7056,57 @@ This document tracks implementation details, architectural decisions, and techni
 - Canvas 네 모서리 리사이즈는 반대 모서리를 고정하고 기존 스냅, 취소와 Undo 경로를 사용한다.
 - Windows용 Canvas 한 줄 텍스트를 추가했다. UI View에서 생성할 수 있고 인스펙터에서 텍스트·로캘 키·크기·색상과 정렬을 편집한다.
 - `GameUI` 액션 맵의 Tab/Shift+Tab으로 버튼을 선택하고 Enter로 실행한다. 키보드 실행은 기존 Click 이벤트로 전달한다.
-- `CanvasViewCheck`와 `UIInteractionCheck`에 각각 모서리 고정과 키보드 이동·실행 검사 사례를 추가했다. 빌드, CTest, 실제 Editor·PIE·Client 동작은 사용자 검증 대기다. [Canvas 편집](UIEditorFoundation.md) · [UI 상호작용](UIInteraction.md)
+- `CanvasViewCheck`와 `UIInteractionCheck`에 각각 모서리 고정과 키보드 이동·실행 검사 사례를 추가했다. 빌드, CTest, 실제 Editor·PIE·Client 동작은 사용자 검증 대기다. [Canvas 편집](../Technical/UI/UIEditorFoundation.md) · [UI 상호작용](../Technical/UI/UIInteraction.md)
 - 메인 병합에서 Windows 시작 화면의 단계 콜백과 첫 프레임 경로를 유지했다. 재시작 버튼은 설정된 적중 표시 개수에 맞춰 자리 잡는다.
 
 ### [2026-11-22] Windows Client 공통 시작 화면
 
-- BamEngine 워드마크와 로딩 단계 표시를 독립 Windows 창으로 띄운다. 준비된 게임 창의 첫 프레임이 GPU에서 끝나면 시작 화면을 닫고, 프레임 시간 기준을 다시 잡아 게임을 진행한다. 별도 에셋 없이 Client에 포함한다. [Windows Client 시작 화면](PIEWindowsClientWorkflowPlan.md#windows-client-첫-화면)
-- **디자인 상태.** 사용자는 현재 화면을 임시로 사용하고 시각 디자인을 반드시 교체하기로 했다. 정식 Windows 배포 전 필수 작업으로 기록했으며, 최종 디자인은 미정이다. [디자인 교체 기준](PIEWindowsClientWorkflowPlan.md#windows-client-첫-화면)
+- BamEngine 워드마크와 로딩 단계 표시를 독립 Windows 창으로 띄운다. 준비된 게임 창의 첫 프레임이 GPU에서 끝나면 시작 화면을 닫고, 프레임 시간 기준을 다시 잡아 게임을 진행한다. 별도 에셋 없이 Client에 포함한다. [Windows Client 시작 화면](../Plans/Editor/PIEWindowsClientWorkflowPlan.md#windows-client-첫-화면)
+- **디자인 상태.** 사용자는 현재 화면을 임시로 사용하고 시각 디자인을 반드시 교체하기로 했다. 정식 Windows 배포 전 필수 작업으로 기록했으며, 최종 디자인은 미정이다. [디자인 교체 기준](../Plans/Editor/PIEWindowsClientWorkflowPlan.md#windows-client-첫-화면)
 - **검증 상태.** 코드와 초기화·실패 경로를 정적으로 대조했다. 새 Client의 빌드, 첫 실행 화면, 전환 및 오류 경로는 사용자 확인 대기다.
 
 ### [2026-11-22] 로직 그래프 우측 속성 표 통일
 
 - 노드와 연결의 속성, 변수 목록·생성 폼, 실행 설정에 `EditorUI` 공용 인스펙터 표를 적용했다. 핀의 기본값 적용·복원은 기존 그래프 API를 사용한다. 새 라벨과 버튼 설명은 한·영 CSV에 등록했다.
-- **검증 상태.** 변경 파일의 `git diff --check`와 로캘 키 사용처를 정적으로 확인했다. 빌드와 좁은 패널·언어 전환·핀 편집의 에디터 확인은 사용자 실행 대기다. [그래프 패널](GraphPanel.md)
+- **검증 상태.** 변경 파일의 `git diff --check`와 로캘 키 사용처를 정적으로 확인했다. 빌드와 좁은 패널·언어 전환·핀 편집의 에디터 확인은 사용자 실행 대기다. [그래프 패널](../Technical/Graph/GraphPanel.md)
 
 ### [2026-11-21] Windows 게임 제작과 내보내기 기능 확장
 
-- 캐릭터의 공격 챌린지 컴포넌트에서 표적, 목표 적중 횟수와 판정 거리를 편집한다. GameModule이 점수·HUD를 관리하며, 공격 입력을 그래프에 넘길 수도 있다. 기존 기준 씬은 명시적 챌린지 컴포넌트가 없을 때 이전 설정으로 열린다. [챌린지 구성](AnimationPipelineIntegrationPlan.md#5-대표-액션-통합-검증)
-- 게임플레이 그래프에서 자기 엔티티의 액션 타임라인을 재생하고 같은 엔티티의 Notify 태그를 받아 처리한다. 알림은 씬 레지스트리에 보관하고 그래프 초기화 이후 전달한다. 자기 삭제 노드는 현재 그래프 실행이 끝난 뒤 엔티티를 제거한다. [그래프 실행](GraphExecution.md#액션-타임라인-노드)
-- Windows 빌드 프로필에 추가 씬과 추가 에셋을 `Project://` URI로 저장한다. 추가 씬의 알려진 참조와 적용되는 Gameplay 입력을 검사하고, 지정한 파일을 상대 경로대로 스테이징하며 로그에 포함 이유를 남긴다. [패키징 계획](BuildAndPackagingPlan.md)
+- 캐릭터의 공격 챌린지 컴포넌트에서 표적, 목표 적중 횟수와 판정 거리를 편집한다. GameModule이 점수·HUD를 관리하며, 공격 입력을 그래프에 넘길 수도 있다. 기존 기준 씬은 명시적 챌린지 컴포넌트가 없을 때 이전 설정으로 열린다. [챌린지 구성](../Plans/Animation/AnimationPipelineIntegrationPlan.md#5-대표-액션-통합-검증)
+- 게임플레이 그래프에서 자기 엔티티의 액션 타임라인을 재생하고 같은 엔티티의 Notify 태그를 받아 처리한다. 알림은 씬 레지스트리에 보관하고 그래프 초기화 이후 전달한다. 자기 삭제 노드는 현재 그래프 실행이 끝난 뒤 엔티티를 제거한다. [그래프 실행](../Technical/Graph/GraphExecution.md#액션-타임라인-노드)
+- Windows 빌드 프로필에 추가 씬과 추가 에셋을 `Project://` URI로 저장한다. 추가 씬의 알려진 참조와 적용되는 Gameplay 입력을 검사하고, 지정한 파일을 상대 경로대로 스테이징하며 로그에 포함 이유를 남긴다. [패키징 계획](../Build/BuildAndPackagingPlan.md)
 - **검증 상태.** 정적 점검 후 사용자가 공격 챌린지 인스펙터, 그래프 재생·Notify, 추가 씬·에셋 내보내기를 확인했다고 보고했다. 구성별 전체 CTest 결과는 이 보고에 포함되지 않았다.
 
 ### [2026-11-21] 에디터·게임플레이·Windows 배포 변경 정리
 
 - **엔티티 선택과 프리팹.** 에디터 선택과 프리팹 모드 진입 전에 저장하는 선택에 엔티티 약한 참조를 사용한다. 삭제된 엔티티는 조회와 프리팹 모드 복귀에서 제외된다. 실제 에디터에서 선택 엔티티 삭제와 프리팹 모드 왕복을 확인해야 한다. [선택 관리](../Editor/Source/Selection/Private/SelectionManager.cpp) · [프리팹 모드](../Editor/Source/ImGui/PrefabEditor/Private/PrefabModeManager.cpp)
 - **3인칭 이동과 입력.** `UseGraphMoveInput`을 사용하는 컨트롤러에 그래프 이동·달리기·점프 요청을 연결한다. 일반 컨트롤러는 Gameplay 액션에서 이동을 읽고, Windows Client는 마우스 이동량과 휠을 같은 액션 맵에 전달한다. 리플렉션 함수 호출에서 문자열 값 인자를 받도록 보완했다. [3인칭 컨트롤러](../Engine/Source/Physics/Private/ThirdPersonControllerSystem.cpp) · [그래프 입력 노드](../Engine/Source/Graph/Libraries/Public/GraphGameplayLibrary.h)
-- **에디터 제작 도구.** 로직·Animator 그래프의 핀 메뉴, 머티리얼 텍스처 샘플·매개변수·저장 및 프리뷰, 단독 메시 미리보기, Unicode 콘텐츠 검색을 기능별로 기록했다. 변경된 CSV와 생성된 한·영 로캘 번들도 함께 정리했다. [로직 그래프](GraphPanel.md) · [Animator 그래프](AnimatorGraphPlan.md) · [머티리얼](MaterialShaderGraphIntegrationPlan.md) · [메시 프리뷰](InteractiveModelImportPreviewPlan.md) · [Unicode 경로](Utf8PathHandlingPlan.md)
-- **대표 게임과 배포.** Q/R 액션 샘플과 시작 씬별 필수 Gameplay 바인딩 검사, 메모리 PIE 스냅샷과 첫 사용 리소스 준비를 반영했다. 사용자가 PIE와 독립 Client의 Q/R 동작을 확인했고, 후속 에디터 로그에서 첫 Play 일반 업데이트가 8.49ms로 감소했다. 작성 모델과 컨트롤러의 준비 비용은 씬 열기에서 관측됐다. 로컬 `Assets/`의 기준 씬과 타임라인은 기존 Git 무시 규칙을 따르므로 재현에 필요한 변경은 통합 계획을 참고한다. [샘플 재현](AnimationPipelineIntegrationPlan.md#5-대표-액션-통합-검증) · [PIE·Windows 배포](PIEWindowsClientWorkflowPlan.md)
+- **에디터 제작 도구.** 로직·Animator 그래프의 핀 메뉴, 머티리얼 텍스처 샘플·매개변수·저장 및 프리뷰, 단독 메시 미리보기, Unicode 콘텐츠 검색을 기능별로 기록했다. 변경된 CSV와 생성된 한·영 로캘 번들도 함께 정리했다. [로직 그래프](../Technical/Graph/GraphPanel.md) · [Animator 그래프](../Plans/Animation/AnimatorGraphPlan.md) · [머티리얼](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md) · [메시 프리뷰](../Plans/Editor/InteractiveModelImportPreviewPlan.md) · [Unicode 경로](../Plans/Core/Utf8PathHandlingPlan.md)
+- **대표 게임과 배포.** Q/R 액션 샘플과 시작 씬별 필수 Gameplay 바인딩 검사, 메모리 PIE 스냅샷과 첫 사용 리소스 준비를 반영했다. 사용자가 PIE와 독립 Client의 Q/R 동작을 확인했고, 후속 에디터 로그에서 첫 Play 일반 업데이트가 8.49ms로 감소했다. 작성 모델과 컨트롤러의 준비 비용은 씬 열기에서 관측됐다. 로컬 `Assets/`의 기준 씬과 타임라인은 기존 Git 무시 규칙을 따르므로 재현에 필요한 변경은 통합 계획을 참고한다. [샘플 재현](../Plans/Animation/AnimationPipelineIntegrationPlan.md#5-대표-액션-통합-검증) · [PIE·Windows 배포](../Plans/Editor/PIEWindowsClientWorkflowPlan.md)
 - **검증 범위.** 기능별 변경의 스테이징 diff를 확인했다. 기존 사용자 동작 확인과 계측 결과는 해당 기록에 남겼으며, 이번 정리 시점의 전체 빌드·CTest 결과는 확인 대기다.
 
 ### [2026-11-21] 첫 PIE AnimationSystem 지연 확인
 
 - 최신 Editor 로그에서 첫 Play 일반 업데이트 1012.60ms 중 AnimationSystem이 1007.93ms를 사용했다. 재진입은 AnimationSystem 5.03ms였다.
 - 에디터 씬을 열 때 활성 Animator 컨트롤러의 참조 클립을 기존 리소스 캐시에 준비한다. 첫 게임 틱은 최신 컨트롤러로 바인딩한다. 5ms 이상 걸리는 컨트롤러 로드에 파일 읽기와 역직렬화·참조 해석 시간을 나눠 기록한다.
-- **수정 후 로그.** 첫 Play 일반 업데이트 8.49ms, 재진입 8.18ms였다. 컨트롤러 역직렬화와 참조 해석 912.04ms는 씬 준비에서 발생했다. 같은 준비 과정에서 작성 모델 로드 4579.26ms도 확인했다. 전체 씬 열기 시간, Animator 동작과 미저장 편집 복원 결과는 별도 확인이 필요하다. [PIE 조사](PIEWindowsClientWorkflowPlan.md#2-첫-pie-프리징-조사)
+- **수정 후 로그.** 첫 Play 일반 업데이트 8.49ms, 재진입 8.18ms였다. 컨트롤러 역직렬화와 참조 해석 912.04ms는 씬 준비에서 발생했다. 같은 준비 과정에서 작성 모델 로드 4579.26ms도 확인했다. 전체 씬 열기 시간, Animator 동작과 미저장 편집 복원 결과는 별도 확인이 필요하다. [PIE 조사](../Plans/Editor/PIEWindowsClientWorkflowPlan.md#2-첫-pie-프리징-조사)
 
 ### [2026-11-21] 그래프 준비 이후 첫 PIE 로그 분석
 
 - 그래프는 Play 전에 2.38ms에 로드됐다. 첫 Play의 일반 업데이트는 937.55ms로 재진입의 8.66ms보다 길었고, 첫 물리 고정 틱 합계는 1.00ms였다. 남은 지연을 일반 업데이트로 좁혔다.
-- 첫 Play 한 프레임에 FMOD 갱신, 활성 씬 조회와 5ms 이상 걸린 시스템 업데이트를 기록한다. 원인 시스템 확인은 새 Editor 로그가 필요하다. [PIE 조사 및 계측](PIEWindowsClientWorkflowPlan.md#2-첫-pie-프리징-조사)
+- 첫 Play 한 프레임에 FMOD 갱신, 활성 씬 조회와 5ms 이상 걸린 시스템 업데이트를 기록한다. 원인 시스템 확인은 새 Editor 로그가 필요하다. [PIE 조사 및 계측](../Plans/Editor/PIEWindowsClientWorkflowPlan.md#2-첫-pie-프리징-조사)
 
 ### [2026-11-21] 첫 PIE 게임 틱 지연 조사와 그래프 준비
 
 - 사용자가 첫 Q 멈춤 해소를 확인했다. 남은 첫 PIE 지연은 Editor 로그에서 첫 게임 업데이트 977.34ms로 기록됐다. 같은 프로세스 재진입은 12.93ms였고 스냅샷과 렌더 호출은 첫 시도와 재진입에서 비슷했다. 첫 틱 말미에 Rogue 컨트롤러 그래프 로드 성공이 기록됐으나 기존 계측으로는 그래프 로드의 비중을 분리할 수 없다.
-- 에디터 씬 진입 시 바인딩된 그래프 템플릿을 기존 캐시에 준비한다. 파일이 바뀌면 캐시를 다시 읽으며 실행기와 이벤트는 기존 게임 틱에서 시작한다. 첫 게임 프레임의 고정·일반·후속 업데이트와 그래프 경로 조회·로드 시간을 각각 출력한다. [조사 및 재현 절차](PIEWindowsClientWorkflowPlan.md#2-첫-pie-프리징-조사)
+- 에디터 씬 진입 시 바인딩된 그래프 템플릿을 기존 캐시에 준비한다. 파일이 바뀌면 캐시를 다시 읽으며 실행기와 이벤트는 기존 게임 틱에서 시작한다. 첫 게임 프레임의 고정·일반·후속 업데이트와 그래프 경로 조회·로드 시간을 각각 출력한다. [조사 및 재현 절차](../Plans/Editor/PIEWindowsClientWorkflowPlan.md#2-첫-pie-프리징-조사)
 - **검증 상태.** 변경 범위의 정적 확인을 마쳤다. 새 빌드에서 씬 열기와 첫 Play 사이의 비용 이동, 그래프 저장 후 첫 Play 동작, Stop 복원은 사용자 검증 대기다.
 
 ### [2026-11-21] 첫 PIE와 첫 액션 지연 완화
 
 - 사용자 확인에서 PIE와 독립 Windows Client의 Play·Q·R 동작은 정상이다. 새 Editor에서 첫 PIE, 두 호스트에서 첫 Q에 짧은 프레임 지연이 보고됐다.
-- PIE 스냅샷의 JSON 인코딩·임시 파일 쓰기·Stop의 디스크 읽기를 제거했다. 메모리 Archive로 현재 편집본과 미저장 값을 복원한다. Play 요청의 입력·캡처·전환 시간과 첫 게임 프레임의 게임 업데이트·렌더 호출 시간을 기록한다. [PIE 조사](PIEWindowsClientWorkflowPlan.md#2-첫-pie-프리징-조사)
-- 씬 진입 시 타임라인, 필요한 작성 모델, 사운드·복합 VFX를 기존 리소스 캐시에 준비한다. 2ms 이상 걸린 준비·재생 리소스 조회와 FMOD 재생 호출의 경로·시간을 기록한다. [첫 액션 조사](AnimationPipelineIntegrationPlan.md#첫-액션에서-발생한-프레임-지연)
+- PIE 스냅샷의 JSON 인코딩·임시 파일 쓰기·Stop의 디스크 읽기를 제거했다. 메모리 Archive로 현재 편집본과 미저장 값을 복원한다. Play 요청의 입력·캡처·전환 시간과 첫 게임 프레임의 게임 업데이트·렌더 호출 시간을 기록한다. [PIE 조사](../Plans/Editor/PIEWindowsClientWorkflowPlan.md#2-첫-pie-프리징-조사)
+- 씬 진입 시 타임라인, 필요한 작성 모델, 사운드·복합 VFX를 기존 리소스 캐시에 준비한다. 2ms 이상 걸린 준비·재생 리소스 조회와 FMOD 재생 호출의 경로·시간을 기록한다. [첫 액션 조사](../Plans/Animation/AnimationPipelineIntegrationPlan.md#첫-액션에서-발생한-프레임-지연)
 - **검증 상태.** 정적 호출 경로와 변경 공백을 확인했다. 변경 후 Editor·Client 빌드, PIE/Stop 복원, 첫 Play·Q 프레임과 씬 로드 시간 측정은 사용자 실행 대기다.
 
 ### [2026-11-21] 머티리얼 샘플 노드 표시와 매개변수 행 메뉴
@@ -7123,8 +7127,8 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-11-21] 대표 Windows 게임플레이와 내보내기 입력 검증
 
-- `BaselineVerification`에서 Q로 액션 타임라인을 재생하고, `OnAttackHit` 시점에 거리 조건을 만족하면 점수를 한 번 기록한다. HUD는 3회 적중을 표시하며 R로 점수를 초기화한다. 로컬 씬의 Rogue 입력을 활성화하고 타임라인에 효과음 Notify를 추가했다. 샘플 에셋은 현재 `Assets` 무시 규칙에 따라 Git 밖에 있다. [샘플과 재현 절차](AnimationPipelineIntegrationPlan.md#5-대표-액션-통합-검증)
-- PIE 시작 시 씬 스냅샷이 저장된 뒤 선택과 프리뷰 사운드를 정리한다. Windows 패키저는 프로젝트 설정이 요구하는 시작 씬의 필수 Gameplay 바인딩을 빌드 전에 확인하고, 검증한 입력 설정을 스테이징에 넣어 게시 전에 내용이 같은지 확인한다. [PIE·배포 검증](PIEWindowsClientWorkflowPlan.md#3-game-view와-배포-client의-일치-점검)
+- `BaselineVerification`에서 Q로 액션 타임라인을 재생하고, `OnAttackHit` 시점에 거리 조건을 만족하면 점수를 한 번 기록한다. HUD는 3회 적중을 표시하며 R로 점수를 초기화한다. 로컬 씬의 Rogue 입력을 활성화하고 타임라인에 효과음 Notify를 추가했다. 샘플 에셋은 현재 `Assets` 무시 규칙에 따라 Git 밖에 있다. [샘플과 재현 절차](../Plans/Animation/AnimationPipelineIntegrationPlan.md#5-대표-액션-통합-검증)
+- PIE 시작 시 씬 스냅샷이 저장된 뒤 선택과 프리뷰 사운드를 정리한다. Windows 패키저는 프로젝트 설정이 요구하는 시작 씬의 필수 Gameplay 바인딩을 빌드 전에 확인하고, 검증한 입력 설정을 스테이징에 넣어 게시 전에 내용이 같은지 확인한다. [PIE·배포 검증](../Plans/Editor/PIEWindowsClientWorkflowPlan.md#3-game-view와-배포-client의-일치-점검)
 - **검증 상태.** JSON 구조와 설정·코드 연결 및 변경 범위의 공백을 정적으로 확인했다. Editor와 GameModule 빌드, CTest, 스냅샷 쓰기 실패, PIE 반복, 외부 Windows Client 실행 및 재배포 결과는 사용자 검증 대기다.
 
 ### [2026-11-21] 그래프 편집기의 핀 컨텍스트 메뉴
@@ -7162,7 +7166,7 @@ This document tracks implementation details, architectural decisions, and techni
 - 메인 씬과 독립 조명 패스가 조명·대기·안개·구름·후처리의 공통 활성 상태를 읽도록 맞췄다. 독립 프리뷰, GPU 프리팹 썸네일, 헤드리스 워커가 각각 메시 제출 전에 활성 상태를 확인한다. 헤드리스 Archive 폴백도 비활성 레코드를 제외하며, 프리팹 썸네일 캐시 버전을 올렸다.
 - 카메라 선택·카메라 아이콘 피킹·물리 디버그 렌더·UI 이미지 히트 테스트·지형과 타일맵·스플라인 도구의 직접 조회를 보완했다. Animator 실행과 타임라인은 활성 렌더러에서 스켈레톤을 찾는다. 조인트, 게임 모듈의 대기 동기화, 그래프 실행과 Client 프리로드도 공통 검사 경로를 사용한다.
 - **검증.** 사용자가 메인 씬에서 스킨드 메시 렌더러의 활성화가 정상적으로 반영되는 것으로 확인했다. 호출부와 diff를 정적으로 확인하고 기존 피킹 회귀 검사에 공통 활성 조회를 추가했다. 전체 빌드·CTest 결과와 Client·썸네일 출력은 별도 확인이 필요하다.
-- 신규 컴포넌트와 시스템의 활성화 기준, 보조 제출 경로, 비활성화 시 정리와 검증 항목을 [엔진·에디터·클라이언트 지침](EngineEditorClientGuidelines.md#51-컴포넌트-활성화와-시스템-실행-조건)에 추가하고 AGENTS.md에서 안내한다.
+- 신규 컴포넌트와 시스템의 활성화 기준, 보조 제출 경로, 비활성화 시 정리와 검증 항목을 [엔진·에디터·클라이언트 지침](../Guidelines/EngineEditorClientGuidelines.md#51-컴포넌트-활성화와-시스템-실행-조건)에 추가하고 AGENTS.md에서 안내한다.
 
 ### [2026-11-21] 비활성 컴포넌트의 런타임 사용 차단
 
@@ -7185,13 +7189,13 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-11-21] Game View 표시 상태의 첫 PIE 프리징 조사
 
 - 오른쪽 Game View에 카메라 영상이 이미 표시된 상태에서 에디터 실행 후 첫 Play에만 프레임 저하와 짧은 멈춤이 발생했다는 사용자 관찰을 기록했다. Play 요청 프레임의 스냅샷·입력·오디오, 첫 게임 틱의 로드·물리, 두 뷰포트의 렌더 빈도 전환과 PSO·GPU 대기 후보를 현재 코드와 기존 로그에서 확인했다.
-- [PIE 첫 실행 지연 및 배포 흐름 계획](PIEWindowsClientWorkflowPlan.md#2-첫-pie-프리징-조사)에 후보별 검증 방법, 저장 JSON 재사용 조건, 첫 Play와 재진입의 비교 절차를 추가했다.
+- [PIE 첫 실행 지연 및 배포 흐름 계획](../Plans/Editor/PIEWindowsClientWorkflowPlan.md#2-첫-pie-프리징-조사)에 후보별 검증 방법, 저장 JSON 재사용 조건, 첫 Play와 재진입의 비교 절차를 추가했다.
 - **확인 범위.** 코드와 기존 로그를 정적으로 대조했다. 프레임별 계측, 원인 확정, 최적화 구현, 빌드·CTest·Editor 재현 검증은 남아 있다.
 
 ### [2026-11-21] 머티리얼 셰이더 그래프 노드 표시 정합
 
 - `MaterialEditorCanvas`의 일반 노드를 Graph Scripter와 같은 헤더·좌우 핀 배치로 정리했다. 140px 최소 폭과 노드·핀 이름의 로캘 조회를 GraphPanel과 맞췄다. 핀은 기존 `NodeEditorUI::DrawNodeBorderPins`를 재사용하며, 데이터 입력값 편집과 링크 연결 의미는 유지한다. 주석 박스는 GraphPanel의 그룹 스타일과 크기 저장을 사용하고, 리라우트는 투명한 단일 원형 핀으로 맞췄다.
-- 공용 핀 렌더러의 연결 상태별 반투명 처리를 제거해 Graph, Material, Animator Graph의 핀 색을 모두 불투명하게 통일했다. Animator Graph는 새 공용 헬퍼 API에 맞게 호출부만 갱신했으며 시각·동작은 바꾸지 않았다. 상세 범위는 [Material Shader Graph 계획](MaterialShaderGraphIntegrationPlan.md#53-그래프-노드-표시-정합)과 [GraphPanel](GraphPanel.md)을 따른다.
+- 공용 핀 렌더러의 연결 상태별 반투명 처리를 제거해 Graph, Material, Animator Graph의 핀 색을 모두 불투명하게 통일했다. Animator Graph는 새 공용 헬퍼 API에 맞게 호출부만 갱신했으며 시각·동작은 바꾸지 않았다. 상세 범위는 [Material Shader Graph 계획](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md#53-그래프-노드-표시-정합)과 [GraphPanel](../Technical/Graph/GraphPanel.md)을 따른다.
 - **정적 확인만 수행:** 공용 렌더 헬퍼 호출 및 해당 변경 diff를 검토했다. 저장소 학습 지침에 따라 빌드·CTest·Editor 시각 확인은 수행하지 않았으며, 노드 드래그/연결, 핀 히트영역, 주석 크기 저장, 좁은 폭·배율별 화면 확인은 사용자 검증이 필요하다.
 
 ### [2026-11-21] Material Shader Graph Custom UV1
@@ -7217,7 +7221,7 @@ This document tracks implementation details, architectural decisions, and techni
 
 ### [2026-11-20] 사용자 소스 패키지 빌드·로드 계획
 
-- DLL이 없는 생성 패널의 현재 발견·수동 빌드 경로와 제약을 정리하고, 소스 승인·독립 CMake 구성·후보 게시·기존 DLL 승인 및 패널 등록을 잇는 [단계별 계획](EditorPluginArchitecturePlan.md#사용자-소스-패키지-빌드로드-계획)을 추가했다. 기존 템플릿 마이그레이션, 실패 복구와 Blank/Runtime 모듈의 별도 계약도 구분했다.
+- DLL이 없는 생성 패널의 현재 발견·수동 빌드 경로와 제약을 정리하고, 소스 승인·독립 CMake 구성·후보 게시·기존 DLL 승인 및 패널 등록을 잇는 [단계별 계획](../Plans/Editor/EditorPluginArchitecturePlan.md#사용자-소스-패키지-빌드로드-계획)을 추가했다. 기존 템플릿 마이그레이션, 실패 복구와 Blank/Runtime 모듈의 별도 계약도 구분했다.
 - **상태:** 계획 문서화만 진행했다. 자동 구성·빌드·게시와 사용자 소스 자동 감시는 미구현이며, 기존 생성 패널의 독립 빌드·로드와 새 계획의 실행 검증도 남아 있다.
 
 ### [2026-11-20] 플러그인 관리자 툴바와 패키지 경로 표시
@@ -7229,33 +7233,33 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-11-20] 에디터 패널 플러그인 템플릿 생성
 
 - 플러그인 관리자 상단 툴바에 패널 생성 모달을 추가했다. 식별자·이름·버전·초기 크기를 검사하고 프로젝트 `Plugins`에 V2 패널 소스, 설치형 매니페스트와 독립 CMake 설정을 생성한다. 기존 폴더는 덮어쓰지 않으며 생성 실패 시 미완성 폴더 경로를 표시한다.
-- 생성 직후 DLL은 없으며 사용자가 같은 Editor 빌드 환경에서 독립 빌드한 뒤 재검색·승인·로드한다. 관리자 내 사용자 소스 빌드와 자동 감시, 아이콘 선택 및 Blank/Runtime 템플릿은 미구현이다. [절차와 제약](EditorPluginArchitecturePlan.md#에디터-패널-템플릿-생성)
+- 생성 직후 DLL은 없으며 사용자가 같은 Editor 빌드 환경에서 독립 빌드한 뒤 재검색·승인·로드한다. 관리자 내 사용자 소스 빌드와 자동 감시, 아이콘 선택 및 Blank/Runtime 템플릿은 미구현이다. [절차와 제약](../Plans/Editor/EditorPluginArchitecturePlan.md#에디터-패널-템플릿-생성)
 - **사용자 확인:** 패널 템플릿이 생성됐다. 생성된 패널 DLL의 빌드와 로드는 확인되지 않았다.
 - `PanelPluginGeneratorCheck`에 입력 검증, 매니페스트, 생성 결과와 덮어쓰기 방지 사례를 추가했다. **미검증:** 빌드·CTest·로캘 생성·생성된 패널 빌드와 Editor 로드·리로드 및 한·영·좁은 폭 UI.
 
 ### [2026-11-20] Baseline 이동 변주와 점프 연출
 
 - `BaselineVerification_Simple.animator`의 Idle·Walk·Run에 Test의 A/B/C 클립을 2D 블렌드로 연결했다. 샘플 `GameModule`이 두 변주 파라미터를 천천히 구동한다.
-- KCC의 `Jump` 트리거와 `IsGrounded`를 사용해 점프 및 착지 복귀를 구성하고, 점프 진입 때 기존 복합 VFX를 캐릭터 위치에 1회 생성한다. 기존 액션 타임라인은 자동 재생을 끄고 수동 재생으로 남겼다. 상세와 제약은 [통합 계획](AnimationPipelineIntegrationPlan.md#baseline-점프와-이동-변주-예시)을 따른다.
+- KCC의 `Jump` 트리거와 `IsGrounded`를 사용해 점프 및 착지 복귀를 구성하고, 점프 진입 때 기존 복합 VFX를 캐릭터 위치에 1회 생성한다. 기존 액션 타임라인은 자동 재생을 끄고 수동 재생으로 남겼다. 상세와 제약은 [통합 계획](../Plans/Animation/AnimationPipelineIntegrationPlan.md#baseline-점프와-이동-변주-예시)을 따른다.
 - **미검증:** 빌드·CTest·Editor·PIE·Client, 각 클립의 리그 호환성, 점프와 착지 타이밍, 반복 생성·소멸 및 모듈 핫리로드. 샘플 에셋은 Git 무시 대상이다.
 
 ### [2026-11-20] GPU 텍스처 변환 후 재로드 진단
 
 - 사용자가 디버거에서 `Texture.AlreadyUploaded`를 확인했다. 공유 참조가 있는 GPU 포인터를 `Safe_Release`로 해제해도 포인터가 남아 기존 객체의 Archive 읽기가 실패하는 경로다. 현재 `.bamtex` 재로드는 임시 `Texture`에 읽고 성공 시 기존 자원을 교체한다.
 - **확인**: 21:45 로그에서 실제 GPU BC7 압축과 워커 완료 후 재로드 실패가 기록됐다. 22:21에는 `cached GPU BC7` 변환과 `.bamtex` 재로드 성공이 두 번 기록됐고 사용자는 실패 브레이크가 더 이상 발생하지 않는다고 보고했다. 수정 후 실제 GPU 압축과 재로드를 함께 실행한 것은 확인되지 않았다.
-- **남은 작업**: `Texture::Reload()`의 `IsFailure(result)`와 GPU 업로드 내부 실패 경로를 점검한다. 공유 참조 및 잘못된 입력에서 기존 리소스 보존, 원본·DDS, CPU 폴백, 캐시 미적중 GPU 변환, 중복 재로드 비용과 UI 회귀를 사용자가 검증한다. 상세는 [계획](TextureSpriteEditorIntegrationPlan.md)을 따른다.
+- **남은 작업**: `Texture::Reload()`의 `IsFailure(result)`와 GPU 업로드 내부 실패 경로를 점검한다. 공유 참조 및 잘못된 입력에서 기존 리소스 보존, 원본·DDS, CPU 폴백, 캐시 미적중 GPU 변환, 중복 재로드 비용과 UI 회귀를 사용자가 검증한다. 상세는 [계획](../Plans/2D/TextureSpriteEditorIntegrationPlan.md)을 따른다.
 - **기준 상태**: 기준 커밋의 `ContentBrowserPanel.cpp`에는 별도 미커밋 작업에서 수정 중인 문법 오류가 있으므로 이 변경만의 독립 빌드는 검증되지 않았다.
 
 ### [2026-11-20] 실행 중 설치형 패널 패키지 재검색
 
 - 플러그인 관리자에서 설치형 패키지를 재검색하고 기존 세션의 패널과 선택을 유지하도록 했다. 프로젝트 `Plugins` 경로를 안내하며 새 패키지는 자동 실행하지 않고 기존 매니페스트 검사와 Custom 승인 경로로 로드한다. 누락된 패키지는 언로드할 수 있도록 현재 세션 목록에 남긴다.
-- 당시 임의 DLL 직접 패키징, 소스 템플릿 생성 및 개발용 빌드 타깃 동적 등록은 구현하지 않았다. 이후 패널 템플릿 생성은 위 항목에서 추가했다. [사용 절차와 제한](EditorPluginArchitecturePlan.md#실행-중-설치형-패널-추가)
+- 당시 임의 DLL 직접 패키징, 소스 템플릿 생성 및 개발용 빌드 타깃 동적 등록은 구현하지 않았다. 이후 패널 템플릿 생성은 위 항목에서 추가했다. [사용 절차와 제한](../Plans/Editor/EditorPluginArchitecturePlan.md#실행-중-설치형-패널-추가)
 - **미검증**: 빌드·로캘 생성·Editor 실행, 재검색·승인·로드·리로드·누락/중복 복구 및 다국어·좁은 폭 UI.
 
 ### [2026-11-20] 액션 타임라인 VFX 동기화와 이동 그래프
 
 - 지속형 VFX는 소유 액션 타임라인의 Pause/Resume·배속을 따르고 해제 후에는 방출과 이벤트 생성만 중단하며 기존 입자·트레일을 수명까지 갱신하도록 변경했다. 일반 1회성 복합 VFX의 종료와 복합 VFX 파티클 트랙 구간 종료에도 잔존 입자 갱신이 적용된다. 프리뷰에서는 재생 VFX를 일시정지하고 독립 테스트 발동은 유지한다.
-- 프리뷰 프레임 이동·스크럽은 이전 VFX를 제거하지만 과거 상태를 재구성하지 않는다. 복합 VFX 사운드 채널은 일시정지·재개하지만 배속에 따른 음높이 변경은 하지 않는다. 프레임 경계와 PIE 전체 일시정지의 제약은 [타임라인 계획 9절](AnimationTimelineEditorPlan.md)에 기록했다.
+- 프리뷰 프레임 이동·스크럽은 이전 VFX를 제거하지만 과거 상태를 재구성하지 않는다. 복합 VFX 사운드 채널은 일시정지·재개하지만 배속에 따른 음높이 변경은 하지 않는다. 프레임 경계와 PIE 전체 일시정지의 제약은 [타임라인 계획 9절](../Plans/Animation/AnimationTimelineEditorPlan.md)에 기록했다.
 - 복합 파티클 트랙의 시작·종료를 한 프레임에서 모두 통과하거나 복합 효과가 끝나는 프레임에도 활성 구간을 먼저 시뮬레이션하도록 처리했다. 해당 경계와 정지·잔존 소멸을 `ActionTimelinePlaybackCheck`에 추가했으나 실행하지 않았다.
 - `BaselineVerification_Simple.animator`에 `Speed` 기반 Idle/Walk/Run 상태를 추가했다. `Test`에는 Rogue용 이동 클립이 없어 기존 KayKit `Rig_Medium` 이동 클립을 참조한다. 씬에는 기존 컨트롤러 경로를 유지한다.
 - **이전 샘플 설명 정정:** 기존에는 Notify Duration 0.4초의 해제 시 파티클이 즉시 삭제되었으므로, 아래의 '수명까지 시뮬레이션'은 당시 동작에 대한 잘못된 설명이었다. 이번 변경은 해당 조기 삭제를 해결하도록 작성했다.
@@ -7264,7 +7268,7 @@ This document tracks implementation details, architectural decisions, and techni
 ### [2026-11-20] 리소스 편집기 비동기 열기 기준 계측 시작
 
 - 공용 열기 경로의 각 편집기 `SetTargetResource()` 호출 시간과 모델 편집기의 정상 열기에서 `ResourceManager::LoadFile`, `SetupPreviewModel`, 전체 처리 시간을 `[ResourceOpenTiming]` 로그에 기록한다. 공용 로그는 성공 여부를 뜻하지 않고 패널 내부의 직접 열기는 측정하지 않는다. 의존 리소스와 GPU 생성은 `LoadFile` 시간에 함께 포함되며 첫 창 표시 시간은 아직 측정하지 않는다.
-- **미완료·미검증**: 로딩 UI나 비동기 로드는 구현하지 않았다. 빌드와 실제 모델별 측정은 사용자가 실행해야 하며, 이후 결과에 따라 모델부터 작업 경계를 분리한다. [계획](ResourceEditorAsyncOpenPlan.md)
+- **미완료·미검증**: 로딩 UI나 비동기 로드는 구현하지 않았다. 빌드와 실제 모델별 측정은 사용자가 실행해야 하며, 이후 결과에 따라 모델부터 작업 경계를 분리한다. [계획](../Plans/Editor/ResourceEditorAsyncOpenPlan.md)
 
 ### [2026-11-20] 플러그인 관리자 레이아웃과 Ninja 빌드 환경
 
@@ -7302,15 +7306,15 @@ This document tracks implementation details, architectural decisions, and techni
 - `SpriteEditor`에 텍스처 정보와 스프라이트 편집 모드를 추가하고 기존 텍스처·스프라이트 열기 경로를 한 창으로 연결했다. 스프라이트 문서의 이력과 교체 확인은 유지하고 참조 텍스처가 없는 스프라이트의 동명 원본 추정은 제거했다.
 - 정보 화면에 텍스처 포맷과 CPU 표준·빠른 BC7·GPU BC7 선택, 출력 확인, 비동기 변환 및 선택적 스프라이트 생성을 연결했다. 자동 생성은 기존 스프라이트를 덮어쓰지 않으며 별도 staging 후 게시한다. 완료 시 썸네일을 무효화하고 로드된 출력 텍스처 갱신을 시도한다.
 - 슬라이스 저장 시 기존 스프라이트별 PPU와 직접 연 파일 형식을 보존한다. 기존 Archive의 파일별 임시 파일·교체 경로를 사용하며 다중 파일 전체는 트랜잭션이 아니다. 슬라이싱 결과가 없을 때 기존 슬라이스를 유지한다.
-- 기존 두 창의 열림 상태는 통합 창으로 복원하되 기존 텍스처 창의 도킹 위치는 이관하지 않는다. 관련 제약과 미검증 항목은 [통합 계획](TextureSpriteEditorIntegrationPlan.md)을 따른다.
+- 기존 두 창의 열림 상태는 통합 창으로 복원하되 기존 텍스처 창의 도킹 위치는 이관하지 않는다. 관련 제약과 미검증 항목은 [통합 계획](../Plans/2D/TextureSpriteEditorIntegrationPlan.md)을 따른다.
 - **검증 상태**: 빌드·CTest·로캘 생성·실제 에디터 검증은 실행하지 않았다.
 
 ### [2026-11-20] Composite VFX Phase 5 / 후보 4 문서·코드 현황 동기화
 
 - **문서 정합성 동기화**:
-  - [Docs/DevelopmentPriorities.md](DevelopmentPriorities.md)(트랙 F 요약, 11.6절 후보 4번)와 [Docs/CompositeVisualEffectPlan.md](CompositeVisualEffectPlan.md)(상단 상태, 9.7절, 9.9절)를 최신 코드 및 연계 계획과 일치하도록 갱신했다.
+  - [Docs/DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md)(트랙 F 요약, 11.6절 후보 4번)와 [Docs/CompositeVisualEffectPlan.md](../Plans/VFX/CompositeVisualEffectPlan.md)(상단 상태, 9.7절, 9.9절)를 최신 코드 및 연계 계획과 일치하도록 갱신했다.
   - 이미 2026-11-19 반영된 Phase 5 Step 3(`CurveEditorModal`), `CompositeVFXSystem` Geometry/ForwardTransparent 블렌드 필터 교정(허공 흙갈색 탁화 해소), `forwardParticlePS.hlsl` 정면 알파 완화(`0.90`), `VFXEditorPanel::ToggleAirMode()`, `ActionTimelineSystem`/`AnimationTimelinePanel`의 `SpawnCompositeVFX` 본 소켓 스폰·실시간 추적(`SocketAttachmentComponent`)·지속형 해제(`ActionVFXHoldComponent`)·`ActionTimelineEvents` 기본 구현을 기구현 현황으로 구분했다.
-  - 9.9절의 공중 모드 가상 환경광 보정이 2026-11-19 정정으로 철회된 상태를 상단 요약·후보 4번·9.9절 목록에 일관되게 반영하고, 후보 4번의 실제 잔여 작업을 [Docs/AnimationPipelineIntegrationPlan.md](AnimationPipelineIntegrationPlan.md) 2~5절(편집 씬 격리, Animator 복원 수명, 프리뷰↔런타임 Notify/소켓 평가 순서 단일화, `m_ModelPath` 가상 URI 정규화, 대표 액션 PIE·독립 Client 통합 검증) 및 선택적 순수 Additive(`One/One`) 분리 검토로 재정의했다.
+  - 9.9절의 공중 모드 가상 환경광 보정이 2026-11-19 정정으로 철회된 상태를 상단 요약·후보 4번·9.9절 목록에 일관되게 반영하고, 후보 4번의 실제 잔여 작업을 [Docs/AnimationPipelineIntegrationPlan.md](../Plans/Animation/AnimationPipelineIntegrationPlan.md) 2~5절(편집 씬 격리, Animator 복원 수명, 프리뷰↔런타임 Notify/소켓 평가 순서 단일화, `m_ModelPath` 가상 URI 정규화, 대표 액션 PIE·독립 Client 통합 검증) 및 선택적 순수 Additive(`One/One`) 분리 검토로 재정의했다.
 - **검증 상태**: 문서 정적 대조 및 `git diff --check` 확인. 코드 변경 없음(빌드·테스트·커밋 미실행).
 
 ### [2026-11-20] Candidate 4 액션 타임라인 통합 구현 이어서 진행
@@ -7320,11 +7324,11 @@ This document tracks implementation details, architectural decisions, and techni
 - **편집 씬 격리·복원 수명**: `ActionTimelineSystem`을 Gameplay 페이즈에 한정하고 인스펙터 재생을 독립 타임라인 프리뷰로 연결했다. Animator에 저장된 원래 클립·시각·재생 상태를 소유권 serial로 보호하며 정상 종료·정지·교체·비활성화·타임라인 컴포넌트 제거 시 복원한다. Animator를 다른 타임라인이 인계받으면 이전 세션을 중단하고 지속형 VFX를 해제한다.
 - **프리뷰·런타임 일치**: 두 실행 경로가 `ActionTimelinePlayback`의 시간 진행과 Notify 교차 계산을 공유한다. 포즈·스키닝 행렬 갱신 후 Notify를 검사하며 시작·경계·다중 루프 사례용 `ActionTimelinePlaybackCheck`를 CTest에 추가했다.
 - **참조 정규화·진단**: 타임라인 모델 경로를 저장 시 가상 URI로 정규화하고 이전 경로는 읽기 호환한다. 모델·클립·스켈레톤·소켓·범위 진단을 보강했으며, 기본 스프라이트·파티클 머티리얼은 기존 셰이더 논리 키를 보존하면서 `GBufferSpriteVS` 바이너리 `AssetPath`를 `Engine://`로 정규화했다.
-- **검증 및 미완료**: 계획 문서에 코드 반영 상태와 패널·편집 씬 격리·복원 수명·Notify 경계·PIE·독립 Windows Release Client 수동 체크리스트를 갱신했다. `git diff --check`는 실행했으나 빌드·CTest·로캘 생성·Editor·PIE·Client는 실행하지 않았다. 사용자 실행 명령은 [AnimationPipelineIntegrationPlan.md](AnimationPipelineIntegrationPlan.md) 7절에 있다.
+- **검증 및 미완료**: 계획 문서에 코드 반영 상태와 패널·편집 씬 격리·복원 수명·Notify 경계·PIE·독립 Windows Release Client 수동 체크리스트를 갱신했다. `git diff --check`는 실행했으나 빌드·CTest·로캘 생성·Editor·PIE·Client는 실행하지 않았다. 사용자 실행 명령은 [AnimationPipelineIntegrationPlan.md](../Plans/Animation/AnimationPipelineIntegrationPlan.md) 7절에 있다.
 
 ### [2026-11-20] 텍스처·스프라이트 편집기 통합 계획
 
-- [통합 계획](TextureSpriteEditorIntegrationPlan.md)에 하나의 작업창으로 정보·변환과 스프라이트 편집을 연결하는 제안, 독립적인 저장·이력 경계, 안전성 및 검증 기준을 기록했다. 씬 엔티티 인스펙터는 대상이 아니다.
+- [통합 계획](../Plans/2D/TextureSpriteEditorIntegrationPlan.md)에 하나의 작업창으로 정보·변환과 스프라이트 편집을 연결하는 제안, 독립적인 저장·이력 경계, 안전성 및 검증 기준을 기록했다. 씬 엔티티 인스펙터는 대상이 아니다.
 - `TextureInspector`의 UI 코드는 현재 등록·호출 경로가 확인되지 않았음을 `ImGuiDevelopmentPlan.md`에 명시했다. 통합 편집기 구현과 UI·GPU 실환경 검증은 아직 수행하지 않았다.
 
 ### [2026-11-20] BC7 압축 방식 선택
@@ -7413,7 +7417,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 - **배경 및 문제 의식**:
   - 기존 1단계 Fast-Path 프로토타입에서 사용한 48바이트 정적 `MaterialConstants` 구조체(`baseColor`, `roughness`, `metallic`, `cavity`, `ao`, `emissiveColor`)는 툰 셰이딩, 유리 굴절, 이펙트 및 아티스트 커스텀 파라미터(디졸브, UV 스케일, 물결 속도 등)를 수용할 수 없고, C++ 구조체·HLSL 코드·복사 헬퍼 3곳에 하드코딩 결합을 유발하는 구조적 한계가 확인됨.
-- **상용 엔진 표준 동적 버퍼 레이아웃 설계 ([MaterialGraphSynchronizationAndStageDesign.md](MaterialGraphSynchronizationAndStageDesign.md) 2.3절)**:
+- **상용 엔진 표준 동적 버퍼 레이아웃 설계 ([MaterialGraphSynchronizationAndStageDesign.md](../Technical/Render/MaterialGraphSynchronizationAndStageDesign.md) 2.3절)**:
   - **그래프 주도 파라미터 노출 (Exposed Parameters)**: 마스터 노드 핀뿐만 아니라 그래프 전역의 파라미터 노드(`Shader.Parameter.*`) 및 블랙보드 변수를 파라미터로 자동 수집.
   - **컴파일러의 cbuffer 자동 조립 & 오프셋 계산**: `ShaderGraphCompiler`가 16바이트 정렬 규칙(std140 패킹)을 준수하여 HLSL `cbuffer MaterialConstants` 코드를 동적 조립하고, 파라미터 메타데이터 테이블(`MaterialBufferLayout`: 이름, 타입, 오프셋, 바이트 크기)을 생성.
   - **원시 바이트 블롭(Raw Byte Blob) 런타임 저장소**: `MaterialInterface`가 고정 C++ 구조체 대신 `std::vector<uint8_t> m_ConstantBufferData`를 소유하고, `SetFloat(name, val)` 호출 시 레이아웃 맵에서 오프셋을 찾아 바이트 단위 `memcpy` 수행 후 RHI에 바인딩. C++ 컴파일 타임 구조체 의존성을 완전히 제거.
@@ -7453,11 +7457,11 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 - **빌드 및 회귀 검증 베이스라인 확립 (CTest 44/44 통과)**:
   - `x64-ninja-debug` 단일 구성 빌드 정상 완료.
   - CTest 44개 전체 검사(프리팹 외부 참조 방어, 씬 아카이브, 머티리얼/셰이더, KCC 물리, 타임라인 등) 100% 통과(`44/44 Passed`) 사용자 검증 완료.
-  - [Docs/DevelopmentPriorities.md](DevelopmentPriorities.md) 최신 기준 커밋(`c2058594`) 동기화 및 5대 차기 개발 후보군(머티리얼 Fast-Path/VS·PS 통합, Primary Pass Type, KCC 물리, Composite VFX, BamAssetWorker) 공식 재정의 완료.
+  - [Docs/DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md) 최신 기준 커밋(`c2058594`) 동기화 및 5대 차기 개발 후보군(머티리얼 Fast-Path/VS·PS 통합, Primary Pass Type, KCC 물리, Composite VFX, BamAssetWorker) 공식 재정의 완료.
 
 ### [2026-11-20] 머티리얼-셰이더 그래프 양방향 동기화, 공통 그래프 구조 및 VS/PS 통합 아키텍처 설계 문서화
 
-- **머티리얼-셰이더 그래프 동기화, 공통 프레임워크 및 VS/PS 통합 설계서 ([MaterialGraphSynchronizationAndStageDesign.md](MaterialGraphSynchronizationAndStageDesign.md))**:
+- **머티리얼-셰이더 그래프 동기화, 공통 프레임워크 및 VS/PS 통합 설계서 ([MaterialGraphSynchronizationAndStageDesign.md](../Technical/Render/MaterialGraphSynchronizationAndStageDesign.md))**:
   - **파라미터 & 텍스처 동기화 모델 (Source of Truth)**:
     - 언리얼 엔진 및 유니티 셰이더 그래프의 아키텍처를 분석하여, **인터페이스 정의(Schema/Layout)의 단일 진실의 원천(SSOT)은 항상 "셰이더 그래프"**여야 함을 정립.
     - 머티리얼 인스펙터 패널에서의 슬라이더/컬러 조절 시 셰이더를 재컴파일하지 않고 GPU 상수 버퍼(`MaterialConstants : register(b2)`) 메모리만 즉시 갱신하는 **Fast-Path(0초 실시간 핫 업데이트)** 파이프라인 수립.
@@ -7474,7 +7478,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 ### [2026-11-20] 머티리얼 에디터 파이프라인/텍스처/파라미터 UI 완성 및 기본 렌더 패스(Primary Pass Type) 설계 문서화
 
-- **기본 렌더 패스(Primary Pass Type) 도입 설계 문서화 ([MaterialPrimaryPassTypeDesign.md](MaterialPrimaryPassTypeDesign.md))**:
+- **기본 렌더 패스(Primary Pass Type) 도입 설계 문서화 ([MaterialPrimaryPassTypeDesign.md](../Technical/Render/MaterialPrimaryPassTypeDesign.md))**:
   - 디퍼드 GBuffer 셰이더(RT 3개 출력)를 암묵적인 기본(Fallback) 셰이더로 삼던 구조적 모호성과 반투명(`AlphaBlend`)·포워드(`Forward`)·UI 렌더 타깃 불일치 문제를 해결하기 위해, 머티리얼이 주(Primary) 렌더 패스 타입을 소유하는 아키텍처를 수립했다.
   - `MaterialInterface`의 `m_PrimaryPassType` 속성, `GetVertexShader`/`GetPixelShader` Fallback 정합성 개선, `BlendMode` 권장 프리셋 연동 및 셰이더 그래프 코드 생성 연계 계획을 문서화했다.
 - **머티리얼 텍스처 바인딩 테이블 썸네일 일체형 리소스 피커 및 삭제 버튼 복구 (`MaterialEditor.cpp`)**:
@@ -7746,22 +7750,22 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 ### [2026-11-19] Client 리소스 쿠킹·바이너리화·팩 배포 계획
 
-- [Client 에셋 팩 계획](ClientAssetCookingAndPackingPlan.md)에 선택 수집, 유형별 쿠킹·기존 BEVE 재사용, Windows 팩 형식·마운트, 기존 내보내기에서 게시하기까지의 단계와 검증 기준을 기록했다.
+- [Client 에셋 팩 계획](../Build/ClientAssetCookingAndPackingPlan.md)에 선택 수집, 유형별 쿠킹·기존 BEVE 재사용, Windows 팩 형식·마운트, 기존 내보내기에서 게시하기까지의 단계와 검증 기준을 기록했다.
 - 현재 폴더 복사, Archive의 바이트 디코딩, 디스크 파일을 전제로 한 Client 로드 경로를 코드에서 대조했다. 팩 구현·빌드·실환경 검증·성능 비교는 이후 단계에 둔다.
 
 ### [2026-11-19] PIE 첫 실행 지연과 Windows Client 배포 흐름 점검
 
-- [PIE·Windows Client 흐름 개선 계획](PIEWindowsClientWorkflowPlan.md)에 Play 중 동기 씬 저장, Game View 첫 제출의 지연 후보, 프레임 계측 순서와 동일 씬의 Windows 배포 비교 절차를 기록했다.
+- [PIE·Windows Client 흐름 개선 계획](../Plans/Editor/PIEWindowsClientWorkflowPlan.md)에 Play 중 동기 씬 저장, Game View 첫 제출의 지연 후보, 프레임 계측 순서와 동일 씬의 Windows 배포 비교 절차를 기록했다.
 - 현재 호출 경로와 이전 Game View·Client 검증 기록, 로컬 로그를 대조했다. 프리징 원인은 실측 대기이며 개선 코드, 빌드·CTest와 패키지 실행은 이후 단계에 둔다.
 
 ### [2026-11-19] 모델 임포트·재임포트·에셋 이동 흐름 점검
 
-- [에셋 흐름 개선 계획](AssetReimportRelocationWorkflowPlan.md)에 선택 모델 경로의 재임포트 전달, 생성물 묶음 복구, 저장된 바이너리 참조 검사와 임포트·이동 충돌 방지를 정리했다.
+- [에셋 흐름 개선 계획](../Plans/Resource/AssetReimportRelocationWorkflowPlan.md)에 선택 모델 경로의 재임포트 전달, 생성물 묶음 복구, 저장된 바이너리 참조 검사와 임포트·이동 충돌 방지를 정리했다.
 - 임포트 확정, 이동 확인 및 파일 이력, 모델 DDC·리소스 키의 코드와 기존 검사 기준을 대조했다. 기능 변경과 빌드·CTest·실환경 및 성능 검증은 이후 단계에 둔다.
 
 ### [2026-11-19] 프리팹 제작·배치·씬 저장 흐름 점검
 
-- [프리팹 흐름 개선 계획](PrefabSceneWorkflowPlan.md)에 생성·배치·원본 편집·씬 재열기의 동작과 인스턴스 보존 계약을 기록했다. `Revert All`의 삭제된 객체 접근, 엔티티 참조의 핸들 직렬화, 원본 덮어쓰기와 Undo/Redo의 개선 순서를 정리했다.
+- [프리팹 흐름 개선 계획](../Plans/Editor/PrefabSceneWorkflowPlan.md)에 생성·배치·원본 편집·씬 재열기의 동작과 인스턴스 보존 계약을 기록했다. `Revert All`의 삭제된 객체 접근, 엔티티 참조의 핸들 직렬화, 원본 덮어쓰기와 Undo/Redo의 개선 순서를 정리했다.
 - `SceneArchiveCheck`, `EditorHistoryCheck`, `AssetReferenceCheck`의 기존 검사 범위를 소스와 대조했다. 기능 변경 및 빌드·CTest·에디터·PIE 검증은 이후 단계에 둔다.
 
 ### [2026-11-19] 머티리얼-셰이더 그래프 통합 Phase 2 (`GraphPanel` 3D 머티리얼 프리뷰 통합) 구현
@@ -7845,7 +7849,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 ### [2026-11-19] 애니메이션 제작·실행 파이프라인 개선 계획
 
-- [개선 계획](AnimationPipelineIntegrationPlan.md)에 모델 임포트, Animator Graph, VFX, Notify, Action Timeline의 연결을 기록했다. 편집 씬 격리와 Animator 복원, 프리뷰 발동 규칙 일치, 모델·클립 참조 정리, 입력 기반 공격 샘플의 PIE·독립 Client 검증 순서를 정리했다.
+- [개선 계획](../Plans/Animation/AnimationPipelineIntegrationPlan.md)에 모델 임포트, Animator Graph, VFX, Notify, Action Timeline의 연결을 기록했다. 편집 씬 격리와 Animator 복원, 프리뷰 발동 규칙 일치, 모델·클립 참조 정리, 입력 기반 공격 샘플의 PIE·독립 Client 검증 순서를 정리했다.
 - 현재 소스, `BaselineVerification`의 재생 설정, 저장된 타임라인의 모델 경로와 기존 PIE 이벤트 검증 기록을 대조했다. 개선 코드 적용과 빌드·CTest·실환경 검증은 이후 단계에 둔다.
 
 ### [2026-11-19] 머티리얼 에디터 3분할 통합본 결함 수정 (데이터 보호·레이아웃)
@@ -7878,7 +7882,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 ### [2026-11-19] 프리팹 Revert All 삭제 후 접근 크래시와 교체 실패 처리
 
-- **결함 [심각]**: `InspectorPanel::Draw()`가 보관한 `targetEntity`로 `DrawPrefabHeaderBar()`를 호출하고, `Revert All`이 그 안에서 기존 루트와 자식을 `DestroyEntity`로 삭제했다. 헤더가 돌아온 뒤 `DrawModelMaterialRefresh(*targetEntity)`와 본문 그리기가 해제된 엔티티를 사용했다. 기존 트리 삭제 실패를 무시해 새 트리가 남은 채 성공 알림이 표시될 수 있었고, 이력 기록과 형제 순서 보존이 없었다. [프리팹 흐름 계획 2.1](PrefabSceneWorkflowPlan.md#21-revert-all의-삭제와-그리기-순서)
+- **결함 [심각]**: `InspectorPanel::Draw()`가 보관한 `targetEntity`로 `DrawPrefabHeaderBar()`를 호출하고, `Revert All`이 그 안에서 기존 루트와 자식을 `DestroyEntity`로 삭제했다. 헤더가 돌아온 뒤 `DrawModelMaterialRefresh(*targetEntity)`와 본문 그리기가 해제된 엔티티를 사용했다. 기존 트리 삭제 실패를 무시해 새 트리가 남은 채 성공 알림이 표시될 수 있었고, 이력 기록과 형제 순서 보존이 없었다. [프리팹 흐름 계획 2.1](../Plans/Editor/PrefabSceneWorkflowPlan.md#21-revert-all의-삭제와-그리기-순서)
 - **수정**: 메뉴는 씬과 루트 ID만 담은 요청을 남기고, `ImGui::End()` 뒤 `ExecutePendingPrefabRevert()`가 실행한다. 실행 직전 현재 씬·편집 가능 상태·루트·원본 경로를 다시 확인하고, 편집할 수 없는 상태에서는 메뉴를 비활성화한다. 배치 실패는 기존 트리를 유지하고, 기존 트리 삭제가 거부되면 새 트리를 지운다(실패 시 교체 전 스냅샷 복원). 부모 아래에서는 `ReorderSiblings`로 새 루트를 기존 자리에 둔다. 성공한 교체만 씬 이력 한 건(`Prefab.RevertAll`)으로 기록하고 프리팹 모드 씬이면 미저장 표시를 켠다. 잠긴 인스펙터는 새 루트로 잠금을 옮긴다.
 - **배치 Transform 범위**: 처음 구현은 기존 루트의 위치·회전·스케일을 모두 새 루트에 복사해, 스케일을 바꾼 뒤 `Revert All`을 실행해도 스케일이 되돌아가지 않았다(사용자 확인). 인스턴스를 놓은 자리인 위치·회전만 유지하고 스케일은 원본 값을 쓰도록 고쳤다.
 - **외부 참조 보호**: `DestroyEntity`는 트리 밖에서 트리 안을 가리키는 리플렉션 `entt::entity` 속성을 조용히 비운다. 하위 트리 수집과 참조 탐색을 `Scene.cpp`의 공용 함수로 분리하고 `Scene::CountExternalEntityReferences()`를 추가해, 그런 참조가 있으면 교체를 막고 개수를 알린다(`Notification.PrefabRevertBlockedByReferences`). `DestroyEntity`의 판정 규칙은 그대로다. 실패 알림은 `Notification.PrefabRevertFailed`를 사용한다(`Editor.Notification.csv`).
@@ -7891,7 +7895,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 - **로캘**: 엄격 감사(`audit_localization.py --strict`)에서 실제 누락 키 1건과 하드코딩 문구 3곳이 남아 있었다. `Editor.AnimatorGraph.csv`에 `LiveActiveState`, `DefaultEntryHint`, `GlobalTransitions`, `AnyShort` 행을 추가하고 `AnimatorGraphPanel`의 Entry·Any State 노드 부제, 전이 목록의 Any 표시와 상대 상태 이름(`[Any State]`)을 로캘 키로 바꿨다. 같은 감사의 나머지 MISSING 7건은 액션 ID·저장 액션 ID를 로캘 키로 오인한 것이다. JSON은 빌드의 `GenerateLocalization`으로 생성한다.
 - **모델 임포트 프리뷰**: 설정을 바꿀 때마다 detach된 Assimp 파싱 스레드가 새로 시작되어 대형 모델에서 파싱이 겹칠 수 있었다. `ModelImportModal`은 진행 중인 준비 작업이 있으면 새 작업을 시작하지 않고, 완료 시 재요청이 있거나 취소된 결과를 버린 뒤 다음 프레임에 새 설정으로 시작한다. 모달을 닫거나 `Free()`하면 진행 중 작업에 취소 표시를 남기고, 작업 스레드는 취소된 결과를 직접 해제한다. 닫힌 뒤에도 완료된 상태를 수거하도록 `ShouldUpdateWhenClosed()`를 연결했다. 남은 한계: 진행 중인 Assimp 파싱 자체는 중단하지 못하므로, 닫기 직후 임포트를 시작하면 해당 파싱이 끝날 때까지 두 작업이 겹친다. 에디터 종료 시에도 스레드를 회수하지 않는다.
 - **모달 프리뷰 단축키**: `ImGuiManager`에 하드코딩되어 있던 액션 ID 4개와 `TryTriggerAction`을 제거했다. `EditorAction::AllowInModalPreview`를 추가해 `Viewport.Focus`, `Viewport.ToggleGrid`, `Viewport.CameraSpeedIncrease/Decrease` 정의에서 허용하고, `ShortcutManager::ProcessModalPreviewShortcuts()`가 바인딩·`CanExecute`·키 캡처를 중앙에서 평가한다. 이제 문서 저장 대기와 창 변경 확인 대기 중에는 모달 프리뷰 단축키도 실행하지 않는다. `ShortcutManagerCheck`에 허용·비허용·키 캡처 사례를 추가했다.
-- **문서**: `DevelopmentPriorities.md` 11.6의 잘못된 경로(`System/Physics`, `Render/VFX`, `ActionTimelineEditor`, `VFXEditor`, `EditorUIFooterBar.cpp`)와 후보별 상태를 현재 코드·커밋 기준으로 갱신하고, 1절에 [리소스 편집기 비동기 열기 계획](ResourceEditorAsyncOpenPlan.md)을 연결했다. 계획 2절에는 임포트 모달의 스레드 수명 방식을 참고하지 않는다는 제약을 추가했다.
+- **문서**: `DevelopmentPriorities.md` 11.6의 잘못된 경로(`System/Physics`, `Render/VFX`, `ActionTimelineEditor`, `VFXEditor`, `EditorUIFooterBar.cpp`)와 후보별 상태를 현재 코드·커밋 기준으로 갱신하고, 1절에 [리소스 편집기 비동기 열기 계획](../Plans/Editor/ResourceEditorAsyncOpenPlan.md)을 연결했다. 계획 2절에는 임포트 모달의 스레드 수명 방식을 참고하지 않는다는 제약을 추가했다.
 - **커밋 이력 주의**: `3170bc23`(Animator Graph)는 `aeb4cd15`에서 추가되는 `ResourceDocumentHistory.h`를 포함하므로 `3170bc23`과 `f1b843be`는 단독으로 Editor 빌드가 되지 않는다. 이미 원격에 반영되어 이력은 고치지 않았다. `git bisect` 중 두 커밋은 `git bisect skip`으로 건너뛴다.
 - **검사 대상 빌드 오류 2건 (`x64-ninja-debug` 모두 빌드에서 발견)**: 두 결함 모두 `73a4e217`·`925096ba`(2026-11-19 00:35) 이후 검사 실행 파일을 빌드하지 않아 드러나지 않았다. 이전 CTest 38/38 기록은 두 커밋 이전 결과다.
   - `HierarchyEditorCheck`: PCH가 `Engine_Includes.h`만 포함해 디버그 `#define new`가 살아 있는 상태에서 `EntityHierarchyView.cpp`가 `<imgui_internal.h>`를 직접 포함했고, `ImPool::Add()`의 placement new(`IM_PLACEMENT_NEW`)가 치환되어 C2760이 발생했다. `ReflectionPropertyDrawer.cpp`와 같은 `push_macro`/`pop_macro` 구간으로 감쌌다. 전역 `new` 매크로를 피해 가는 위치가 여섯 곳이 되었으므로, 디버그 할당 추적 방식 교체는 별도 과제로 남긴다.
@@ -7909,42 +7913,42 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 ### [2026-11-19] 리소스 편집기 비동기 열기 계획
 
-- [리소스 편집기 비동기 열기 계획](ResourceEditorAsyncOpenPlan.md)에 기존 도킹 창의 로딩 표시, 모델 편집기부터 적용하는 순서, 여러 패널이 공유하는 프레임 예산과 검증 기준을 기록했다.
+- [리소스 편집기 비동기 열기 계획](../Plans/Editor/ResourceEditorAsyncOpenPlan.md)에 기존 도킹 창의 로딩 표시, 모델 편집기부터 적용하는 순서, 여러 패널이 공유하는 프레임 예산과 검증 기준을 기록했다.
 - 열기 요청, 동기 리소스 로드, 의존 리소스 연결과 프리뷰 생성 경로를 정적으로 확인했다. 구현·빌드·실행 및 성능 기준 측정은 이후 단계에 둔다.
 
 ### [2026-11-19] 리소스 편집기 문서 수명과 편집 이력 통합
 
 - 공통 리소스 편집기가 닫기와 문서 교체의 저장·버리기·취소를 처리한다. 확정한 닫기는 대상 경로, 프리뷰 참조와 편집 이력을 해제한다. 파일 메뉴·퀵액세스·단축키는 같은 실행 조건을 사용한다. 설정과 프리팹 모드의 미저장 내용도 앱 종료 요청에서 확인한다.
-- `ResourceDocumentHistory`는 연속 편집을 하나의 스냅샷으로 기록하고, 저장 시점의 이력 상태 ID로 미저장을 판정한다. Logic과 Shader는 각자의 이력을 사용하며, Animator Graph의 노드 위치는 이전 파일에서도 열 수 있는 선택 속성으로 저장한다. 파티클과 VFX의 다른 이름으로 저장은 복사본을 연 뒤 별도 이력을 시작한다. Sprite Animation 플러그인은 V3 ABI로 닫기와 Undo/Redo를 연결한다. [리소스 편집기 적용 현황](ImGuiDevelopmentPlan.md#리소스-편집기-기본-기능-현황-2026-11-19-정적-점검)
-- `EditorHistoryCheck`에 저장 기준점, 편집 병합, 복원 실패 및 분기 검사를 추가했다. 빌드, CTest, 플러그인 DLL 재로드와 화면 조작 검증은 미실시다. [실환경 체크리스트](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
+- `ResourceDocumentHistory`는 연속 편집을 하나의 스냅샷으로 기록하고, 저장 시점의 이력 상태 ID로 미저장을 판정한다. Logic과 Shader는 각자의 이력을 사용하며, Animator Graph의 노드 위치는 이전 파일에서도 열 수 있는 선택 속성으로 저장한다. 파티클과 VFX의 다른 이름으로 저장은 복사본을 연 뒤 별도 이력을 시작한다. Sprite Animation 플러그인은 V3 ABI로 닫기와 Undo/Redo를 연결한다. [리소스 편집기 적용 현황](../Plans/Editor/ImGuiDevelopmentPlan.md#리소스-편집기-기본-기능-현황-2026-11-19-정적-점검)
+- `EditorHistoryCheck`에 저장 기준점, 편집 병합, 복원 실패 및 분기 검사를 추가했다. 빌드, CTest, 플러그인 DLL 재로드와 화면 조작 검증은 미실시다. [실환경 체크리스트](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
 
 ### [2026-11-19] Logic·Shader 그래프 노드 표시와 로캘 산출물 동기화
 
-- Logic·Shader 그래프의 노드 테마, 테두리 핀, 헤더, 링크 표시가 `NodeEditorUI`를 공유하도록 연결했다. 노드 위치는 그래프 문서 기준으로 유지하고 휠 클릭 패닝 설정을 보존했다. [그래프 편집기](GraphPanel.md)
+- Logic·Shader 그래프의 노드 테마, 테두리 핀, 헤더, 링크 표시가 `NodeEditorUI`를 공유하도록 연결했다. 노드 위치는 그래프 문서 기준으로 유지하고 휠 클릭 패닝 설정을 보존했다. [그래프 편집기](../Technical/Graph/GraphPanel.md)
 - Engine·Editor의 영어·한국어 JSON 네 개에서 CSV 원본과 키 및 번역값이 일치하는 것을 확인했다. 런타임 언어 전환과 엄격 로캘 감사의 재실행 결과는 확인되지 않았다.
-- 머티리얼–셰이더 그래프 연결과 3D 프리뷰는 별도 개발 계획에 기록했다. 코드 착수와 실행 검증은 예정 상태다. [통합 개발 계획](MaterialShaderGraphIntegrationPlan.md)
+- 머티리얼–셰이더 그래프 연결과 3D 프리뷰는 별도 개발 계획에 기록했다. 코드 착수와 실행 검증은 예정 상태다. [통합 개발 계획](../Plans/Rendering/MaterialShaderGraphIntegrationPlan.md)
 
 ### [2026-11-19] KCC 램프 미끄러짐에서 메시 바닥 관통 차단
 
 - 사용자 재확인에서 램프에 점프해 닿은 뒤 계속 낙하하는 현상이 남았다. 급경사 미끄러짐은 이동 단계에서 대각선 하강을 적용하며 공중 수직 착지 검사를 건너뛴다. 이동 전후의 높이 구간을 도착 XZ에서 검사해 평지 지지면을 만나면 그 위치에서 하강을 멈추고 접지 상태를 갱신한다.
-- 60° 경사로에 낙하한 뒤 메시 바닥으로 미끄러지는 회귀 검사를 30Hz·60Hz·120Hz에 추가했다. 2026-11-19 사용자 실환경 재확인에서 램프에 점프해 접촉한 뒤 평지에 착지하는 동작이 의도대로 동작했다고 보고했다. `KinematicCharacterCheck`와 `CollisionGeometryCheck`의 CTest 결과는 확인되지 않았다. [급경사 전환 확인](ThirdPersonCharacterSystemPlan.md#급경사-미끄러짐에서-평지로-전환)
+- 60° 경사로에 낙하한 뒤 메시 바닥으로 미끄러지는 회귀 검사를 30Hz·60Hz·120Hz에 추가했다. 2026-11-19 사용자 실환경 재확인에서 램프에 점프해 접촉한 뒤 평지에 착지하는 동작이 의도대로 동작했다고 보고했다. `KinematicCharacterCheck`와 `CollisionGeometryCheck`의 CTest 결과는 확인되지 않았다. [급경사 전환 확인](../Plans/Gameplay/ThirdPersonCharacterSystemPlan.md#급경사-미끄러짐에서-평지로-전환)
 
 ### [2026-11-19] KCC 램프 정지와 공중 충돌의 수직 이동 분리
 
 - 사용자가 램프에서 키를 뗀 뒤 계속 올라가는 현상과 점프 중 램프에 닿으면 바닥을 통과하는 현상을 보고했다. 걸을 수 있는 경사에서는 입력 해제 시 속도를 0으로 만들고, 계단 보정에 현재 이동 입력을 요구한다. 급경사에서 이미 가진 오르막 속도도 제거한다.
 - 공중 충돌이 벽 법선으로 인해 높이를 바꾸지 않도록 수평 이동으로 제한했다. 지지할 수 없는 스윕 접촉은 최단 거리 후보에서 제외하고, 가까운 레이 히트가 지지면으로 부적합하면 뒤쪽의 바닥까지 검사한다.
-- 램프 진입 후 정지, 공중 측면 충돌 높이, 아랫면에 가려진 착지 회귀 검사를 추가했다. 수정 후 빌드·CTest·실환경 확인은 사용자 실행 대기다. [램프 회귀 확인](ThirdPersonCharacterSystemPlan.md#램프-진입-정지와-점프-충돌-회귀-확인)
+- 램프 진입 후 정지, 공중 측면 충돌 높이, 아랫면에 가려진 착지 회귀 검사를 추가했다. 수정 후 빌드·CTest·실환경 확인은 사용자 실행 대기다. [램프 회귀 확인](../Plans/Gameplay/ThirdPersonCharacterSystemPlan.md#램프-진입-정지와-점프-충돌-회귀-확인)
 
 ### [2026-11-19] 비균일 스케일 계단·램프의 KCC 침투 수정
 
 - 사용자가 계단 왕복과 램프에서 몸이 점차 파고든다고 보고했다. 변환 행렬의 스케일을 회전으로 해석하던 축 정렬 검사를 바로잡고, 직교 박스 축에서 캡슐의 월드 반지름을 보존하도록 교차·스윕을 정리했다. 캡슐 끝점도 최근접점 후보에 포함하며, 겹침 결과의 침투 깊이를 이동 거리로 덮어쓰던 부분을 수정했다.
 - 지지면 스윕은 음수 낙하 거리를 보존하고 발밑의 높은 지지면을 먼저 선택한다. 계단 오르기도 같은 판정을 사용하고, 경사 이동 스윕의 인위적인 캡슐 상승을 제거했다.
-- 경사 박스 형상 검사와 `SimpleTests`의 배율·높이를 사용한 계단 왕복 검사를 추가했다. 빌드·CTest·실환경 결과는 사용자 확인 대기다. [계단·램프 회귀 확인](ThirdPersonCharacterSystemPlan.md#계단램프-침투-회귀-확인)
+- 경사 박스 형상 검사와 `SimpleTests`의 배율·높이를 사용한 계단 왕복 검사를 추가했다. 빌드·CTest·실환경 결과는 사용자 확인 대기다. [계단·램프 회귀 확인](../Plans/Gameplay/ThirdPersonCharacterSystemPlan.md#계단램프-침투-회귀-확인)
 
 ### [2026-11-19] 인스펙터의 타임라인 열기 버튼 제거
 
 - 문제: 인스펙터 `ActionTimelineComponent`의 "타임라인 에디터에서 열기" 버튼이 `AnimationTimelinePanel::LoadFromFile`을 직접 불렀다. 패널에 미저장 편집이 있어도 확인 없이 다른 파일로 바뀌어 편집 내용을 잃을 수 있었다(코드 판독, 실행 미확인). 같은 일을 경로 필드 더블클릭(공용 리소스 편집기 경로, 미저장 확인 포함)이 이미 하고 있었다.
-- 변경: 버튼과 더 쓰지 않는 `AnimationTimelinePanel.h` include, `Timeline.OpenInEditor` 로캘 행을 제거했다. 타임라인은 경로 필드 더블클릭이나 콘텐츠 브라우저 더블클릭으로 연다(19절 더블클릭 규칙). [타임라인 계획 10절](AnimationTimelineEditorPlan.md#10-작성-모델클립-바인딩-2026-11-19)
+- 변경: 버튼과 더 쓰지 않는 `AnimationTimelinePanel.h` include, `Timeline.OpenInEditor` 로캘 행을 제거했다. 타임라인은 경로 필드 더블클릭이나 콘텐츠 브라우저 더블클릭으로 연다(19절 더블클릭 규칙). [타임라인 계획 10절](../Plans/Animation/AnimationTimelineEditorPlan.md#10-작성-모델클립-바인딩-2026-11-19)
 - 검증: 정적 검토만 했다. 빌드(제거한 include에 기대던 전이 포함 여부 포함), 더블클릭 열기와 미저장 확인 창, 로캘 엄격 감사는 사용자 확인이 필요하다. AI는 빌드·실행을 하지 않았다.
 
 ### [2026-11-19] 애니메이터 패널 가로 스크롤 결함 해결 및 EditorUI::BeginPropertyTable 기반 속성 표 전면 일원화
@@ -8001,7 +8005,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 - 사용자는 평지 점프를 예비 확인했고, 오르막 접지 이탈과 급경사 미끄러짐이 남았다고 보고했다. 지지면 법선 방향 속도로 이탈을 판단하고, 경사 제한 각도에는 부동소수점 허용 오차를 적용했다.
 - 급경사에서는 입력과 중력을 합친 속도를 접선에 투영한다. 이전에 닿았던 경사면에만 접촉 유지 여유를 적용한다. 공중 착지는 프레임 낙하 거리로 제한한다.
-- `KinematicCharacterCheck`에 30°·45° 보행과 60° 미끄러짐을 추가했다. 수정 후 빌드·CTest·`SimpleTests` 실행은 사용자 확인 대기다. [경사 회귀 확인](ThirdPersonCharacterSystemPlan.md#경사-보행과-미끄러짐-회귀-확인)
+- `KinematicCharacterCheck`에 30°·45° 보행과 60° 미끄러짐을 추가했다. 수정 후 빌드·CTest·`SimpleTests` 실행은 사용자 확인 대기다. [경사 회귀 확인](../Plans/Gameplay/ThirdPersonCharacterSystemPlan.md#경사-보행과-미끄러짐-회귀-확인)
 
 ### [2026-11-19] 액션 타임라인 이벤트 노티파이 C++ 모듈 수신과 모듈 자동 빌드 환경
 
@@ -8012,7 +8016,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 - GameModule: `OnLoad`에서 구독하고 구독자 수를 로그로 남기며, `OnUnload` 첫 단계에서 해제한다. 수신 예제는 이벤트마다 로그 한 줄을 남긴다.
 - 모듈 자동 빌드: VS에서 실행한 에디터에는 MSVC 환경 변수가 없어, Ninja 빌드 트리에서 에디터의 GameModule 자동 빌드가 표준 헤더(`<cstdint>` 등)를 찾지 못하고 항상 실패했다. `INCLUDE`가 없으면 `CMakeCache.txt`의 `CMAKE_CXX_COMPILER` 경로에서 VS 설치 경로와 MSVC 버전을 읽어 `VsDevCmd.bat -vcvars_ver=<버전>`을 같은 명령에서 먼저 실행한다. 이 PC처럼 도구 집합이 여럿(14.44·14.51) 설치된 경우에도 빌드 트리와 같은 버전을 쓴다. 이전 PDB 이름 변경이 `bin/<Config>`만 보던 것을 Ninja 출력(`bin`)까지 찾도록 고쳤다.
 - 검증(사용자 실행, `x64-ninja-debug`, `BaselineVerification` 씬 Rogue): PIE에서 0.40초 이벤트가 일회·루프 모두 시점당 한 줄, 편집 모드 실시간 프리뷰에서는 로그 없음, VS에서 실행한 에디터의 자동 빌드 성공과 핫리로드 두 번 뒤 `subscribers: 1` 및 최신 코드 로그 한 줄을 확인했다. 일시정지 후 재개 경계, Client 실행, CTest는 확인하지 않았다. AI는 빌드·실행을 하지 않았다.
-- 남은 일: 그래프 `On Action Event(Tag)` 노드, 그래프에서 타임라인 재생 노드, 에디터 테스트 발동의 구독자 전달, `AnimatorComponent` 노티파이 이관과 `notifyCallbacks` 제거. [타임라인 계획 8.5절](AnimationTimelineEditorPlan.md#85-1단계-c-게임-모듈-수신-2026-11-19)
+- 남은 일: 그래프 `On Action Event(Tag)` 노드, 그래프에서 타임라인 재생 노드, 에디터 테스트 발동의 구독자 전달, `AnimatorComponent` 노티파이 이관과 `notifyCallbacks` 제거. [타임라인 계획 8.5절](../Plans/Animation/AnimationTimelineEditorPlan.md#85-1단계-c-게임-모듈-수신-2026-11-19)
 
 ### [2026-11-19] 액션 타임라인의 Animator 넘겨받기·복원·블렌드 아웃과 계층 탐색
 
@@ -8022,12 +8026,12 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 - 계층 탐색: `AnimationSceneQuery::FindAnimatorEntityInHierarchy`(자신 → 자식 깊이 우선)를 추가해 타임라인 구동·복원·클립 찾기·소켓 본 경고, 그래프 `Animator.*` 노드 16개, 캐릭터 이동 시스템의 파라미터 주입이 함께 쓴다. 소켓 위치는 스킨드 렌더링과 같이 Animator 엔티티의 월드 행렬로 계산한다.
 - 커밋 범위: 문서를 닫을 때 블렌드 아웃을 기본값으로 되돌리는 한 줄은 같은 작업 트리의 다른 작업이 추가 중인 `ReleaseResourceDocument`에 있어 이 커밋에 넣지 않았다. `KinematicCharacterSystem.cpp`도 이 작업의 탐색 교체만 골라 커밋했다.
 - 검증: 이 작업을 포함한 `x64-ninja-debug` 빌드는 사용자 환경에서 통과했다. 블렌드 아웃의 실제 전환, 자식 모델 구성의 구동·소켓·복원, 그래프 노드의 자식 탐색은 PIE에서 확인하지 않았다. CTest는 실행 기록이 없다.
-- 남은 일: 블렌드 인, Animator 덮어쓰기 슬롯 구조(필요해질 때), 작성 모델 경로의 가상 경로 저장, 편집 모드 실시간 프리뷰에서 VFX 노티파이가 편집 씬에 엔티티를 만드는 문제. [타임라인 계획 11절](AnimationTimelineEditorPlan.md#11-animator-넘겨받기복원과-계층-탐색-2026-11-19)
+- 남은 일: 블렌드 인, Animator 덮어쓰기 슬롯 구조(필요해질 때), 작성 모델 경로의 가상 경로 저장, 편집 모드 실시간 프리뷰에서 VFX 노티파이가 편집 씬에 엔티티를 만드는 문제. [타임라인 계획 11절](../Plans/Animation/AnimationTimelineEditorPlan.md#11-animator-넘겨받기복원과-계층-탐색-2026-11-19)
 
 ### [2026-11-19] Inspector 컴포넌트 추가 검색
 
 - `컴포넌트 추가` 팝업에 공통 검색창을 넣고 현재 언어의 표시 이름과 등록 타입 이름의 부분 일치를 지원했다. 카테고리와 검색 결과가 추가 가능 여부, 중복 추가 방지, 씬 편집 이력·프리팹 변경 처리 경로를 공유한다.
-- 정적 검증에서 공통 검색 위젯과 기존 편집 이력 연결을 검토했고, 검색 힌트와 빈 결과 안내의 한·영 CSV 항목이 각각 한 번씩 정의된 것을 확인했다. 빌드와 에디터에서의 검색·Undo/Redo 동작 확인은 남아 있다. [에디터 UX 확인 항목](EditorUXTestGuidelines.md)
+- 정적 검증에서 공통 검색 위젯과 기존 편집 이력 연결을 검토했고, 검색 힌트와 빈 결과 안내의 한·영 CSV 항목이 각각 한 번씩 정의된 것을 확인했다. 빌드와 에디터에서의 검색·Undo/Redo 동작 확인은 남아 있다. [에디터 UX 확인 항목](../Testing/EditorUXTestGuidelines.md)
 
 ### [2026-11-19] Entry 및 Any State 노드 양측(좌/우) 출력 핀 확장 및 스마트 라우팅
 
@@ -8097,7 +8101,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 - 정점에서 속도가 작아지면 긴 지면 탐색 레이만으로 접지 상태가 켜져 실제 낙하 스윕을 건너뛰었다. 공중 착지는 프레임의 수직 이동 거리로 제한했다. 박스·구·캡슐은 스윕 거리, 메시·지형은 캡슐과 지지면의 접촉 높이를 사용한다. 위치와 접지 상태를 같은 프레임에 반영하고 선택한 접촉의 엔티티를 지지 대상으로 기록한다.
 - 접지 중 계단 하강에는 기존 스냅 마진을 적용한다. `KinematicCharacterCheck`에 박스·메시 평지 점프, 박스 가장자리, 스냅과 낙하 거리 경계를 추가했다.
-- 정적 검토를 수행했다. 빌드·CTest·`SimpleTests` 실행 결과는 사용자 확인 대기다. [3인칭 회귀 확인](ThirdPersonCharacterSystemPlan.md#조기-착지-회귀-확인)
+- 정적 검토를 수행했다. 빌드·CTest·`SimpleTests` 실행 결과는 사용자 확인 대기다. [3인칭 회귀 확인](../Plans/Gameplay/ThirdPersonCharacterSystemPlan.md#조기-착지-회귀-확인)
 
 ### [2026-11-19] 프리뷰 위젯 레이아웃 겹침 수정 및 에디터 그래프 UI 공통 컴포넌트(NodeEditorUI) 일원화
 
@@ -8141,7 +8145,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 - 프리뷰 툴바의 렌더 타깃·조명 팝업 연결을 정리했다. 조명 임시 값은 팝업이 열린 뒤 생성하며 출력이나 툴바가 표시되지 않을 때 폐기한다.
 - 참조 검사 증분 병합과 형제 순서 변경의 호출 흐름 및 기존 회귀 시나리오를 정적으로 대조했다. `AssetWorkerModelCheck`에 워커 성공 시 결과 파일 생성과 원본 누락 실패를 확인하는 사례를 추가했다.
 - 변경 범위의 Git 공백 검사, 워커 IPC 옵션 순서, 신규 CSV 번역 항목, Python 검사 파일의 구문을 정적으로 확인했다. 작업 트리 전체 로캘 엄격 감사는 별도 변경 중인 단축키 문맥과 애니메이션 타임라인 항목으로 누락 10건을 보고했다.
-- 빌드·CTest·실환경 조작·성능 측정은 실행 대기다. [워커 검증 절차](OutOfProcessAssetPipelinePlan.md#모델-임포트-1차-검증)와 [에디터 UX 검증](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)에 확인할 조건을 기록했다.
+- 빌드·CTest·실환경 조작·성능 측정은 실행 대기다. [워커 검증 절차](../Plans/Resource/OutOfProcessAssetPipelinePlan.md#모델-임포트-1차-검증)와 [에디터 UX 검증](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)에 확인할 조건을 기록했다.
 
 ### [2026-11-19] 모델 임포트 모달 비동기화 및 프리뷰 뷰포트 조작계(그리드/단축키/속도) 개선
 
@@ -8191,7 +8195,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 - 메뉴: 트랙 몸통 우클릭 팝업이 열리기만 하고 그려지지 않던 결함을 고쳐 VFX·사운드·이벤트 노티파이 추가와 마커 테스트 발동·삭제를 제공한다. 트랙 추가 메뉴에 이벤트 트랙을 추가하고 FX 항목 아이콘을 트랙 아이콘과 맞췄다.
 - 트랙 종류: `TimelineNotifyTrack::Kind`(`ALLOW_MISSING`, 기본 `Unspecified`). 로드할 때 이전 이름 규칙으로 한 번 판정해 저장하므로 이름을 바꾸거나 한국어 이름을 붙여도 아이콘과 더블클릭 기본 유형이 유지된다. 리소스 포맷 버전은 엄격 일치 검사 때문에 올리지 않았다.
 - 로캘: 노티파이·카메라 속성·범주·열거형 키를 `Engine.csv`에, 메뉴·툴팁·빈 상태 키를 `Editor.Timeline.csv`에 추가하고, 인스펙터 전환으로 쓰이지 않게 된 `Timeline.*` 28행을 삭제했다.
-- 계획: 이벤트 노티파이 수신 경로를 [타임라인 계획](AnimationTimelineEditorPlan.md) 8절에, 지속형 노티파이 사용 규칙을 9절에 기록했다.
+- 계획: 이벤트 노티파이 수신 경로를 [타임라인 계획](../Plans/Animation/AnimationTimelineEditorPlan.md) 8절에, 지속형 노티파이 사용 규칙을 9절에 기록했다.
 - 검증: 사용자가 실제 에디터에서 노티파이 인스펙터 표시, VFX 1회 재생·제거, 잔상 소멸·지속 유지·막대 길이 조절, 메뉴 수정과 트랙 종류 적용 후 정상 동작을 보고했다. 빌드·CTest(`AssetReferenceCheck`·`EditorHistoryCheck`) 결과, 런타임 해제의 PIE 시나리오별(취소·일시정지·소유자 삭제) 확인, 본 계층 가로 스크롤, 로캘 행 정리 후 엄격 감사는 기록되지 않아 미검증이다. AI는 빌드·테스트를 실행하지 않았다.
 - 남은 일: 이벤트 노티파이 수신 경로, 카메라 샷 막대 길이 조절, 파티클 노티파이 런타임 처리, 파티클의 방출만 정지하는 상태.
 
@@ -8201,7 +8205,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 - `EditorDocument.TemplateBasicDesc`와 `SpriteEditor.RowHelp`에서 번역 열에 따옴표가 빠져 문장 속 쉼표가 열 구분자로 처리됐다. 두 언어의 원본 문장을 각 셀에 복원했다.
 - CSV 변환기는 파일명 순서로 원본을 읽는다. 로캘 감사기는 모든 에디터 CSV의 열 개수와 Group 규칙을 검사하며, 오류에 파일과 행 번호를 표시한다. 분할 파일의 잘못된 열 개수와 Group을 재현하는 회귀 테스트를 추가했다.
 - 영어·한국어 JSON을 변환기로 재생성했다. 정적 비교에서 기존 키 2,116개가 모두 보존됐고, 두 복원 항목을 제외한 번역 값은 일치했다. 빌드 타깃 `GenerateLocalization`, `AuditLocalization`, CTest `LocalizationAuditUtility`, 에디터에서의 언어 전환은 사용자 실행 확인을 남겨 두었다.
-- CSV 파일명과 열 규격, 원본 행 제거, 생성 JSON 비교 및 엄격 감사 기준을 추가했다. [로캘 원본 작성 지침](EngineEditorClientGuidelines.md#에디터-csv-추가이동-절차), [원본 이동 검증](EditorUXTestGuidelines.md#원본-이동과-분할-검증)
+- CSV 파일명과 열 규격, 원본 행 제거, 생성 JSON 비교 및 엄격 감사 기준을 추가했다. [로캘 원본 작성 지침](../Guidelines/EngineEditorClientGuidelines.md#에디터-csv-추가이동-절차), [원본 이동 검증](../Testing/EditorUXTestGuidelines.md#원본-이동과-분할-검증)
 
 ### [2026-11-19] CurveEditorModal 로캘 엄격 감사 결함 수정 및 다국어 지원
 
@@ -8217,13 +8221,13 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 - VFX 프리뷰 허공의 흙갈색 메쉬 이펙트는 배경 버퍼나 톤매핑 문제가 아니었다. 프리뷰 GeometryPass의 `acceptedBlendModes == None`을 `SubmitSceneVFX`가 "제한 없음"으로 해석해 Additive 트랙을 G-Buffer에 기록했다. 조명 패스가 이 픽셀을 법선 0·AO 0의 불투명 표면으로 칠해 배경을 덮어썼다. 같은 함수가 이 경우를 `Opaque | Masked`로 보정하고, 스프라이트·메쉬·데칼·트레일 트랙을 한 값으로 거른다.
 - 씬·게임 뷰포트의 `OnSubmit`이 Geometry 패스에만 제출해 Additive·AlphaBlend 메쉬와 기본 데칼 트랙이 보이지 않았다. `ParticleSystem`과 같은 규칙으로 Geometry와 ForwardTransparent 패스를 함께 모은다. ForwardTransparent에만 그려지는 트랙은 피킹되지 않는다.
-- 사용자 실행으로 수정 전 `GBuffer_Diffuse`의 링 기록과 `GBuffer_Normal` 공백을 확인했다. 수정 후 Diffuse의 링 제거, 프리뷰 링의 가산 합성, Opaque 트랙의 프리뷰·씬 표시, 씬의 Additive 메쉬·데칼 표시를 확인했다. 게임 뷰·패키지 실행과 CTest 결과는 기록되지 않았다. [복합 VFX 9.11](CompositeVisualEffectPlan.md#911-트랙-블렌드-모드별-제출-패스-교정-2026-11-19)
+- 사용자 실행으로 수정 전 `GBuffer_Diffuse`의 링 기록과 `GBuffer_Normal` 공백을 확인했다. 수정 후 Diffuse의 링 제거, 프리뷰 링의 가산 합성, Opaque 트랙의 프리뷰·씬 표시, 씬의 Additive 메쉬·데칼 표시를 확인했다. 게임 뷰·패키지 실행과 CTest 결과는 기록되지 않았다. [복합 VFX 9.11](../Plans/VFX/CompositeVisualEffectPlan.md#911-트랙-블렌드-모드별-제출-패스-교정-2026-11-19)
 
 ### [2026-11-18] 에셋 참조 패널 결과의 증분 갱신
 
 - 변경 문서 검사에서 이전 문제 행의 위치와 실제로 추가·삭제된 링크를 반환한다. 패널은 바뀐 경로의 양방향 관계 색인과 펼치기 판정을 갱신하고, 유지되는 문제 행의 필터 일치 여부를 재사용한다.
 - 링크가 같은 저장에서는 관계 검색 결과를 유지한다. 링크가 바뀌면 검색어와 조회 대상을 보존한 채 일치 항목을 다시 찾는다. 결과 벡터의 병합과 변경된 그래프의 검색 순회는 계속 수행한다.
-- `AssetReferenceCheck`에 링크 교체·복원, 변경 없는 링크와 검사 거부 시 결과 보존 사례를 추가했다. 로캘 엄격 감사와 `git diff --check`를 통과했다. 에디터 빌드·CTest·패널 동작·성능 비교는 사용자 실행 전이다. [에디터 UX 점검 F](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
+- `AssetReferenceCheck`에 링크 교체·복원, 변경 없는 링크와 검사 거부 시 결과 보존 사례를 추가했다. 로캘 엄격 감사와 `git diff --check`를 통과했다. 에디터 빌드·CTest·패널 동작·성능 비교는 사용자 실행 전이다. [에디터 UX 점검 F](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
 
 ### [2026-11-18] 에셋 참조 자동 갱신의 변경 문서 검사
 
@@ -8235,13 +8239,13 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 - 메인 체크아웃의 Assets 폴더를 읽기 전용으로 조사했다. 폴더 251개와 파일 12,677개 중 참조 검사 확장자에 해당한 문서는 358개(4.24 MiB)다. Python으로 경로와 후보 문서 메타데이터를 한 차례 읽는 데 183.2ms, 문서 전체를 반복해서 읽는 데 48.1~49.5ms, Python JSON 해석에 14.8~15.9ms가 걸렸다. 에디터의 자동 검사 경과 시간은 아직 수집하지 않았다.
 - 엔진 통계에 최근 참조 패널 검사의 경로 순회, 읽기·파싱, 참조 확인, 관계 색인·필터 갱신 시간과 작업 건수를 표시한다. 검사 결과와 기존 파일 작업의 검증 경로를 유지한다.
-- 로캘 엄격 감사와 변경부 공백 검사를 통과했다. AssetReferenceCheck에 검사 건수와 계측 초기화 확인을 추가했다. 사용자 빌드·CTest와 실제 자동 갱신 시점의 단계별 시간 수집은 남아 있다. [참조 패널 점검 F](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
+- 로캘 엄격 감사와 변경부 공백 검사를 통과했다. AssetReferenceCheck에 검사 건수와 계측 초기화 확인을 추가했다. 사용자 빌드·CTest와 실제 자동 갱신 시점의 단계별 시간 수집은 남아 있다. [참조 패널 점검 F](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
 
 ### [2026-11-18] 계층 패널의 다중 드래그 순서 변경
 
 - 같은 부모 아래에서 형제 행의 가장자리로 드래그하면 삽입선을 표시한다. 드롭하면 선택 항목을 원래 형제 순서대로 배치한다. 행 가운데와 씬 루트 드롭은 기존 부모 변경 경로를 사용한다.
 - Scene에서 대상 부모와 형제 목록을 검증한 뒤 순서를 한 번에 교체한다. 부모와 Transform은 유지되며 순서가 실제로 바뀐 경우 씬 이력 한 건이 생긴다.
-- 로캘 엄격 감사를 통과했다. HierarchyEditorCheck에 상대 순서·잘못된 대상·삽입 영역 검사를, EditorHistoryCheck에 한 번의 Undo/Redo 검사를 추가했다. 빌드·CTest와 삽입선의 실제 편집기 검증은 사용자 실행 전이다. [대화형 점검 G](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
+- 로캘 엄격 감사를 통과했다. HierarchyEditorCheck에 상대 순서·잘못된 대상·삽입 영역 검사를, EditorHistoryCheck에 한 번의 Undo/Redo 검사를 추가했다. 빌드·CTest와 삽입선의 실제 편집기 검증은 사용자 실행 전이다. [대화형 점검 G](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
 
 ### [2026-11-19] 스켈레탈 모델 인스턴스화 시 본 노드 생략 및 계층 구조 압축 최적화
 
@@ -8282,7 +8286,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 - 리소스 필드 및 리소스·경로 피커가 캐시의 아틀라스 텍스처와 UV를 재사용한다. 스프라이트의 원본 UV를 보존하고 화면에 보이는 행만 썸네일을 요청한다.
 - 프로젝트·엔진 파일 목록은 에디터 갱신에서 비동기로 준비한다. 팝업을 다시 열면 메모리 목록을 사용한다. 기존 감시자의 추가·삭제·이동 이벤트를 묶어 새 목록을 받고, 콘텐츠 브라우저 새로 고침으로도 갱신한다.
-- Git 공백 검사를 통과했다. 메인 체크아웃 로캘 엄격 감사에는 이 변경과 별개로 `CurveEditorModal.cpp`의 키 누락 1건과 하드코딩 문구 4건이 남아 있다. 빌드·CTest와 팝업 실환경 프레임 간격 비교는 사용자 실행 전이다. [에디터 UX 점검 기준](EditorUXTestGuidelines.md#46-반응성-및-프레임-비용-예산-imgui-계획-14-d)
+- Git 공백 검사를 통과했다. 메인 체크아웃 로캘 엄격 감사에는 이 변경과 별개로 `CurveEditorModal.cpp`의 키 누락 1건과 하드코딩 문구 4건이 남아 있다. 빌드·CTest와 팝업 실환경 프레임 간격 비교는 사용자 실행 전이다. [에디터 UX 점검 기준](../Testing/EditorUXTestGuidelines.md#46-반응성-및-프레임-비용-예산-imgui-계획-14-d)
 
 ### [2026-11-18] VFX 에디터 공중 뷰(Air View) 반투명 이펙트 흙갈색 탁화 원인 분석 및 문서화
 
@@ -8297,7 +8301,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
   - 알파 채널에 의한 광량 감쇄 없이 방출 광량을 100% 보존하는 순수 가산 블렌드(Pure Additive, $One / One$) 머티리얼 분리.
   - 공중 프리뷰 모드 활성화 시 완전 암흑 대신 최소 환경 반사광(Ambient Radiance)을 제공하는 가상 스카이 버퍼 보정.
   - `forwardParticlePS.hlsl` 정면 알파 감쇄(`0.55`) 완화 또는 발광 파티클 전용 분기 도입.
-- **기록 위치**: [CompositeVisualEffectPlan.md](CompositeVisualEffectPlan.md) 9.9절에 상세 원인 분석 및 향후 로드맵 문서화 반영 완료.
+- **기록 위치**: [CompositeVisualEffectPlan.md](../Plans/VFX/CompositeVisualEffectPlan.md) 9.9절에 상세 원인 분석 및 향후 로드맵 문서화 반영 완료.
 
 ### [2026-11-18] 엔티티 삭제 시 AudioSource 즉시 정지, ActionTimeline 참조 단일화 및 리소스 편집기 미저장 확인 모달 연동
 
@@ -8513,60 +8517,60 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 - 선택된 행에서 드래그를 시작할 때 같은 씬의 선택 엔티티와 영구 ID를 보관한다. 다른 엔티티나 씬 루트에 드롭하면 묶음을 이동하며 선택 밖에서 시작하면 해당 엔티티만 이동한다. 단일 참조 입력칸은 드래그를 시작한 엔티티의 기존 페이로드를 사용한다.
 - `Scene::ReparentEntities`가 선택된 상위 엔티티의 하위 관계를 유지하고 순환·깊이·월드 변환을 먼저 확인한다. 원래 부모의 형제 순서를 보존하고 새 부모에 이동할 루트를 모아서 추가한다. 기존 `ReparentEntity`도 같은 경로를 사용한다. 실패한 묶음은 복원하며 성공은 씬 이력 한 건으로 기록한다.
-- `HierarchyEditorCheck`에 묶음 이동·루트 드롭·드래그 시작 선택 보존·오래된 구성원 거부를, `EditorHistoryCheck`에 한 건의 Undo/Redo를 추가했다. 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 작업 워크트리의 Windows Ninja Debug CTest 로그에서 사용자가 실행한 HierarchyEditorCheck, EditorHistoryCheck, TransformInheritanceCheck 통과를 확인했다. 병합 후 빌드·CTest와 실제 드래그 검증은 별도로 진행한다. [대화형 점검 G](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
+- `HierarchyEditorCheck`에 묶음 이동·루트 드롭·드래그 시작 선택 보존·오래된 구성원 거부를, `EditorHistoryCheck`에 한 건의 Undo/Redo를 추가했다. 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 작업 워크트리의 Windows Ninja Debug CTest 로그에서 사용자가 실행한 HierarchyEditorCheck, EditorHistoryCheck, TransformInheritanceCheck 통과를 확인했다. 병합 후 빌드·CTest와 실제 드래그 검증은 별도로 진행한다. [대화형 점검 G](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
 
 ### [2026-11-18] 참조 문제 검색과 유형 필터 확장
 
 - 읽을 수 없는 문서와 에셋 루트 외부를 포함한 다섯 유형의 전체 검사 건수를 필터에 표시한다. 원본 경로·대상 참조·속성명 검색을 결합하고 경로 구분자와 대소문자를 정규화한다.
 - 검사 또는 필터 조건이 바뀌면 표시할 행을 계산한다. 표시/전체 건수를 함께 보여주고 조건에 맞는 행이 0건인 경우와 전체 검사에서 문제가 없는 경우를 구분한다. 일괄 복구 버튼의 도움말에 전체 검사 대상 범위를 명시했다.
-- 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 빌드·CTest와 대화형 검증은 사용자 실행 전이다. [대화형 점검 F](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
+- 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 빌드·CTest와 대화형 검증은 사용자 실행 전이다. [대화형 점검 F](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
 
 ### [2026-11-18] 에셋 참조 검사 시간 계측
 
 - 에디터 스레드에서 실행하는 참조 패널의 첫 조회·수동 검사·자동 갱신·복구 후 검사와 콘텐츠 브라우저의 삭제 영향·이동 준비·이동 영향 재검사를 계측한다. 검사 시작과 종료에서 단조 시계만 읽고, 같은 ImGui 프레임에 실행한 측정 구간의 시간을 더한다.
 - 엔진 통계의 작업 및 엔진 상세에서 작업별 표본 수·최근·평균·최대와 프레임 합계를 표시한다. 기록 초기화에 연결했으며 성능 상세의 프레임 간격과 비교한다. 디바운스, 사용자 확인 대기, 파일 이동 및 기록은 집계 범위에서 제외한다.
-- `AssetReferenceCheck`에 같은 프레임의 누적, 프레임 전환, 최대와 평균, 초기화 검증을 추가했다. 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 빌드·CTest와 실제 프로젝트 측정은 사용자 실행 전이다. [대화형 점검 F](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
+- `AssetReferenceCheck`에 같은 프레임의 누적, 프레임 전환, 최대와 평균, 초기화 검증을 추가했다. 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 빌드·CTest와 실제 프로젝트 측정은 사용자 실행 전이다. [대화형 점검 F](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
 
 ### [2026-11-18] 참조 문제 목록에서 원본으로 이동
 
 - 참조 문제 탭의 원본 에셋 경로에 더블클릭과 우클릭 메뉴를 연결했다. 원본을 열거나 콘텐츠 브라우저에서 찾을 수 있고, 폴더 행의 더블클릭은 위치 찾기를 사용한다.
 - 참조 트리와 공용 파일 액션을 재사용해 문서 열기 보호를 적용한다. 원본 경로를 메뉴 ID에 포함해 재검사에서 같은 행 위치에 다른 원본이 들어와도 이전 메뉴가 이어지지 않게 한다.
-- 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 빌드·CTest와 대화형 검증은 사용자 실행 전이다. [대화형 점검 F](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
+- 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 빌드·CTest와 대화형 검증은 사용자 실행 전이다. [대화형 점검 F](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
 
 ### [2026-11-18] 에셋 참조 자동 복구의 구조 기반 처리
 
 - 검사기와 이동 기능이 사용하는 참조 방문을 재사용한다. 저장 문서에서 검사 당시와 같은 오류 및 대체 경로를 재확인한 리소스 핸들만 복구한다. 단일·일괄 복구를 공유하며 일반 문자열, Null 핸들, 별도 의미의 키, BOM 및 64비트 정수를 유지한다. 모호한 후보와 마운트 밖 파일은 자동 복구 후보에서 제외한다.
 - 이동 기능의 파일 잠금·원문 비교·복원 경로를 재사용하며 복구 전후 원문을 `.bam/asset-reference-repair/`에 백업한다. 편집기에서 열린 씬 및 편집기가 보관 중인 파일을 건너뛰고, 성공한 기록만 건수에 포함한다.
-- `AssetReferenceCheck`에 단일·일괄 복구, 같은 문자열의 비참조 필드, 잠긴 문서, 오래된 제안, 모호한 후보와 마운트 밖 후보를 추가했다. 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 빌드·CTest와 대화형 검증은 사용자 실행 전이다. [대화형 점검 F](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
+- `AssetReferenceCheck`에 단일·일괄 복구, 같은 문자열의 비참조 필드, 잠긴 문서, 오래된 제안, 모호한 후보와 마운트 밖 후보를 추가했다. 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 빌드·CTest와 대화형 검증은 사용자 실행 전이다. [대화형 점검 F](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
 
 ### [2026-11-18] 에셋 참조 관계 검색
 
 - 참조 관계 탭에 공용 검색 바를 연결했다. 기존 참조 데이터에서 현재 대상과 이어지는 파일명·표시 URI·절대 경로를 검색한다. 한 방향 안에서는 순환을 끊고 공유 관계를 중복 없이 표시한다.
 - 검색어, 조회 대상 또는 스캔 결과가 바뀔 때 결과를 다시 만든다. 행의 조회 대상 전환 및 우클릭 동작을 재사용하며 검색어를 지우면 트리의 펼침 상태로 복귀한다.
-- 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 빌드·CTest와 대화형 검증은 사용자 실행 전이다. [대화형 점검 F](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
+- 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 빌드·CTest와 대화형 검증은 사용자 실행 전이다. [대화형 점검 F](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
 
 ### [2026-11-18] 에셋 참조 조회의 뒤로·앞으로 탐색
 
 - 참조 관계 탭에 뒤로·앞으로 버튼과 마우스 X1/X2 탐색을 추가했다. 관계 행과 콘텐츠 브라우저의 에셋 참조 보기에서 방문을 기록한다. 방문 기록은 현재 세션에 이전·다음을 합쳐 최대 64개 유지하며, 뒤로 이동한 뒤 새 경로를 조회하면 앞으로 기록을 비운다.
 - 현재 대상과 방문 경로의 이동·이름 변경은 기존 파일 작업 트랜잭션에 함께 연결했다. 삭제된 기록은 해당 위치의 누락 상태를 표시한다. 검사·열기·위치 찾기는 새 방문을 만들지 않는다.
-- 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 빌드·CTest 및 대화형 검증은 사용자 실행 전이다. [대화형 점검 F](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
+- 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 빌드·CTest 및 대화형 검증은 사용자 실행 전이다. [대화형 점검 F](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
 
 ### [2026-11-18] 에셋 참조 트리에서 파일 열기와 위치 찾기
 
 - 참조 탭의 조회 대상과 사용처·의존성 행에 열기 및 콘텐츠 브라우저 위치 찾기 메뉴를 추가했다. 기존 콘텐츠 브라우저와 리소스 피커의 동작을 공유하므로 씬 로드 확인, 리소스 교체 보호, 기본 프로그램 열기 및 브라우저 포커스·선택을 같은 경로로 처리한다.
-- 씬·프리팹 판정에 넓은 문자열 경로를 사용하고 메뉴를 띄운 뒤 사라진 파일의 열기 실패를 로캘 알림으로 표시한다. [대화형 점검 F](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)에 사례를 추가했다.
+- 씬·프리팹 판정에 넓은 문자열 경로를 사용하고 메뉴를 띄운 뒤 사라진 파일의 열기 실패를 로캘 알림으로 표시한다. [대화형 점검 F](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)에 사례를 추가했다.
 - 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 빌드·CTest 및 실제 UI 동작은 사용자 실행 전이다.
 
 ### [2026-11-18] 저장된 문서 변경의 에셋 참조 자동 갱신
 
 - 기존 콘텐츠 브라우저 파일 감시에서 프로젝트 에셋 폴더의 참조 문서 생성·수정·삭제·이름 변경 신호를 받는다. 감시 스레드는 원자 플래그만 기록하며, 에디터 스레드에서 스캔을 예약한다. 콘텐츠 브라우저가 닫혀 있어도 신호를 처리한다.
 - 파일 명령과 문서 변경의 재검사 요청은 마지막 신호에서 200ms 뒤까지 모은다. 이후 참조 패널이 표시될 때 스캔한다. 첫 조회와 수동 검사는 즉시 실행한다. 검사기와 감시자가 확장자 판정을 공유한다.
-- `AssetReferenceCheck`에 대문자·레거시 확장자와 임시 파일·이미지 제외를 추가했다. 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 빌드·CTest 및 대화형 검증은 사용자 실행 전이다. [대화형 점검 F](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
+- `AssetReferenceCheck`에 대문자·레거시 확장자와 임시 파일·이미지 제외를 추가했다. 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 빌드·CTest 및 대화형 검증은 사용자 실행 전이다. [대화형 점검 F](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
 
 ### [2026-11-18] 에셋 참조 패널의 삭제·복사 동기화
 
 - 콘텐츠 브라우저에서 삭제나 복사 파일 명령이 성공하면 에셋 참조 패널의 다음 가시 프레임에 검사를 예약한다. 삭제·복사 Undo/Redo도 같은 방식으로 처리한다. 일부 성공한 복사는 성공한 항목만 이력에 넣으며 재검사는 실제 파일 상태를 읽는다.
-- 파일이나 상위 폴더가 삭제돼도 조회 대상의 경로를 유지하고 참조 탭에 누락 안내를 표시한다. 삭제 Undo 후에는 원래 경로의 관계 트리가 돌아온다. [파일 이력](EditorUndoRedo.md#콘텐츠-브라우저-파일-이력)과 [대화형 점검 F](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)에 동작과 검증 절차를 기록했다.
+- 파일이나 상위 폴더가 삭제돼도 조회 대상의 경로를 유지하고 참조 탭에 누락 안내를 표시한다. 삭제 Undo 후에는 원래 경로의 관계 트리가 돌아온다. [파일 이력](../Technical/Editor/EditorUndoRedo.md#콘텐츠-브라우저-파일-이력)과 [대화형 점검 F](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)에 동작과 검증 절차를 기록했다.
 - 로캘 엄격 감사와 변경부 공백 검사를 통과했다. `c75c2f41` 이후의 사용자 실행 CTest 로그에서 `AssetReferenceCheck`, `EditorHistoryCheck`, `EditorUICheck` 통과를 확인했다. 대화형 검증 결과는 별도로 확인한다.
 
 ### [2026-11-18] 종료 시 FMOD Sound 이중 해제 크래시 수정
@@ -8594,14 +8598,14 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 - 콘텐츠 브라우저의 이동·이름 변경과 파일 Undo/Redo에 참조 패널을 연결했다. 성공 시 대상 파일 또는 상위 폴더의 새 경로를 반영한다. 검사 완료 상태에서는 결과 갱신을 예약하며 숨긴 동안 변경이 누적돼도 다시 표시할 때 한 번만 검사한다.
 - 참조 검사에서 만든 양방향 인접 목록을 사용처와 의존성 트리로 표시한다. 순환은 현재 가지에서 멈추고 공유된 의존성은 가지마다 표시한다. 한 가지에서 24단계까지 펼칠 수 있고 이후에는 행을 선택해 계속 탐색할 수 있다.
-- 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 작업 워크트리의 Windows Ninja Debug CTest 로그에서 사용자가 실행한 AssetReferenceCheck와 EditorUICheck 통과를 확인했다. 병합 후 빌드·CTest와 대화형 검증은 별도로 확인한다. [참조 패널 계획](ImGuiDevelopmentPlan.md#b-assetreferencepanel과-에셋-검증--우선순위-높음)과 [대화형 점검 F](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)에 범위와 확인 절차를 기록했다.
+- 로캘 엄격 감사와 변경부 공백 검사를 통과했다. 작업 워크트리의 Windows Ninja Debug CTest 로그에서 사용자가 실행한 AssetReferenceCheck와 EditorUICheck 통과를 확인했다. 병합 후 빌드·CTest와 대화형 검증은 별도로 확인한다. [참조 패널 계획](../Plans/Editor/ImGuiDevelopmentPlan.md#b-assetreferencepanel과-에셋-검증--우선순위-높음)과 [대화형 점검 F](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)에 범위와 확인 절차를 기록했다.
 
 ### [2026-11-18] 배치된 프리팹·그래프 이동과 참조 조사 통합
 
 - 저장된 씬·프리팹의 `PrefabInstanceComponent.prefabAssetPath`와 `GraphBindingComponent.graphFile`을 참조 조사와 이동 트랜잭션에 연결했다. 열린 메인 씬과 씬 이력의 참조는 파일 기록 후 갱신한다. 프리팹 원본 열기·선택·덮어쓰기·재생성은 `Project://`를 물리 경로로 해석한다. 별도의 프리팹 편집 씬과 미저장 편집에 대한 보호를 유지한다.
 - 그래프가 사용하는 경로 해석을 참조 검사와 공유한다. 그래프 캐시와 중단점은 전체 파일 경로로 구분한다. 정상 이동·Undo/Redo에서 영향받는 캐시를 무효화하고 중단점을 갱신한다. 실행기는 새 경로를 적용해도 현재 변수와 `Start` 실행 여부를 유지하며, 디버그 알림은 실행 당시의 경로를 사용한다. 편집 중인 그래프의 내용 갱신과 노드 일반 문자열은 제외 범위다.
 - 이동 확인창의 사용처와 갱신 계획은 같은 프로젝트 스캔을 공유한다. 확인 후 실행 및 Undo/Redo에서는 사용처와 보관 원문을 다시 검증한다. 스캔이 불완전하면 수집된 사용처를 보여주고 적용을 차단한다.
-- `AssetReferenceCheck`에 실제 프리팹 재생성, 그래프 레거시 별칭·캐시 갱신, 한글 폴더 이동, 정확한 원문 복원과 불완전 스캔을 추가했다. `EditorHistoryCheck`에 씬 이력의 프리팹·그래프 경로 회귀를 추가했다. [콘텐츠 브라우저 계획](ImGuiDevelopmentPlan.md#g-콘텐츠-브라우저-파일-작업과-계층-선택)과 [그래프 편집기](GraphPanel.md)에 현행 범위를 기록했다.
+- `AssetReferenceCheck`에 실제 프리팹 재생성, 그래프 레거시 별칭·캐시 갱신, 한글 폴더 이동, 정확한 원문 복원과 불완전 스캔을 추가했다. `EditorHistoryCheck`에 씬 이력의 프리팹·그래프 경로 회귀를 추가했다. [콘텐츠 브라우저 계획](../Plans/Editor/ImGuiDevelopmentPlan.md#g-콘텐츠-브라우저-파일-작업과-계층-선택)과 [그래프 편집기](../Technical/Graph/GraphPanel.md)에 현행 범위를 기록했다.
 - `aef4f4fd` 이후 갱신된 Windows Ninja Debug 산출물과 CTest 로그에서 `AssetReferenceCheck`, `EditorHistoryCheck`, `GraphExecutionCheck` 세 검사 통과를 확인했다. 프리팹 원본 작업과 이동한 그래프 중단점의 실제 에디터 확인은 남아 있다.
 
 ### [2026-11-18] 액션 타임라인 참조의 에셋 이동·이름 변경 지원
@@ -8609,7 +8613,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 - 씬의 `ActionTimelineComponent.timelinePath`와 JSON 타임라인의 모델·노티파이 사운드·VFX 경로를 기존 참조 수집, 빌드 씬 검사, 파일 이동 Undo/Redo에 연결했다. 타임라인은 `AssetHeader.ResourceType`과 지정된 필드 위치로 식별한다. `.actiontimeline`과 `.actiontimeline.json` 런타임 로딩도 JSON 경로에 연결했다.
 - 메인 씬과 씬 편집 이력의 타임라인 경로, 로드된 타임라인 리소스 및 열린/닫힌 편집기의 경로는 파일 기록 성공 후 바뀐다. 리소스 핸들·재생 상태를 유지하고, 실패 시 준비해 둔 변경을 폐기한다. 로드되지 않은 모델의 파일 경로도 편집기가 보존한다. 로드 상태의 바이너리/프로젝트 외부 타임라인 내부 참조는 보호를 위해 차단한다.
 - `AssetReferenceCheck`는 실제 타임라인 아카이브로 씬 → 타임라인 → 모델/사운드/VFX 수집, 한글 폴더 이동, 저장 문서 재열기, 실패 시 메모리 보존, 원문 Undo/Redo와 기존 핸들을 검사한다. `EditorHistoryCheck`는 씬 이력의 타임라인 참조와 현재 재생 위치를 확인한다.
-- 정적 공백 검사를 완료했다. 이 변경의 빌드·CTest 및 실제 UI 검증은 사용자 실행 전이다. 이전 단계의 `AssetReferenceCheck` 통과는 신규 검사 결과에 포함하지 않는다. 자세한 범위와 검증 절차는 [타임라인 계획](AnimationTimelineEditorPlan.md)과 [파일 이력](EditorUndoRedo.md)을 따른다.
+- 정적 공백 검사를 완료했다. 이 변경의 빌드·CTest 및 실제 UI 검증은 사용자 실행 전이다. 이전 단계의 `AssetReferenceCheck` 통과는 신규 검사 결과에 포함하지 않는다. 자세한 범위와 검증 절차는 [타임라인 계획](../Plans/Animation/AnimationTimelineEditorPlan.md)과 [파일 이력](../Technical/Editor/EditorUndoRedo.md)을 따른다.
 
 ### [2026-11-18] 에셋 참조 검사 사용자 재검증 결과
 
@@ -8645,8 +8649,8 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 - 저장된 메인 씬, 일반 리소스 편집기, Animator, 타임라인과 그래프 문서의 저장 경로를 준비한 뒤 파일 성공 후 동기화한다. 닫힌 지원 창도 처리한다. Animator 컨트롤러의 현재/로드 경로와 씬 Undo/Redo 스냅샷의 경로를 함께 갱신해 씬 객체·재생 상태·편집 이력·저장 상태 ID를 유지한다. 스냅샷 추적은 약한 참조이며 퇴출된 기록을 살려 두지 않는다. 엔티티 복사 버퍼는 성공 시 비우고 안내한다. 한글 경로에서 Animator/타임라인 저장이 좁은 문자열 경로로 재변환되던 문제도 수정했다.
 - 미저장/진행 중 문서·프리팹 모드·별도 프리팹 씬과 미지원 플러그인·그래프 내용 갱신은 보호한다. 로드된 셰이더 바이너리·모델 임포트 원본·타임라인의 문자열 경로와 씬/이력의 미지원 경로가 이동 대상이면 차단한다. 지원 밖의 미로드 문서 필드·바이너리·동적 참조 갱신은 후속이다. 경로 재매핑은 PlatformPath의 공통 컴포넌트 비교를 사용한다.
 - `AssetReferenceCheck`에 실패/충돌 시 파일 콜백과 메모리 보존, 미로드 원본/캐시된 목적지 충돌, 의미 키, 기존 객체/핸들/버전 유지, 한글·접두 경로·대소문자 이름 변경을 추가했다. `EditorHistoryCheck`에는 준비 단계 무변경, 미저장 거부, 씬 객체/이력 보존, 컨트롤러 재생 상태와 과거/미래 스냅샷 경로, 한글 Animator/타임라인 저장·로드 검사를 추가했다. SceneEditHistory를 독립 컴파일하는 두 검사 타깃에도 새 경로 준비 소스를 연결했다.
-- 로캘 엄격 감사와 변경부 공백 검사는 통과했다. 프로젝트 지침에 따라 신규 변경의 구성·빌드·CTest·실환경 조작은 AI가 실행하지 않았다. 사용자는 `Editor`, `AssetReferenceCheck`, `EditorHistoryCheck`, `TransformInheritanceCheck`를 빌드하고 세 검사를 실행한 뒤 [UX 점검](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)의 로드 상태 이동·이름 변경·Undo/Redo·실패 경로를 확인해야 한다.
-- 동작 범위: [파일 작업 계획](ImGuiDevelopmentPlan.md#g-콘텐츠-브라우저-파일-작업과-계층-선택), [파일 이력](EditorUndoRedo.md#콘텐츠-브라우저-파일-이력). 기존 생성 로캘 JSON 두 개와 `Engine.csv` 변경은 이 작업에 포함하지 않는다.
+- 로캘 엄격 감사와 변경부 공백 검사는 통과했다. 프로젝트 지침에 따라 신규 변경의 구성·빌드·CTest·실환경 조작은 AI가 실행하지 않았다. 사용자는 `Editor`, `AssetReferenceCheck`, `EditorHistoryCheck`, `TransformInheritanceCheck`를 빌드하고 세 검사를 실행한 뒤 [UX 점검](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)의 로드 상태 이동·이름 변경·Undo/Redo·실패 경로를 확인해야 한다.
+- 동작 범위: [파일 작업 계획](../Plans/Editor/ImGuiDevelopmentPlan.md#g-콘텐츠-브라우저-파일-작업과-계층-선택), [파일 이력](../Technical/Editor/EditorUndoRedo.md#콘텐츠-브라우저-파일-이력). 기존 생성 로캘 JSON 두 개와 `Engine.csv` 변경은 이 작업에 포함하지 않는다.
 
 ### [2026-11-18] 생성 후 이름 입력 빌드의 기즈모 직접 의존성 보완
 
@@ -8658,7 +8662,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 - 콘텐츠 브라우저의 새 폴더·빈 에셋 7종과 컨텍스트의 머티리얼 인스턴스·스프라이트 생성 성공을 공통 이름 입력 예약으로 연결했다. 팝업이 닫힌 다음 프레임에 부모 폴더로 이동하고 검색/타입 필터를 해제해 새 항목을 선택·스크롤한다. 입력 포커스를 주고 확장자를 제외한 이름을 선택한다. 파생 리소스는 초기 이름을 확정하기 전에 등록하지 않고 열기 때 로드한다.
 - 인라인 위젯에서 직접 하던 파일 변경을 패널의 참조 갱신·파일 이력 경로로 옮겼다. F2·컨텍스트·생성 직후 입력을 공유하고 파일 변경은 현재 프레임의 목록 순회 종료 후 수행한다. 사용처가 있으면 확인창을 거치며, 없고 보호 조건을 만족하면 즉시 적용한다. Enter 확정, Escape/포커스 이탈 취소, 같은 이름의 빈 이력 방지와 확장자 보존을 적용했다. 이름 변경 Undo는 생성 자체를 취소하지 않는다.
 - Windows 예약 이름·구분자·끝 공백/마침표·너무 긴 이름·충돌을 거부하고 입력을 유지한다. 대소문자 변경은 같은 파일의 임시 이름 경유와 실패 복원을 사용한다. 폴더 변경 및 Undo/Redo 후 현재 경로·방문 이력·클립보드도 갱신한다. 기존 미저장 문서·로드된 대상 리소스 보호는 유지한다.
-- `AssetReferenceCheck`에 순수 이름 규칙과 복합 확장자·한글·예약 이름·길이 경계, 머티리얼 이름 변경 후 저장된 참조 및 원문 Undo 검사를 추가했다. 이전 단계의 빌드 통과는 사용자가 보고했으며, 이번 변경 후 빌드·CTest·실환경 입력은 실행하지 않았다. 로캘 엄격 감사와 `git diff --check`는 정적으로 확인했다. 대화형 완료 기준은 [UX 점검 E](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)에 기록했다.
+- `AssetReferenceCheck`에 순수 이름 규칙과 복합 확장자·한글·예약 이름·길이 경계, 머티리얼 이름 변경 후 저장된 참조 및 원문 Undo 검사를 추가했다. 이전 단계의 빌드 통과는 사용자가 보고했으며, 이번 변경 후 빌드·CTest·실환경 입력은 실행하지 않았다. 로캘 엄격 감사와 `git diff --check`는 정적으로 확인했다. 대화형 완료 기준은 [UX 점검 E](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)에 기록했다.
 
 ### [2026-11-18] Engine 소비 타깃의 EnTT 예외 설정 통일
 
@@ -8678,20 +8682,20 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 - 이동과 문서 기록은 한 파일 이력 명령이다. 이름 충돌·파일 교체·새 참조·문서 변경을 실행 전에 확인하고, 실패하면 묶음 전체를 복원한다. Undo는 원본 바이트, Redo는 갱신한 바이트를 적용한다. 참조 문서를 모두 잠그고 예상 내용을 검사한 뒤 같은 파일 핸들에 기록해 ID를 유지한다. 기록 실패 시 원문을 복원하고, 복원도 실패하면 이력을 비우고 로그에 복구 폴더를 남긴다. 변경 전후 백업과 경로표는 `.bam/content-browser-history/`에 유지한다.
 - 미저장 문서·진행 중인 문서 작업·프리팹 모드·대상 문서를 보유한 편집기(닫힌 창 및 그래프의 두 문서 포함)·로드된 대상 리소스를 차단한다. 메모리의 옛 참조가 다시 저장되는 것을 방지하는 제한이며 실시간 리소스 재등록은 후속이다. 바이너리 내부·동적 로드·정전 복구는 지원 범위 밖이다.
 - `AssetReferenceCheck`에 폴더 내부/외부 참조와 컨트롤러 이동, 한글·공백 경로, 레거시 확장자, 일반 문자열 보존, 64비트 정수, BOM, 정확한 원문 Undo/Redo, 외부 문서 변경·파일 잠금·불완전 검사 거부를 추가했다. 기존 검사 통과는 사용자가 보고했으며 이번 확장 후 빌드·CTest·실환경 검사는 실행하지 않았다. 로캘 엄격 감사와 `git diff --check`는 통과했다.
-- 적용 범위와 실환경 점검은 [파일 작업 계획](ImGuiDevelopmentPlan.md#g-콘텐츠-브라우저-파일-작업과-계층-선택), [파일 이력](EditorUndoRedo.md#콘텐츠-브라우저-파일-이력), [UX 점검](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)에 기록했다. 기존 생성 JSON과 `Engine.csv` 변경은 이 작업에 포함하지 않는다.
+- 적용 범위와 실환경 점검은 [파일 작업 계획](../Plans/Editor/ImGuiDevelopmentPlan.md#g-콘텐츠-브라우저-파일-작업과-계층-선택), [파일 이력](../Technical/Editor/EditorUndoRedo.md#콘텐츠-브라우저-파일-이력), [UX 점검](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)에 기록했다. 기존 생성 JSON과 `Engine.csv` 변경은 이 작업에 포함하지 않는다.
 
 ### [2026-11-18] 새 워크트리의 FMOD 빌드 의존성 복구
 
 - 사용자 터미널에서 CMake 구성 성공 후 `ThirdParty/FMOD/lib/x64/fmodL_vc.lib` 누락으로 Ninja가 중단된 것을 확인했다. 이어진 `AssetReferenceCheck`는 실행 파일이 생성되지 않아 `Not Run`이었다. 테스트 본문의 검증 실패는 아니다.
 - `.gitignore`의 `*.lib`·`*.dll` 규칙 때문에 새 워크트리에 SDK 바이너리가 없었다. 원본 체크아웃과 `fmod_common.h`의 SHA-256 일치를 확인하고, Debug·Release import library와 런타임 DLL 4개를 로컬에 복구했다. 복사본 4개의 SHA-256도 원본과 일치한다. SDK 바이너리는 커밋하지 않는다.
-- [빌드·패키징 안내](BuildAndPackagingPlan.md#로컬-워크트리의-windows-ninja-빌드-준비)에 MSVC 초기화, FMOD·LLVM 준비와 빌드 실패 시 CTest 실행 중단 절차를 기록했다. 복구 후 빌드·CTest는 AI가 실행하지 않았으며 사용자 재검증이 필요하다.
+- [빌드·패키징 안내](../Build/BuildAndPackagingPlan.md#로컬-워크트리의-windows-ninja-빌드-준비)에 MSVC 초기화, FMOD·LLVM 준비와 빌드 실패 시 CTest 실행 중단 절차를 기록했다. 복구 후 빌드·CTest는 AI가 실행하지 않았으며 사용자 재검증이 필요하다.
 
 ### [2026-11-18] 콘텐츠 브라우저 이동 전 참조 영향 확인
 
 - 잘라내기 붙여넣기와 폴더 드롭 이동이 공통 확인창에서 출발·목적 경로와 저장된 사용처를 보여준다. 삭제 분석과 참조 수집을 공유하며 이동은 같은 묶음 안의 참조도 포함한다. 자동 참조 갱신은 후속이다.
 - 확인 대기 중 파일 교체를 검사하기 위해 출발 파일과 목적 폴더의 ID를 보관한다. 취소와 Escape는 파일·클립보드·Undo 이력을 유지한다. 확인 후 기존 전송 경로에서 성공한 항목만 기록하고 실패한 잘라내기 항목을 유지한다.
 - `AssetReferenceCheck`에 이동 묶음 내부 참조, 폴더와 중복 선택, 누락 경로, 일부 문서 검사 실패를 추가했다. 로캘 엄격 감사와 `git diff --check`로 정적 확인했다. 빌드·CTest·실환경 확인은 사용자 실행 전이며 실패 조건과 취소 검증은 `EditorUXTestGuidelines.md`에 기록했다.
-- 사용처 검사는 요청당 한 번 동기로 실행한다. 검사 시점 이후 저장한 문서와 미저장 편집, 동적 로드 및 바이너리 내부 참조는 결과에 포함되지 않는다. [파일 작업 계획](ImGuiDevelopmentPlan.md#g-콘텐츠-브라우저-파일-작업과-계층-선택)
+- 사용처 검사는 요청당 한 번 동기로 실행한다. 검사 시점 이후 저장한 문서와 미저장 편집, 동적 로드 및 바이너리 내부 참조는 결과에 포함되지 않는다. [파일 작업 계획](../Plans/Editor/ImGuiDevelopmentPlan.md#g-콘텐츠-브라우저-파일-작업과-계층-선택)
 
 ### [2026-11-18] 콘텐츠 브라우저 경로·URI 복사 메뉴
 
@@ -8962,14 +8966,14 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 - 삭제 요청에 기존 프로젝트 참조 검사를 연결했다. 확인창에는 삭제 후에도 남는 문서가 참조하는 삭제 대상만 표시한다. 폴더 하위 항목을 포함하고 같은 삭제 묶음 안의 참조는 제외한다. 일부 문서나 경로를 읽지 못하면 확인된 참조 목록과 누락 안내를 함께 표시한다.
 - 검사는 삭제 요청당 한 번 동기로 수행한다. 취소 시 파일과 이력의 상태를 유지하며 실제 삭제와 Undo는 기존 파일 명령이 맡는다. 이동 전에 사용처를 확인하는 동작은 후속이다.
-- `AssetReferenceCheck`에 단일 대상, 폴더, 내부 참조 제외, 일부 문서 또는 선택 경로 누락을 추가했다. 로캘 엄격 감사 및 `git diff --check`로 정적 확인했다. 빌드와 CTest, 실제 삭제창과 취소 동작은 사용자 실행 전이다. [파일 이력 문서](EditorUndoRedo.md#콘텐츠-브라우저-파일-이력)
+- `AssetReferenceCheck`에 단일 대상, 폴더, 내부 참조 제외, 일부 문서 또는 선택 경로 누락을 추가했다. 로캘 엄격 감사 및 `git diff --check`로 정적 확인했다. 빌드와 CTest, 실제 삭제창과 취소 동작은 사용자 실행 전이다. [파일 이력 문서](../Technical/Editor/EditorUndoRedo.md#콘텐츠-브라우저-파일-이력)
 
 ### [2026-11-17] 프로젝트 에셋 참조의 직접 사용처 조회
 
 - 콘텐츠 브라우저 단일 파일 우클릭에 **에셋 참조 보기**를 추가했다. 기존 검사 패널에서 직접 사용처와 참조 대상을 탐색한다. 결과는 디스크 검사 시점의 상태이며 버튼으로 갱신한다.
 - 검사 루트를 `GetProjectAssetRoot()`로 바꾸고 패키징과 JSON 참조 수집·경로 해석을 공유했다. 가상 URI와 레거시 경로를 해석하고 중복 링크를 제거한다. 누락된 참조나 읽을 수 없는 문서는 문제 탭에 표시한다.
 - `AssetReferenceCheck` 회귀 검사를 추가했다. `audit_localization.py --strict`와 `git diff --check`로 정적 점검했다. C++ 빌드·CTest와 에디터 실환경 확인은 사용자 실행 전이다.
-- 바이너리·동적 로드·미저장 변경 분석과 이동·삭제 확인창의 사용처 연동은 후속이다. [에셋 참조 개발 계획](ImGuiDevelopmentPlan.md#b-assetreferencepanel과-에셋-검증--우선순위-높음)
+- 바이너리·동적 로드·미저장 변경 분석과 이동·삭제 확인창의 사용처 연동은 후속이다. [에셋 참조 개발 계획](../Plans/Editor/ImGuiDevelopmentPlan.md#b-assetreferencepanel과-에셋-검증--우선순위-높음)
 
 ### [2026-11-17] 리소스 리로드 시 키·경로 보존과 새 머티리얼 식별자 기록
 
@@ -8983,7 +8987,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 - `Renderer::Render`의 뷰포트(job) 반복에서 `BackToFront` 패스의 정적 메시 명령을 카메라 위치 기준 거리 내림차순으로 정렬한다(`SortStaticBackToFront`, 동일 거리는 `stable_sort`로 제출 순서 유지). 기존에는 `BackToFront`일 때 정렬을 건너뛰어 합성 순서가 엔티티 생성 순서를 따랐다. 명령 목록은 패스 단위로 공유되므로 뷰포트 카메라마다 다시 정렬한다. 정렬 후 연속한 같은 메시·머티리얼은 기존처럼 인스턴싱으로 묶이며 인스턴스 순서는 래스터 순서로 유지된다.
 - 정적 메시용 반투명 검증 셰이더 `forwardTransparentPS.hlsl`(머티리얼 `BaseColor`를 비조명 출력)을 추가했다. 기존 `TransparentMaterial`은 `defaultPS`가 불투명 흰색을 반환해 반투명 확인에 쓸 수 없다.
 - **검증 (사용자 실행, 2026-11-17, `x64-ninja-debug`):** 서로 다른 색의 반투명 판(AlphaBlend, DepthMode ReadOnly) 겹침 합성, 카메라 반대편 이동 시 순서 반전, 생성 순서 변경 시 동일 결과, 불투명 큐브와의 가림, Scene·Game View 동시 표시, 파티클·스프라이트 회귀를 확인했다고 보고했다. 이번 기록 작업에서는 빌드·CTest·실행을 하지 않았고 CTest 결과는 보고되지 않았다.
-- **미검증·한계:** Windows 배포 Client 비교(S6 공통 완료 기준)는 미수행이다. 한 패스 안에서 정적→스킨드→스프라이트→동적 지오메트리→커스텀 큐 순서로 그리므로 반투명 판 뒤의 파티클도 판 위에 그려진다. 반투명 메시는 Geometry 패스에 들어가지 않아 뷰포트 클릭으로 선택되지 않는다. 관통하는 판은 물체 단위 정렬로 해결되지 않는다. [S6 계획](RenderingDevelopmentPlan.md#s6-래스터-반투명-재질과-수면)
+- **미검증·한계:** Windows 배포 Client 비교(S6 공통 완료 기준)는 미수행이다. 한 패스 안에서 정적→스킨드→스프라이트→동적 지오메트리→커스텀 큐 순서로 그리므로 반투명 판 뒤의 파티클도 판 위에 그려진다. 반투명 메시는 Geometry 패스에 들어가지 않아 뷰포트 클릭으로 선택되지 않는다. 관통하는 판은 물체 단위 정렬로 해결되지 않는다. [S6 계획](../Plans/Rendering/RenderingDevelopmentPlan.md#s6-래스터-반투명-재질과-수면)
 
 ### [2026-11-17] 콘텐츠 브라우저 파일 이력과 계층 다중 선택
 
@@ -8991,7 +8995,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 - 로컬 Delete, Ctrl+Z/Y를 등록했다. 일괄 삭제·복사 Undo에서 복구 파일을 프로젝트 `.bam/content-browser-history/`에 보관한다. 붙여넣기와 폴더 드롭은 성공한 전송을 한 명령으로 기록한다. 파일과 씬 이력을 각각 유지한다.
 - 계층 트리의 박스 선택을 `SelectionManager`에 연결했다. 우클릭 및 Ctrl+D 복제에서 선택한 루트마다 원래 부모를 사용한다. 단축키 문맥은 패널 그리기 후 실제 포커스된 창에서 결정한다.
 - 사용자 실환경 확인에서 변경된 동작이 의도대로 동작하는 것으로 보고되었다. 개별 시나리오와 빌드 구성, CTest 결과는 제공되지 않았다.
-- `audit_localization.py --strict`와 `git diff --check`를 통과했다. [파일 작업과 계층 선택](ImGuiDevelopmentPlan.md#g-콘텐츠-브라우저-파일-작업과-계층-선택) · [파일 이력과 복구 정책](EditorUndoRedo.md#콘텐츠-브라우저-파일-이력)
+- `audit_localization.py --strict`와 `git diff --check`를 통과했다. [파일 작업과 계층 선택](../Plans/Editor/ImGuiDevelopmentPlan.md#g-콘텐츠-브라우저-파일-작업과-계층-선택) · [파일 이력과 복구 정책](../Technical/Editor/EditorUndoRedo.md#콘텐츠-브라우저-파일-이력)
 
 ### [2026-11-17] 스플리터 슬림화와 애니메이션·이펙트 타임라인 시각·조작 통일
 
@@ -9002,14 +9006,14 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 - **입력·추가:** Shift+휠 좌우 이동을 애니메이션에도 적용했고, 이름 칸 휠·Alt+휠은 행 세로 스크롤이다. 두 타임라인의 트랙 머리 칸에 `+` 버튼을 넣었다. VFX 트랙 추가 메뉴는 `DrawAddTrackMenuItems`로 빼서 목록 창과 타임라인이 함께 쓴다. 애니메이션 카메라 샷은 메뉴를 연 시점의 시간(`m_AddTrackTime`)에서 시작한다. VFX 타임라인 최소 높이를 트랙 2행 이상이 보이도록 올렸다.
 - **재생 바:** 애니메이션 재생 버튼이 CSV에 없는 `Timeline.FirstFrame` 등의 키를 쓰던 것을, 등록된 `Timeline.*` 액션을 실행하는 `DrawTimelineAction`으로 바꿨다. 툴팁 로캘·단축키 힌트·루프 활성 배경이 VFX와 같다. `Editor.csv`에 `Timeline.AddTrack`을 추가했다(JSON은 빌드 생성물).
 - **검증 (사용자 실행, 2026-11-17, `x64-ninja-debug`):** 단계마다 사용자가 빌드하고 에디터에서 두 타임라인의 화면과 동작을 확인했다(스크린샷 비교로 남은 결함을 이어서 수정). 마지막 단계(VFX 이름 칸 스플리터)까지 의도대로 동작한다고 보고했다. 이번 기록 작업에서는 빌드·CTest·실행을 하지 않았고, 이 범위의 CTest 결과는 보고되지 않았다.
-- **미검증·한계:** 패널 폭이 매우 좁으면 상단 세 영역의 최소 폭 때문에 가로로 넘칠 수 있다. 이름 칸 폭 조절은 ESC로 취소되지 않는다. 파티클 편집기는 공용 위젯 변경을 그대로 받으며 별도 확인은 보고되지 않았다. [타임라인 계획 6절](AnimationTimelineEditorPlan.md#6-타임라인-시각-규격-통일과-고정-머리-2026-11-17), [스플리터 공통 구현](EngineEditorClientGuidelines.md#공통-구현-imguisplitterh)
+- **미검증·한계:** 패널 폭이 매우 좁으면 상단 세 영역의 최소 폭 때문에 가로로 넘칠 수 있다. 이름 칸 폭 조절은 ESC로 취소되지 않는다. 파티클 편집기는 공용 위젯 변경을 그대로 받으며 별도 확인은 보고되지 않았다. [타임라인 계획 6절](../Plans/Animation/AnimationTimelineEditorPlan.md#6-타임라인-시각-규격-통일과-고정-머리-2026-11-17), [스플리터 공통 구현](../Guidelines/EngineEditorClientGuidelines.md#공통-구현-imguisplitterh)
 
 ### [2026-11-17] 모델 재임포트 머티리얼 보존, 배치 회전 및 생성물 폴더 분류
 
 - 기존 머티리얼 인스턴스를 기본 재사용하고 모달에서 덮어쓰기를 선택할 수 있게 했다. 도끼에서 저장한 색의 보존과 원본 색 복원을 사용자 실행으로 확인했다.
 - 수동 임포트 회전을 `.bammodel`의 배치 회전으로 옮겨 모델 루트·미리보기·썸네일에 적용했다. 이전 변환 캐시가 사용되지 않도록 버전을 갱신했다. Fox 방향 수정은 사용자 예비 확인 상태다. 별도로 Rogue 스켈레톤과 구형 KayKit 클립의 좌표 차이를 확인했고, 동일한 임포트 옵션으로 클립을 다시 생성한 뒤 정상 재생을 사용자에게 확인했다.
 - 모델에 프로젝트 원본 URI와 생성물별 폴더 설정을 저장한다. 재임포트는 원본을 찾되 모델이 있는 폴더에 기존 구조대로 갱신한다. 새 임포트는 `Meshes/`, `Materials/`, `Textures/`, `Animations/`를 사용하고 스켈레톤은 대표 모델 옆에 둔다.
-- 사용자가 별도 원본 폴더에서 재임포트와 활·Fox 폴더 분류를 확인했다. Fox의 네 하위 폴더와 스켈레톤, 세 클립을 디스크에서 확인했다. 이번 문서화에서는 추가 빌드·CTest·실행을 하지 않았다. 기존 에셋 이관, 원본 자동 보관, 다중 파일 실패 복구는 후속 범위다. [모델 임포트 계획](InteractiveModelImportPreviewPlan.md#phase-6-하이브리드-모델-에셋-정리-파이프라인-hybrid-source-to-asset-pipeline)
+- 사용자가 별도 원본 폴더에서 재임포트와 활·Fox 폴더 분류를 확인했다. Fox의 네 하위 폴더와 스켈레톤, 세 클립을 디스크에서 확인했다. 이번 문서화에서는 추가 빌드·CTest·실행을 하지 않았다. 기존 에셋 이관, 원본 자동 보관, 다중 파일 실패 복구는 후속 범위다. [모델 임포트 계획](../Plans/Editor/InteractiveModelImportPreviewPlan.md#phase-6-하이브리드-모델-에셋-정리-파이프라인-hybrid-source-to-asset-pipeline)
 
 ### [2026-11-17] 액션 타임라인 ↔ 복합 VFX 소켓 스폰 및 뷰포트/타임라인 UX 일원화
 
@@ -9045,7 +9049,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 ### [2026-11-17] 렌더링 우선순위와 유리·수면·파도 계획 기록
 
-- Windows Game View·배포 Client 비교 후 반투명 판 두 장의 합성을 확인하는 작업을 P2로, 굴절 유리·평평한 수면·움직이는 수면 메시를 조건부 P3로 기록했다. DXR 그림자·반사는 P3의 독립 경로, 패스 트레이싱 기준 렌더러는 P4에 둔다. [상세 계획](RenderingDevelopmentPlan.md#s6-래스터-반투명-재질과-수면) · [통합 우선순위](DevelopmentPriorities.md#p2-b-기본-렌더-확장-s3s4s5-검증-및-완성)
+- Windows Game View·배포 Client 비교 후 반투명 판 두 장의 합성을 확인하는 작업을 P2로, 굴절 유리·평평한 수면·움직이는 수면 메시를 조건부 P3로 기록했다. DXR 그림자·반사는 P3의 독립 경로, 패스 트레이싱 기준 렌더러는 P4에 둔다. [상세 계획](../Plans/Rendering/RenderingDevelopmentPlan.md#s6-래스터-반투명-재질과-수면) · [통합 우선순위](../Plans/Roadmap/DevelopmentPriorities.md#p2-b-기본-렌더-확장-s3s4s5-검증-및-완성)
 - 공용 Deferred 프로필의 투명 패스와 정적 메시 정렬 분기를 소스에서 대조했다. 이번 변경은 계획 문서에 한정했으며 단계별 GPU·화면 검증은 구현 후 진행한다.
 
 ### [2026-11-17] 그래프 노드 위치·주석 저장, 주석 노드 결함, 핀 표시와 캔버스 조작
@@ -9485,7 +9489,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 - **검증**:
   - 이 변경이 작업 트리에 포함된 상태에서 사용자가 `x64-debug` 빌드와 CTest 38/38 통과를 확인했다. `EditorUICheck`(공용 위젯 불변 계약 헤드리스 검사)가 여기에 포함된다.
 - **미검증**:
-  - 각 편집기 검색 바의 필터링·클리어·Escape 동작과 빈 결과 안내([EditorUXTestGuidelines.md](EditorUXTestGuidelines.md) 기준).
+  - 각 편집기 검색 바의 필터링·클리어·Escape 동작과 빈 결과 안내([EditorUXTestGuidelines.md](../Testing/EditorUXTestGuidelines.md) 기준).
   - 리소스 피커의 대량 항목 스크롤 성능과 선택 동작, DPI 변경 시 검색 바 폭.
 
 ### [2026-11-16] 기본 머티리얼 GBuffer Lit 전환 및 에셋 썸네일 렌더링 통일
@@ -9798,7 +9802,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 ### [2026-11-15] 2D Phase 5 스프라이트 인스턴싱 드로우콜 배칭 및 기본 Unlit 머티리얼·Fallback 연결
 
-- **배경 및 범위**: [SpriteAnd2DSystemPlan.md](SpriteAnd2DSystemPlan.md)의 잔여 과제인 Phase 5를 완결하여, 스프라이트·타일맵 렌더링 시 발생하는 개별 드로우콜 및 상수 버퍼 업로드 병목을 인스턴싱 기반 배치 렌더링으로 해소하고, 미지정 스프라이트의 기본 Unlit 머티리얼 및 쿼드 메시 자동 Fallback을 연결했다.
+- **배경 및 범위**: [SpriteAnd2DSystemPlan.md](../Plans/2D/SpriteAnd2DSystemPlan.md)의 잔여 과제인 Phase 5를 완결하여, 스프라이트·타일맵 렌더링 시 발생하는 개별 드로우콜 및 상수 버퍼 업로드 병목을 인스턴싱 기반 배치 렌더링으로 해소하고, 미지정 스프라이트의 기본 Unlit 머티리얼 및 쿼드 메시 자동 Fallback을 연결했다.
 - **주요 변경 내용**:
   - [InstanceData.h](file:///i:/BamtoliyaGithub/BamEngine/Engine/Source/Render/Public/InstanceData.h): `SpriteInstanceData` (112바이트: `worldMatrix` 64B, `color` 16B, `uvTransform` 16B, `pickingData` 16B) 구조체 및 크기 검증 `static_assert` 추가.
   - [gbufferSpriteVS.hlsl](file:///i:/BamtoliyaGithub/BamEngine/Engine/Resources/Shader/hlsl/gbufferSpriteVS.hlsl): 단일 `b0, space2` 상수 버퍼 대신 `StructuredBuffer<SpriteInstanceData> g_SpriteInstances : register(t0, space2);`와 `SV_InstanceID`를 참조하도록 셰이더를 인스턴싱 구조로 전환.
@@ -9825,7 +9829,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 ### [2026-11-14] 독립 Client CrashHandler 연결 및 PackageClient.ps1 현행화 (B05)
 
-- **배경 및 범위**: [2026-11-14 코드·원칙·계획 점검](CodeDocumentationAudit-2026-11-14.md)의 마지막 코드·스크립트 과제(`B05`)와 루트 임시 셰이더 테스트 산출물(`test_vs.spv`, `test_vs.wgsl`) 정리를 수행하고, 병행 작성된 [ShaderToolchainEvaluation.md](ShaderToolchainEvaluation.md)를 함께 문서화했다.
+- **배경 및 범위**: [2026-11-14 코드·원칙·계획 점검](Audits/CodeDocumentationAudit-2026-11-14.md)의 마지막 코드·스크립트 과제(`B05`)와 루트 임시 셰이더 테스트 산출물(`test_vs.spv`, `test_vs.wgsl`) 정리를 수행하고, 병행 작성된 [ShaderToolchainEvaluation.md](../Research/Shader/ShaderToolchainEvaluation.md)를 함께 문서화했다.
 - **주요 변경 내용**:
   - [Client/Source/Main.cpp](file:///i:/BamtoliyaGithub/BamEngine/Client/Source/Main.cpp): `Logger::Initialize(logPath)` 직후 `#if defined(_WIN32)` 조건에서 `Engine::CrashHandler::Initialize(m_ProjectRoot / "Logs" / "Crashes")` 및 `SetCustomContext("Host", "Client")`를 호출하고, 소멸자에서 `Engine::CrashHandler::Shutdown()`을 호출하도록 연결했다. 또한 `ResolveProjectRoot()`가 `.bam-client-package` 마커 및 `Config` 폴더를 우선 확인하도록 갱신했다.
   - [ClientGameRuntime.cpp](file:///i:/BamtoliyaGithub/BamEngine/Client/Source/Execution/Private/ClientGameRuntime.cpp): `LoadStartupScene()` 성공 시 `#if defined(_WIN32)` 조건에서 `Engine::CrashHandler::SetActiveScenePath(m_ProjectSettings.StartupScenePath)`를 등록하도록 추가했다.
@@ -9838,7 +9842,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 ### [2026-11-14] WebGPU·Emscripten 이식 선결 과제 해소 (B01~B03)
 
-- **배경 및 범위**: [2026-11-14 코드·원칙·계획 점검](CodeDocumentationAudit-2026-11-14.md)에서 도출된 `B01`(StartupResourceLoader↔Shader WGSL 경로 단절), `B02`(ShaderImporter 구형 경로 하드코딩 및 HotReload WGSL 누락), `B03`(ClientGameRuntime·Engine/CMakeLists.txt·ClientRenderPipeline의 Emscripten/RHI 경계 불일치)을 순차 수정했다.
+- **배경 및 범위**: [2026-11-14 코드·원칙·계획 점검](Audits/CodeDocumentationAudit-2026-11-14.md)에서 도출된 `B01`(StartupResourceLoader↔Shader WGSL 경로 단절), `B02`(ShaderImporter 구형 경로 하드코딩 및 HotReload WGSL 누락), `B03`(ClientGameRuntime·Engine/CMakeLists.txt·ClientRenderPipeline의 Emscripten/RHI 경계 불일치)을 순차 수정했다.
 - **주요 변경 내용**:
   - `B01`: [StartupResourceLoader.cpp](file:///i:/BamtoliyaGithub/BamEngine/Engine/Source/Resource/Private/StartupResourceLoader.cpp)의 `ShaderItemConfig::WgslPath`, `DeriveStartupWgslPath()`, `GetStartupShaderPath()`(`ERHIType::WebGPU`·`Vulkan`), `LoadShaders()`(`dxilPath`/`spirvPath`/`wgslPath`)를 연결했고, [SceneArchiveCheck.cpp](file:///i:/BamtoliyaGithub/BamEngine/Engine/examples/SceneArchiveCheck.cpp)의 `CheckShaderPathRoundTrip()`에 `GetWgslPath()` 초기값 및 3회 저장/로드 검증을 추가했다.
   - `B02`: [ShaderImporter.cpp](file:///i:/BamtoliyaGithub/BamEngine/Editor/Source/AssetManager/Importer/Private/ShaderImporter.cpp)의 `.hlsl` 분기에서 `PlatformPath::ToVirtualUri(sourcePath)`와 `binRoot` 기준 `dxil`·`spirv`·`wgsl` 경로 및 후보 키 기반 `UpdateBytecode`를 적용했고, [ShaderHotReloadManager.cpp](file:///i:/BamtoliyaGithub/BamEngine/Editor/Source/HotReload/Private/ShaderHotReloadManager.cpp)에 `ERHIType::WebGPU` 선택 및 3종 백엔드 경로 등록을 반영했다.
@@ -9852,11 +9856,11 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 - **배경/목적**: `EngineEditorClientGuidelines.md`와 `ImGuiDevelopmentPlan.md`에 분산된 에디터 UI/UX 구현 규칙에 대응해, 신규 패널 추가 및 공용 UI 회귀 확인 시 일관되게 적용할 테스트 계층, 경계 조건 및 Pass/Fail 판정 기준을 수립했다.
 - **수행 내용**:
-  - [`Docs/EditorUXTestGuidelines.md`](EditorUXTestGuidelines.md) 신설:
+  - [`Docs/EditorUXTestGuidelines.md`](../Testing/EditorUXTestGuidelines.md) 신설:
     - 검증 3계층 정의 (Tier 1 정적·데이터 감사, Tier 2 헤드리스 ImGui CTest, Tier 3 실환경 대화형·GPU 검증).
     - 표준 테스트 환경 매트릭스(한·영 실시간 전환, UI 배율 `1.0x`/`1.5x`/`2.0x`, 도킹 폭 표준/좁음/극한 경계) 정의.
     - 6대 핵심 UX 영역별 Pass/Fail 기준(`UX-1` 레이아웃 적응성, `UX-2` 입력·단축키 격리, `UX-3` 공용 UI 패턴, `UX-4` 편집 데이터 보호, `UX-5` 문맥 전환·영속 복원, `UX-6` 프레임 비용 예산) 및 미검증 공용 UI 회귀 점검 시트·`EditorUICheck` 확장 후보 정리.
-  - 진입 문서 및 연결 갱신: [`AGENTS.md`](../AGENTS.md)(10절·12절), [`Docs/EngineEditorClientGuidelines.md`](EngineEditorClientGuidelines.md)(19절), [`Docs/DevelopmentPriorities.md`](DevelopmentPriorities.md)(1절), [`Docs/ImGuiDevelopmentPlan.md`](ImGuiDevelopmentPlan.md)(상단 메타데이터).
+  - 진입 문서 및 연결 갱신: [`AGENTS.md`](../../AGENTS.md)(10절·12절), [`Docs/EngineEditorClientGuidelines.md`](../Guidelines/EngineEditorClientGuidelines.md)(19절), [`Docs/DevelopmentPriorities.md`](../Plans/Roadmap/DevelopmentPriorities.md)(1절), [`Docs/ImGuiDevelopmentPlan.md`](../Plans/Editor/ImGuiDevelopmentPlan.md)(상단 메타데이터).
 - **검증 및 미검증 범위**:
   - 기존 CTest 검사 소스(`MainMenuBarLayoutCheck`, `ShortcutManagerCheck`, `ReflectionInspectorCheck`, `HierarchyEditorCheck`, `EditorHistoryCheck`, `CanvasViewCheck`, `GraphMessageLocalizationCheck`), `LocalizationBuild.cmake` 및 `audit_localization.py` 대조 후 문서화했으며, C++ 코드 변경이나 빌드·테스트 실행은 수행하지 않았다.
   - 문서 내 `5절 미검증 공용 UI 실환경 회귀 점검 시트`의 실행 검증과 `6절 EditorUICheck` 구현은 후속 사용자 검증 및 작업 범위로 남긴다.
@@ -9865,9 +9869,9 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 - **배경/목적**: `2026-11-06` 점검(`ecca09da`, A01~A10) 이후 누적 커밋(`fabcf611`)과 현재 작업 트리의 미커밋 변경 4갈래(`StartupResourceLoader` 공용화, `ClientGameRuntime` 분리, Emscripten/WGSL 빌드 경계 초안, `ThirdParty/FMOD` 2.03.15 갱신)를 대조하고 핵심 계획 문서를 최신화하기 위해 정적 점검을 수행했다.
 - **수행 내용**:
-  - 신규 점검 보고서 [`Docs/CodeDocumentationAudit-2026-11-14.md`](CodeDocumentationAudit-2026-11-14.md) 작성 (`A01~A10` 반영 현황 정리 및 신규 `B01~B06` 식별).
-  - [`Docs/DevelopmentPriorities.md`](DevelopmentPriorities.md) 상단 상태·기준 문서 목록·P2-E·11절 우선순위 재평가(트랙 H·I·J, 작업 트리 정리 및 단기 후속 순서 `B01~B05`) 갱신.
-  - [`Docs/BuildAndPackagingPlan.md`](BuildAndPackagingPlan.md), [`Docs/RenderingDevelopmentPlan.md`](RenderingDevelopmentPlan.md), [`Docs/EngineDevelopmentPlan.md`](EngineDevelopmentPlan.md), [`Docs/ImGuiDevelopmentPlan.md`](ImGuiDevelopmentPlan.md)의 최신 현황 및 미완료/이식 선결 과제 동기화.
+  - 신규 점검 보고서 [`Docs/CodeDocumentationAudit-2026-11-14.md`](Audits/CodeDocumentationAudit-2026-11-14.md) 작성 (`A01~A10` 반영 현황 정리 및 신규 `B01~B06` 식별).
+  - [`Docs/DevelopmentPriorities.md`](../Plans/Roadmap/DevelopmentPriorities.md) 상단 상태·기준 문서 목록·P2-E·11절 우선순위 재평가(트랙 H·I·J, 작업 트리 정리 및 단기 후속 순서 `B01~B05`) 갱신.
+  - [`Docs/BuildAndPackagingPlan.md`](../Build/BuildAndPackagingPlan.md), [`Docs/RenderingDevelopmentPlan.md`](../Plans/Rendering/RenderingDevelopmentPlan.md), [`Docs/EngineDevelopmentPlan.md`](../Plans/Roadmap/EngineDevelopmentPlan.md), [`Docs/ImGuiDevelopmentPlan.md`](../Plans/Editor/ImGuiDevelopmentPlan.md)의 최신 현황 및 미완료/이식 선결 과제 동기화.
 - **식별된 주요 미해결 항목 (`B01~B05`)**:
   - `B01`: `StartupResourceLoader`↔`Shader` 간 `ERHIType::WebGPU`/WGSL 경로 연결 단절.
   - `B02`: `Editor/Source/AssetManager/Importer/Private/ShaderImporter.cpp`의 구형 `Resources/Shader/` 하드코딩 잔류.
@@ -9883,37 +9887,37 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 - `Shader`에 선택적 `wgslPath`를 추가하고 WebGPU RHI 선택 시 WGSL 경로를 사용하도록 했다. ResourceManager와 ShaderImporter는 `.wgsl` 리소스 및 빌드 산출물 경로를 인식한다.
 - `BAMENGINE_BUILD_WGSL_SHADERS=ON`이면 호스트 Tint로 기존 SPIR-V를 `Engine/Resources/Shader/bin/wgsl`에 변환하는 CMake 단계를 추가했다. 네이티브 `ShaderCompiler`도 WebGPU용 HLSL을 DXC → SPIR-V → Tint → WGSL로 변환하며, SPIR-V import와 Editor 핫 리로드가 WGSL 바이트코드를 사용하도록 연결했다. Emscripten 구성은 네이티브 `ShaderCompiler.cpp`를 제외한다.
-- Tint 실행 파일, 변환 CLI, Reflection 코드 생성, 빌드와 브라우저 실행은 검증하지 않았다. Tint 실행 파일은 CMake에서 `TINT_EXECUTABLE`로 지정하거나, 네이티브 import·핫 리로드 실행 시 `TINT_EXECUTABLE` 환경 변수 또는 PATH에 제공해야 한다. 이 변경만으로 WebGPU RHI나 Client 실행이 완성된 것은 아니다. [WebGPU 이식 계획](BuildAndPackagingPlan.md#webgpu-씬-프리뷰와-client-이식)
+- Tint 실행 파일, 변환 CLI, Reflection 코드 생성, 빌드와 브라우저 실행은 검증하지 않았다. Tint 실행 파일은 CMake에서 `TINT_EXECUTABLE`로 지정하거나, 네이티브 import·핫 리로드 실행 시 `TINT_EXECUTABLE` 환경 변수 또는 PATH에 제공해야 한다. 이 변경만으로 WebGPU RHI나 Client 실행이 완성된 것은 아니다. [WebGPU 이식 계획](../Build/BuildAndPackagingPlan.md#webgpu-씬-프리뷰와-client-이식)
 - `Tools/WebGPUProbe/CMakeLists.txt`에 Engine 종속성 없이 `emdawnwebgpu` 포트를 빌드·링크하는 독립 Emscripten 타깃을 추가했다. 현재 환경에는 Emscripten과 Tint가 없어 이 프로브, 셰이더 변환, Engine WebGPU RHI 및 Client는 아직 실행 검증되지 않았다.
 
 ### [2026-11-14] Emscripten 빌드 경계 초안
 
 - Emscripten 구성에서 Engine 타깃을 정적으로 만들고, 네이티브 그래픽 백엔드·셰이더 컴파일·Win32 전용 소스와 앱/도구 타깃을 제외하도록 CMake 및 vcpkg 의존성 조건을 분리했다. Reflection 파서는 Emscripten 전처리 조건을 읽으며, 코드 생성에는 호스트용 ReflectionGenerator와 Clang 리소스 디렉터리를 요구한다.
-- 이 단계에는 WebGPU RHI, WGSL, 브라우저 Client 호스트와 게임 모듈의 정적 등록은 포함되지 않는다. Emscripten 도구 체인이 없어 구성·빌드·실행 검증은 하지 않았다. 사용자가 Emscripten 환경에서 CMake 구성과 Engine 정적 라이브러리 빌드를 확인해야 한다. [WebGPU 이식 계획](BuildAndPackagingPlan.md#webgpu-씬-프리뷰와-client-이식)
+- 이 단계에는 WebGPU RHI, WGSL, 브라우저 Client 호스트와 게임 모듈의 정적 등록은 포함되지 않는다. Emscripten 도구 체인이 없어 구성·빌드·실행 검증은 하지 않았다. 사용자가 Emscripten 환경에서 CMake 구성과 Engine 정적 라이브러리 빌드를 확인해야 한다. [WebGPU 이식 계획](../Build/BuildAndPackagingPlan.md#webgpu-씬-프리뷰와-client-이식)
 
 ### [2026-11-14] WebGPU 이식을 위한 Client 실행 계층 분리
 
 - `ClientGameRuntime`으로 프로젝트 설정, Engine Runtime, 시스템·씬 초기화, 입력 갱신, 리사이즈와 프레임 렌더 제출을 분리했다. Windows `Application`은 SDL 이벤트·창·D3D12 RHI와 `GameModule.dll` 로드를 맡고, 모듈 로드 시점은 콜백으로 공유 실행 계층에 전달한다.
 - 기존 시작 순서와 Client 렌더·시뮬레이션 흐름을 유지하도록 코드 경계를 이동했다. Engine CMake의 Windows 전용 링크 의존성, WebGPU RHI/셰이더 경로, Wasm 대상 및 Editor 내보내기는 아직 구현하지 않았다.
-- 정적 검토만 수행했으며 저장소 지침에 따라 빌드와 테스트는 직접 실행하지 않았다. 사용자가 Windows Client 빌드와 실행 성공을 확인했다. 설정·시작 씬·모듈 경로의 세부 검증과 WebAssembly 대상은 아직 확인되지 않았다. [WebGPU 이식 계획](BuildAndPackagingPlan.md#webgpu-씬-프리뷰와-client-이식)
+- 정적 검토만 수행했으며 저장소 지침에 따라 빌드와 테스트는 직접 실행하지 않았다. 사용자가 Windows Client 빌드와 실행 성공을 확인했다. 설정·시작 씬·모듈 경로의 세부 검증과 WebAssembly 대상은 아직 확인되지 않았다. [WebGPU 이식 계획](../Build/BuildAndPackagingPlan.md#webgpu-씬-프리뷰와-client-이식)
 
 ### [2026-11-13] Client 시작 리소스 파이프라인 공용화
 
 - `StartupResourceLoader`를 Editor AssetManager에서 Engine Resource로 이동해 Editor와 Client가 동일한 시작 매니페스트·카테고리 로더를 사용한다. `Compute` 셰이더 타입을 명시 지원하고 지원하지 않는 타입이나 누락된 직접 참조 리소스는 오류로 처리한다.
 - Client는 Runtime 리소스 경로를 설정한 뒤 시작 매니페스트를 로드한다. 패키지 마커가 있는 실행에서 `Config/Project.json` 누락과 빈 `StartupScenePath`는 실패하며 빈 씬 경로의 기본 씬 폴백을 제거했다.
 - Windows D3D12 패키저는 매니페스트, 카테고리 설정과 직접 참조 리소스를 사전 검증하고 인벤토리에 기록한다. 전체 런타임 리소스 스캔에서 누락된 시작 의존성은 staging에 복사한다. 선택적 수집은 아직 적용하지 않았다.
-- 코드·경로·실패 분기를 정적으로 확인했다. 프로젝트 지침에 따라 빌드와 테스트는 실행하지 않았다. Editor·Client 빌드, Compute 셰이더 프리로드, 개발 설정 누락과 패키지 설정 누락, staging 결과 및 저장소 밖 독립 실행은 사용자 검증 전이다. [빌드·패키징 계획](BuildAndPackagingPlan.md)
+- 코드·경로·실패 분기를 정적으로 확인했다. 프로젝트 지침에 따라 빌드와 테스트는 실행하지 않았다. Editor·Client 빌드, Compute 셰이더 프리로드, 개발 설정 누락과 패키지 설정 누락, staging 결과 및 저장소 밖 독립 실행은 사용자 검증 전이다. [빌드·패키징 계획](../Build/BuildAndPackagingPlan.md)
 
 ### [2026-11-13] 독립 WebGPU 씬 프리뷰
 
 - `Client/Web`에서 `.bamscene.json` v1을 읽고, 활성 카메라와 계층 변환을 적용한 `CubeMesh`·`SphereMesh`를 깊이 검사와 함께 표시한다. 프로젝트 `Gameplay`의 이동 바인딩은 브라우저 카메라에 연결한다.
 - 별도 CMake 구성으로 시작 씬, 입력 설정과 정적 페이지를 한 폴더에 수집한다. 씬 경로는 프로젝트 애셋 루트 기준으로 선택한다.
-- 사용자가 `RaytracingScene3` 프리뷰를 열고 Windows와 다른 렌더링 및 애니메이션 객체의 부재를 확인했다. 프리뷰는 정적 기본 도형을 지원한다. 실제 Wasm Client, Fox 애니메이션, Render Pipeline Profile 실행과 Editor의 WebGPU 내보내기는 후속 범위다. [프리뷰 실행과 이식 순서](BuildAndPackagingPlan.md#webgpu-씬-프리뷰와-client-이식)
+- 사용자가 `RaytracingScene3` 프리뷰를 열고 Windows와 다른 렌더링 및 애니메이션 객체의 부재를 확인했다. 프리뷰는 정적 기본 도형을 지원한다. 실제 Wasm Client, Fox 애니메이션, Render Pipeline Profile 실행과 Editor의 WebGPU 내보내기는 후속 범위다. [프리뷰 실행과 이식 순서](../Build/BuildAndPackagingPlan.md#webgpu-씬-프리뷰와-client-이식)
 
 ### [2026-11-13] Windows Client 패키지 포함 목록 비교 로그
 
 - `빌드 및 내보내기`의 `[Package inventory]`에 프로젝트 애셋·엔진 리소스의 파일 수와 바이트를 기록한다. 시작 씬, 확인된 씬 참조, 렌더 프로필과 필수 렌더 리소스에는 포함 이유를 표시한다. 의존성을 아직 확인하지 못한 파일은 건수와 예시를 남긴다.
-- 고정 런타임 바이너리 목록의 이름·수·바이트를 출력한다. 현재 수집·복사·검증·게시 순서는 유지하며, 예시는 삭제 대상 판정에 쓰지 않는다. [빌드·패키징 계획](BuildAndPackagingPlan.md#54-적용-순서와-완료-기준)
+- 고정 런타임 바이너리 목록의 이름·수·바이트를 출력한다. 현재 수집·복사·검증·게시 순서는 유지하며, 예시는 삭제 대상 판정에 쓰지 않는다. [빌드·패키징 계획](../Build/BuildAndPackagingPlan.md#54-적용-순서와-완료-기준)
 - 변경부 공백과 수집 분기를 정적으로 확인했다. Debug Editor에서 `RaytracingScene3`를 내보내고 렌더 프로필 유무와 같은 파일을 여러 곳에서 참조하는 경우를 확인한다. 실제 패키지의 파일·바이트 수 비교와 Client 독립 실행은 사용자 검증 전이다.
 
 ### [2026-11-13] Client 빌드 워커의 SDL TLS 정리
@@ -9925,7 +9929,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 ### [2026-11-13] 선택적 쿠킹과 증분 내보내기 설계
 
 - Windows 폴더 내보내기에서 참조된 애셋과 엔진 리소스, 선택한 런타임 모듈과 시스템을 수집하는 기준을 기록했다. 런타임 동적 로드는 명시적 의존성으로 수집하는 방향이다.
-- 대상별 Cook 캐시와 직전 배포본을 이용한 스테이징 재사용, 누락 시 실패·복구 흐름과 비교 지표를 문서화했다. 선택적 수집과 캐시 구현은 후속 작업이다. [빌드·패키징 계획](BuildAndPackagingPlan.md#5단계-선택적-쿠킹과-증분-스테이징)
+- 대상별 Cook 캐시와 직전 배포본을 이용한 스테이징 재사용, 누락 시 실패·복구 흐름과 비교 지표를 문서화했다. 선택적 수집과 캐시 구현은 후속 작업이다. [빌드·패키징 계획](../Build/BuildAndPackagingPlan.md#5단계-선택적-쿠킹과-증분-스테이징)
 
 ### [2026-11-13] Windows Client 3인칭 조작 복구
 
@@ -9936,26 +9940,26 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 - 방향광 캐스케이드, 스포트라이트 사분면과 점광원 큐브맵 각 면에서 스키닝 그림자 큐도 그린다. `RaytracingScene3`의 Fox는 본 행렬과 월드 변환을 본체 드로우와 동일하게 사용한다.
 - 기본 알파·가산 파티클 머티리얼은 하늘 다음의 `ForwardTransparent`에서 HDR 컬러에 합성하고 씬 깊이를 읽는다. 불투명·마스크드 파티클은 Geometry에서 그린다. 독립 프리뷰에는 프리뷰 씬의 파티클을 패스별로 제출한다.
-- 두 파티클 머티리얼 JSON의 파싱과 변경부 공백을 확인했다. Editor와 Windows 패키지에서 Fox의 애니메이션 그림자, 하늘 앞 파티클, 불투명 물체에 가려지는 파티클과 독립 프리뷰를 확인해야 한다. 빌드와 실행 검증은 미실시다. [렌더 파이프라인 검증 절차](RenderPipelineProfilePlan.md)
+- 두 파티클 머티리얼 JSON의 파싱과 변경부 공백을 확인했다. Editor와 Windows 패키지에서 Fox의 애니메이션 그림자, 하늘 앞 파티클, 불투명 물체에 가려지는 파티클과 독립 프리뷰를 확인해야 한다. 빌드와 실행 검증은 미실시다. [렌더 파이프라인 검증 절차](../Plans/Rendering/RenderPipelineProfilePlan.md)
 
 ### [2026-11-11] 콘텐츠 브라우저 다중 선택 경로 복사와 씬 배치
 
 - 콘텐츠 브라우저의 선택된 타일에서 우클릭하면 선택한 경로를 줄 단위로 복사한다. 선택 밖 타일의 우클릭은 해당 항목의 메뉴를 연다.
 - 씬 뷰포트의 다중 드롭에서 지원하는 모델과 프리팹을 배치한다. 성공한 항목은 한 편집 이력으로 기록하고, 일부 항목을 배치하지 못하면 결과 개수를 표시한다.
-- 변경부의 공백 검사와 로캘 키를 정적으로 확인했다. Editor 빌드, 다중 경로 복사, 모델·프리팹 배치와 Undo/Redo, 기존 단일 드롭은 사용자 확인 전이다. [다중 선택 계획](ImGuiDevelopmentPlan.md#f-콘텐츠-브라우저-그리드-다중-선택)
+- 변경부의 공백 검사와 로캘 키를 정적으로 확인했다. Editor 빌드, 다중 경로 복사, 모델·프리팹 배치와 Undo/Redo, 기존 단일 드롭은 사용자 확인 전이다. [다중 선택 계획](../Plans/Editor/ImGuiDevelopmentPlan.md#f-콘텐츠-브라우저-그리드-다중-선택)
 
 ### [2026-11-11] 콘텐츠 브라우저 스프라이트 썸네일 조회 재사용
 
 - `ContentBrowserPanel::DrawGridItem()`은 `AssetCache::GetThumbnail()`에서 텍스처와 스프라이트 핸들을 함께 받는다. `ContentBrowserGridItem::DrawThumbnail()`은 핸들로 현재 UV를 읽고, 스프라이트를 찾지 못하면 기존 파일 경로와 리소스 키 조회를 사용한다. 비교용 환경 변수와 계측 분기는 제거했다.
 - 사용자가 Release Editor에서 `Tilemap` 폴더의 공유 시트 스프라이트 234개를 대상으로 교차 비교했다. 그리드 CPU p50은 `full` 0.498–0.502 ms, `cached-sprite` 0.314–0.318 ms로 약 37% 감소했다. 전체 프레임의 p95·p99는 실행별 편차가 있었고 GPU 시간은 계측하지 않았다.
-- 계측 제거 전 일반 실행에서 계측 로그 미출력, 스프라이트 영역 표시와 수정 후 갱신을 사용자 확인했다. 제거 후 소스에서 계측 참조가 사라진 것을 확인했다. 제거 후 Release 빌드·실행과 텍스처 교체, 파일 추가·삭제, 검색·범위 선택은 별도 검증 항목이다. [ImGui 개발 계획](ImGuiDevelopmentPlan.md#콘텐츠-브라우저에서-썸네일-표시-중-지속되는-프레임-저하)
+- 계측 제거 전 일반 실행에서 계측 로그 미출력, 스프라이트 영역 표시와 수정 후 갱신을 사용자 확인했다. 제거 후 소스에서 계측 참조가 사라진 것을 확인했다. 제거 후 Release 빌드·실행과 텍스처 교체, 파일 추가·삭제, 검색·범위 선택은 별도 검증 항목이다. [ImGui 개발 계획](../Plans/Editor/ImGuiDevelopmentPlan.md#콘텐츠-브라우저에서-썸네일-표시-중-지속되는-프레임-저하)
 
 ### [2026-11-10] 공용 에디터 DLL 플러그인 기반
 
 - `PluginHost`가 `Plugins.txt`에서 개발용 타깃을 읽고, 빌드 성공 뒤 이미 활성화된 패널 DLL에 리로드를 요청한다. Probe DLL은 `BamGetPluginV1`에서 두 패널을 반환하고, 두 패널은 하나의 모듈을 공유한다. Sprite는 기존 `EditorResourcePlugins.txt`와 편집 세션 경로를 사용한다.
 - `PluginHost`에 Builtin·Custom 패키지의 로드·리로드·언로드를 연결하고, 관리자 상세 화면에서 해당 동작을 요청하도록 했다. Custom 승인창에는 패키지 이름과 DLL 경로, SHA-256을 표시한다.
 - 승인에 사용한 프로젝트·패키지·DLL 정보와 현재 후보를 다시 대조한 뒤 기존 V1 패널 등록 경로로 활성화한다. 성공한 승인은 Editor 로컬 환경설정 폴더에 저장하며, 동시에 저장하려는 다른 프로세스와 충돌하면 기존 파일을 보존한다.
-- [플러그인 설계](EditorPluginArchitecturePlan.md#8-현재-진행-상태-2026-11-10)에 검증 절차, 함수·헤더의 역할과 Mermaid 흐름도, 기능별 이관 범위를 정리했다.
+- [플러그인 설계](../Plans/Editor/EditorPluginArchitecturePlan.md#8-현재-진행-상태-2026-11-10)에 검증 절차, 함수·헤더의 역할과 Mermaid 흐름도, 기능별 이관 범위를 정리했다.
 - 사용자는 승인 기능 적용 전 Debug 빌드와 Probe의 수동 로드·리로드 성공을 보고했다. 이번 변경은 소스·설정과 로캘 데이터를 정적으로 대조했다. 최신 Debug 빌드, 승인 취소·재사용·변경 DLL 재승인, 교체 실패와 언로드는 사용자 확인 전이다.
 
 ### [2026-11-10] Debug 회귀 수정 및 사용자 검증
@@ -9973,19 +9977,19 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 ### [2026-11-10] 플러그인 생성 템플릿 설계 개정
 
-- [공용 플러그인 아키텍처](EditorPluginArchitecturePlan.md)에 Blank, Editor Standalone Window, Third Party Library, Game Feature (Content Only) 생성 템플릿을 정리했다.
+- [공용 플러그인 아키텍처](../Plans/Editor/EditorPluginArchitecturePlan.md)에 Blank, Editor Standalone Window, Third Party Library, Game Feature (Content Only) 생성 템플릿을 정리했다.
 - Window와 Panel은 같은 등록 계약을 쓰고 에셋 열기와 저장은 선택 기능으로 붙인다. DLL 패키지와 콘텐츠 전용 패키지의 활성화, Builtin·Custom 발견, 구현 순서와 완료 기준을 설계에 반영했다.
 - 현재 리소스 패널 전용 로딩 경로와 가상 경로 구현을 정적으로 대조했다. 이번 변경은 설계 문서에 한정한다.
 
 ### [2026-11-10] GameModule 런타임 플러그인 예제
 
 - `GameplayScore.dll`을 독립 빌드 타깃으로 추가하고, GameModule이 기존 모듈 로더와 버전이 있는 함수 테이블로 콤보 점수를 계산하도록 연결했다.
-- [에디터 플러그인 아키텍처 설계](EditorPluginArchitecturePlan.md#7-gamemodule에서-사용하는-런타임-플러그인)에 Editor·Runtime 모듈 경계, 의존 순서, 예제 문법과 사용자 확인 절차를 추가했다.
+- [에디터 플러그인 아키텍처 설계](../Plans/Editor/EditorPluginArchitecturePlan.md#7-gamemodule에서-사용하는-런타임-플러그인)에 Editor·Runtime 모듈 경계, 의존 순서, 예제 문법과 사용자 확인 절차를 추가했다.
 - 대상·진입점·호출 관계를 소스로 대조했다. 실제 빌드와 Editor·Client 실행 확인은 미실시다.
 
 ### [2026-11-10] Builtin·Custom 에디터 플러그인 공용 설계
 
-- [에디터 플러그인 아키텍처 설계](EditorPluginArchitecturePlan.md)에 패키지 발견·활성화, DLL 빌드·교체, 패널 및 비패널 기능 등록의 경계를 정리했다.
+- [에디터 플러그인 아키텍처 설계](../Plans/Editor/EditorPluginArchitecturePlan.md)에 패키지 발견·활성화, DLL 빌드·교체, 패널 및 비패널 기능 등록의 경계를 정리했다.
 - 현재 Sprite 리소스 패널, 진단 샘플과 게임 모듈의 소스 경로를 정적으로 대조했다. 구현 순서와 검증 기준을 문서화했으며 빌드와 Editor 실행은 수행하지 않았다.
 
 ### [2026-11-10] DLL 리소스 패널 공용 등록
@@ -10030,14 +10034,14 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 
 - 씬·카메라에서 RGBA와 2D/3D를 우측의 붙은 버튼 그룹으로 배치했다. 게임·UI·렌더 타깃 뷰는 우측 RGBA를 사용하고, 프리뷰는 이미지 오른쪽 위에 RGBA를 표시한다.
 - 좌측 메뉴는 표시 폭을 기준으로 접는다. 우측 그룹이 메뉴와 함께 들어가지 않으면 이미지 위의 다음 줄에 배치한다. 프리뷰는 좌우 오버레이 영역을 각각 카메라 드래그 입력에서 제외한다.
-- 호출부와 폭 계산을 정적으로 확인했다. 빌드·화면 검증은 미실시다. [ImGui 계획 24절](ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 확인 항목을 기록했다.
+- 호출부와 폭 계산을 정적으로 확인했다. 빌드·화면 검증은 미실시다. [ImGui 계획 24절](../Plans/Editor/ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 확인 항목을 기록했다.
 
 ### [2026-11-09] 오버레이·행 버튼·제목 표시줄·PIE 공통화
 
 - 공통 아이콘에 작은 행 버튼 규격과 고정 영역 크기 옵션, 아이콘 배치 높이 측정을 추가했다. 행 버튼 23곳 및 관련 열/행 예약 폭을 연결했다.
 - 프리뷰 오버레이 크기와 카메라 입력 경계, 좁은 뷰포트의 옵션 메뉴, 채널/투영 버튼, 제목 표시줄의 메뉴 접기와 SDL 제어 영역, PIE 높이 계산을 변경했다.
 - 새 로캘 키 12개는 Editor.csv에만 추가했다. 호출부/조건/API/로캘 원본 및 diff 공백을 정적으로 확인했다. 빌드·테스트·UI 실행·커밋은 미실시다.
-- 세부 범위와 사용자 검증·최소 폭 한계는 [ImGui 계획 24절](ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 기록했다.
+- 세부 범위와 사용자 검증·최소 폭 한계는 [ImGui 계획 24절](../Plans/Editor/ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 기록했다.
 
 ### [2026-11-09] 반복 UI 공통화 확대
 
@@ -10045,32 +10049,32 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 - 일반 툴바를 애니메이터/타임라인/스프라이트/프리팹/작업 이력/후처리/플러그인/인스펙터/VFX 등으로 확대했다. 현재 14개 파일의 21개 지역 배치 도우미를 사용한다. 기능 처리는 기존 패널이 소유한다.
 - 복구/플러그인 정보 표 및 VFX 속성 표 8개를 공통 여백에 연결했다. 빈 화면 안내 4곳을 공통화했다.
 - 호출부·조건·표 시작/종료·직접 지정된 툴바 로캘 키를 정적으로 확인하고 변경 경로의 diff 공백 검사를 수행했다. 빌드·테스트·UI 실행은 미실시이며 커밋하지 않았다.
-- 적용 범위, 실제 검증 상태, 남은 특수 UI 및 사용자 확인 기준은 [ImGui 계획 24절](ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 기록했다. 전체 에디터 공통화 완료나 DLL 핫리로드 구현 완료를 의미하지 않는다.
+- 적용 범위, 실제 검증 상태, 남은 특수 UI 및 사용자 확인 기준은 [ImGui 계획 24절](../Plans/Editor/ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 기록했다. 전체 에디터 공통화 완료나 DLL 핫리로드 구현 완료를 의미하지 않는다.
 
 ### [2026-11-09] 잔여 모달 버튼 바 8곳 전환
 
 - 애니메이터 1, ImGuiManager 2, 그래픽 설정 1, 텍스처 검사 1, 스프라이트 2, 파일 충돌 1곳을 기존 DialogButtonBar로 전환했다. 기존 5곳을 포함해 조사한 ImGui 영역의 모달 13곳이 공통 구현을 사용한다.
 - 기존 명령/실패/취소/일괄 처리 로직을 유지하고 버튼 순서·측정·정렬·키보드 처리는 공통 구현에 연결했다. 파일 충돌의 기본 확인은 복사본 만들기로 정했다.
-- 정적 확인과 diff 공백 검사를 수행했다. 빌드·테스트·UI 실행은 사용자 지침에 따라 미실시다. [ImGui 계획 24절](ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 범위와 검증 항목을 기록했다.
+- 정적 확인과 diff 공백 검사를 수행했다. 빌드·테스트·UI 실행은 사용자 지침에 따라 미실시다. [ImGui 계획 24절](../Plans/Editor/ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 범위와 검증 항목을 기록했다.
 
 ### [2026-11-09] 공통 확인 버튼 바와 5개 대화상자 적용
 
 - EditorUI에 로캘 기반 측정·우측 정렬·좁은 폭의 세로 배치/문구 줄바꿈·위험 색상·비활성 확인을 지원하는 버튼 바를 추가했다. 선택 번호만 반환하며 실제 명령은 패널이 실행한다.
 - 그래프 교체, 프리팹 닫기/모드 종료, 후처리 프리셋 저장/삭제에 적용했다. 취소를 먼저 배치하고 저장/확인을 마지막에 배치했다. 프리팹 편집기는 저장 실패 시 닫히지 않도록 보완했다.
-- Enter/Escape는 InputManager를 통해 포커스된 대화상자의 비편집 문맥으로 제한했다. 빌드·테스트·UI 실행은 미실시다. [ImGui 계획 24절](ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 검증 항목과 남은 모달 후보 8곳을 기록했다.
+- Enter/Escape는 InputManager를 통해 포커스된 대화상자의 비편집 문맥으로 제한했다. 빌드·테스트·UI 실행은 미실시다. [ImGui 계획 24절](../Plans/Editor/ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 검증 항목과 남은 모달 후보 8곳을 기록했다.
 
 ### [2026-11-09] 리소스 에디터의 반응형 공통 툴바 적용
 
 - EditorUI에 지역 `ToolbarLayout` 도우미를 추가하고 모델·머티리얼·파티클 에디터에 적용했다. 글꼴 기준 입력 폭, 실측 버튼 배치, 긴 상태 문구 줄바꿈을 사용한다.
 - 모델 배치 버튼은 전체 폭 부족 시 아이콘과 툴팁으로 전환한다. 파티클의 고정 28×26 버튼과 고정 속도 입력 폭을 제거했다. 모델의 포커스/그리드에는 기존 동적 단축키 힌트를 연결했다.
-- 기존 저장·복원·PIE 제한·이력·재생 로직을 유지했다. 기존 작업 트리 변경은 보존했다. 빌드·테스트·UI 실행은 수행하지 않았으며 [ImGui 계획 24절](ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 확인 기준과 남은 최소 폭 제한을 기록했다.
+- 기존 저장·복원·PIE 제한·이력·재생 로직을 유지했다. 기존 작업 트리 변경은 보존했다. 빌드·테스트·UI 실행은 수행하지 않았으며 [ImGui 계획 24절](../Plans/Editor/ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 확인 기준과 남은 최소 폭 제한을 기록했다.
 
 ### [2026-11-09] 글꼴·배율 대응 공통 아이콘 버튼 적용
 
 - EditorUI에 아이콘 측정 기반 크기 계산, 비활성/토글/툴팁 옵션, 여유 폭에 따른 같은 줄 배치를 추가했다.
 - 공통 검색 지우기와 콘텐츠 브라우저·콘솔·타일 팔레트의 아이콘 호출 10곳을 전환했다. 검색 바는 공통 버튼 실측 폭을 예약하며 작은 영역에서 장식과 지우기를 생략한다.
 - 인접한 타일 크기 슬라이더, 콘솔 필터와 체크박스, 콘텐츠 브라우저 경로 시작 위치도 배치 폭을 고려하도록 조정했다. 기존 입력 처리와 실행 로직은 유지했다.
-- 상위 폴더 툴팁 키를 Editor.csv에 추가했다. 정적 확인만 수행했으며 빌드·테스트·에디터 실행 및 로캘 JSON 생성은 미실시다. [ImGui 계획 24절](ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 적용 범위와 최소 폭 제한, 사용자 검증 항목을 기록했다.
+- 상위 폴더 툴팁 키를 Editor.csv에 추가했다. 정적 확인만 수행했으며 빌드·테스트·에디터 실행 및 로캘 JSON 생성은 미실시다. [ImGui 계획 24절](../Plans/Editor/ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 적용 범위와 최소 폭 제한, 사용자 검증 항목을 기록했다.
 
 ### [2026-11-09] 콘텐츠 브라우저 툴바의 두 줄 배치 고정
 
@@ -10083,59 +10087,59 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 - 너비·초기 포커스 옵션과 변경/확정/초기화 결과를 분리했다. 기존 bool 반환 API는 유지한다.
 - 플러그인 관리자·Hierarchy·콘솔·리소스 검사·에셋 참조·그래프·엔티티 선택·리소스 선택·콘텐츠 브라우저에 적용했다. 검색 버퍼와 필터/결과 갱신 책임은 각 호출자에 유지한다.
 - 팝업 자동 포커스, 툴바의 인접 컨트롤 공간, 콘텐츠 브라우저의 Enter 검색 경로를 연결했다. ReflectionInspectorCheck에 공통 구현 소스를 추가했다.
-- 사용처와 검색 갱신 분기를 정적으로 확인했다. 빌드·테스트·UI 실행은 지침에 따라 미실시다. [ImGui 계획 24절](ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 검증 항목을 기록했다.
+- 사용처와 검색 갱신 분기를 정적으로 확인했다. 빌드·테스트·UI 실행은 지침에 따라 미실시다. [ImGui 계획 24절](../Plans/Editor/ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 검증 항목을 기록했다.
 
 ### [2026-11-09] 공통 검색 바의 통합 설정 적용
 
 - `EditorUI::SearchBar`에 힌트·검색 아이콘·지우기 버튼·Escape 초기화와 편집 해제를 모았다. 버퍼 소유권과 실제 필터 판정은 호출자가 유지한다.
 - 통합 설정의 검색 입력을 연결하고 내용 변경 시 기존 `ImGuiTextFilter::Build()`를 호출한다. 기존 단축키 검색 범위와 필터 문법을 유지했다.
 - Escape는 활성 입력 ID와 창 포커스로 제한하며 InputManager 샘플을 사용한다. 표시는 기존 로캘 키와 아이콘을 사용한다.
-- 정적 경로 확인을 수행했다. 빌드·테스트·에디터 실행은 미실시이며 [ImGui 계획 24절](ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 사용자 검증 항목을 기록했다.
+- 정적 경로 확인을 수행했다. 빌드·테스트·에디터 실행은 미실시이며 [ImGui 계획 24절](../Plans/Editor/ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 사용자 검증 항목을 기록했다.
 
 ### [2026-11-09] 프로젝트·입력 액션·단축키 설정의 공통 테이블 적용
 
 - `EditorUI`에 열 구성을 호출자가 지정하는 설정 테이블 진입점을 추가했다. 속성 테이블과 목록 테이블이 동일한 `TableStyle` 여백과 리사이즈 정책을 공유한다.
 - 프로젝트 설정의 테이블과 반복 라벨 그리기를 공통화했다. 입력 액션의 2열 목록, 단축키의 3열 목록도 공통 시작·종료 함수를 사용한다. 기존 열 구성과 기능별 입력·저장 처리는 유지했다.
-- 기존 작업 트리 변경을 보존하고 해당 코드와 [ImGui 계획 24절](ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)만 갱신했다. API와 호출부를 정적으로 확인했다. 빌드·테스트·에디터 실행은 사용자 지침에 따라 미실시다.
+- 기존 작업 트리 변경을 보존하고 해당 코드와 [ImGui 계획 24절](../Plans/Editor/ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)만 갱신했다. API와 호출부를 정적으로 확인했다. 빌드·테스트·에디터 실행은 사용자 지침에 따라 미실시다.
 
 ### [2026-11-09] 작업 공간 설정의 공통 속성 테이블 전환
 
 - `WorkspaceSettingsWidget`의 뷰포트 해상도·콘텐츠 브라우저 테이블 2곳과 라벨 행 6곳을 기존 `EditorUI` 공통 함수로 전환했다.
 - 단일 입력 요소는 값 열의 남은 너비를 사용한다. 사용자 지정 해상도의 폭·높이 입력은 구분 문자와 간격을 제외한 너비를 균등 분배한다.
 - 기존 ID·로캘 키·초안 갱신·해상도 요청·비활성화·범위 제한을 유지했다. 파일에 이미 존재하던 변경은 보존했다.
-- 정적 코드 확인을 수행했다. 빌드·테스트·에디터 실행은 프로젝트 지침에 따라 수행하지 않았다. 실제 디자인과 입력 동작은 사용자 검증이 필요하다. 검증 항목은 [ImGui 계획 24절](ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 기록했다.
+- 정적 코드 확인을 수행했다. 빌드·테스트·에디터 실행은 프로젝트 지침에 따라 수행하지 않았다. 실제 디자인과 입력 동작은 사용자 검증이 필요하다. 검증 항목은 [ImGui 계획 24절](../Plans/Editor/ImGuiDevelopmentPlan.md#24-패널-위젯-분리-후보)에 기록했다.
 
 ### [2026-11-09] 스프라이트와 썸네일 드로우콜 최적화 계획
 
 - 현행 `RenderSprite()`는 스프라이트·타일 명령마다 `DrawIndexed()`를 호출한다. `SpriteBatcher`의 CPU 버킷과 `SpriteAtlasCheck`의 기대값은 런타임 드로우 측정과 구분했다. `SpriteAtlas`는 배치·UV를 계산하며, 아틀라스 픽셀 생성과 제출 연결은 후속 작업이다.
-- 같은 시트에서 기준을 측정한 후 패스별 기본 쿼드 인스턴싱을 연결하고, 여러 텍스처가 배치를 분리할 때 아틀라스를 추가하는 순서를 기록했다. [스프라이트 계획 Phase 5](SpriteAnd2DSystemPlan.md#phase-5-스프라이트-아틀라스-및-드로우콜-배칭)
-- 콘텐츠 브라우저는 ImGui 명령을 별도로 측정하고, 공유 시트에서도 명령이 나뉘는지 확인한 뒤 레이어 묶기와 에디터 썸네일 아틀라스를 검토한다. 코드와 검사 범위를 정적으로 대조했다. 실제 드로우 수와 프레임 시간은 구현 후 검증 항목이다. [ImGui 계획 14-D](ImGuiDevelopmentPlan.md#콘텐츠-브라우저-썸네일-드로우콜-최적화)
+- 같은 시트에서 기준을 측정한 후 패스별 기본 쿼드 인스턴싱을 연결하고, 여러 텍스처가 배치를 분리할 때 아틀라스를 추가하는 순서를 기록했다. [스프라이트 계획 Phase 5](../Plans/2D/SpriteAnd2DSystemPlan.md#phase-5-스프라이트-아틀라스-및-드로우콜-배칭)
+- 콘텐츠 브라우저는 ImGui 명령을 별도로 측정하고, 공유 시트에서도 명령이 나뉘는지 확인한 뒤 레이어 묶기와 에디터 썸네일 아틀라스를 검토한다. 코드와 검사 범위를 정적으로 대조했다. 실제 드로우 수와 프레임 시간은 구현 후 검증 항목이다. [ImGui 계획 14-D](../Plans/Editor/ImGuiDevelopmentPlan.md#콘텐츠-브라우저-썸네일-드로우콜-최적화)
 
 ### [2026-11-09] 콘텐츠 브라우저 썸네일 표시 중 프레임 저하 기록
 
 - 표시 목록 캐시가 작업 트리에 반영되어 있다. `DrawGrid()`는 폴더 목록·검색 결과·필터가 바뀔 때 `RebuildGridItems()`로 표시 순서를 갱신한다. 남아 있는 경로의 선택 ID를 유지하고 `SourceIndex`로 원본 항목을 조회한다. `RefreshCacheIfNeeded()`는 원본 목록을 재구성하기 전에 표시 목록을 무효화한다.
 - `AssetCache`에는 스프라이트 핸들 반환 경로가 있으나 `ContentBrowserPanel::DrawGridItem()`은 텍스처만 요청한다. 보이는 스프라이트의 경로 조회는 `ContentBrowserGridItem::DrawThumbnail()`에 남아 있다.
 - 사용자 관찰에서 썸네일이 많은 폴더는 약 60 FPS를 유지했지만 썸네일이 없는 폴더보다 느렸고, 폴더를 열어둔 동안에도 차이가 남았다. 코드와 재현 후보 에셋을 정적으로 확인했다. 고정 조건의 전후 프레임 시간, CPU·GPU 기여도, 검색·선택 및 파일 변경 회귀는 후속 검증 항목이다.
-- 재현 조건과 계측·수정 순서를 [ImGui 계획 14-D](ImGuiDevelopmentPlan.md#콘텐츠-브라우저에서-썸네일-표시-중-지속되는-프레임-저하)에 기록했다.
+- 재현 조건과 계측·수정 순서를 [ImGui 계획 14-D](../Plans/Editor/ImGuiDevelopmentPlan.md#콘텐츠-브라우저에서-썸네일-표시-중-지속되는-프레임-저하)에 기록했다.
 
 ### [2026-11-09] 후처리 패널의 씬 반영과 Undo/Redo 연결
 
 - 후처리 파라미터, 효과 활성화·순서, 프리셋 적용과 초기화는 실제 변경 지점에서 설정을 직렬화하고 대상 볼륨의 전후 스냅샷을 기록한다. 위젯 활성 상태만으로 씬 설정을 복사하던 경로를 제거했다.
 - 연속 위젯 조작은 기존 편집 이력의 병합을 사용한다. 볼륨 생성은 엔티티와 후처리 컴포넌트 초기화를 같은 편집 범위에 기록한다.
 - 편집 가능한 씬의 활성 볼륨이 있을 때만 씬에 반영한다. 직렬화·스냅샷 실패 시 씬 값은 보존하고, 프리셋 파일 작업과 뷰포트 선택은 씬 이력에서 분리한다.
-- [에디터 씬 Undo/Redo](EditorUndoRedo.md)에 적용 범위를 기록했다. 코드상 편집 진입점과 실패 복원 경로를 대조했으며 빌드, CTest, 에디터 Undo/Redo와 저장 확인은 사용자 검증 항목이다.
+- [에디터 씬 Undo/Redo](../Technical/Editor/EditorUndoRedo.md)에 적용 범위를 기록했다. 코드상 편집 진입점과 실패 복원 경로를 대조했으며 빌드, CTest, 에디터 Undo/Redo와 저장 확인은 사용자 검증 항목이다.
 
 ### [2026-11-09] 스프라이트 슬라이스와 애니메이션 클립 저장 실패 처리
 
 - `SpriteEditor::SaveSlices`가 성공한 슬라이스의 핸들을 반환하도록 변경했다. 쓰기 성공 이후에 해당 메모리 리소스를 갱신하고, 첫 실패에서 중단해 클립 생성으로 이어지지 않도록 했다.
 - 단일·행별 클립은 같은 슬라이스 저장 결과를 사용한다. 출력 이름을 검사하고 개별 클립의 쓰기 결과를 확인한다. 실패하면 기존 로캘 키로 대상 이름을 알리고 생성 모달의 입력을 유지한다.
-- [2D 제작 계획의 저장 실패와 재시도](SpriteAnd2DSystemPlan.md#13-저장-실패와-재시도)에 부분 성공 파일과 재시도 정책을 기록했다.
+- [2D 제작 계획의 저장 실패와 재시도](../Plans/2D/SpriteAnd2DSystemPlan.md#13-저장-실패와-재시도)에 부분 성공 파일과 재시도 정책을 기록했다.
 - 코드상 저장 성공·실패 분기, 결과 전달, 알림과 모달 닫힘 경로를 대조했다. 에디터 빌드, CTest, 실제 쓰기 실패와 UI 검증은 사용자가 수행할 확인 항목으로 남아 있다.
 
 ### [2026-11-09] 엔진 파일 내부 구성 기준과 에디터 헤더 경로 갱신
 
 - 범위는 엔진 소스 조직 지침과 에디터 소스·검사 코드의 include다.
-- [소스 조직 가이드 9절](SourceOrganizationGuidelines.md#9-헤더구현의-읽기-순서)에 객체 생명주기 상단 배치, 기능별 공개 구역, 헤더·구현 순서 대응, 헬퍼와 멤버 배치 기준을 기록했다. `SystemManager`는 검토 예제로 사용했으며 `PostProcessPipeline`을 비롯한 후보의 내부 재배치는 후속 작업이다.
+- [소스 조직 가이드 9절](../Guidelines/SourceOrganizationGuidelines.md#9-헤더구현의-읽기-순서)에 객체 생명주기 상단 배치, 기능별 공개 구역, 헤더·구현 순서 대응, 헬퍼와 멤버 배치 기준을 기록했다. `SystemManager`는 검토 예제로 사용했으며 `PostProcessPipeline`을 비롯한 후보의 내부 재배치는 후속 작업이다.
 - 엔진 파일 이동에 맞춰 에디터의 41개 파일에서 include 83곳을 갱신했다. 컴포넌트 경로 61곳, `WorldComponents.h` 이름 21곳, `Rect.h` 경로 1곳이다.
 - 정적 확인에서 갱신한 이름마다 대응하는 엔진 공개 헤더가 하나씩 존재했고, 에디터 소스와 검사 코드에서 대상 이전 참조가 사라진 것을 확인했다.
 - 빌드와 CTest 실행 결과는 아직 없다. 에디터 타깃과 관련 검사로 컴파일·실행을 확인한다. 같은 이전 참조는 `Client` 2곳과 `Projects` 15곳에 남아 있다.
@@ -11145,7 +11149,7 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
      - 구현 및 참조가 없는 `Engine/Source/Physics/Public/PhysicsManager.h`, `Engine/Source/System/Time/Public/TimerManager.h`, `Editor/Source/AssetManager/Importer/Public/AudioImporter.h`, `MaterialImporter.h`, `Editor/Source/ImGui/InspectorPanel/Public/SpriteInspector.h`, `Editor/Source/Rendering/PostProcess/Public/PostProcessInterface.h`, `Editor/Source/ImGui/ViewportPanel`의 빈 `EditorViewportPanel.h/.cpp`, `Editor/Source/ImGui/Managers` 내 3바이트 빈 파일 8개(`MangerInspectorInterface.h/.cpp` 등) 제거.
      - `Editor/Source/ImGui/ResourceEditor`의 `PrefabEditorPanel.h/.cpp`를 `Editor/Source/ImGui/PrefabEditor/Public|Private/`로 이동하여 프리팹 편집 UI 위치 일원화.
      - Unity 빌드 묶음 변경 시 드러난 `Engine/Source/Core/Public/Functions.h`의 `<cctype>`, `<cwctype>` 인클루드 누락 보완.
-  2. **`Engine/Source` 계층 정규화 및 소유권 이관 ([SourceOrganizationGuidelines.md](SourceOrganizationGuidelines.md) 10절 반영)**:
+  2. **`Engine/Source` 계층 정규화 및 소유권 이관 ([SourceOrganizationGuidelines.md](../Guidelines/SourceOrganizationGuidelines.md) 10절 반영)**:
      - `Core/Public/Interface/*` $\rightarrow$ `Core/Interface/Public/*`
      - `Core/Public|Private/Module/*` $\rightarrow$ `Core/Module/Public|Private/*`
      - `Core/Public|Private/Reflection/*` $\rightarrow$ `Core/Reflection/Public|Private/*`
@@ -11170,27 +11174,27 @@ ctest --preset x64-debug --output-on-failure -R "AssetReferenceCheck|Localizatio
 ### [2026-11-07] 모델 바운드 기준 화면 맞춤
 
 - 임포트 모달과 모델 에디터에서 모델을 열거나 포커스 명령을 실행하면 정적·스킨드 메시의 바운드에 현재 노드 변환을 적용해 합친다. 배율·회전 편집 중에는 카메라 시점을 유지하고 포커스 시 새 바운드를 사용한다.
-- 프리뷰와 모델·메시 썸네일이 같은 거리와 클리핑 평면 공식을 쓴다. 종횡비에 맞춰 가로·세로 중 좁은 시야각으로 계산한다. Fox의 바운드 꼭짓점 8개를 배율 3종과 종횡비 4종에서 화면 안으로 투영하는지 수식으로 확인했다. 실제 Editor에서 좁은 패널, 스케일 변경 후 포커스, 썸네일 표시를 확인해야 한다. [임포트 프리뷰 계획과 완료 기준](InteractiveModelImportPreviewPlan.md)
+- 프리뷰와 모델·메시 썸네일이 같은 거리와 클리핑 평면 공식을 쓴다. 종횡비에 맞춰 가로·세로 중 좁은 시야각으로 계산한다. Fox의 바운드 꼭짓점 8개를 배율 3종과 종횡비 4종에서 화면 안으로 투영하는지 수식으로 확인했다. 실제 Editor에서 좁은 패널, 스케일 변경 후 포커스, 썸네일 표시를 확인해야 한다. [임포트 프리뷰 계획과 완료 기준](../Plans/Editor/InteractiveModelImportPreviewPlan.md)
 
 ### [2026-11-07] 모델 임포트 및 프리뷰의 정면 기준 통일
 
 - GLB와 glTF는 왼손 변환과 와인딩 반전을 기본으로 적용한다. Assimp가 Z를 반사한 뒤 Y축으로 180°를 돌려 `+Y` 위쪽과 `+Z` 정면을 유지한다.
 - 상하·헤딩 반전을 메시, 노드, 본 오프셋, 애니메이션 위치 및 회전 키에 같은 축 보정으로 적용한다. 수동 XYZ 회전은 모델 배치용 루트에서 처리한다.
-- 모델·메시 썸네일과 공용 프리뷰 카메라가 `+Z` 정면 대각선 방향을 공유한다. 축 보정 조합의 행렬·쿼터니언 계산을 확인했다. Debug Editor에서 Fox 재임포트 후 컬링, 썸네일, 직접 바인딩 재생 확인을 남겨 둔다. [임포트 프리뷰 계획과 완료 기준](InteractiveModelImportPreviewPlan.md)
+- 모델·메시 썸네일과 공용 프리뷰 카메라가 `+Z` 정면 대각선 방향을 공유한다. 축 보정 조합의 행렬·쿼터니언 계산을 확인했다. Debug Editor에서 Fox 재임포트 후 컬링, 썸네일, 직접 바인딩 재생 확인을 남겨 둔다. [임포트 프리뷰 계획과 완료 기준](../Plans/Editor/InteractiveModelImportPreviewPlan.md)
 
 ### [2026-11-07] 모델 임포트 옵션 배치와 애니메이션 스케일 수정
 
 - 모델 임포트 모달에서 파일명과 경로를 줄바꿈하고, 패널 너비에 따라 스케일 프리셋과 X/Y/Z 입력을 재배치한다. 기존 로캘 키로 상하·헤딩 체크박스를 표시하며 프리뷰와 최종 임포트는 같은 회전 값을 사용한다.
 - 임포트 배율을 루트 Transform에만 넣었던 초기 수정을 정정했다. 메시 정점, 모델·본·본 오프셋의 이동 성분과 애니메이션 위치 키에 같은 배율을 베이크한다. 원본 회전·스케일 키를 유지해 엔티티 Scale `1`에서도 메시 직접 바인딩에 임포트 배율이 반영되게 한다. 모델 루트의 임포트 스케일은 제거해 모델 배치에서도 한 번만 적용한다. 회전 오프셋은 모델 루트에서 처리한다. 기존 에셋은 원본에서 다시 임포트해야 수정이 반영된다.
-- 코드 경로와 변경분을 정적으로 확인했다. `0.01`, `0.1`, `1`, `100`에 대해 이동 성분과 정점을 함께 환산한 계층·본 오프셋 곱이 원본 결과의 동일 배율이 되는지 메모리상의 행렬 계산으로 확인했다. C++ 변환기 실행을 검증한 결과는 아니다. Debug Editor 빌드, 모달 너비 조절, 메시 직접 바인딩과 모델 신규 배치의 재생은 확인이 필요하다. [임포트 프리뷰 계획과 완료 기준](InteractiveModelImportPreviewPlan.md)
+- 코드 경로와 변경분을 정적으로 확인했다. `0.01`, `0.1`, `1`, `100`에 대해 이동 성분과 정점을 함께 환산한 계층·본 오프셋 곱이 원본 결과의 동일 배율이 되는지 메모리상의 행렬 계산으로 확인했다. C++ 변환기 실행을 검증한 결과는 아니다. Debug Editor 빌드, 모달 너비 조절, 메시 직접 바인딩과 모델 신규 배치의 재생은 확인이 필요하다. [임포트 프리뷰 계획과 완료 기준](../Plans/Editor/InteractiveModelImportPreviewPlan.md)
 
 ### [2026-11-06] 코드·개발 원칙 점검과 개발 우선순위 재평가
 
 - Area: Docs | Editor | Build | Render | Resource
 - Type: Docs
 - 기준: `main` / `ecca09da` 및 기존 미커밋 작업. 사용자 승인에 따라 Markdown만 수정했다.
-- 결과: [CodeDocumentationAudit-2026-11-06.md](CodeDocumentationAudit-2026-11-06.md)에 A01~A10의 위치·조건·영향·최소 개선·완료 조건을 기록했다.
-- 우선순위: [DevelopmentPriorities 11절](DevelopmentPriorities.md)에 출력 삭제/생성 안전성 → 에셋 감시자 UTF-8 → RT 진단 차원 보호 → splitter 선호값 보존을 배치했다. 다수 광원·2D 샘플·재임포트·Client 배포는 사용 조건을 구분했다.
+- 결과: [CodeDocumentationAudit-2026-11-06.md](Audits/CodeDocumentationAudit-2026-11-06.md)에 A01~A10의 위치·조건·영향·최소 개선·완료 조건을 기록했다.
+- 우선순위: [DevelopmentPriorities 11절](../Plans/Roadmap/DevelopmentPriorities.md)에 출력 삭제/생성 안전성 → 에셋 감시자 UTF-8 → RT 진단 차원 보호 → splitter 선호값 보존을 배치했다. 다수 광원·2D 샘플·재임포트·Client 배포는 사용 조건을 구분했다.
 - 계획 반영: Engine/ImGui/Rendering/BuildAndPackaging/Utf8PathHandling/ResourceAndAssetSeparation 계획과 바인딩 문서를 정정했다. 기존 2D 타일맵·위젯 분리 작업은 유지했다. 에셋 분리는 호환 경로 검증 후 물리 이동으로 조정했다.
 - 정적 감사: `python -B Utility/LocalizationAuditor/audit_localization.py --root . --strict` 종료 0, 634개 파일/2,219개 키에서 검사 대상 위반 없음. PowerShell New-Item 인자 메타데이터를 조회해 LiteralPath 미지원도 확인했다. 파일 생성 없는 읽기 전용 조사다.
 - 한계: C++/Python/PowerShell 소스·에셋 수정, 빌드/CTest, 패키징, GPU/UI 실행, 성능 측정은 수행하지 않았다. A01~A06의 런타임 보완은 아직 제안 상태다. 이전 실행 기록을 현재 전체 통과로 확대하지 않았다.
@@ -11242,13 +11246,13 @@ Use one entry per meaningful change.
 ## [2026-11-07] 콘텐츠 브라우저 그리드 다중 선택
 
 - 썸네일과 이름을 하나의 선택 타일로 묶고 Dear ImGui 다중 선택을 연결했다. 빈 공간 드래그, Ctrl+클릭 토글, Shift+클릭 범위 선택을 지원한다. 에셋 타일의 드롭 페이로드는 기존 단일 경로 형식을 사용한다.
-- 검색·필터로 만들어진 그리드 순서로 범위를 계산하고, 경로가 남아 있는 항목의 선택 ID를 유지한다. 기존 행 클리퍼에 범위 시작 행을 포함했다. [그리드 선택 동작](ImGuiDevelopmentPlan.md#f-콘텐츠-브라우저-그리드-다중-선택)
+- 검색·필터로 만들어진 그리드 순서로 범위를 계산하고, 경로가 남아 있는 항목의 선택 ID를 유지한다. 기존 행 클리퍼에 범위 시작 행을 포함했다. [그리드 선택 동작](../Plans/Editor/ImGuiDevelopmentPlan.md#f-콘텐츠-브라우저-그리드-다중-선택)
 - 변경 파일의 공백 검사와 설치된 ImGui 1.92.5 선언 대조를 마쳤다. 전체 로캘 엄격 감사는 이번 변경 밖의 `ResourcePicker.OpenInEditor`, `ResourceEditor.OpenBlocked` 키 누락으로 실패했다. 에디터 빌드와 실제 UI 확인은 남아 있다.
 
 ## [2026-11-07] ImGui 패널 초기화 후 자동 등록
 
 - `IImGui::Initialize()`가 패널별 `OnInitialize()` 성공 후 한 번만 등록한다. 초기화 실패 시 생성한 호출자가 해제하고, 성공 시 관리자가 생성 참조를 넘겨받는다. 렌더 타깃 뷰어는 초기화 인자로 표시할 타깃을 전달한다.
-- 시작 시 등록하던 기본 패널과 리소스 편집기 26개의 순서 및 워크스페이스 대상 목록을 유지했다. 새 뷰포트와 렌더 타깃 뷰어도 공통 초기화를 사용한다. [패널 등록 규약](ImGuiDevelopmentPlan.md#패널-초기화와-등록)
+- 시작 시 등록하던 기본 패널과 리소스 편집기 26개의 순서 및 워크스페이스 대상 목록을 유지했다. 새 뷰포트와 렌더 타깃 뷰어도 공통 초기화를 사용한다. [패널 등록 규약](../Plans/Editor/ImGuiDevelopmentPlan.md#패널-초기화와-등록)
 - 정적 확인으로 직접 등록 호출이 공통 초기화 한 곳에만 남은 점, 시작 시 패널 26개의 순서, 동적 뷰포트 생성 두 경로를 대조했다. 읽기 전용 로캘 엄격 감사에서 635개 소스·2,233개 키에 대해 검사 대상 위반이 없었다. 에디터 빌드·실행, 메뉴 토글 및 워크스페이스 복원은 수동 확인이 남아 있다.
 
 ## [2026-11-07] 모델 재임포트 출력 보호와 메시 복구
@@ -11256,15 +11260,15 @@ Use one entry per meaningful change.
 - **적용 범위.** `ModelImporter`의 출력 폴더 예약과 사전 검사, 메시 임시 저장·게시·백업·복구, 커밋 실패 시 기존 메시 스냅샷 복원, 정상 종료로 미완료 작업을 폐기할 때의 게시 파일 복구를 반영했다.
 - **기존 리소스 갱신.** 모델·메시·스켈레톤·애니메이션·머티리얼 인스턴스의 핸들을 유지하는 갱신 경로와 오류 전파를 연결했다. `ResourceManager`에 파일 경로 기반 키 조회를 추가했고 `Texture`의 메모리 재로드를 임베디드 이미지 경로에서 재사용한다.
 - **확인 범위.** 코드에서 진행 중 반환, 최종 커밋, 실패 복구, 종료 시 작업 폐기 경로를 대조했다. 빌드, CTest, 실제 재임포트와 종료 복구 재현은 남아 있다. 모델을 구성하는 모든 산출물을 하나의 트랜잭션으로 복구하는 단계는 별도로 남는다.
-- **다음 작업.** 직접 헤더 의존성을 정리하고 Editor 빌드 후, 기존 메시를 덮어쓰다가 중단한 경우 파일과 핸들이 보존되는지 확인한다. 재현 순서와 범위는 [임포트 프리뷰 계획](InteractiveModelImportPreviewPlan.md#재임포트-안정화-중간-기록-2026-11-07)에 기록했다. Client 관련 작업은 빌드·패키징 단계로 보류한다.
+- **다음 작업.** 직접 헤더 의존성을 정리하고 Editor 빌드 후, 기존 메시를 덮어쓰다가 중단한 경우 파일과 핸들이 보존되는지 확인한다. 재현 순서와 범위는 [임포트 프리뷰 계획](../Plans/Editor/InteractiveModelImportPreviewPlan.md#재임포트-안정화-중간-기록-2026-11-07)에 기록했다. Client 관련 작업은 빌드·패키징 단계로 보류한다.
 
 ## [2026-11-06] 게임 입력 액션과 로직 그래프 연동
 
 - **Editor/PIE 기반.** 통합 설정의 입력 액션 위젯에서 액션과 복수 바인딩을 편집해 [Config/InputActions.json](../Config/InputActions.json)에 저장한다. PIE 시작 시 설정을 `InputManager`에 적용한다. 3인칭 컨트롤러의 이동·점프·달리기·오빗 입력과 `CubeController` 예제 그래프의 이동은 액션 ID를 사용한다.
-- **그래프 입력 이벤트.** `Event.OnActionPressed`와 `Event.OnActionReleased`를 추가했다. 두 이벤트의 맵·액션 ID는 노드에서 직접 편집하는 문자열이다. `GraphSystem`은 그래프 로드와 리플렉션 리로드 시 엔티티별 이벤트 목록을 구성하고, 같은 프레임에서는 눌림을 해제보다 먼저 실행한다. 동작 계약과 재현 절차는 [GraphExecution.md](GraphExecution.md#입력-액션-이벤트)에서 확인한다.
+- **그래프 입력 이벤트.** `Event.OnActionPressed`와 `Event.OnActionReleased`를 추가했다. 두 이벤트의 맵·액션 ID는 노드에서 직접 편집하는 문자열이다. `GraphSystem`은 그래프 로드와 리플렉션 리로드 시 엔티티별 이벤트 목록을 구성하고, 같은 프레임에서는 눌림을 해제보다 먼저 실행한다. 동작 계약과 재현 절차는 [GraphExecution.md](../Technical/Graph/GraphExecution.md#입력-액션-이벤트)에서 확인한다.
 - **리플렉션 등록 수정.** 읽기·쓰기가 가능한 프로퍼티의 Get 노드를 등록할 때 노드 정의를 복사해 Set 노드에 필요한 도메인과 메타데이터를 보존한다. 기존 실패는 `graph_checks::Counter::Value: Node type and at least one domain are required.`였다.
 - **검증 기록.** 2026-11-06 11:33의 Debug `GraphExecutionCheck` 통과 로그를 확인했다. 이 검사는 두 액션 이벤트를 실행기에서 각각 반복 호출하고 연결된 `exec` 결과를 확인한다. 실제 입력에서 `GraphSystem`까지의 전달, 에디터 재실행 후 저장 복원, PIE 포커스 전환은 수동 검증이 남아 있다.
-- **인수인계.** 현재 `Gameplay` 맵에 `Sprint`와 `OrbitCamera` 바인딩을 보완하고, `MoveRight=A`와 `MoveLeft=D`가 의도한 배치인지 확인한다. 이후 `InputManagerCheck`·`EditorSettingsCheck`와 PIE에서 이동·달리기·오빗·그래프 이벤트를 확인하면 키보드·마우스 1차를 마감할 수 있다. Client 입력 설정 연결은 [빌드·패키징](BuildAndPackagingPlan.md) 단계에 두고, 게임패드와 아날로그 축은 [엔진 개발 계획](EngineDevelopmentPlan.md)의 후속 범위로 둔다. 프로젝트 전체 점검과 우선순위 재조정은 [DevelopmentPriorities.md](DevelopmentPriorities.md)에서 이어간다.
+- **인수인계.** 현재 `Gameplay` 맵에 `Sprint`와 `OrbitCamera` 바인딩을 보완하고, `MoveRight=A`와 `MoveLeft=D`가 의도한 배치인지 확인한다. 이후 `InputManagerCheck`·`EditorSettingsCheck`와 PIE에서 이동·달리기·오빗·그래프 이벤트를 확인하면 키보드·마우스 1차를 마감할 수 있다. Client 입력 설정 연결은 [빌드·패키징](../Build/BuildAndPackagingPlan.md) 단계에 두고, 게임패드와 아날로그 축은 [엔진 개발 계획](../Plans/Roadmap/EngineDevelopmentPlan.md)의 후속 범위로 둔다. 프로젝트 전체 점검과 우선순위 재조정은 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md)에서 이어간다.
 
 ## [2026-11-06] 엔진·에디터 공용 처리와 설정 위젯 정리
 
@@ -11281,7 +11285,7 @@ Use one entry per meaningful change.
 - **메시 생성.** 정적 메시를 접선 방향으로 반복 배치하거나 원본 정점의 로컬 Z를 경로 거리로 매핑해 연속 형상을 만든다. 변형은 닫힌 경로의 프레임 이음부와 길이 방향 UV 반복을 처리한다. 원본 인덱스를 재사용하고 렌더 명령이 생성 메시의 수명을 보유한다. 피킹은 변형 캐시나 같은 반복 배치 계산을 사용한다.
 - **진단.** Inspector는 현재 모드에서 사용하는 설정과 마지막 생성 결과를 표시한다. 원본 메시·머티리얼 누락, 메시 용량 초과, 시작 거리 초과, 로컬 Z 길이 0, 굽이에서의 단면 접힘을 구분한다. 생성 결과와 실행 중 추종 거리는 씬에 저장하지 않는다.
 - **자동 검증.** 2026-11-05 22:55에 작업 트리의 Debug `SplineCurveCheck`, `SceneArchiveCheck`, `EditorHistoryCheck`가 모두 통과했다. 거리·정방향/역방향 회전·롤·변형·UV, JSON/BEVE 복원, 제어점 이동과 롤의 Undo/Redo를 각각 검사했다.
-- **남은 검증.** `SplineTestStrip`으로 실제 기즈모 조작, 변형된 메시의 그림자와 피킹, 씬 저장·재열기, PIE 정방향·역방향 추종을 이어서 확인한다. 도로 재임포트와 G-Buffer 미표시 진단, Client·패키징은 후속 범위다. [엔진 계획과 도로 리소스 기록](EngineDevelopmentPlan.md#5-스플라인-데이터평가경로-활용)
+- **남은 검증.** `SplineTestStrip`으로 실제 기즈모 조작, 변형된 메시의 그림자와 피킹, 씬 저장·재열기, PIE 정방향·역방향 추종을 이어서 확인한다. 도로 재임포트와 G-Buffer 미표시 진단, Client·패키징은 후속 범위다. [엔진 계획과 도로 리소스 기록](../Plans/Roadmap/EngineDevelopmentPlan.md#5-스플라인-데이터평가경로-활용)
 
 ## [2026-11-05] 애니메이터 2D 블렌드와 공통 전이 편집
 
@@ -11289,7 +11293,7 @@ Use one entry per meaningful change.
 - **전이.** 조건 목록과 그룹에 AND·OR를 지정할 수 있다. 재생 가능한 목적지를 찾은 뒤 일치한 트리거를 소모한다. `Any State` 후보는 일반 전이보다 먼저 검사하며, 조건이 없거나 목적지가 현재 상태인 경우 건너뛴다. 진행 중인 크로스페이드는 완료 후 다음 후보를 검사한다.
 - **에디터.** 프리뷰 모델과 런타임 파라미터를 따로 제어하고, 기본 상태부터 다시 재생할 수 있다. 2D 그래프에서 목표 좌표·보간 좌표·코너 가중치를 표시하고 드래그로 X·Y를 조절한다. 전이 목적지와 진행률을 표시하며, 목적지 상태의 메뉴에서 `모든 상태` 연결을 추가할 수 있다. 상태 이름 확정 시 기본 진입 상태와 전이 참조를 함께 갱신한다.
 - **호환성.** 새 블렌드·조건·전이 필드는 `ALLOW_MISSING`으로 읽는다. `fromAnyState`가 없는 기존 `.animator`의 전이는 일반 전이로 복원된다.
-- **검증.** 2026-11-05 22:58 Debug `BlendTree2DCheck` 통과. 코너 가중치와 경계, 2D 크로스페이드, 재생 불가 전이의 트리거 보존, `Any State` 우선순위·재진입 방지, 기존 JSON과 신규 전이의 저장·복원을 검사했다. 에디터에서 저장·재열기 및 레이어 합성 결과의 시각 확인은 후속이다. [애니메이터 계획](AnimatorGraphPlan.md)
+- **검증.** 2026-11-05 22:58 Debug `BlendTree2DCheck` 통과. 코너 가중치와 경계, 2D 크로스페이드, 재생 불가 전이의 트리거 보존, `Any State` 우선순위·재진입 방지, 기존 JSON과 신규 전이의 저장·복원을 검사했다. 에디터에서 저장·재열기 및 레이어 합성 결과의 시각 확인은 후속이다. [애니메이터 계획](../Plans/Animation/AnimatorGraphPlan.md)
 
 ## [2026-11-05] 에셋 프리뷰 조명 조절과 렌더 타겟 진단
 
@@ -11381,8 +11385,8 @@ Use one entry per meaningful change.
 
 - Area: Editor | UI | Tools | Build | Docs
 - Type: Fix | Cleanup | Docs
-- 관련 기준: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14절,
-  [EditorWorkflowAndInteractionPlan.md](EditorWorkflowAndInteractionPlan.md) 2.4절·5절.
+- 관련 기준: [EngineEditorClientGuidelines.md](../Guidelines/EngineEditorClientGuidelines.md) 14절,
+  [EditorWorkflowAndInteractionPlan.md](../Plans/Editor/EditorWorkflowAndInteractionPlan.md) 2.4절·5절.
 - 동기:
   - 메뉴에 표시한 키와 등록 액션이 다르거나, 노드 에디터의 기본 키 처리가 재바인딩을 우회하는 경로를 제거한다.
   - 고정 문구가 배열·직접 그리기·파일 필터를 통해 번역 조회를 우회하는 위치와 ImGui 입력 직접 조회를 정리한다.
@@ -12415,7 +12419,7 @@ ootOffset = Center.y - Height*0.5)을 계산하여 중심 피벗 메시(구체 �
 - 검증:
   - 현재 diff와 호출 경로를 정적으로 확인했고 `git diff --check`에서 공백 오류가 없었다. 이번 커밋 범위는 프리팹 소스 2개와 관련 문서 3개다.
   - 이번 작업에서 빌드·CTest·Editor 실행·F5 수동 검증은 수행하지 않았다. 사용자로부터 아래 항목의 통과 결과를 전달받지는 않았다.
-  - 수동 확인 항목은 [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md) 10절의 2026-11-01 후속 기록을 따른다.
+  - 수동 확인 항목은 [ImGuiDevelopmentPlan.md](../Plans/Editor/ImGuiDevelopmentPlan.md) 10절의 2026-11-01 후속 기록을 따른다.
 
 ---
 
@@ -12764,7 +12768,7 @@ ootOffset = Center.y - Height*0.5)을 계산하여 중심 피벗 메시(구체 �
   기존 Reflection 저장·복원과 SceneEditHistory를 사용한다. 새 UI 요소에는 순서 컴포넌트를 추가한다.
 - UILayoutCheck, UIInteractionCheck, EditorHistoryCheck의 검사 코드를 보완했다.
   정적 점검만 수행했으며 이번 작업에서 빌드·테스트 실행·GPU 검증은 하지 않았다.
-- 사용법, 그룹 범위와 검증 명령: [UIRenderOrder.md](UIRenderOrder.md).
+- 사용법, 그룹 범위와 검증 명령: [UIRenderOrder.md](../Technical/UI/UIRenderOrder.md).
 
 ## [2026-10-16] Add Button 후 UI 파이프라인 생성 실패 수정
 
@@ -12790,7 +12794,7 @@ ootOffset = Center.y - Height*0.5)을 계산하여 중심 피벗 메시(구체 �
   - 버튼의 상태별 tint를 원본 Image 색상 변경 없이 렌더 명령에 적용한다.
   - MulticastDelegate의 실행 중 구독 추가·제거·Clear를 안전하게 처리하도록 보완했다.
 - 검증: UIInteractionCheck를 추가하고 정적으로 점검했다. 이 작업에서 빌드·검사 실행·GPU 검증은 하지 않았다.
-- 지원 범위와 연결 API, 구독 수명 계약 및 검증 명령: [UIInteraction.md](UIInteraction.md).
+- 지원 범위와 연결 API, 구독 수명 계약 및 검증 명령: [UIInteraction.md](../Technical/UI/UIInteraction.md).
 
 ## [2026-10-16] ECS UI 데이터와 캔버스 편집기 기반
 
@@ -12805,7 +12809,7 @@ ootOffset = Center.y - Height*0.5)을 계산하여 중심 피벗 메시(구체 �
   - 월드 Sprite의 PPU·Pivot 크기 계산과 레이 경계 검사를 같은 쿼드 변환에 연결했다.
 - 검증 상태: 정적 점검만 수행했다. UILayoutCheck/CanvasViewCheck를 추가했으나 빌드·실행·GPU 검증은 미실행이다.
 - 제한: 최상위 ScreenSpace Canvas와 Image를 지원한다. UI 부모 변경, Undo/Redo와 런타임 이벤트는 후속 작업이다.
-- 사용법, 구조, 검증 명령과 나머지 제한: [UIEditorFoundation.md](UIEditorFoundation.md).
+- 사용법, 구조, 검증 명령과 나머지 제한: [UIEditorFoundation.md](../Technical/UI/UIEditorFoundation.md).
 
 ## [2026-10-16] SceneView Entity ID 피킹과 레이 경계 검사 기반
 
@@ -12818,7 +12822,7 @@ ootOffset = Center.y - Height*0.5)을 계산하여 중심 피벗 메시(구체 �
   - 원근/직교 화면 레이와 변환된 로컬 메시 경계 상자 검사를 추가한다.
   - 스프라이트 추가 경로를 GBuffer SpriteMaterial의 Masked 렌더링에 연결한다.
 - 검증 상태: 정적 점검만 수행했다. 빌드, PickingMathCheck 실행과 GPU 수동 검증은 미실행이다.
-- 지원 범위, 검증 명령, 제한과 후속 작업: [ScenePicking.md](ScenePicking.md).
+- 지원 범위, 검증 명령, 제한과 후속 작업: [ScenePicking.md](../Technical/Editor/ScenePicking.md).
 
 ## 2. Suggested Sections For This Project
 
@@ -14272,24 +14276,24 @@ Use this as the primary execution list until a playable 2D vertical slice is com
 
 - 빌드 패널은 저장된 현재 씬 선택, 시작 씬과 내보내기 위치의 Workspace 저장, 빌드 로그 선택과 복사를 제공한다. Client 코드는 에셋 루트 기준 시작 씬 로드, 시작 그래프 파일 검사, `Gameplay` 액션 맵 로드·평가를 포함한다.
 - 사용자는 Windows Release 빌드 산출물을 확인했다. 기존 배포 로그에는 `RaytracingScene3`의 로드와 Client 초기화 성공 및 Animator 컨트롤러 경로 오류가 기록됐다. 사용자가 보고한 A/D 입력, 기본 도형 표시, 조명과 후처리 차이는 해소 여부를 검증하지 않았다.
-- Editor Game View와 배포 Client가 같은 파일을 읽어 등록된 패스를 구성하도록 [Render Pipeline Profile 설계](RenderPipelineProfilePlan.md)를 기록했다. 첫 구현 단위는 기본 Deferred 프로필과 GPU 없이 실행 가능한 로더·검증기다.
+- Editor Game View와 배포 Client가 같은 파일을 읽어 등록된 패스를 구성하도록 [Render Pipeline Profile 설계](../Plans/Rendering/RenderPipelineProfilePlan.md)를 기록했다. 첫 구현 단위는 기본 Deferred 프로필과 GPU 없이 실행 가능한 로더·검증기다.
 - 작업 트리와 기존 로그를 정적으로 대조했다. 이번 기록을 위해 새 빌드, PIE, 내보내기나 저장소 밖 실행을 수행하지 않았다. 프로필 로더·패스 재구성·배포 설정 연동은 구현 전이다.
 
 ### [2026-11-13] 뷰포트 이미지 공용화와 2D 표시
 
 - `ViewportImage`를 통해 기본·프리뷰 뷰포트의 렌더 타깃 조회와 그리기를 공유한다. 픽셀 퍼펙트 Game View에는 1:1 이미지 표시와 영역 부족 안내를 적용한다.
 - Scene View의 직교 카메라는 이미지 위에서 입력을 받아 이동·확대하고, 원근 투영으로 돌아갈 때 이전 카메라 위치·회전·피벗을 복원한다. 채널 미리보기의 제출 경로도 정리했다.
-- 스프라이트와 타일맵이 정렬 레이어·순서를 드로우 명령에 전달한다. Geometry 패스의 스프라이트 정렬과 픽셀 퍼펙트 Game View의 Point 샘플링을 연결했다. 실제 DPI별 1:1 표시, 채널 선택, 카메라 전환과 겹친 2D 레이어의 표시 순서는 검증 대상이다. [2D 렌더링 계획](SpriteAnd2DSystemPlan.md#phase-3-픽셀-퍼펙트-카메라-및-서브픽셀-스냅-pixel-perfect-camera-구현-완료)
+- 스프라이트와 타일맵이 정렬 레이어·순서를 드로우 명령에 전달한다. Geometry 패스의 스프라이트 정렬과 픽셀 퍼펙트 Game View의 Point 샘플링을 연결했다. 실제 DPI별 1:1 표시, 채널 선택, 카메라 전환과 겹친 2D 레이어의 표시 순서는 검증 대상이다. [2D 렌더링 계획](../Plans/2D/SpriteAnd2DSystemPlan.md#phase-3-픽셀-퍼펙트-카메라-및-서브픽셀-스냅-pixel-perfect-camera-구현-완료)
 
 ### [2026-11-13] 타일맵 4방향 자동 타일
 
 - 타일맵에 상하좌우 4비트 연결 규칙과 자동 타일 셀 상태를 추가했다. 배치·삭제 시 주변 마스크를 갱신하고, 렌더링에서 규칙에 맞는 스프라이트를 해석한다.
-- Tile Palette에서 마스크별 스프라이트를 지정하고 Scene View에서 자동 타일을 칠한다. 직교 뷰의 셀 그리드와 붓질·사각형 채우기 편집 이력도 정리했다. 청크 경계, 기본 규칙, 수동 셀 혼용, 저장·재열기와 Undo/Redo는 검증 대상이다. [자동 타일 계획](EngineDevelopmentPlan.md#3단계-이웃-기반-자동-타일-autotile)
+- Tile Palette에서 마스크별 스프라이트를 지정하고 Scene View에서 자동 타일을 칠한다. 직교 뷰의 셀 그리드와 붓질·사각형 채우기 편집 이력도 정리했다. 청크 경계, 기본 규칙, 수동 셀 혼용, 저장·재열기와 Undo/Redo는 검증 대상이다. [자동 타일 계획](../Plans/Roadmap/EngineDevelopmentPlan.md#3단계-이웃-기반-자동-타일-autotile)
 
 ### [2026-11-13] 복합 VFX 사운드 길이와 페이드아웃
 
 - 사운드 트랙에 재생 길이와 페이드아웃 값을 저장하고 편집기에서 조절할 수 있게 했다. 트랙 실행 상태가 채널을 추적해 정지·비활성화와 프리뷰 탐색에서 정리한다.
-- 사운드 시작 시간 편집을 타임라인 적용 경로에 연결했다. 기존 에셋 재로드, 재생·루프·탐색·일시 정지, 프리뷰 종료 시 채널 정지와 페이드아웃은 실행 검증 대상이다. [복합 VFX 계획](CompositeVisualEffectPlan.md)
+- 사운드 시작 시간 편집을 타임라인 적용 경로에 연결했다. 기존 에셋 재로드, 재생·루프·탐색·일시 정지, 프리뷰 종료 시 채널 정지와 페이드아웃은 실행 검증 대상이다. [복합 VFX 계획](../Plans/VFX/CompositeVisualEffectPlan.md)
 
 ### [2026-11-13] 머티리얼 편집기의 읽기 전용 처리
 
@@ -14299,29 +14303,29 @@ Use this as the primary execution list until a playable 2D vertical slice is com
 ### [2026-11-13] DefaultVS 정적 메시 인스턴스 바인딩
 
 - `defaultVS.hlsl`이 드로우 인스턴스 ID로 `t0, space2`의 월드 행렬을 읽도록 변경했다. 정적 메시 렌더러의 인스턴스 제출 경로와 맞춘다.
-- DXIL·SPIR-V 생성, DefaultVS를 쓰는 머티리얼의 기존 드로우와 Editor·Client 화면은 실행 검증 대상이다. [바인딩 규약](Shader/BINDING_LAYOUT.md)
+- DXIL·SPIR-V 생성, DefaultVS를 쓰는 머티리얼의 기존 드로우와 Editor·Client 화면은 실행 검증 대상이다. [바인딩 규약](../Shader/BINDING_LAYOUT.md)
 
 ### [2026-11-13] 씬 관리 코드와 리팩토링 기준 정리
 
 - `SceneManager`의 씬 저장·로드를 별도 구역으로 배치하고 `Scene`의 활성·정지 플래그 변경을 인라인으로 옮겼다. 저장·로드의 후보 씬 생성과 교체 순서는 정적으로 대조했다.
-- 소스 조직 지침에 호출부, 소유권, 상태 반영 순서, 호환성 확인 기준을 추가했다. 씬 저장·재열기, 프리팹 인스턴스화와 실패 시 기존 씬 보존은 실행 검증 대상이다. [코드 조직 지침](SourceOrganizationGuidelines.md#13-엔진-코드-리팩토링-기준)
+- 소스 조직 지침에 호출부, 소유권, 상태 반영 순서, 호환성 확인 기준을 추가했다. 씬 저장·재열기, 프리팹 인스턴스화와 실패 시 기존 씬 보존은 실행 검증 대상이다. [코드 조직 지침](../Guidelines/SourceOrganizationGuidelines.md#13-엔진-코드-리팩토링-기준)
 
 ### [2026-11-13] Editor 플러그인 승인 문서 타입 정리
 
-- JSON 승인 문서의 내부 타입을 `Editor` 네임스페이스로 배치했다. 스키마 버전과 승인 기록 필드는 유지한다. 기존 승인 파일을 읽고 갱신하는 흐름은 실행 검증 대상이다. [Editor 플러그인 설계](EditorPluginArchitecturePlan.md)
+- JSON 승인 문서의 내부 타입을 `Editor` 네임스페이스로 배치했다. 스키마 버전과 승인 기록 필드는 유지한다. 기존 승인 파일을 읽고 갱신하는 흐름은 실행 검증 대상이다. [Editor 플러그인 설계](../Plans/Editor/EditorPluginArchitecturePlan.md)
 
 ### [2026-11-13] 복원 팝업 위치
 
-- 복원 팝업을 주 뷰포트 작업 영역 중앙에 띄우고 창 배치를 저장하지 않도록 했다. 기존 복원 대상 선택과 복원 취소 흐름, 다중 모니터에서의 위치는 실행 검증 대상이다. [복원 계획](CrashHandlingAndRecoveryPlan.md)
+- 복원 팝업을 주 뷰포트 작업 영역 중앙에 띄우고 창 배치를 저장하지 않도록 했다. 기존 복원 대상 선택과 복원 취소 흐름, 다중 모니터에서의 위치는 실행 검증 대상이다. [복원 계획](../Testing/CrashHandlingAndRecoveryPlan.md)
 
 ### [2026-11-13] Animator Graph의 대상 경로 반영 시점
 
-- 파일 읽기에 성공한 뒤 그래프와 대상 경로를 함께 반영하도록 열기 경로를 정리했다. 정상 열기와 잘못된 컨트롤러 파일을 열었을 때 기존 문서 유지 여부는 실행 검증 대상이다. [Animator Graph 계획](AnimatorGraphPlan.md)
+- 파일 읽기에 성공한 뒤 그래프와 대상 경로를 함께 반영하도록 열기 경로를 정리했다. 정상 열기와 잘못된 컨트롤러 파일을 열었을 때 기존 문서 유지 여부는 실행 검증 대상이다. [Animator Graph 계획](../Plans/Animation/AnimatorGraphPlan.md)
 
 ### [2026-11-13] 브라우저 WebGPU 프로브 소스
 
 - `Tools/WebGPUProbe/main.cpp`에 Emscripten 기반 어댑터·디바이스 요청, 캔버스 서피스 설정, 브라우저 프레임 루프와 삼각형 렌더링을 담았다. 독립 프로브이며 Client 씬 로드와 배포는 별도 구현 범위다.
-- 소스와 기존 대화 기록을 대조했다. 이번 정리에서는 브라우저 실행이나 GPU 동작을 재검증하지 않았다. [빌드·패키징 계획](BuildAndPackagingPlan.md)
+- 소스와 기존 대화 기록을 대조했다. 이번 정리에서는 브라우저 실행이나 GPU 동작을 재검증하지 않았다. [빌드·패키징 계획](../Build/BuildAndPackagingPlan.md)
 
 ### [2026-11-13] 로컬 산출물 제외와 소스 정리
 
@@ -14332,39 +14336,39 @@ Use this as the primary execution list until a playable 2D vertical slice is com
 
 - Engine 리소스에 기본 Deferred 프로필을 추가하고 `JsonArchive` 기반 파일 읽기·쓰기와 GPU 초기화 없이 수행하는 슬롯 검증을 연결했다. 순서, 슬롯 타입, 필수 입력, 제자리 갱신 이후의 이전 출력과 최종 색상 출력을 검사한다.
 - `RenderPipelineProfileCheck`에 파일 왕복, 대표 오류 경로와 실패 시 기존 상태 보존 검증을 추가했다. 이번 작업에서는 소스·기본 JSON·공백을 정적으로 대조했다. C++ 빌드와 체크 실행은 남아 있다.
-- Game View·Client 제출, GPU 리소스 수명과 빌드 패널의 프로필 선택·패키징 연결은 후속 단계다. [렌더 프로필 설계 및 검증 명령](RenderPipelineProfilePlan.md)
+- Game View·Client 제출, GPU 리소스 수명과 빌드 패널의 프로필 선택·패키징 연결은 후속 단계다. [렌더 프로필 설계 및 검증 명령](../Plans/Rendering/RenderPipelineProfilePlan.md)
 
 ### [2026-11-13] Deferred 렌더 프로필의 Game View 연결
 
 - Game View가 프로젝트의 `RenderPipelineProfilePath`에서 파일을 읽는다. Engine에서 프로필 순서대로 패스와 타깃을 생성하고, 논리 입력을 실제 G-Buffer·그림자·HDR 타깃에 연결한다. 기존 Game View 조명·후처리 코드를 재사용하고 `ScenePostProcess` 유무에 따라 후처리를 적용한다.
 - 패스 해제 시 Renderer의 드로우 큐·카메라·콜백을 먼저 정리한다. 뷰포트와 후처리·Bloom·채널 미리보기에서 등록 해제와 타깃 정리를 연결했다.
 - 기존 프로젝트와 빈 설정은 기존 Deferred 경로를 사용한다. 기본 프로젝트는 내장 Deferred 파일을 선택한다. 방향광 그림자 아틀라스는 기존 투영 기준에 따라 4096으로 제한한다.
-- 소스의 등록·해제 경로와 설정을 정적으로 대조했다. Editor 빌드, `RaytracingScene3` 화면 비교와 GPU 수명은 실행 확인 전이다. Windows Client와 패키징 연결은 다음 단계다. [렌더 프로필 설계 및 수동 검증](RenderPipelineProfilePlan.md#2단계-수동-검증)
+- 소스의 등록·해제 경로와 설정을 정적으로 대조했다. Editor 빌드, `RaytracingScene3` 화면 비교와 GPU 수명은 실행 확인 전이다. Windows Client와 패키징 연결은 다음 단계다. [렌더 프로필 설계 및 수동 검증](../Plans/Rendering/RenderPipelineProfilePlan.md#2단계-수동-검증)
 
 ### [2026-11-13] Windows Client와 패키징의 Deferred 렌더 프로필 연결
 
 - Game View와 Client가 Engine의 Deferred 씬 제출과 `PostProcessComponent` 적용 코드를 공유한다. Client는 프로필 셰이더를 키로 등록하고 UI 합성 결과를 전체 화면 패스로 백버퍼에 그린다. 뷰포트 크기에 종속된 타깃만 Client 창 크기에 맞춰 갱신한다. 메시 제출에서 `ForwardTransparent`도 대상으로 포함한다.
 - 빌드 패널에 프로젝트 프로필 경로를 표시한다. Windows 폴더 내보내기는 배포 설정의 URI를 정규화하고 소스와 스테이징에서 프로필 및 필수 DXIL을 검사한다. 기존 애셋 수집 범위는 동일하다.
-- 소스 호출 경로, 셰이더 파일명과 키, 변경부 공백을 정적으로 확인했다. 이 작업에서 빌드·실행은 수행하지 않았다. 원본 저장소의 로컬 `RaytracingScene3` 사본에는 일부 절대 참조가 있어 배포 검증에 사용할 씬의 참조 정리가 필요하다. [Windows 수동 검증](RenderPipelineProfilePlan.md#3단계-수동-검증)
+- 소스 호출 경로, 셰이더 파일명과 키, 변경부 공백을 정적으로 확인했다. 이 작업에서 빌드·실행은 수행하지 않았다. 원본 저장소의 로컬 `RaytracingScene3` 사본에는 일부 절대 참조가 있어 배포 검증에 사용할 씬의 참조 정리가 필요하다. [Windows 수동 검증](../Plans/Rendering/RenderPipelineProfilePlan.md#3단계-수동-검증)
 
 ### [2026-11-13] RaytracingScene3 배포 검증 사본과 참조 저장
 
 - 렌더 프로필 워크트리의 로컬 씬 사본에서 절대 경로 26개를 `Project://`·`Engine://` URI로 바꿨다. Fox 모델과 애니메이션, 컨트롤러, 시작 매니페스트의 의존 파일을 워크트리에 준비했다. 로컬 애셋은 Git 제외 대상이다.
 - 공용 리소스 핸들 직렬화가 두 런타임 루트 아래의 절대 `AssetPath`를 URI로 저장한다. 씬의 `ResourceReferences`에도 같은 값을 기록하고 기존 리소스 키는 보존한다. 기존 `SceneArchiveCheck`에 회귀 검사를 추가했다.
 - Animator 로더와 빌드 참조 검사가 같은 경로 해석을 사용한다. 씬에 저장된 컨트롤러 경로와 컨트롤러가 읽는 클립도 내보내기 전에 확인한다.
-- 파일 수준에서 연결 문서 5개와 참조 대상 20개, 시작 매니페스트 항목 84개를 확인했다. 빌드, CTest와 Editor·Client 실행은 남아 있다. [Windows 수동 검증](RenderPipelineProfilePlan.md#3단계-수동-검증)
+- 파일 수준에서 연결 문서 5개와 참조 대상 20개, 시작 매니페스트 항목 84개를 확인했다. 빌드, CTest와 Editor·Client 실행은 남아 있다. [Windows 수동 검증](../Plans/Rendering/RenderPipelineProfilePlan.md#3단계-수동-검증)
 
 ### [2026-11-13] Windows 배포 이름과 패키지 덮어쓰기
 
 - 빌드 패널에서 프로그램 이름과 패키지 폴더 이름을 입력하고 최종 실행 파일 경로를 확인한다. 이름은 Workspace에 저장하며 프로그램 이름은 내보낸 EXE와 Client 창 제목에 반영한다.
 - 기존 패키지는 확인 모달에서 승인한 폴더만 교체한다. 스테이징 검증 후 이전 패키지를 형제 폴더에 백업한다. 게시 실패 시 원래 경로로 복원하고, 원래 위치를 다시 사용할 수 없으면 백업 경로를 로그에 기록한다.
-- 가장 최근에 확인한 배포 로그의 Animator 오류는 컨트롤러 누락이 아니라 이전 Engine이 `Project://`를 디스크 경로로 처리해 발생한 `FileOpenFailed`다. 새 실패 로그에는 원본 참조와 해석된 경로를 함께 기록한다. 파일과 소스를 대조했으며 Editor 빌드, 모달, 재게시 및 Client 실행은 사용자 검증 대상이다. [Windows 수동 검증](RenderPipelineProfilePlan.md#3단계-수동-검증)
+- 가장 최근에 확인한 배포 로그의 Animator 오류는 컨트롤러 누락이 아니라 이전 Engine이 `Project://`를 디스크 경로로 처리해 발생한 `FileOpenFailed`다. 새 실패 로그에는 원본 참조와 해석된 경로를 함께 기록한다. 파일과 소스를 대조했으며 Editor 빌드, 모달, 재게시 및 Client 실행은 사용자 검증 대상이다. [Windows 수동 검증](../Plans/Rendering/RenderPipelineProfilePlan.md#3단계-수동-검증)
 
 - **2026-11-16 썸네일 및 엔진 전반 디스크 캐시 소요처 전수 조사 및 통합 개발 계획 수립**:
   - `Editor/Source/AssetManager/AssetCache/`, `Editor/Source/Rendering/Thumbnail/`, `Engine/Source/Render/Shader/`, `Tools/Converters/` 등 엔진·에디터·도구 전반을 조사하여 디스크 캐시 부재로 인한 콜드 스타트 병목 현상 및 성능 병목 요인을 규명.
   - 최우선 과제인 에셋 썸네일(P0)을 비롯하여 셰이더 컴파일/PSO(P1), 에셋 파생 데이터(DDC, P1), 지형/물리 쿠킹(P2), 비주얼 스크립팅 바이트코드(P2), 오디오 파형/폰트 아틀라스(P3)의 6대 영역 디스크 캐시 소요처를 체계적으로 분류.
-  - 프로젝트 루트 기준 `<ProjectRoot>/.bam/cache/` 표준 레이아웃, 단일 진실의 원천(SSOT) 캐시 키 생성 규칙, 원자적 쓰기(`.tmp` -> `rename`), LRU 용량 제한 관리자, 3계층(VRAM LRU -> 디스크 128x128 PNG -> 온디맨드 렌더/디코드) 썸네일 파이프라인 설계를 포함하는 [DiskCacheDevelopmentPlan.md](DiskCacheDevelopmentPlan.md) 신규 수립.
-  - [AssetPipelineAndRenderingOptimizationPlan.md](AssetPipelineAndRenderingOptimizationPlan.md) 및 [DevelopmentPriorities.md](DevelopmentPriorities.md)에 신규 계획 교차 참조 연결 반영.
+  - 프로젝트 루트 기준 `<ProjectRoot>/.bam/cache/` 표준 레이아웃, 단일 진실의 원천(SSOT) 캐시 키 생성 규칙, 원자적 쓰기(`.tmp` -> `rename`), LRU 용량 제한 관리자, 3계층(VRAM LRU -> 디스크 128x128 PNG -> 온디맨드 렌더/디코드) 썸네일 파이프라인 설계를 포함하는 [DiskCacheDevelopmentPlan.md](../Plans/Resource/DiskCacheDevelopmentPlan.md) 신규 수립.
+  - [AssetPipelineAndRenderingOptimizationPlan.md](../Plans/Resource/AssetPipelineAndRenderingOptimizationPlan.md) 및 [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md)에 신규 계획 교차 참조 연결 반영.
 
 ### [2026-11-18] 대용량 3D 모델 썸네일 메인 스레드 프리징 방지 및 비동기 캐시 안정화 (방향 3 적용 및 방향 2 문서화)
 
@@ -14376,7 +14380,7 @@ Use this as the primary execution list until a playable 2D vertical slice is com
 - **실패 에셋 및 스킵 에셋 네거티브 캐시 (Negative Caching)**:
   - 서브메시가 누락되어 로드 실패한 과거 에셋(`cube.bammodel`, `Plane.bammodel` 등) 및 4MB 초과 스킵 에셋에 대해 0바이트 디스크 캐시 마커 파일(`SaveNegativeCacheToDisk`)을 생성하도록 했다.
   - `LoadThumbnailFromDiskCache`가 0바이트 파일을 감지하면 재시도 없이 기본 아이콘으로 즉시 반환하여, 폴더 재진입 시 `Resource archive read failed: code=2` 에러 로그 폭주 및 디스크 역직렬화 반복 루프를 원천 차단했다.
-- **독립 워커 프로세스 기반 파이프라인(방향 2) 문서화 ([OutOfProcessAssetPipelinePlan.md](OutOfProcessAssetPipelinePlan.md))**:
+- **독립 워커 프로세스 기반 파이프라인(방향 2) 문서화 ([OutOfProcessAssetPipelinePlan.md](../Plans/Resource/OutOfProcessAssetPipelinePlan.md))**:
   - 3.5절에 대용량 3D 에셋 썸네일 & 프리뷰 베이킹을 전담하는 헤드리스 D3D12/Software 워커 모드(`--mode thumbnail`), 에디터 `AssetCache` 무간섭 연동, 크래시 및 타임아웃 격리 설계를 추가 문서화했다.
 
 ### [2026-11-17] 3인칭 KCC 물리 고도화 및 경사면 상호작용 구현 / 이슈 기록
@@ -14391,7 +14395,7 @@ Use this as the primary execution list until a playable 2D vertical slice is com
   - $60^\circ$ 경사로 등 한계 각도 초과 시 중력 투영 가속도(`slideAccel`)를 적용한 3차원 미끄러짐을 구현했다.
   - 하향 스윕 시의 `(0, 1, 0)` 오염 법선 문제를 방지하기 위해 경사면(`raySlope > 5°`) 감지 시 순수 기하학적 레이캐스트를 최우선 채택하고, $75^\circ$ 이상을 커버하도록 레이 사거리(`rayDist ≈ 2.1m`)를 확장했다.
   - 점프 상승 중(`Velocity.y > 0.05f`) 지면 재흡착 방지 가드를 추가하여 점프 궤적을 보장하고, 평지 전환 시 `glm::mix` 관성 감속 보간을 적용했다.
-- **최종 관측 현상 및 기술적 과제 기록 ([ThirdPersonCharacterSystemPlan.md](ThirdPersonCharacterSystemPlan.md))**:
+- **최종 관측 현상 및 기술적 과제 기록 ([ThirdPersonCharacterSystemPlan.md](../Plans/Gameplay/ThirdPersonCharacterSystemPlan.md))**:
   - 1) 점프 정점 후 낙하 시 과도한 레이 사거리/스냅 마진으로 인한 공중 조기 흡착 현상.
   - 2) $30^\circ$ 완만한 경사로 보행 시 발바닥이 경사면 안쪽으로 미세하게 파고드는 현상.
   - 3) $45^\circ, 60^\circ$ 가파른 경사로 끝단에서 평지로 착지할 때 판자 두께 단차 및 급격한 수직 안착으로 인해 '탁' 하고 뚝 떨어지듯 바닥에 붙는 부자연스러움 관측.
@@ -14404,7 +14408,7 @@ Use this as the primary execution list until a playable 2D vertical slice is com
 - 종료는 통합 설정과 프리팹 모드를 처리한 뒤 메인 씬을 확인한다. 리소스 폐기 확인을 확정하면 메인 씬 종료 취소 후에도 해당 세션을 다시 묻지 않는다. 프로젝트 설정 쓰기 실패에서 Dirty를 보존한다.
 - 열린 파티클·VFX를 다른 파일로 저장하면 새 파일 세션으로 전환하고 원래 공유 에셋을 원본 파일 상태로 복원한다. 기존 파일에서 만든 복사본은 새 이력으로 시작한다.
 - Sprite Animation 플러그인은 리소스 V2 계약으로 열기 결과·폐기 복원·닫기를 제공한다. Editor와 Sprite Animation DLL을 함께 빌드해야 한다.
-- 호출 경로, 로캘 CSV와 diff를 정적으로 확인했다. 사용자 Ninja Debug 빌드에서 Prefab 퀵액세스 버튼 인자, Material 미리보기 메뉴의 단축키 조회 변수, VFX 트랙 이력 콜백의 접근 대상에서 컴파일 오류가 발생했다. 세 원인을 수정했다. 수정 후 빌드·CTest·실환경 검증은 사용자 실행 전이다. [실환경 체크리스트](EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
+- 호출 경로, 로캘 CSV와 diff를 정적으로 확인했다. 사용자 Ninja Debug 빌드에서 Prefab 퀵액세스 버튼 인자, Material 미리보기 메뉴의 단축키 조회 변수, VFX 트랙 이력 콜백의 접근 대상에서 컴파일 오류가 발생했다. 세 원인을 수정했다. 수정 후 빌드·CTest·실환경 검증은 사용자 실행 전이다. [실환경 체크리스트](../Testing/EditorUXTestGuidelines.md#52-tier-3-대화형-ui-점검-체크리스트)
 
 ### [2026-11-19] 편집 가능한 리소스의 문서 Undo/Redo 연동
 
@@ -14432,7 +14436,7 @@ Use this as the primary execution list until a playable 2D vertical slice is com
 - UI 프리팹 모드에서 UI 뷰가 편집 씬을 사용한다. Canvas 루트는 직접 편집하고 RectTransform 루트에는 미리보기 캔버스를 사용한다. 추가한 요소는 프리팹 루트 하위에 보관한다.
 - 프리팹 Archive는 빈 UI 루트에 필요한 계층을 보존하고, 이전 데이터에서 누락된 계층을 복구한다.
 - Unity uGUI, Unreal UMG, Godot Control을 비교해 배치, 기본 입력 위젯, 스크롤과 마스킹 순서를 문서화했다.
-- 정적으로 호출부를 확인했다. 빌드, UILayoutCheck와 Editor의 프리팹 편집·저장·재열기는 사용자 실행 대기다. [UI 편집기](UIEditorFoundation.md) · [위젯·레이아웃 개발 계획](UIWidgetsAndLayoutPlan.md)
+- 정적으로 호출부를 확인했다. 빌드, UILayoutCheck와 Editor의 프리팹 편집·저장·재열기는 사용자 실행 대기다. [UI 편집기](../Technical/UI/UIEditorFoundation.md) · [위젯·레이아웃 개발 계획](../Plans/UI/UIWidgetsAndLayoutPlan.md)
 
 
 ### [2026-11-22] 게임 UI 프리셋과 위젯 구현
@@ -14440,7 +14444,7 @@ Use this as the primary execution list until a playable 2D vertical slice is com
 - UI 뷰의 캔버스 메뉴에 패널, 가로 행, 세로 컬럼, 고정 셀 그리드, 진행률 바, 토글, 슬라이더, 클리핑 패널과 스크롤 뷰를 추가했다.
 - 자동 배치는 자식 계층 순서를 사용하고 계산 결과를 원본 RectTransform에 덮어쓰지 않는다. 토글과 슬라이더는 실제 값이 바뀔 때 ValueChanged를 발행한다.
 - D3D12·SDL GPU UI 렌더 경로에서 사각 클립을 적용하고 동일한 영역으로 히트 테스트한다. 스크롤 뷰는 콘텐츠 한 개의 세로 휠 이동을 제공한다.
-- 배치·클리핑·스크롤과 위젯 입력 회귀 검사 사례를 추가했다. 빌드·CTest·Editor·PIE·Client 실제 검증은 사용자 실행 대기다. [개발 계획](UIWidgetsAndLayoutPlan.md) · [사용법](UIEditorFoundation.md)
+- 배치·클리핑·스크롤과 위젯 입력 회귀 검사 사례를 추가했다. 빌드·CTest·Editor·PIE·Client 실제 검증은 사용자 실행 대기다. [개발 계획](../Plans/UI/UIWidgetsAndLayoutPlan.md) · [사용법](../Technical/UI/UIEditorFoundation.md)
 
 ### [2026-11-29] 11-28 변경분 검증 결과
 
@@ -14457,13 +14461,13 @@ Use this as the primary execution list until a playable 2D vertical slice is com
 
 ### [2026-11-29] 멀티 플랫폼·RHI·Web·Slang 통합 계획 문서화
 
-- 추가: [MultiPlatformAndRHIExpansionPlan.md](MultiPlatformAndRHIExpansionPlan.md). 4개 조사(Slang, Web 빌드, 멀티 플랫폼 패키징, RHI 확장)와 사용자 결정(FMOD 스텁 우선, 직접 구현 Vulkan, WebGPU, Slang은 PoC까지)을 하나의 순서로 정리했다.
+- 추가: [MultiPlatformAndRHIExpansionPlan.md](../Build/MultiPlatformAndRHIExpansionPlan.md). 4개 조사(Slang, Web 빌드, 멀티 플랫폼 패키징, RHI 확장)와 사용자 결정(FMOD 스텁 우선, 직접 구현 Vulkan, WebGPU, Slang은 PoC까지)을 하나의 순서로 정리했다.
 - 상태: 계획만 있다. 코드 변경, 빌드, 테스트는 수행하지 않았다. 현황은 정적 조사이며 `파일:줄`은 구현 시점에 다시 확인해야 한다.
 - 확인된 환경: emsdk는 `I:\BamtoliyaGithub\emsdk`에 있으나 활성화 여부는 미확인이다. Tint는 없다(사용자 확인).
 
 ### [2026-11-29] Qt 에디터 도입 계획 문서화
 
-- 추가: [QtEditorMigrationPlan.md](QtEditorMigrationPlan.md). 하이브리드(창 프레임·폼형 패널은 Qt, 노드 그래프·타임라인·커브·기즈모·오버레이는 ImGui 유지) 방향과 Q0~Q7 단계, 입력 브리지·뷰포트 임베딩·플러그인 ABI 위험을 정리했다.
+- 추가: [QtEditorMigrationPlan.md](../Plans/Editor/QtEditorMigrationPlan.md). 하이브리드(창 프레임·폼형 패널은 Qt, 노드 그래프·타임라인·커브·기즈모·오버레이는 ImGui 유지) 방향과 Q0~Q7 단계, 입력 브리지·뷰포트 임베딩·플러그인 ABI 위험을 정리했다.
 - 상태: 계획만 있다. 코드 변경, 빌드, 테스트는 수행하지 않았다. 기존 Qt 뼈대(`Editor/Source/Qt/QtManager`, `qt-editor` vcpkg 기능)는 어디에도 연결되어 있지 않음을 확인했다.
 - 미결정: Qt 라이선스 방향, ImGui를 대체하려는 주된 목적.
 

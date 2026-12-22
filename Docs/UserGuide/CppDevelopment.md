@@ -4,6 +4,8 @@
 
 > 기준: [main / 770e3adb](https://github.com/Bamtoliya/BamEngine/commit/770e3adb81e3a4e9ea692996df09942e74587f28), 2026-11-28 KST. 정적 조사 기반이며 빌드·실행 검증은 별도다. [상태 표기](README.md#상태-표기)
 
+> **최신 동기화 (2026-12-23):** [현재 변경 대조 및 실습/검증 범위](#2026-12-23-최신-구현-대조-b75a19b5). 이 절이 변경된 부분에 우선하며 아래 원 작성 기준과 과거 검증 기록은 유지한다.
+
 ## 생성된 모듈
 
 Project Hub에서 C++ 모듈 생성 옵션을 선택한다. 스캐폴드의 진입점은 `IModule`과 `IMPLEMENT_MODULE`이다. 아래 코드는 생성기에서 확인한 구조를 일반화한 예시다.
@@ -75,7 +77,7 @@ private:
 
 void AttachExample(Engine::Scene& scene)
 {
-    auto& entity = scene.CreateEntity();
+    auto entity = scene.CreateEntity(); // 현재 Scene::CreateEntity()는 값으로 반환
     auto& native = scene.AddComponent<Engine::NativeScriptComponent>(entity);
     native.Bind<ExampleScript>();
 }
@@ -106,9 +108,13 @@ namespace Sandbox
 }
 ```
 
-위 코드는 어노테이션 패턴 설명이다. 실제 프로젝트에서 컴포넌트 등록·Inspector 표시·직렬화를 위해서는 해당 헤더를 Reflection Generator 입력에 포함하고 생성 결과를 모듈 빌드 및 등록/해제 과정에 연결해야 한다. 생성된 기본 모듈이 사용자 타입의 모든 Reflection 연동을 자동으로 수행한다고 보장하지 않는다. `Engine/CMake/BamEngineConfig.cmake`, `Docs/EngineReflectionIntegration.md`, `Docs/ReflectionArchiveBuild.md`를 참고한다.
+위 코드는 어노테이션 패턴 설명이다. 실제 프로젝트에서 컴포넌트 등록·Inspector 표시·직렬화를 위해서는 해당 헤더를 Reflection Generator 입력에 포함하고 생성 결과를 모듈 빌드 및 등록/해제 과정에 연결해야 한다. 생성된 기본 모듈이 사용자 타입의 모든 Reflection 연동을 자동으로 수행한다고 보장하지 않는다. `Engine/CMake/BamEngineConfig.cmake`, [Reflection 등록](../Technical/Core/EngineReflectionIntegration.md), [Reflection Archive 빌드](../Build/ReflectionArchiveBuild.md)를 참고한다.
 
 리플렉션 가능 여부, Inspector 편집 가능 여부, 직렬화 가능 여부, Graph 노드 노출은 별도 정책이다. 새로운 구조체는 저장 후 복원, 누락 필드 기본값, Undo/Redo, 모듈 리로드를 확인한다.
+
+## 2026-12-23 최신 구현 대조 (b75a19b5)
+
+`Scene::CreateEntity()`는 현재 코드에서 값으로 반환한다. `AddComponent(Entity, ...)`와 `NativeScriptComponent::Bind<T>()`를 사용하며 예제의 반환 참조 오류를 바로잡았다. 컴파일 검증은 하지 않았다. World 간 핸들 혼용 및 DLL 언로드 전 등록 해제에 유의한다. 런타임 선택 모듈의 등록과 C ABI 플러그인은 [PluginDevelopment](PluginDevelopment.md), [Scene/Entity 코드 지도](../Technical/Core/SceneEntityCodeMap.md)를 참고한다.
 
 ## 관련 문서 및 소스
 

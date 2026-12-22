@@ -51,6 +51,10 @@
 - 프로젝트 전환 시 외부 마운트·플러그인 언로드와 패널 복원 확인.
 - 외부 Blank/Runtime DLL 실실행, Metrics/Network Profiler 리로드 상태 보존, 다국어 외부 경로 회귀는 사용자 환경에서 별도 검증한다.
 
+## 2026-12-23 최신 구현 대조 (b75a19b5)
+
+M3~M5에서 기존 `BamGetPluginV2`와 별개로 `BamPlugin_GetBridgeApiV1`을 추가했으며 `provides.mcpCommands`로 동적 명령을 노출한다. 제공 도구 수는 활성 플러그인/패널에 따라 다르다. 기존 V2 패널 DLL을 무재빌드로 열 수 있었던 검증은 `1875392b`의 특정 실행 기준. [Bridge ABI 및 구현 계획](../Plans/Editor/EditorBridgeAndPluginMcpPlan.md).
+
 ## 관련 문서 및 소스
 
 - [EditorPluginArchitecturePlan.md](../Plans/Editor/EditorPluginArchitecturePlan.md)

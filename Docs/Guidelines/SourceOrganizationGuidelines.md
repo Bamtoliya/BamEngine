@@ -3,7 +3,7 @@
 - 작성일: 2026-10-24 (최종 갱신: 2026-11-09)
 - 상태: 적용 기준 / 2026-11-07 `Core` 하위 계층(`Interface`, `Module`, `Reflection`), `Render`(`Vertex`, `Picking`), `Editor/ImGui/PrefabEditor`, `Tools/` 일원화 및 미사용 선언 파일 정리를 반영했다. 남은 도메인별 서비스·리소스 이관은 점진적으로 적용한다.
 - 공통 지침: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md)
-- 작업 순서: [DevelopmentPriorities.md](DevelopmentPriorities.md)
+- 작업 순서: [DevelopmentPriorities.md](../Plans/Roadmap/DevelopmentPriorities.md)
 - 직렬화 경계: [ReflectionArchiveGuidelines.md](ReflectionArchiveGuidelines.md)
 
 ## 1. 목적과 적용 범위

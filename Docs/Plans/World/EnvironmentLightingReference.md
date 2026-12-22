@@ -3,7 +3,7 @@
 - 작성일: 2026-11-22
 - 근거: 현재 작업 트리의 코드 정적 확인과 `Assets/Scenes`의 저장 값. 화면 실측은 하지 않았다.
 - 대상: Directional Light, Sky Light, Sky Atmosphere, Fog, Volumetric Cloud
-- 관련: [RenderingDevelopmentPlan](RenderingDevelopmentPlan.md), [BINDING_LAYOUT](Shader/BINDING_LAYOUT.md), [BuiltInResourcesAndShaders](BuiltInResourcesAndShaders.md)
+- 관련: [RenderingDevelopmentPlan](../Rendering/RenderingDevelopmentPlan.md), [BINDING_LAYOUT](../../Shader/BINDING_LAYOUT.md), [BuiltInResourcesAndShaders](../../Technical/Render/BuiltInResourcesAndShaders.md)
 
 ## 1. 한눈에 보는 관계
 
@@ -119,7 +119,7 @@ flowchart LR
 
 Fog는 **G-Buffer에 그린 불투명 면에만** 적용된다. 하늘, 구름, 반투명, 파티클, Unlit에는 적용되지 않는다.
 
-DX12 Deferred의 별도 후처리인 `Volumetric Atmosphere`는 G-Buffer 거리와 방향광 캐스케이드 그림자를 읽어 포그와 갓레이를 HDR 장면에 합성한다. 화면 안 태양의 렌즈 플레어도 함께 설정한다. 포그와 플레어는 강도를 각각 0으로 끌 수 있다. [구현 계획과 검증 기준](AtmosphereAndLensEffectsPlan.md)
+DX12 Deferred의 별도 후처리인 `Volumetric Atmosphere`는 G-Buffer 거리와 방향광 캐스케이드 그림자를 읽어 포그와 갓레이를 HDR 장면에 합성한다. 화면 안 태양의 렌즈 플레어도 함께 설정한다. 포그와 플레어는 강도를 각각 0으로 끌 수 있다. [구현 계획과 검증 기준](../Rendering/AtmosphereAndLensEffectsPlan.md)
 
 ### 4.5 Volumetric Cloud (`VolumetricCloudComponent`)
 

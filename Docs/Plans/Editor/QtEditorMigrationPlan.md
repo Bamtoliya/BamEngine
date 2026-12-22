@@ -3,7 +3,7 @@
 - 작성일: 2026-11-29
 - 상태: **보류 (2026-12-16).** Q0~Q3과 Q4-1(Console)까지 실험한 뒤 중단했다. 코드는 `main`에 병합하지 않고 원격 브랜치 `qt-experiment`(`f6b634c2`)에 보존한다. 아래 2절 이하 현황은 계획 작성 당시의 정적 조사다.
 - 보류 결정과 근거: [9. 보류 결정](#9-보류-결정-2026-12-16)
-- 관련 문서: [EngineEditorClientGuidelines.md](EngineEditorClientGuidelines.md) 14·19절(로캘·입력·UI 패턴), [EditorUXTestGuidelines.md](EditorUXTestGuidelines.md), [EditorPluginArchitecturePlan.md](EditorPluginArchitecturePlan.md), [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md), [MultiPlatformAndRHIExpansionPlan.md](MultiPlatformAndRHIExpansionPlan.md), [DevelopmentPriorities.md](DevelopmentPriorities.md)
+- 관련 문서: [EngineEditorClientGuidelines.md](../../Guidelines/EngineEditorClientGuidelines.md) 14·19절(로캘·입력·UI 패턴), [EditorUXTestGuidelines.md](../../Testing/EditorUXTestGuidelines.md), [EditorPluginArchitecturePlan.md](EditorPluginArchitecturePlan.md), [ImGuiDevelopmentPlan.md](ImGuiDevelopmentPlan.md), [MultiPlatformAndRHIExpansionPlan.md](../../Build/MultiPlatformAndRHIExpansionPlan.md), [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md)
 
 ## 1. 목표와 방향
 

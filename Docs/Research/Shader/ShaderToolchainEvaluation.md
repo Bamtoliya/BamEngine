@@ -1,7 +1,7 @@
 # 셰이더 툴체인 다변화 및 Slang 도입 검토
 
 - 작성일: 2026-11-14
-- 관련 지침: [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md), [RenderingDevelopmentPlan.md](RenderingDevelopmentPlan.md), [BuildAndPackagingPlan.md](BuildAndPackagingPlan.md)
+- 관련 지침: [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md), [RenderingDevelopmentPlan.md](../../Plans/Rendering/RenderingDevelopmentPlan.md), [BuildAndPackagingPlan.md](../../Build/BuildAndPackagingPlan.md)
 - 적용 대상: Engine 셰이더 컴파일러(`ShaderCompiler`), 오프라인 셰이더 빌드(`ShaderBuild.cmake`), 다중 RHI 백엔드(DirectX 12, Vulkan, WebGPU, 향후 Metal)
 
 ---
@@ -50,7 +50,7 @@ BamEngine은 HLSL을 표준 셰이더 언어로 채택하고 DirectX 12(DXIL)와
 2. **기존 빌드 파이프라인 재작업**:
    - [ShaderBuild.cmake](../Engine/CMake/ShaderBuild.cmake), [ShaderCompiler.cpp](../Engine/Source/Render/Shader/Private/ShaderCompiler.cpp), 그리고 셰이더 리플렉션 계층([ShaderReflection.cpp](../Engine/Source/Render/Shader/Private/ShaderReflection.cpp)의 `spirv-cross-c`)을 Slang C++ API에 맞추어 개편해야 한다.
 3. **바인딩 레이아웃 계약 검증**:
-   - [Shader/BINDING_LAYOUT.md](Shader/BINDING_LAYOUT.md)에 정의된 `space0`~`space3` 규약이 Slang의 자동 레이아웃 합성에서도 기존 D3D12 Root Signature 및 Vulkan Descriptor Set과 정확히 1:1 일치하는지 정밀 검증이 필요하다.
+   - [Shader/BINDING_LAYOUT.md](../../Shader/BINDING_LAYOUT.md)에 정의된 `space0`~`space3` 규약이 Slang의 자동 레이아웃 합성에서도 기존 D3D12 Root Signature 및 Vulkan Descriptor Set과 정확히 1:1 일치하는지 정밀 검증이 필요하다.
 
 ---
 
