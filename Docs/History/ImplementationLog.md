@@ -2,6 +2,58 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-22] Modular Plugin Migration Phase P3 완료 — Engine Runtime Plugin SDK 및 내장 런타임 DLL 플러그인(`com.bam.avatar`, `com.bam.gameplay`) 승격
+
+- **Engine Runtime Plugin SDK (`Engine/Source/Plugin/`)**:
+  - `RuntimePluginInterface.h`(`IRuntimePlugin`), `RuntimePluginManifest.{h,cpp}`(`plugin.json` 다중 모듈 스펙 `environment: "Runtime" | "Editor" | "Both"`, `apiVersion`/`sdkCompatibility`), `RuntimePluginManager.{h,cpp}`(동적 DLL 탐색·로드·언로드·수명주기 관리)를 구현했다.
+  - `ProjectDescriptor.{h,cpp}`에 `enabledPlugins` 항목을 추가해 프로젝트 단위 플러그인 활성 제어를 지원하고, `ClientPackage.cpp`가 패키징 시 런타임 플러그인 DLL·매니페스트를 자동 스테이징하도록 연결했다.
+- **리플렉션 동적 등록·언로드 및 Unknown Component 안전 보존**:
+  - `ReflectionRegistry.{h,cpp}`에 플러그인 동적 타입 등록·언로드 안전 정리를 추가했고, `UnknownComponentsComponent.h`·`SceneArchive.cpp`로 비활성 플러그인의 컴포넌트가 포함된 씬을 열 때 크래시 없이 원본 데이터를 보존·경고 출력하도록 구현했다(`Tools/BamTool/SceneCommands.cpp`의 `validate-scene` 진단 연동 포함).
+- **공식 내장 런타임 DLL 플러그인 승격 (`Engine/CMake/BuiltinRuntimePlugins.cmake`)**:
+  - `BAMENGINE_BUILD_BUILTIN_RUNTIME_PLUGINS`(기본 `ON`) 옵션으로 `BamAvatarRuntimePlugin`(`Plugins/BamAvatar/plugin.json`, `com.bam.avatar`)과 `BamGameplayRuntimePlugin`(`Projects/Plugins/BamGameplay/plugin.json`, `com.bam.gameplay`) 공유 라이브러리를 빌드하고 `BuiltinPlugins/`에 자동 스테이징하도록 구성했다.
+- **검증 결과**:
+  - `RuntimePluginSdkCheck`, `BuiltinRuntimePluginsCheck`, `BamToolCheck` 포함 전체 빌드 및 CTest 통과 완료(Phase P0~P4 전체 완료).
+
+### [2026-12-22] Modular Plugin Migration Phase P4 완료 (`a57219ff`) — 2순위 장르 선택형 모듈 7종(`Tilemap`·`Timeline`·`AI`·`Network`·`Navigation`·`Spline`·`Terrain`) 분리
+
+- **P4-1 ~ P4-7 CMake 옵션화·자가 등록·가드 완료**:
+  - `BamTilemap`(`BAMENGINE_WITH_TILEMAP_MODULE`), `BamTimeline`(`BAMENGINE_WITH_TIMELINE_MODULE`), `BamAI`(`BAMENGINE_WITH_AI_MODULE`), `BamNetwork`(`BAMENGINE_WITH_NETWORK_MODULE`, `AVATAR=ON` 지원을 위해 최소 UDP 전송 계층 유지), `BamNavigation`(`BAMENGINE_WITH_NAVIGATION_MODULE`), `BamSpline`(`BAMENGINE_WITH_SPLINE_MODULE`), `BamTerrain`(`BAMENGINE_WITH_TERRAIN_MODULE`) 7종 모듈의 `RuntimeSystemRegistry`/`EditorPanelRegistry` 자가 등록 전환 및 외부 참조 가드 적용 완료.
+- **검증 결과**:
+  - P4-1 ~ P4-7 전체 빌드 및 CTest 통과 완료.
+
+### [2026-12-22] Modular Plugin Migration Phase P2 완료 — `BamDevDiagnostics` · `BamAutomation` · `BamSimulation` 선택적 CMake 모듈 분리
+
+- **1단계 · `BamDevDiagnostics` (`BAMENGINE_WITH_DEV_DIAGNOSTICS`, Shipping 기본 `OFF` / 그 외 `ON`)**:
+  - `CMakeLists.txt`, `Editor/CMakeLists.txt`, `Editor/Plugins/CMakeLists.txt`에 옵션 및 `BAM_WITH_DEV_DIAGNOSTICS=1|0` 매크로를 추가하고, `OFF` 시 `RenderGraphViewerPanel`·`SizeMapPanel` 소스와 `EditorPanelLifecycleProbe` 플러그인 타깃을 제외했다.
+  - `ImGuiPanels.h`·`ImGuiManagerPanels.cpp`에서 두 패널의 직접 `#include`·`new` 생성을 제거하고, `RenderGraphViewerPanel.cpp`·`SizeMapPanel.cpp`가 `EditorPanelRegistry`(`EPanelMenuCategory::Diagnostics`, 우선순위 `10`/`20`)에 자가 등록하도록 전환했다.
+- **2단계 · `BamAutomation` (`BAMENGINE_WITH_EDITOR_AUTOMATION`, Shipping 기본 `OFF` / 그 외 `ON`)**:
+  - `CMakeLists.txt`, `Editor/CMakeLists.txt`, `Editor/CMake/Checks.cmake`에 옵션을 추가하고 `OFF` 시 `Editor/Source/Automation/` 전체, Windows `ws2_32` 링크, `EditorBridgeCheck` CTest를 제외했다(`EditorBridgeViewModel`·`EditorViewModelCheck`는 순수 헤드리스 ViewModel로 유지).
+  - `Application.h/.cpp`의 `EditorBridgeService`·`--enable-bridge` 처리와 `GeneralSettingsWidget.cpp`의 AI 에이전트 브리지 UI 섹션을 `#if BAM_WITH_EDITOR_AUTOMATION`으로 분리했다(`EditorSettings::Preferences::EnableAIBridge` 직렬화 필드는 호환성 유지).
+- **3단계 · `BamSimulation` (`BAMENGINE_WITH_SIMULATION_MODULE`, 기본 `ON`)**:
+  - `CMakeLists.txt`, `Engine/CMakeLists.txt`, `Engine/CMake/RLBenchmarks.cmake`, `Engine/CMake/AvatarModule.cmake`, `Engine/CMake/Checks.cmake`에 옵션과 `Engine` 공개 매크로 `BAM_WITH_SIMULATION_MODULE=1|0`을 추가했다. `OFF` 시 `Engine/Source/Simulation/`(리플렉션 대상 포함)·`EngineRLBenchmarks`·`onnxruntime` 링크 및 5개 RL CTest(`ArticulatedMotionRLCheck`, `RLPolicyCheck`, `RigParameterOptimizerCheck`, `RLSimulationCheck`, `ArticulatedPolicyPlayerCheck`)를 제외한다.
+  - `Plugins/BamAvatar/Runtime/Public|Private/AvatarSystem.h/.cpp`의 `ArticulatedPolicyRunner` 연동, `Client/Source/Main.cpp`의 `--rl` 헤드리스 모드(비활성 시 안내 메시지 출력 후 종료 코드 `1`), `Editor`의 `AssetPathRelocation.cpp`·`InspectorPanelProperties.cpp`·`AssetPickerRegistry.cpp`(`RLPolicy`·`RigOpt` 피커)를 `#if BAM_WITH_SIMULATION_MODULE`로 격리했다.
+- **검증 결과**:
+  - 사용자 로컬 Release 빌드 및 CTest(Phase P2 `OFF`/`ON` 조합) 전체 통과 확인 완료.
+
+### [2026-12-22] Modular Plugin Migration Phase P1 완료 — `BamAvatar` 독립 CMake 모듈 분리 (`BAMENGINE_WITH_AVATAR_MODULE`)
+
+- **파일 계층 격리 (`Plugins/BamAvatar/{Runtime,Editor}`)**:
+  - `Engine/Source/Avatar/{Public,Private}/HumanoidBoneMap.{h,cpp}`는 리타게팅·애니메이션 공용 코어로 유지하기 위해 `Engine/Source/Animation/{Public,Private}/`로 이관(`namespace Engine::Avatar` 유지)했다.
+  - 런타임 아바타 소스(18개 헤더·16개 `.cpp`)를 `Plugins/BamAvatar/Runtime/{Public,Private}/`로 이동하고 `Engine/Source/Avatar/` 디렉터리를 제거했다.
+  - 에디터 패널·뷰모델(`AvatarEditorPanel.{h,cpp}`, `AvatarEditorViewModel.{h,cpp}`)을 `Plugins/BamAvatar/Editor/{Public,Private}/`로, 번역 CSV(`Editor.AvatarEditor.csv`)를 `Plugins/BamAvatar/Editor/Resources/Data/Localization/`으로 이관했다.
+  - `Editor/Source/Application/Private/Application.cpp`에 `Plugins://` 가상 URI 스킴을 등록하고, `AvatarEditorPanel.cpp`가 `Engine::ScopedLocalizationCatalogRegistrar`로 `Plugins://BamAvatar/Editor/Resources/Data/Localization/Editor.AvatarEditor.csv`를 자가 등록하도록 전환했다.
+- **CMake 모듈 분리 및 리플렉션 훅 (`BAMENGINE_WITH_AVATAR_MODULE`)**:
+  - 루트 `CMakeLists.txt`에 `option(BAMENGINE_WITH_AVATAR_MODULE ... ON)`을 신설하고, `Engine/CMake/AvatarModule.cmake`에서 `EngineAvatarModule`(`OBJECT` 라이브러리, `reflection_generate(TARGET EngineAvatarModule MODULE BamAvatar ...)`, Spout2/DirectX/FMOD 조건부 연동)을 구성했다.
+  - `Engine/CMakeLists.txt`에서 `PUBLIC BAM_WITH_AVATAR_MODULE=1/0` 매크로·조건부 include/오브젝트 링크·`BAMENGINE_ENABLE_SPOUT2` 연동을 구성했고, `Engine/CMake/LocalizationExport.cmake`, `Engine/CMake/Checks.cmake`(Avatar 의존 테스트 12종 조건부 게이트), `Editor/CMakeLists.txt`(에디터 플러그인 소스·include 조건부 편입)를 갱신했다.
+  - `Engine/Source/Core/Reflection/Public|Private/ReflectionRegistry.{h,cpp}`에 `ModuleReflectionInitializer`·`RegisterModuleInitializer`·`InvokeModuleInitializers()` 훅을 추가하고 `EngineReflectionBindings.cpp`의 `PopulateEngineReflection()` 말미에서 호출하도록 연결했으며, `Plugins/BamAvatar/Runtime/Private/BamAvatarModuleRegistration.cpp`가 `BamAvatar` 리플렉션 타입(`Engine::AvatarControllerComponent`, `Engine::Avatar2DComponent`)을 자가 등록해 기존 직렬화 호환성을 유지한다.
+- **외부 참조 가드 및 컴파일 정합성 보완**:
+  - `Editor/Source/AssetManager/Private/AssetPathRelocation.cpp`, `Editor/Source/ImGui/InspectorPanel/Private/InspectorPanelProperties.cpp`, `Editor/Source/ImGui/ViewportPanel/{Public,Private}/GameViewportPanel.{h,cpp}`, `Client/Source/Main.cpp`, `Engine/examples/RuntimeSystemManifestCheck.cpp` 6개 파일에 `#if BAM_WITH_AVATAR_MODULE` 가드를 적용했다.
+  - `Plugins/BamAvatar/Runtime/Public/MicrophoneAudioCapture.h`에서 PCH(`Macro.h`) 없이 컴파일 시 발생하던 `BEGIN(FMOD)`/`END` 매크로 오류를 표준 전방 선언(`namespace FMOD { class Sound; }`)으로 수정했다.
+- **정적 감사 규칙 확장 및 검증 결과**:
+  - `Tools/Audit/ArchitectureAuditor/audit_layer_boundaries.py`에 **`LAY-07`**(`LAY-07_engine_plugin_reverse_refs`, `LAY-07_unguarded_plugin_includes`) 규칙을 추가해 양쪽 모두 **0건** 통과를 확인했다.
+  - `Tools/Audit/LocalizationAuditor/audit_localization.py`의 스캔 범위를 `Plugins/*/{Runtime,Editor}` 소스 및 로캘 CSV까지 확장했으며, `--root . --strict` 실행 결과 **1,449파일 / 6,339키 전체 8종 검사 통과(exit 0)**를 확인했다.
+  - `BAMENGINE_WITH_AVATAR_MODULE=ON/OFF` 빌드 및 CTest 최종 통과 확인 완료.
+
 ### [2026-12-22] Modular Plugin Migration Phase P0 완료 — 코어 등록 훅 5종 표준화 및 코어 내 `Avatar` 직접 참조 제거 (`4fd7e1d4`)
 
 - **코어 등록 훅(Extension Points) 5종 신설 (`ModularPluginMigrationPlan.md`, Notion #47)**:
