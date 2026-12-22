@@ -1,0 +1,119 @@
+# BamEngine 모듈·플러그인 분리 개편 계획 (`ModularPluginMigrationPlan`)
+
+- 작성일: 2026-12-22
+- 기준 커밋선: `main` (`a474c315`)
+- 관련 Notion: [Notion 47번 (`BamEngine | 47 · Modular Plugin Migration`)](https://app.notion.com/p/43e90b2f7c8f81b0bfbcd2b08a47a0d8)
+- 연계 기준 문서:
+  - [LayerResponsibilityMatrix.md](../../Technical/Core/LayerResponsibilityMatrix.md) (`4계층 책임 판별 매트릭스` · `Projects/Plugins/BamGameplay` 선행 사례)
+  - [EditorPluginArchitecturePlan.md](../Editor/EditorPluginArchitecturePlan.md) (에디터 DLL 패널 플러그인 `PluginHost` / `EditorPanelPluginApi.h`)
+  - [DevelopmentPriorities.md](../Roadmap/DevelopmentPriorities.md)
+  - [ImplementationLog.md](../../History/ImplementationLog.md)
+
+---
+
+## 1. 목적 및 배경
+
+BamEngine은 2D/3D 게임, 강화학습(RL), 3D/2D 아바타(VTuber), 방송 출력(Spout2)까지 폭넓은 도메인을 하나의 저장소에서 지원한다.  
+현재 `Engine/Source/`와 `Editor/Source/`에 도메인 특화 기능(`Avatar`, `Simulation`, `Terrain`, `Tilemap`, `Spline`, `Network`, `AI`, `Navigation`, `Timeline`, `Automation` 등)이 기본 탑재되어 있어 다음 문제가 누적된다.
+
+1. **불필요한 바이너리·외부 의존성 전파**: 일반 게임 프로젝트 빌드에도 D3D11On12(Spout2), FMOD 녹음, UDP 트래킹 수신기(VMC/iFacialMocap), ONNX/RL 정책 추론, 전용 에디터 패널이 함께 링크된다.
+2. **코어 결합도 증가**: `RuntimeSystemManifest`, `ImGuiManagerPanels`, `DebugRenderer`, `InspectorPanel` 등에 개별 도메인 타입이 직접 하드코딩되면 수정 범위와 빌드 시간이 함께 커진다.
+3. **프로젝트별 경량 패키징 제약**: 독립 `Client` 패키징 시 프로젝트가 쓰지 않는 기능을 CMake 옵션이나 플러그인 매니페스트로 깨끗하게 스트립하기 어렵다.
+
+선행 사례로 `Projects/Plugins/BamGameplay/` + `BAMENGINE_WITH_GAMEPLAY_PACK` 패턴이 이미 검증되었으며, 본 문서는 이를 **엔진 전반의 모듈·플러그인 분리 로드맵**으로 확장한다.
+
+---
+
+## 2. 현재 플러그인 인프라 현황과 한계
+
+- **이미 구축된 것**:
+  - **Editor Panel DLL 플러그인 (`Editor/Source/Plugin/`)**: `PluginDiscovery`, `PluginCatalog`, `PluginApproval`, `PluginHost`, `EditorPanelPluginApi.h`(`BamGetPluginV2`, `environment: "Editor"`), 샘플 `Plugins/UserPanel_Test/`.
+  - **CMake 선택적 팩 분리 (`Projects/Plugins/BamGameplay/`)**: `BAMENGINE_WITH_GAMEPLAY_PACK` + 정적 콜백 훅(`SetHitboxWindowHandler`, `SetExternalControllerCheck`, `SetCheckpointEntityHooks`) 패턴.
+  - **헤드리스 에셋 도구 분리**: `BamAssetTools` (`ImGui` 무의존).
+- **아직 없는 것 (선행 필요)**:
+  - **Engine Runtime Plugin SDK**: 외부 DLL에서 ① ECS `System` 등록, ② `REFLECT_BODY()` 컴포넌트/타입 동적 등록·씬 직렬화, ③ `AssetPicker` 확장자 등록, ④ 로컬라이징 CSV 자동 로드, ⑤ `DebugRenderer` 오버레이 훅, ⑥ `Client.exe` 패키징/런타임 로드를 일괄 처리하는 통합 진입점.
+
+따라서 **1단계에서 CMake 모듈 분리 + 코어 역의존성 제거(등록 훅화)**를 먼저 끝내고, **2단계에서 Runtime Plugin SDK를 구축해 DLL 플러그인으로 승격**하는 2트랙 전략을 채택한다.
+
+---
+
+## 3. 모듈 분류 매트릭스 (Core 유지 vs 플러그인 분리)
+
+### 3.1 1순위 — 최우선 분리 대상 (특수 도메인 · 높은 외부 의존성)
+
+| 플러그인 ID | 현재 위치 (`Engine` / `Editor`) | CMake 옵션 (1단계) | 분리 근거 및 코어 잔류 경계 |
+| :--- | :--- | :--- | :--- |
+| **`BamAvatar`** | `Engine/Source/Avatar` + `Editor/Source/ImGui/AvatarEditorPanel` + `AvatarEditorViewModel` + `Editor.AvatarEditor.csv` | `BAMENGINE_WITH_AVATAR_MODULE` (기본 `ON`) | VMC/iFacialMocap UDP, 마이크 립싱크, VRM SpringBone, 2D 아바타, Spout2 송출, 전용 에디터 패널 일체 분리. **코어 유지**: `MorphTarget`, `SkinnedMeshRendererComponent` 모프 평가, 범용 `HumanoidBoneMap`/IK 기반 |
+| **`BamSimulation`** | `Engine/Source/Simulation` (`RLPolicy`, `ArticulatedPolicyPlayer`, `RigParameterOptimizer`) | `BAMENGINE_WITH_SIMULATION_MODULE` (기본 `ON`) | 강화학습 정책 추론·ONNX 런타임 연동·리그 최적화는 일반 게임 런타임에 불필요 |
+| **`BamAutomation`** | `Editor/Source/Automation` (`EditorBridgeService` 등) | `BAMENGINE_WITH_EDITOR_AUTOMATION` (기본 `ON`) | 외부 MCP/자동화 브리지 전용. 배포용 경량 에디터에서는 옵션화 가능 |
+| **`BamDevDiagnostics`** | `PanelLifecycleProbe`, `RenderGraphViewerPanel`, `SizeMapPanel` | `BAMENGINE_WITH_DEV_DIAGNOSTICS` (기본 `ON` in Debug/Dev) | 엔진 개발자 진단용 에디터 패널 묶음 |
+
+### 3.2 2순위 — 장르 선택형 모듈 (프로젝트 성격별 ON/OFF)
+
+| 플러그인 ID | 현재 위치 (`Engine` / `Editor`) | CMake 옵션 (1단계) | 분리 근거 |
+| :--- | :--- | :--- | :--- |
+| **`BamTerrain`** | `Engine/Source/Terrain` + `Editor/Source/ImGui/TerrainEditor` | `BAMENGINE_WITH_TERRAIN_MODULE` | 야외·오픈월드 3D 전용 (실내·2D·아바타 프로젝트 제외 가능) |
+| **`BamTilemap`** | `Engine/Source/Tilemap` + `Editor/Source/ImGui/TilemapEditor` | `BAMENGINE_WITH_TILEMAP_MODULE` | 2D 타일맵 게임 전용 |
+| **`BamSpline`** | `Engine/Source/Spline` | `BAMENGINE_WITH_SPLINE_MODULE` | 도로·카메라 레일·경로 생성 전용 |
+| **`BamNetwork`** | `Engine/Source/Network` + `NetworkProfilerPanel` | `BAMENGINE_WITH_NETWORK_MODULE` | 싱글플레이 프로젝트에서 소켓·복제 계층 제외 가능 (단, `BamAvatar`의 UDP 전송은 경량 소켓 유틸 의존성 정리 필요) |
+| **`BamAI` / `BamNavigation`** | `Engine/Source/AI`, `Engine/Source/Navigation` | `BAMENGINE_WITH_AI_MODULE` | NavMesh·BehaviorTree가 불필요한 단순 앱·퍼즐·아바타 프로젝트에서 제외 가능 |
+| **`BamTimeline`** | `Engine/Source/Timeline` + `TimelinePanel` | `BAMENGINE_WITH_TIMELINE_MODULE` | 컷신·시퀀서 연출 프로젝트 전용 |
+
+### 3.3 Engine / Editor Core에 유지할 모듈 (분리 제외)
+
+- **Engine Core**: `Core`, `Runtime`, `World`, `Resource`, `Time`, `Input`, `Render`, `Camera`, `Model`, `Animation`(기본 스켈레톤·MorphTarget·범용 IK), `Physics`, `Audio`, `UI`, `Sprite`, `VFX`, `Gameplay`(범용 태그·피드백 코어), `Graph`(셰이더/애니메이터 그래프 코어)
+- **Editor Core**: `Application`, `AssetManager`, `Build`, `Command`, `Document`, `HotReload`, `PIE`, `Plugin`, `Project`, `Selection`, `Settings`, `ViewportPanel`, `HierarchyPanel`, `InspectorPanel`, `ContentBrowserPanel`, `ConsolePanel`, `ToolBar`, `PrefabEditor`
+
+---
+
+## 4. 단계별 개편 로드맵 (`Phase P0 ~ P4`)
+
+### Phase P0 — 코어 등록 훅(Extension Points) 표준화
+코어(`RuntimeSystemManifest`, `ImGuiManagerPanels`, `DebugRenderer`, `InspectorPanel`, `AssetPathPicker`)가 개별 모듈 헤더를 직접 `#include`하지 않도록 정적/동적 레지스트리 훅을 마련한다.
+
+- **핵심 훅 5종**:
+  1. `RuntimeSystemRegistry`: 모듈이 자신의 ECS `System` 생성/우선순위를 등록
+  2. `DebugOverlayRegistry`: 모듈이 `DebugRenderer` 패스에서 구/캡슐/라인 기즈모를 그리는 콜백 등록 (예: `BamAvatar` SpringBone 충돌체 기즈모)
+  3. `EditorPanelRegistry`: 모듈이 `IImGui` 패널과 `EPanelMenuCategory`를 등록 (예: `AvatarEditorPanel`)
+  4. `AssetPickerRegistry`: 모듈이 `META("AssetPicker", "Vrm" | "Avatar2D" | "RLPolicy" | ...)` 확장자 규칙을 등록
+  5. `LocalizationCatalogRegistry`: 모듈별 `*.csv` / `*.json` 번역 카탈로그 자동 병합
+
+- **완료 기준 (Exit Gate)**:
+  - 코어 파일(`DebugRenderer.cpp`, `ImGuiManagerPanels.cpp`, `RuntimeSystemManifest.h`)에서 `Avatar*` 직접 참조 0건 달성
+  - 기존 전체 빌드 및 CTest 회귀 0건
+
+### Phase P1 — 1호 파일럿 `BamAvatar` 독립 CMake 모듈 분리
+- `Engine/Source/Avatar` → `Plugins/BamAvatar/Runtime/` (또는 `Engine/Modules/BamAvatar/` 경유) + `Plugins/BamAvatar/Editor/` 구조로 격리
+- `BAMENGINE_WITH_AVATAR_MODULE=ON/OFF` CMake 옵션 추가
+- `BAMENGINE_WITH_AVATAR_MODULE=OFF` 구성에서 `BamEngine`, `BamEditor`, `Client`가 아바타 심볼·Spout2·VMC·`AvatarEditorPanel` 없이 깨끗하게 빌드·기동되는지 검증
+- `Tools/Audit/ArchitectureAuditor/audit_layer_boundaries.py`에 모듈 역참조 검사 규칙 추가
+
+- **완료 기준 (Exit Gate)**:
+  - `BAMENGINE_WITH_AVATAR_MODULE=ON`에서 기존 Avatar CTest 전체 통과 + `AvatarEditorPanel` 및 Spring 충돌체 기즈모 정상 동작
+  - `BAMENGINE_WITH_AVATAR_MODULE=OFF`에서 `BamEngine`, `BamEditor`, `Client`, `ClientStartupCheck`, `RuntimeSystemManifestCheck` 전체 통과
+
+### Phase P2 — 2호 파일럿 `BamSimulation` + `BamAutomation` + `BamDevDiagnostics` 분리
+- `Engine/Source/Simulation`을 `BAMENGINE_WITH_SIMULATION_MODULE`로 분리 (기존 `EngineRLBenchmarks` 및 `BamGameplay` 패턴 통일)
+- `Editor/Source/Automation` 및 개발 진단 패널 3종(`PanelLifecycleProbe`, `RenderGraphViewerPanel`, `SizeMapPanel`)을 선택적 에디터 모듈로 분리
+- **완료 기준**: 각 옵션 `OFF` 조합에서 Release 빌드·핵심 CTest 통과
+
+### Phase P3 — Engine Runtime Plugin SDK 및 동적 DLL 로딩 구축
+- `plugin.json` 매니페스트에 `"environment": "Runtime"` / `"Editor"` / `"Both"` 다중 모듈 스펙 도입
+- `Engine/Source/Plugin/`(가칭)에 `IRuntimePlugin` 인터페이스, ABI/SDK 호환성 검증(`PluginSdkCompatibility`), `ReflectionRegistry` 동적 등록·언로드 안전 장치, `ClientPackage` 플러그인 DLL 자동 스테이징 구현
+- `BamAvatar`와 `BamGameplay`를 정적/CMake 모듈에서 **공식 내장 DLL 플러그인(`Plugins/BamAvatar`, `Plugins/BamGameplay`)**으로 승격
+
+- **완료 기준 (Exit Gate)**:
+  - 프로젝트 설정(`project.bamproj`)의 `enabledPlugins` 목록만으로 에디터·독립 `Client` 모두에서 `BamAvatar` ON/OFF 전환 가능
+  - 비활성화된 플러그인의 컴포넌트가 포함된 씬을 열 때 크래시 없이 Unknown Component 보존·경고 출력
+
+### Phase P4 — 2순위 장르 모듈 순차 분리 (`Terrain`, `Tilemap`, `Spline`, `Network`, `AI/Navigation`, `Timeline`)
+- P3에서 검증된 SDK 규격에 맞춰 2순위 모듈을 프로젝트 템플릿(`Empty`, `2D`, `3D`, `Avatar`, `RL`)별 기본 활성 플러그인 프리셋과 함께 순차 이관
+- 예: `2D` 템플릿은 `BamTilemap` 활성 / `BamTerrain` 비활성, `Avatar` 템플릿은 `BamAvatar` 활성 / `BamTerrain`·`BamTilemap` 비활성
+
+---
+
+## 5. 호환성·안전 원칙
+
+1. **기존 씬·프리팹 직렬화 호환성 유지**: 컴포넌트 리플렉션 이름(`Engine::AvatarControllerComponent`, `Engine::Avatar2DComponent` 등)과 필드명은 모듈 이동 시에도 변경하지 않는다.
+2. **점진적 전환 (Big-Bang 금지)**: 한 번에 여러 모듈을 뜯어내지 않고, `P0(훅) → P1(BamAvatar) → P2(Simulation/Automation)` 순으로 매 단계 Release 빌드와 CTest를 통과시킨다.
+3. **신규 기능 선제 적용**: 앞으로 구현할 `BamAvatar` 후속 기능(Spring 충돌체 기즈모, 포즈 프리셋/단축키, 2D 실시간 프리뷰)은 P0의 등록 훅 위에 바로 올려 재작업을 방지한다.
