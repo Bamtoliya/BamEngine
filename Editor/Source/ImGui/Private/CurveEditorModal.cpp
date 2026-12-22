@@ -1,7 +1,10 @@
+#include "Editor_Includes.h"
 #include "CurveEditorModal.h"
 #include "CurveCanvasWidget.h"
+#include "Editor_Macros.h"
 #include "EditorUI.h"
 #include "LocalizationManager.h"
+#include <fmt/format.h>
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>

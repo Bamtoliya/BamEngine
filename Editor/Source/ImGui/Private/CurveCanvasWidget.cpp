@@ -1,8 +1,12 @@
+#include "Editor_Includes.h"
 #include "CurveCanvasWidget.h"
+#include "Editor_Macros.h"
 #include "EditorUI.h"
 #include "IconsFontAwesome7.h"
 #include "InputManager.h"
 #include "LocalizationManager.h"
+#include <imgui.h>
+#include <imgui_internal.h>
 #include <algorithm>
 #include <array>
 #include <cfloat>
