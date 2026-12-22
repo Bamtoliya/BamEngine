@@ -45,7 +45,7 @@ struct LightingPassData
     VolumetricCloudData Cloud;
     uint CloudShadowLight;
     uint UseSubsurfaceScattering; // 1이면 Subsurface 픽셀의 확산광을 SV_TARGET1(_SssDiffuse)로 분리한다(화면 공간 산란 패스가 합성)
-    uint _CloudShadowPad;
+    uint DebugModeAndFrameSlot;
     float PlanetRadius;
     uint HasIBLMaps;
     float IBLIntensity;
@@ -304,6 +304,13 @@ float EvaluateCascadeShadow(uint cascadeIndex, float3 worldPos, float3 normal, f
 
 	float2 minUV = atlasOffset + texelSize * 1.5f;
 	float2 maxUV = atlasOffset + 0.5f - texelSize * 1.5f;
+	// Diagnostic: keep the matrix, cascade choice and bias; bypass PCSS/Gather/PCF/transmittance.
+	if ((gLightingData.DebugModeAndFrameSlot & 0xffu) == 21u)
+	{
+		const float2 uv = clamp(atlasUV, minUV, maxUV);
+		const int2 texel = int2(min(uint2(uv * float2(shadowDims)), shadowDims - 1u));
+		return projection.z - depthBias <= gShadowDepth.Load(int3(texel, 0)).r ? 1.0f : 0.0f;
+	}
 
 	// 얇은 식생 잎은 희소 PCSS 블로커 탐색과 화면 IGN 회전 노이즈가 SSSS(sssBlurPS)에서 얼룩 점멸로 증폭되므로,
 	// 빈틈 없는 연속 4x4 PCF2x2 텐트 커널(반경 ±2.5텍셀, 16탭 동일 비용, 회전 노이즈 0)로 안정화한다.
@@ -1061,25 +1068,54 @@ PS_OUTPUT MakeOutput(float4 color)
 }
 
 // 대기 원근과 안개: 색에 대해 아핀(c × 투과 + 더해지는 값)이라, 확산 몫만 같은 변환으로 줄일 수 있다.
-float3 ApplyDistanceEffects(float3 color, float3 worldPosition)
+float3 ApplyDistanceEffects(float3 color, float3 worldPosition, out float3 distanceTransmission)
 {
-    color = ApplyAerialPerspective(color, worldPosition, commonData.CameraPos, gLightingData.Aerial, gBufferSampler, 0.0f, 1.0f);
+    float3 aerialTransmission;
+    color = ApplyAerialPerspectiveWithTransmission(color, worldPosition, commonData.CameraPos, gLightingData.Aerial, gBufferSampler, 0.0f, 1.0f, aerialTransmission);
     const float4 fog = CalculateFog(worldPosition, commonData.CameraPos);
+    distanceTransmission = aerialTransmission * (1.0f - fog.a);
     return lerp(color, fog.rgb, fog.a);
+}
+
+// Diagnostic matrix fingerprint: order-independent, same mixing as the CPU log.
+float3 LightingMatrixFingerprint(float4x4 value)
+{
+    uint hash = 0u;
+    [unroll] for (uint c = 0u; c < 4u; ++c)
+    {
+        [unroll] for (uint r = 0u; r < 4u; ++r)
+        {
+            uint bits = asuint(value[c][r]);
+            bits = (bits ^ (bits >> 16u)) * 0x045d9f3bu;
+            bits = (bits ^ (bits >> 16u)) * 0x045d9f3bu;
+            hash += bits ^ (bits >> 16u);
+        }
+    }
+    return float3(hash & 255u, (hash >> 8u) & 255u, (hash >> 16u) & 255u) / 255.0f;
 }
 
 PS_OUTPUT main(PS_INPUT input)
 {
     int3 pixelCoord = int3(int2(input.Position.xy), 0);
+    const uint lightingDiagnosticMode = gLightingData.DebugModeAndFrameSlot & 0xffu;
 
+    // Bypass all shading and optionally the coverage discard. Inspect the raw LightingColor target.
+    if (lightingDiagnosticMode == 13u) return MakeOutput(float4(0.25f, 0.25f, 0.25f, 1.0f));
     float4 diffuseSample = gDiffuse.Load(pixelCoord);
+    if (lightingDiagnosticMode == 14u) return MakeOutput(float4(diffuseSample.a < 0.01f ? float3(1,0,1) : diffuseSample.rgb, 1.0f));
+    if (lightingDiagnosticMode == 15u) return MakeOutput(float4(gNormal.Load(pixelCoord).rgb, 1.0f));
+    if (lightingDiagnosticMode == 16u)
+    {
+        const float d = gDepth.Load(pixelCoord);
+        return MakeOutput(float4(saturate((1.0f - d) * 128.0f), frac(d * 4096.0f), d, 1.0f));
+    }
     if (diffuseSample.a < 0.01f)
         discard;
 
     float4 normalSample = gNormal.Load(pixelCoord);
     uint packedData = UnpackShadingData(normalSample.a);
     uint shadingModel = packedData & SHADING_MODEL_MASK;
-    bool receiveShadow = (packedData & FLAG_RECEIVE_SHADOWS) != 0u;
+    bool receiveShadow = (packedData & FLAG_RECEIVE_SHADOWS) != 0u && lightingDiagnosticMode != 22u;
 
     float3 albedo = diffuseSample.rgb;
     float3 emission = clamp(gEmission.Load(pixelCoord).rgb, 0.0f, 65000.0f); // 부동소수점 타깃이라 NaN·무한대가 들어올 수 있다.
@@ -1149,14 +1185,30 @@ PS_OUTPUT main(PS_INPUT input)
         : 1.0f + f0 * (1.0f / singleScatterEnergy - 1.0f);
     const float3 specularScale = energyCompensation * cavityOcclusion;
     float3 directLighting = float3(0.0f, 0.0f, 0.0f);
+    const bool lightingDiagnostic = lightingDiagnosticMode == 1u;
+    float directionalVisibility = 1.0f;
+    float3 debugShadow = float3(1.0f, 1.0f, 0.0f);
+    float3 debugOwner = 0.0f.xxx;
+    float3 debugProjection = 0.0f.xxx;
+    float3 debugSample = 0.0f.xxx;
     float3 scatterDirectDiffuse = float3(0.0f, 0.0f, 0.0f); // Subsurface의 직접광 확산·투과 몫(분리할 때만 directLighting 밖에 둔다)
     const bool separateScatter = gLightingData.UseSubsurfaceScattering != 0u && shadingModel == SHADING_MODEL_SUBSURFACE;
     float3 skyDiffuseIrradiance = float3(0.0f, 0.0f, 0.0f);
     float3 skySpecularRadiance = float3(0.0f, 0.0f, 0.0f);
     bool hasSkyLight = false;
-    const bool hasRaytracedShadow = gLightingData.RaytracedShadowLights.x != INVALID_LIGHT_INDEX;
+    const bool hasRaytracedShadow = lightingDiagnosticMode != 18u && gLightingData.RaytracedShadowLights.x != INVALID_LIGHT_INDEX;
     const float4 raytracedShadow = hasRaytracedShadow ? gRaytracedShadowMask.Load(pixelCoord) : float4(1.0f, 1.0f, 1.0f, 1.0f);
     uint numLights = gLightBuffer.Load(0u);
+    if (lightingDiagnosticMode == 26u)
+    {
+        uint byteCount;
+        gLightBuffer.GetDimensions(byteCount);
+        const uint capacity = (byteCount >= LIGHT_BUFFER_HEADER_SIZE) ? (byteCount - LIGHT_BUFFER_HEADER_SIZE) / LIGHT_BUFFER_STRIDE : 0u;
+        const bool invalidOwner = (gLightingData.CascadeShadowLight != INVALID_LIGHT_INDEX && gLightingData.CascadeShadowLight >= numLights) ||
+            (gLightingData.SpotShadowLight != INVALID_LIGHT_INDEX && gLightingData.SpotShadowLight >= numLights) ||
+            (gLightingData.PointShadowLight != INVALID_LIGHT_INDEX && gLightingData.PointShadowLight >= numLights);
+        return MakeOutput(float4((numLights > capacity || invalidOwner) ? float3(1,0,0) : float3(saturate(float(numLights) / 16.0f), 0.5f, 0.0f), 1.0f));
+    }
 
     uint loopCount = 0u;
     uint tileStart = 0u;
@@ -1232,7 +1284,8 @@ PS_OUTPUT main(PS_INPUT input)
             // 남으므로 두 결과를 합친다. 둘 다 없는 광원은 그림자가 없다.
             const bool ownsShadowMap = lightIndex == gLightingData.CascadeShadowLight ||
                 lightIndex == gLightingData.SpotShadowLight || lightIndex == gLightingData.PointShadowLight;
-            const bool4 raytracedChannel = gLightingData.RaytracedShadowLights == uint4(lightIndex, lightIndex, lightIndex, lightIndex);
+            const bool4 raytracedChannel = lightingDiagnosticMode != 18u ?
+                (gLightingData.RaytracedShadowLights == uint4(lightIndex, lightIndex, lightIndex, lightIndex)) : bool4(false, false, false, false);
             if (ownsShadowMap || any(raytracedChannel))
             {
                 float rawShadow = 1.0f;
@@ -1242,9 +1295,9 @@ PS_OUTPUT main(PS_INPUT input)
                     : normal;
                 if (lightIndex == gLightingData.CascadeShadowLight)
                     rawShadow = CalcShadowFactor(light, worldPosition, shadowBiasNormal, input.Position.xy, isFoliageShadow);
-                else if (lightIndex == gLightingData.SpotShadowLight)
+                else if (lightIndex == gLightingData.SpotShadowLight && lightingDiagnosticMode != 19u)
                     rawShadow = CalcSpotShadowFactor(light, worldPosition, normal, input.Position.xy);
-                else if (lightIndex == gLightingData.PointShadowLight)
+                else if (lightIndex == gLightingData.PointShadowLight && lightingDiagnosticMode != 20u)
                     rawShadow = CalcPointShadowFactor(light, worldPosition, normal, input.Position.xy);
 
                 if (raytracedChannel.x) rawShadow = min(rawShadow, raytracedShadow.x);
@@ -1253,7 +1306,7 @@ PS_OUTPUT main(PS_INPUT input)
                 if (raytracedChannel.w) rawShadow = min(rawShadow, raytracedShadow.w);
 
                 // Subsurface·식생은 Wrap 확산과 얇은 양면 잎 구조 때문에 스크린 공간 접촉 그림자(7.5mm 스텝)가 계단·점멸을 만든다.
-                if (lightType == LIGHT_TYPE_DIRECTIONAL && !isFoliageShadow)
+                if (lightType == LIGHT_TYPE_DIRECTIONAL && !isFoliageShadow && lightingDiagnosticMode != 17u)
                 {
                     // 접촉 그림자를 부드럽게 감쇠(최대 85% 차폐)하여 주 그림자와 자연스럽게 합성
                     float contactShadow = CalcContactShadow(worldPosition, normal, normalize(-light.Direction), input.Position.xy);
@@ -1267,7 +1320,40 @@ PS_OUTPUT main(PS_INPUT input)
         [branch]
         if (receiveShadow && lightIndex == gLightingData.CloudShadowLight && light.Intensity > 0.0f)
             cloudShadow = CalcCloudShadowFactor(worldPosition, -light.Direction);
+        if (lightingDiagnostic && lightType == LIGHT_TYPE_DIRECTIONAL)
+        {
+            debugShadow = float3(shadowFactor, cloudShadow, 1.0f);
+            debugOwner = float3(lightIndex == gLightingData.CascadeShadowLight ? 1.0f : 0.0f, any(gLightingData.RaytracedShadowLights == lightIndex.xxxx) ? 1.0f : 0.0f, gLightingData.UseTranslucentShadow != 0u ? 1.0f : 0.0f);
+            uint c = 0u;
+            float vd = mul(commonData.View,float4(worldPosition,1.0f)).z;
+            if (vd > gLightingData.Shadow.CascadeSplits.y) c = 2u;
+            else if (vd > gLightingData.Shadow.CascadeSplits.x) c = 1u;
+            float4 lp = mul(gLightingData.Shadow.LightViewProjections[c],float4(worldPosition,1.0f));
+            float3 pos = lp.xyz / max(lp.w,0.0001f);
+            float2 uv = (pos.xy*float2(0.5f,-0.5f)+0.5f)*0.5f + float2((c%2u)*0.5f,(c/2u)*0.5f);
+            uint dw,dh; gShadowDepth.GetDimensions(dw,dh);
+            debugProjection = float3(saturate(uv),saturate(pos.z));
+            if (dw>0u && dh>0u)
+            {
+                int2 coord = int2(clamp(uv*float2(dw,dh),0.0f.xx,float2(dw-1u,dh-1u)));
+                float depth = gShadowDepth.Load(int3(coord,0)).r;
+                float transmittance = 1.0f;
+                if (gLightingData.UseTranslucentShadow != 0u)
+                {
+                    uint tw, th; gShadowTransmittance.GetDimensions(tw, th);
+                    if (tw > 0u && th > 0u)
+                    {
+                        int2 transCoord = int2(clamp(uv*float2(tw,th),0.0f.xx,float2(tw-1u,th-1u)));
+                        float4 trans = gShadowTransmittance.Load(int3(transCoord,0));
+                        transmittance = trans.a < pos.z ? trans.r : 1.0f;
+                    }
+                }
+                debugSample = float3(depth, saturate(pos.z), transmittance);
+            }
+        }
         shadowFactor *= cloudShadow;
+        if (lightingDiagnosticMode == 25u && lightType == LIGHT_TYPE_DIRECTIONAL)
+            directionalVisibility = min(directionalVisibility, shadowFactor);
 
         if (shadingModel == SHADING_MODEL_TOON)
         {
@@ -1446,16 +1532,20 @@ PS_OUTPUT main(PS_INPUT input)
     const float3 ambientDiffuse = diffuseIBL * cavityOcclusion * ambientOcclusion;
     const float specularAO = ComputeSpecularOcclusion(normalDotView, ambientOcclusion, roughness);
     const float3 ambientRest = specularIBL * specularScale * specularAO + raytracedSpecular * specularScale;
+    if (lightingDiagnosticMode == 23u) return MakeOutput(float4(directLighting + scatterDirectDiffuse, 1.0f));
+    if (lightingDiagnosticMode == 24u) return MakeOutput(float4(ambientRest + ambientDiffuse, 1.0f));
+    if (lightingDiagnosticMode == 25u) return MakeOutput(float4(directionalVisibility.xxx, 1.0f));
     // 분리하면 확산 몫(직접광 + 환경광)은 SV_TARGET1로 가고, 화면 공간 산란 패스가 번지게 한 뒤 HdrColor에 더한다.
     float3 color = ambientRest + directLighting + emission + (separateScatter ? float3(0.0f, 0.0f, 0.0f) : ambientDiffuse);
     const float3 scatterRadiance = scatterDirectDiffuse + ambientDiffuse;
     float3 scatterOut = float3(0.0f, 0.0f, 0.0f);
+    float3 distanceTransmission;
+    color = ApplyDistanceEffects(color, worldPosition, distanceTransmission);
     if (separateScatter)
     {
-        // 확산 몫이 대기 원근·안개를 거친 양: (전체 변환) - (확산 제외 변환).
-        scatterOut = ApplyDistanceEffects(color + scatterRadiance, worldPosition) - ApplyDistanceEffects(color, worldPosition);
+        // Scattering and fog in-scatter cancel in the diffuse-only contribution.
+        scatterOut = scatterRadiance * distanceTransmission;
     }
-    color = ApplyDistanceEffects(color, worldPosition);
 #if DEBUG_CASCADE_COLORS
     color *= GetCascadeDebugColor(worldPosition);
 #endif
@@ -1470,6 +1560,32 @@ PS_OUTPUT main(PS_INPUT input)
         if (any(isnan(scatterOut)) || any(isinf(scatterOut)))
             scatterOut = float3(0.0f, 0.0f, 0.0f);
         scatterOut = clamp(scatterOut, 0.0f, 65000.0f);
+    }
+    if (lightingDiagnosticMode == 12u)
+    {
+        if ((uint(pixelCoord.y) % 120u) < 4u)
+            return MakeOutput(float4((((gLightingData.DebugModeAndFrameSlot >> 8u) & 1u) != 0u) ? float3(1,0,1) : float3(0,1,1), 1.0f));
+        const uint diag = (uint(pixelCoord.x) / 120u) % 8u;
+        const float depth = gDepth.Load(pixelCoord);
+        if (diag == 1u) return MakeOutput(float4(saturate((1.0f - depth) * 128.0f), frac(depth * 4096.0f), depth, 1.0f));
+        if (diag == 2u) return MakeOutput(float4(frac(worldPosition / 128.0f + 0.5f), 1.0f));
+        if (diag == 3u) return MakeOutput(float4(LightingMatrixFingerprint(commonData.InvViewProjection), 1.0f));
+        if (diag == 4u) return MakeOutput(float4(LightingMatrixFingerprint(commonData.View), 1.0f));
+        if (diag >= 5u) return MakeOutput(float4(gLightingData.CascadeShadowLight != INVALID_LIGHT_INDEX ? LightingMatrixFingerprint(gLightingData.Shadow.LightViewProjections[diag - 5u]) : 0.0f.xxx, 1.0f));
+    }
+    if (lightingDiagnostic)
+    {
+        // Thin marker encodes the active RHI frame-resource slot for frame-parity diagnosis.
+        if ((uint(pixelCoord.y) % 120u) < 4u)
+            return MakeOutput(float4((((gLightingData.DebugModeAndFrameSlot >> 8u) & 1u) != 0u) ? float3(1,0,1) : float3(0,1,1), 1.0f));
+        const uint diag = (uint(pixelCoord.x) / 120u) % 8u;
+        if (diag == 1u) return MakeOutput(float4(debugShadow,1.0f));
+        if (diag == 2u) return MakeOutput(float4(debugOwner,1.0f));
+        if (diag == 3u) return MakeOutput(float4(debugProjection,1.0f));
+        if (diag == 4u) return MakeOutput(float4(debugSample,1.0f));
+        if (diag == 5u) return MakeOutput(float4(directLighting,1.0f));
+        if (diag == 6u) return MakeOutput(float4(ambientRest + ambientDiffuse,1.0f));
+        if (diag == 7u) return MakeOutput(float4(distanceTransmission,1.0f));
     }
     PS_OUTPUT output = MakeOutput(float4(color, diffuseSample.a));
     if (separateScatter) output.ScatterDiffuse = float4(scatterOut, 1.0f);

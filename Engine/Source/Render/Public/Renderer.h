@@ -13,6 +13,8 @@
 #include "RenderSceneSnapshot.h"
 #include "RenderThread.h"
 #include "CameraBuffer.h"
+#include "Light.h"
+#include "ShadowLightAssignment.h"
 #include "SkyAtmosphereComponent.h"
 #include "GpuDrivenGeometry.h"
 #include <entt/entity/entity.hpp>
@@ -32,6 +34,14 @@ inline bool IsDitheredShadowBlendMode(EBlendMode mode)
 {
 	return mode == EBlendMode::AlphaBlend || mode == EBlendMode::NonPremultiplied;
 }
+
+struct ProducedShadowOutput
+{
+	LightShadowData Data{};
+	uint32 CascadeLight = INVALID_SHADOW_LIGHT;
+	uint32 SpotLight = INVALID_SHADOW_LIGHT;
+	uint32 PointLight = INVALID_SHADOW_LIGHT;
+};
 
 struct ViewportCameraInfo
 {
@@ -114,7 +124,7 @@ private:
 	EResult EndFrame();
 	EResult Render(f32 dt);
 	void BuildViewportJobs();
-	void ClearDisabledPass(RenderPass* pass);
+	EResult ClearDisabledPass(RenderPass* pass);
 	bool ShouldExecutePass(const RenderPass& pass, bool hasJobs) const;
 	void SortPassCommands(const RenderPass& pass);
 	EResult RenderPassJobs(f32 dt, RenderPass* pass, const std::vector<ViewportJob>& jobs);
@@ -281,6 +291,10 @@ private:
 #pragma region Getter
 public:
 	class RHI* GetRHI() const { return m_RHI; }
+	// Only shadow passes successfully rendered in the current frame may be sampled.
+	bool HasProducedShadowPass(RenderPassID passID) const;
+	const ProducedShadowOutput* GetProducedShadowOutput(RenderPassID passID) const;
+	const ProducedShadowOutput* GetProducedDirectionalShadowDepth(const std::wstring& depthName) const;
 	RenderDelegate& GetRenderPassDelegate(RenderPassID passID)
 	{
 		return m_RenderPassDelegates[passID];
@@ -389,6 +403,8 @@ private:
 	std::vector<ViewportCameraInfo> m_ViewportCameras;
 	std::vector<ViewportCameraInfo> m_RenderViewportCameras;
 	std::unordered_map<RenderPassID, std::vector<ViewportJob>> m_ViewportJobsPerPass;
+	std::vector<RenderPassID> m_ProducedShadowPasses;
+	std::unordered_map<RenderPassID, ProducedShadowOutput> m_ProducedShadowOutputs;
 	std::vector<mat4> m_MotionPassScratchBones;
 private:
 	ResourceHandle<Shader> m_DefaultGBufferVS;

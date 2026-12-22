@@ -76,6 +76,7 @@ public:
 	CameraBuffer GetSpotShadowCameraBuffer() const { return m_SpotShadowCameraBuffer; }
 	CameraBuffer GetPointShadowCameraBuffer(uint32 faceIndex = 0) const;
 	LightShadowData GetShadowData(const CameraBuffer& view) const;
+	LightShadowData GetShadowDataFromCascades(const DirectionalShadowCascades* cascades) const;
 #pragma endregion
 
 #pragma region Tiled Lighting

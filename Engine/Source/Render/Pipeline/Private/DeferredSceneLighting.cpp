@@ -1,6 +1,7 @@
 #include "DeferredSceneRenderer.h"
 #include "DeferredSceneInputs.h"
 #include "ComponentEnable.h"
+#include "ConsoleRegistry.h"
 #include "PipelineManager.h"
 #include "RenderTarget.h"
 #include "RHI.h"
@@ -13,6 +14,7 @@
 #include "CloudResources.h"
 #include "IBLManager.h"
 #include "RenderDomainHooks.h"
+#include "UnifiedWaterPipeline.h"
 #include "DeferredProfileShaders.h"
 #include "Light.h"
 #include "LightComponent.h"
@@ -34,6 +36,7 @@
 #include "RigidBodyComponent.h"
 #include "WorldTransformComponent.h"
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <optional>
 #include <span>
@@ -95,6 +98,7 @@ namespace Engine::DeferredSceneInputs
 			vec3 ImpactWorld{ 0.0f };
 			f32 ImpactSpeedY = 0.0f;
 			bool HitWater = false;
+			bool TerrainCollision = false;
 			double LastQueryTime = -100.0;
 		};
 		static std::vector<FluidPlungeCacheEntry> s_FluidPlungeCache;
@@ -135,6 +139,7 @@ namespace Engine::DeferredSceneInputs
 				glm::length(emitWorld - cacheEntry->EmitWorld) > 0.1f ||
 				glm::length(velWorld - cacheEntry->VelWorld) > 0.1f ||
 				glm::length(windAccel - cacheEntry->WindAccel) > 0.1f ||
+				cacheEntry->TerrainCollision != fluid.EnableTerrainCollision ||
 				(wakeTime - cacheEntry->LastQueryTime) > 1.5 ||
 				(wakeTime < cacheEntry->LastQueryTime);
 
@@ -145,42 +150,11 @@ namespace Engine::DeferredSceneInputs
 			if (needsRequery)
 			{
 				// 에미터에서 중력+바람 포물선 궤적을 따라 호수 수면(WaterQuery::SampleAt)과 만나는 정확한 착수 지점 탐색
-				hitWater = false;
-				impactWorld = emitWorld;
-				impactSpeedY = std::abs(velWorld.y);
-				constexpr int maxSteps = 28;
-				constexpr f32 stepDt = 0.15f;
-				vec3 prevP = emitWorld;
-				for (int s = 0; s <= maxSteps; ++s)
-				{
-					const f32 t = static_cast<f32>(s) * stepDt;
-					const vec3 p = emitWorld + velWorld * t + 0.5f * accelWorld * (t * t);
-					Engine::RenderWaterSample waterSample{};
-					const auto& terrainWaterHooks = Engine::RenderDomainHooks::GetTerrainWaterHooks();
-					if (terrainWaterHooks.SampleWaterAt && terrainWaterHooks.SampleWaterAt(registry, p.x, p.z, 0.0f, waterSample) && waterSample.HasWater)
-					{
-						if (p.y <= waterSample.WaterHeight + 0.2f)
-						{
-							if (s > 0 && prevP.y > waterSample.WaterHeight)
-							{
-								const f32 denom = (std::max)(prevP.y - p.y, 1.0e-4f);
-								const f32 frac = std::clamp((prevP.y - waterSample.WaterHeight) / denom, 0.0f, 1.0f);
-								const vec3 crossP = glm::mix(prevP, p, frac);
-								impactWorld = vec3(crossP.x, waterSample.WaterHeight, crossP.z);
-								const f32 crossT = (static_cast<f32>(s - 1) + frac) * stepDt;
-								impactSpeedY = std::abs(velWorld.y + accelWorld.y * crossT);
-							}
-							else
-							{
-								impactWorld = vec3(p.x, waterSample.WaterHeight, p.z);
-								impactSpeedY = std::abs(velWorld.y + accelWorld.y * t);
-							}
-							hitWater = true;
-							break;
-						}
-					}
-					prevP = p;
-				}
+				const auto impact = Engine::PredictWaterfallImpact(registry, Engine::RenderDomainHooks::GetTerrainWaterHooks(),
+				    emitWorld, velWorld, accelWorld, fluid.EnableTerrainCollision);
+				hitWater = impact.HitWater;
+				impactWorld = impact.World;
+				impactSpeedY = impact.ImpactSpeed;
 				if (!cacheEntry)
 				{
 					if (s_FluidPlungeCache.size() >= 64u)
@@ -195,6 +169,7 @@ namespace Engine::DeferredSceneInputs
 				cacheEntry->ImpactWorld = impactWorld;
 				cacheEntry->ImpactSpeedY = impactSpeedY;
 				cacheEntry->HitWater = hitWater;
+				cacheEntry->TerrainCollision = fluid.EnableTerrainCollision;
 				cacheEntry->LastQueryTime = wakeTime;
 			}
 			if (!hitWater)
@@ -363,7 +338,7 @@ namespace
 		VolumetricCloudData Cloud{};
 		uint32 CloudShadowLight = INVALID_SHADOW_LIGHT;
 		uint32 UseSubsurfaceScattering = 0u; // 1이면 Subsurface 확산광을 _SssDiffuse로 분리한다(화면 공간 산란 패스가 켜질 때만)
-		uint32 CloudShadowPad = 0u;
+		uint32 DebugModeAndFrameSlot = 0u; // Low byte: mode; high byte: RHI frame-resource slot.
 		f32 PlanetRadius = 6360000.0f;
 		uint32 HasIBLMaps = 0u;
 		f32 IBLIntensity = 1.0f;
@@ -393,6 +368,7 @@ namespace
 	static_assert(offsetof(DeferredLightingPassData, Shadow) == 0);
 	static_assert(offsetof(DeferredLightingPassData, Cloud) == 336);
 	static_assert(offsetof(DeferredLightingPassData, CloudShadowLight) == 464);
+	static_assert(offsetof(DeferredLightingPassData, DebugModeAndFrameSlot) == 472);
 	static_assert(offsetof(DeferredLightingPassData, PlanetRadius) == 476);
 	static_assert(offsetof(DeferredLightingPassData, HasIBLMaps) == 480);
 	static_assert(offsetof(DeferredLightingPassData, IBLIntensity) == 484);
@@ -576,7 +552,8 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			cloudShape, cloudWeather, transmittanceLut, multipleScatteringLut, waterData, waterPassID = passes.ForwardTransparent, waterOitPassID = m_OitAccumPassID,
 			iblIntensity, shadowAmbientFloor, skyIblThreshold, skyCapture, skyFilter, skyView, aerialPipeline, waterFoamPipeline, waterWakePipeline, hizPipeline, foliageTrailPipeline, worldStampPipeline, wakeSources, wakeSourceIds, wakeSourceCount, cloudShadow, atmosphereSun,
 			forwardOpaque = passes.ForwardOpaque, cloudTrace, cloudTraceDivisor, cloudTemporal, cloudSunCache, inputs = passes.LightingInputs,
-			pointDepth = passes.PointShadowInput, acceptSceneMeshes = passes.AcceptSceneMeshes, viewID = passes.Geometry, useRaytracedShadow, useRaytracedReflection,
+			pointDepth = passes.PointShadowInput, directionalShadowPassID = passes.DirectionalShadow, pointShadowPassID = passes.PointShadow,
+			acceptSceneMeshes = passes.AcceptSceneMeshes, viewID = passes.Geometry, useRaytracedShadow, useRaytracedReflection,
 			raytracedOverrides = m_RaytracedShadowOverrides, ambientOcclusion, previousJitterNDC, useProbeGI,
 			jitterNDC = m_TemporalJitterNDC,
 			probeGIVolume = m_ProbeGIVolume, probeGIDebugView = m_ProbeGIDebugView, useSubsurface = m_SubsurfaceActive](f32, Engine::RenderPass*) -> Engine::EResult
@@ -794,9 +771,23 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			// 7-1. 레이트레이싱 그림자 마스크 (G-Buffer·카메라·광원 버퍼 바인딩을 그대로 사용하는 Compute)
 			DeferredLightingPassData lightingData{};
 			const ShadowLightSet& shadowLights = acceptSceneMeshes ? lightManager.GetShadowLights() : localShadowLights;
-			lightingData.CascadeShadowLight = shadowLights.CascadeLight;
-			lightingData.SpotShadowLight = shadowLights.SpotLight;
-			lightingData.PointShadowLight = shadowLights.PointLight;
+			// The shadow light existing is not proof that its raster atlas was produced.
+			const auto& renderer = Engine::Renderer::Get();
+			const auto* directionalOutput = acceptSceneMeshes ? renderer.GetProducedShadowOutput(directionalShadowPassID) : nullptr;
+			const auto* pointOutput = acceptSceneMeshes ? renderer.GetProducedShadowOutput(pointShadowPassID) : nullptr;
+			const bool directionalShadowReady = directionalOutput && directionalOutput->CascadeLight != INVALID_SHADOW_LIGHT;
+			if (directionalOutput)
+			{
+				lightingData.Shadow = directionalOutput->Data;
+				lightingData.CascadeShadowLight = directionalOutput->CascadeLight;
+				lightingData.SpotShadowLight = directionalOutput->SpotLight;
+			}
+			if (pointOutput)
+			{
+				lightingData.Shadow.PointShadowParams = pointOutput->Data.PointShadowParams;
+				lightingData.Shadow.PointShadowPosRange = pointOutput->Data.PointShadowPosRange;
+				lightingData.PointShadowLight = pointOutput->PointLight;
+			}
 			// 채널은 이번 프레임 광원 버퍼의 인덱스로 다시 정한다.
 			const RaytracedShadowAssignment raytracedLights = useRaytracedShadow ?
 				AssignRaytracedShadows(shadowLights, raytracedOverrides) : RaytracedShadowAssignment{};
@@ -826,8 +817,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				}
 			}
 			// 전역 LightManager 그림자 행렬은 활성 씬 광원 기준이다. 독립 프리뷰는 자기 씬 광원(localShadowLights)만 쓴다.
-			if (acceptSceneMeshes && lightManager.HasShadowCastingLights())
-				lightingData.Shadow = lightManager.GetShadowData(cameraBuffer);
+			// Do not rebuild shadow matrices here: the depth producer is authoritative.
 			// 메인 씬만 타일 기반 컬링을 켜고, 독립 프리뷰는 타일 컬링 없이 전체 스튜디오 광원 순회
 			lightingData.UseTiledCulling = useTiledCulling ? 1u : 0u;
 			lightingData.UseSubsurfaceScattering = useSubsurface ? 1u : 0u;
@@ -978,7 +968,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				lightingData.UseAmbientOcclusion = 1u;
 			// 8-4. 반투명 투과율 섀도맵 (t5, space1). 쓰지 못하면 셰이더가 섀도맵 필터만 쓴다.
 			Engine::RHITexture* translucentShadowTexture = nullptr;
-			if (m_TranslucentShadowActive)
+			if (directionalShadowReady && m_TranslucentShadowActive && renderer.HasProducedShadowPass(m_ShadowTransmittancePassID))
 			{
 				if (auto* translucentShadow = rtMgr.GetRenderTarget(m_TranslucentShadowTargetName))
 					translucentShadowTexture = translucentShadow->GetTexture();
@@ -1024,6 +1014,108 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				lightingData.CloudShadowLight = sunIndex;
 				lightingData.CloudShadowStrength = cloudShadow.x;
 				lightingData.CloudShadowScale = cloudShadow.y;
+			}
+			// Diagnostic modes modify only the final lighting draw; all producers and render passes keep running.
+			// In particular, no shader hot-reload or temporal-history reset is needed to compare modes.
+			const auto debugMode = static_cast<uint32>(std::clamp(ConsoleRegistry::Get().GetInt("r.LightingDebug", 0), 0, 26));
+			lightingData.DebugModeAndFrameSlot = (debugMode == 1u || debugMode >= 12u)
+				? debugMode | ((rhi->GetFrameResourceIndex() & 0xffu) << 8u) : 0u;
+			// A matrix fingerprint is order-independent (GLM and shader matrix indexing can differ).
+			// Print each view/resource slot only when its CPU values change in diagnostic mode.
+			static thread_local std::unordered_map<uint64, std::array<uint32, 6>> lastFingerprints;
+			if (debugMode == 12u)
+			{
+				const auto fingerprint = [](const mat4& matrix)
+				{
+					uint32 hash = 0u;
+					for (uint32 column = 0; column < 4u; ++column)
+						for (uint32 row = 0; row < 4u; ++row)
+						{
+							uint32 bits = std::bit_cast<uint32>(matrix[column][row]);
+							bits = (bits ^ (bits >> 16u)) * 0x045d9f3bu;
+							bits = (bits ^ (bits >> 16u)) * 0x045d9f3bu;
+							hash += bits ^ (bits >> 16u);
+						}
+					return hash;
+				};
+				const std::array<uint32, 6> hashes{
+					fingerprint(sceneCamBuf.invViewProjMatrix), fingerprint(sceneCamBuf.viewMatrix),
+					lightingData.CascadeShadowLight != INVALID_SHADOW_LIGHT ? fingerprint(lightingData.Shadow.LightViewProjMatrices[0]) : 0u,
+					lightingData.CascadeShadowLight != INVALID_SHADOW_LIGHT ? fingerprint(lightingData.Shadow.LightViewProjMatrices[1]) : 0u,
+					lightingData.CascadeShadowLight != INVALID_SHADOW_LIGHT ? fingerprint(lightingData.Shadow.LightViewProjMatrices[2]) : 0u,
+					lightingData.CascadeShadowLight
+				};
+				const uint32 slot = rhi->GetFrameResourceIndex();
+				const uint64 key = (static_cast<uint64>(viewID) << 32u) | slot;
+				const auto found = lastFingerprints.find(key);
+				if (found == lastFingerprints.end() || found->second != hashes)
+				{
+					lastFingerprints[key] = hashes;
+					ENGINE_LOG_INFO("LightingInputFingerprint View={} Slot={} InvVP={:08x} ViewMatrix={:08x} CSM0={:08x} CSM1={:08x} CSM2={:08x} Owner={}",
+						viewID, slot, hashes[0], hashes[1], hashes[2], hashes[3], hashes[4], hashes[5]);
+				}
+			}
+			else if (!lastFingerprints.empty())
+				lastFingerprints.clear();
+			switch (debugMode)
+			{
+			case 2u: lightingData.CascadeShadowLight = INVALID_SHADOW_LIGHT; break;
+			case 3u: lightingData.UseTranslucentShadow = 0u; break;
+			case 4u: lightingData.CloudShadowLight = INVALID_SHADOW_LIGHT; break;
+			case 5u: lightingData.UseTiledCulling = 0u; break;
+			case 6u: lightingData.Aerial.Enabled = 0u; break;
+			case 7u: lightingData.UseRaytracedReflections = 0u; break;
+			case 8u:
+				lightingData.CascadeShadowLight = lightingData.SpotShadowLight = lightingData.PointShadowLight = INVALID_SHADOW_LIGHT;
+				lightingData.RaytracedShadowLights.fill(INVALID_SHADOW_LIGHT);
+				break;
+			case 9u:
+			{
+				// Force the RHI to rebuild the base SRV bindings after all nested compute dispatches.
+				// Deliberately leave the optional results (reflection/IBL/GI/etc.) unchanged.
+				for (uint32 i = 0; i < sourceNames.size(); ++i)
+				{
+					auto* target = rtMgr.GetRenderTarget(sourceNames[i]);
+					if (!target || !target->GetTexture()) return Engine::EResult::Fail;
+					const uint32 slot = MAX_MATERIAL_TEXTURE_SLOTS + (i < 5 ? i : (i == 5 ? 17u : 5u));
+					if (Engine::IsFailure(rhi->BindTexture(nullptr, slot)) ||
+						Engine::IsFailure(rhi->BindTextureSampler(target->GetTexture(), sampler, slot)))
+						return Engine::EResult::Fail;
+				}
+				if (auto* target = rtMgr.GetRenderTarget(pointDepth); target && target->GetTexture())
+				{
+					const uint32 slot = MAX_MATERIAL_TEXTURE_SLOTS + 7;
+					if (Engine::IsFailure(rhi->BindTexture(nullptr, slot)) ||
+						Engine::IsFailure(rhi->BindTextureSampler(target->GetTexture(), sampler, slot)))
+						return Engine::EResult::Fail;
+				}
+				if (Engine::IsFailure(rhi->BindStorageBuffer(nullptr, 0))) return Engine::EResult::Fail;
+				if (acceptSceneMeshes)
+				{
+					if (Engine::IsFailure(lightManager.Bind(0))) return Engine::EResult::Fail;
+				}
+				else if (Engine::IsFailure(rhi->BindStorageBuffer(m_LocalLightBuffer[rhi->GetFrameResourceIndex()], 0)))
+					return Engine::EResult::Fail;
+				if (lightingData.UseTiledCulling != 0u)
+				{
+					if (Engine::IsFailure(rhi->BindStorageBuffer(nullptr, 1)) ||
+						Engine::IsFailure(rhi->BindStorageBuffer(nullptr, 2)) ||
+						Engine::IsFailure(rhi->BindStorageBuffer(lightManager.GetTileLightGridBuffer(), 1)) ||
+						Engine::IsFailure(rhi->BindStorageBuffer(lightManager.GetTileLightIndexBuffer(), 2)))
+						return Engine::EResult::Fail;
+				}
+				if (Engine::IsFailure(rhi->BindConstantBuffer(&fogData, sizeof(fogData), 2))) return Engine::EResult::Fail;
+				break;
+			}
+			case 10u:
+			{
+				auto debugFog = fogData;
+				debugFog.FogEnabled = 0u;
+				if (Engine::IsFailure(rhi->BindConstantBuffer(&debugFog, sizeof(debugFog), 2))) return Engine::EResult::Fail;
+				break;
+			}
+			case 11u: lightingData.HasIBLMaps = 0u; break;
+			default: break;
 			}
 			if (Engine::IsFailure(rhi->BindConstantBuffer(&lightingData, sizeof(lightingData), 3)))
 				return Engine::EResult::Fail;

@@ -374,13 +374,18 @@ CameraBuffer LightManager::GetPointShadowCameraBuffer(uint32 faceIndex) const
 
 LightShadowData LightManager::GetShadowData(const CameraBuffer& view) const
 {
-	LightShadowData data{};
 	DirectionalShadowCascades cascades;
-	if (BuildDirectionalCascades(&view, cascades))
+	return GetShadowDataFromCascades(BuildDirectionalCascades(&view, cascades) ? &cascades : nullptr);
+}
+
+LightShadowData LightManager::GetShadowDataFromCascades(const DirectionalShadowCascades* cascades) const
+{
+	LightShadowData data{};
+	if (cascades && m_DirectionalShadow)
 	{
 		for (uint32 c = 0; c < MAX_SHADOW_CASCADES; ++c)
-			data.LightViewProjMatrices[c] = cascades.Cameras[c].viewProjMatrix;
-		data.CascadeSplits = cascades.Splits;
+			data.LightViewProjMatrices[c] = cascades->Cameras[c].viewProjMatrix;
+		data.CascadeSplits = cascades->Splits;
 		data.ShadowParams = m_DirectionalShadow->ShadowParams;
 	}
 

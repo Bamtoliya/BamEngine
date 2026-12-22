@@ -139,8 +139,36 @@ EResult Renderer::BeginFrame()
 	return EResult::Fail;
 }
 
+bool Renderer::HasProducedShadowPass(RenderPassID passID) const
+{
+	return std::find(m_ProducedShadowPasses.begin(), m_ProducedShadowPasses.end(), passID) != m_ProducedShadowPasses.end();
+}
+
+const ProducedShadowOutput* Renderer::GetProducedShadowOutput(RenderPassID passID) const
+{
+	if (!HasProducedShadowPass(passID)) return nullptr;
+	const auto found = m_ProducedShadowOutputs.find(passID);
+	return found == m_ProducedShadowOutputs.end() ? nullptr : &found->second;
+}
+
+const ProducedShadowOutput* Renderer::GetProducedDirectionalShadowDepth(const std::wstring& depthName) const
+{
+	if (depthName.empty() || !m_RenderPassManager) return nullptr;
+	for (const auto passID : m_ProducedShadowPasses)
+	{
+		const auto* pass = m_RenderPassManager->GetRenderPassByID(passID);
+		const auto* output = GetProducedShadowOutput(passID);
+		if (pass && output && output->CascadeLight != INVALID_SHADOW_LIGHT &&
+			!pass->IsShadowTransmittance() && pass->GetDepthStencilName() == depthName)
+			return output;
+	}
+	return nullptr;
+}
+
 EResult Renderer::Render(f32 dt)
 {
+	m_ProducedShadowPasses.clear();
+	m_ProducedShadowOutputs.clear();
 	// 직접 Renderer::Render(dt)를 호출하는 레거시/단독 경로에서는 스테이징 큐를 즉시 실행 큐로 이관한다.
 	if (!m_HasActiveSnapshot)
 		MoveStagingToRenderQueues();
@@ -177,7 +205,8 @@ EResult Renderer::Render(f32 dt)
 	{
 		if (!pass->IsEnabled())
 		{
-			ClearDisabledPass(pass);
+			if (const EResult clearResult = ClearDisabledPass(pass); IsFailure(clearResult))
+				return clearResult;
 			continue;
 		}
 
@@ -191,6 +220,8 @@ EResult Renderer::Render(f32 dt)
 		const EResult result = RenderPassJobs(dt, pass, hasJobs ? it->second : defaultJobs);
 		if (result != EResult::Success)
 			return result;
+		if (pass->GetPassType() == ERenderPassType::Shadow)
+			m_ProducedShadowPasses.push_back(pass->GetID());
 	}
 	return EResult::Success;
 }

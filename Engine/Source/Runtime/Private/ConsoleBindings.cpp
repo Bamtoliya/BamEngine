@@ -112,6 +112,26 @@ namespace Engine
         });
 
         // 5. r.RenderThread: Game Thread <-> Render Thread 1프레임 파이프라이닝 토글
+        console.RegisterVariable({
+            .Name = "r.LightingDebug",
+            .Description = "Deferred lighting isolation: 0 normal, 1 diagnostic strips, 2 no CSM, 3 no translucent shadow, 4 no cloud shadow, 5 untiled lights, 6 no aerial, 7 no reflection, 8 no raster/RT shadows, 9 rebind base inputs, 10 no distance fog, 11 no IBL maps, 12 depth/world/matrix fingerprints, 13 constant output, 14 albedo/coverage, 15 normals, 16 depth, 17 no contact, 18 no RT shadow, 19 no spot shadow, 20 no point shadow, 21 hard CSM, 22 all shadow factors off, 23 direct only, 24 ambient only, 25 directional visibility, 26 light buffer header check.",
+            .DefaultValue = std::int32_t{0},
+            .Flags = ECVarFlags::Cheat,
+            .MinValue = 0.0,
+            .MaxValue = 26.0,
+            .Owner = owner
+        });
+
+#if !BAM_SHIPPING
+        console.RegisterVariable({
+            .Name = "r.DX12SerializeFrame",
+            .Description = "Diagnostic: wait for the submitted DX12 frame fence at EndFrame (false = normal overlap).",
+            .DefaultValue = false,
+            .Flags = ECVarFlags::Cheat,
+            .Owner = owner
+        });
+#endif
+
         bool initialRenderThread = false;
         if (Renderer::IsCreated())
             initialRenderThread = Renderer::Get().IsRenderThreadEnabled();
@@ -138,6 +158,15 @@ namespace Engine
             {
                 ReSTIRManager::SetGlobalEnabled(std::get<bool>(val));
             },
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Water.SsfrScale",
+            .Description = "Screen-space fluid render scale (0.5 half, 0.75 balanced, 1.0 full; capped at 1080p pixels).",
+            .DefaultValue = 0.75f,
+            .MinValue = 0.5,
+            .MaxValue = 1.0,
             .Owner = owner
         });
 

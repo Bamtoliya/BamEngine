@@ -436,9 +436,10 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 
 			auto* shadow = !shadowName.empty() ? targets.GetRenderTarget(shadowName) : nullptr;
 			auto* shadowTexture = src->GetTexture();
-			if (shadow && shadow->GetTexture() && LightManager::IsCreated() && LightManager::Get().HasDirectionalShadow())
+			const auto* shadowOutput = Renderer::Get().GetProducedDirectionalShadowDepth(shadowName);
+			if (shadow && shadow->GetTexture() && shadowOutput)
 			{
-				const auto shadowData = LightManager::Get().GetShadowData(camera);
+				const auto& shadowData = shadowOutput->Data;
 				for (uint32 i = 0; i < MAX_SHADOW_CASCADES; ++i)
 					params.ShadowMatrices[i] = shadowData.LightViewProjMatrices[i];
 				params.ShadowSplitsAndBias = vec4(vec3(shadowData.CascadeSplits), shadowData.ShadowParams.x);

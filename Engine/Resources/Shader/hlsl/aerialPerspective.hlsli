@@ -32,9 +32,10 @@ void SampleAerialSlice(float2 texel, uint slice, SamplerState lutSampler, out fl
 }
 #endif
 
-float3 ApplyAerialPerspective(float3 color, float3 worldPosition, float3 cameraPosition, AerialPerspectiveData aerial,
-    SamplerState lutSampler, float3 compositedRefraction, float surfaceWeight)
+float3 ApplyAerialPerspectiveWithTransmission(float3 color, float3 worldPosition, float3 cameraPosition, AerialPerspectiveData aerial,
+    SamplerState lutSampler, float3 compositedRefraction, float surfaceWeight, out float3 transmission)
 {
+    transmission = float3(1.0f, 1.0f, 1.0f);
 #if (defined(_DX12_) || defined(__spirv__)) && !defined(BAM_AERIAL_BAKE)
     [branch]
     if (aerial.Enabled != 0u)
@@ -64,11 +65,19 @@ float3 ApplyAerialPerspective(float3 color, float3 worldPosition, float3 cameraP
             const float span = float(second * second - first * first);
             const float weight = saturate((depth * depth - float(first * first)) / max(span, 1.0f));
             const float3 scatter = lerp(s0, s1, weight) * aerial.SunRadiance;
-            const float3 transmission = lerp(t0, t1, weight);
+            transmission = lerp(t0, t1, weight);
             return compositedRefraction + (color - compositedRefraction) * transmission + scatter * surfaceWeight;
         }
     }
 #endif
     return color;
+}
+
+float3 ApplyAerialPerspective(float3 color, float3 worldPosition, float3 cameraPosition, AerialPerspectiveData aerial,
+    SamplerState lutSampler, float3 compositedRefraction, float surfaceWeight)
+{
+    float3 transmission;
+    return ApplyAerialPerspectiveWithTransmission(color, worldPosition, cameraPosition, aerial,
+        lutSampler, compositedRefraction, surfaceWeight, transmission);
 }
 #endif

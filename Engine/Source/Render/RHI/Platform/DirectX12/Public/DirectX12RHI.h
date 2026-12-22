@@ -4,6 +4,7 @@
 #include "DirectX12DescriptorAllocator.h"
 #include "GpuHeapPageAllocator.h"
 #include <dxgi1_6.h>
+#include <directx/d3d12sdklayers.h>
 #include <wrl/client.h>
 #include <vector>
 #include <array>
@@ -306,6 +307,8 @@ private:
 	Microsoft::WRL::ComPtr<IDXGIFactory4> m_DXGIFactory;
 	Microsoft::WRL::ComPtr<IDXGIAdapter1> m_Adapter; // 장치를 생성한 어댑터 (메모리 통계 조회에도 사용)
 	Microsoft::WRL::ComPtr<ID3D12Device> m_Device;
+	Microsoft::WRL::ComPtr<ID3D12InfoQueue1> m_ValidationInfoQueue;
+	DWORD m_ValidationCallbackCookie = 0;
 	Microsoft::WRL::ComPtr<ID3D12Device5> m_Device5; // DXR 가속 구조 생성용, 미지원 시 nullptr
 
 	Microsoft::WRL::ComPtr<ID3D12CommandQueue> m_CommandQueue;

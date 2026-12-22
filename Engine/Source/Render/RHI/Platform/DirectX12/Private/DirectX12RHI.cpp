@@ -9,6 +9,60 @@
 #include "DirectX12ExplicitRHI.h"
 #include "RenderTargetManager.h"
 #include "RenderPass.h"
+#if !BAM_SHIPPING
+#include "ConsoleRegistry.h"
+#endif
+#include <shellapi.h>
+#pragma comment(lib, "shell32.lib")
+
+namespace
+{
+    enum class Dx12ValidationMode { Off, DebugLayer, GpuBased };
+
+    Dx12ValidationMode GetDx12ValidationMode()
+    {
+#if BAM_SHIPPING
+        return Dx12ValidationMode::Off;
+#else
+        int argc = 0;
+        LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        Dx12ValidationMode mode = Dx12ValidationMode::Off;
+        if (!argv) return mode;
+        for (int i = 1; i < argc; ++i)
+        {
+            const std::wstring_view arg(argv[i]);
+            if (arg == L"--dx12-gpu-validation")
+                mode = Dx12ValidationMode::GpuBased;
+            else if (arg == L"--dx12-debug" && mode == Dx12ValidationMode::Off)
+                mode = Dx12ValidationMode::DebugLayer;
+        }
+        LocalFree(argv);
+        return mode;
+#endif
+    }
+
+    void CALLBACK LogDx12ValidationMessage(D3D12_MESSAGE_CATEGORY category, D3D12_MESSAGE_SEVERITY severity,
+        D3D12_MESSAGE_ID id, LPCSTR description, void*) noexcept
+    {
+        // The runtime may invoke this callback from another thread. Do not call D3D APIs here.
+        try
+        {
+            const auto message = description ? description : "";
+            if (severity <= D3D12_MESSAGE_SEVERITY_ERROR)
+                BAM_LOG(Error, "Engine", "DX12Validation", "ID={} severity={} category={}: {}",
+                    static_cast<uint32>(id), static_cast<uint32>(severity), static_cast<uint32>(category), message);
+            else if (severity == D3D12_MESSAGE_SEVERITY_WARNING)
+                BAM_LOG(Warn, "Engine", "DX12Validation", "ID={} severity={} category={}: {}",
+                    static_cast<uint32>(id), static_cast<uint32>(severity), static_cast<uint32>(category), message);
+            else if (id == D3D12_MESSAGE_ID_STRING_FROM_APPLICATION)
+                BAM_LOG(Info, "Engine", "DX12Validation", "{}", message);
+        }
+        catch (...)
+        {
+            OutputDebugStringA("BamEngine: failed to log a DX12 validation message.\n");
+        }
+    }
+}
 
 #pragma region Constructor&Destructor
 EResult DirectX12RHI::CreateDeviceOnHighPerformanceAdapter()
@@ -67,14 +121,46 @@ EResult DirectX12RHI::Initialize(void* arg)
 
 	uint32 dxgiFactoryFlags = 0;
 
+    const auto validationMode = GetDx12ValidationMode();
+    const bool explicitValidation = validationMode != Dx12ValidationMode::Off;
+    bool requestDebugLayer = explicitValidation;
 #if defined(_DEBUG)
-    ComPtr<ID3D12Debug> debugController;
-	if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debugController))))
-	{
-		debugController->EnableDebugLayer();
-		dxgiFactoryFlags |= DXGI_CREATE_FACTORY_DEBUG;
-	}
+    requestDebugLayer = true;
 #endif
+    if (requestDebugLayer)
+    {
+        ComPtr<ID3D12Debug> debugController;
+        const HRESULT debugResult = D3D12GetDebugInterface(IID_PPV_ARGS(&debugController));
+        if (SUCCEEDED(debugResult))
+        {
+            debugController->EnableDebugLayer();
+            dxgiFactoryFlags |= DXGI_CREATE_FACTORY_DEBUG;
+            if (validationMode == Dx12ValidationMode::GpuBased)
+            {
+                ComPtr<ID3D12Debug1> gpuDebug;
+                if (FAILED(debugController.As(&gpuDebug)))
+                {
+                    ENGINE_LOG_ERROR("DX12Validation: GPU-Based Validation interface unavailable.");
+                    return EResult::Fail;
+                }
+                gpuDebug->SetEnableGPUBasedValidation(TRUE);
+            }
+            if (explicitValidation)
+            {
+                ComPtr<ID3D12Debug5> debugNames;
+                if (SUCCEEDED(debugController.As(&debugNames)))
+                    debugNames->SetEnableAutoName(TRUE);
+                ENGINE_LOG_INFO("DX12Validation: requested mode={} (before device creation).",
+                    validationMode == Dx12ValidationMode::GpuBased ? "gpu" : "debug");
+            }
+        }
+        else if (explicitValidation)
+        {
+            ENGINE_LOG_ERROR("DX12Validation: debug layer unavailable (HRESULT=0x{:08X}). Install Windows Graphics Tools.",
+                static_cast<uint32>(debugResult));
+            return EResult::Fail;
+        }
+    }
 
 	// DXGI Factory 생성
     if (FAILED(CreateDXGIFactory2(dxgiFactoryFlags, IID_PPV_ARGS(&m_DXGIFactory))))
@@ -84,9 +170,27 @@ EResult DirectX12RHI::Initialize(void* arg)
     if (IsFailure(CreateDeviceOnHighPerformanceAdapter()))
         return EResult::Fail;
 
+    if (explicitValidation)
+    {
+        HRESULT callbackResult = m_Device.As(&m_ValidationInfoQueue);
+        if (SUCCEEDED(callbackResult))
+            callbackResult = m_ValidationInfoQueue->RegisterMessageCallback(LogDx12ValidationMessage,
+                D3D12_MESSAGE_CALLBACK_IGNORE_FILTERS, nullptr, &m_ValidationCallbackCookie);
+        if (FAILED(callbackResult))
+        {
+            m_ValidationInfoQueue.Reset();
+            ENGINE_LOG_ERROR("DX12Validation: InfoQueue callback registration failed (HRESULT=0x{:08X}).",
+                static_cast<uint32>(callbackResult));
+            return EResult::Fail;
+        }
+        // Exercise the real callback without deliberately submitting invalid GPU work.
+        m_ValidationInfoQueue->AddApplicationMessage(D3D12_MESSAGE_SEVERITY_INFO,
+            "DX12 validation callback active (self-check).");
+    }
+
 #if defined(_DEBUG)
     ComPtr<ID3D12InfoQueue> infoQueue;
-    if (SUCCEEDED(m_Device.As(&infoQueue)))
+    if (!explicitValidation && SUCCEEDED(m_Device.As(&infoQueue)))
     {
         infoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_CORRUPTION, TRUE);
         infoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_ERROR, TRUE);
@@ -505,6 +609,11 @@ void DirectX12RHI::Free()
         CloseHandle(m_FenceEvent);
         m_FenceEvent = nullptr;
     }
+    if (m_ValidationInfoQueue)
+    {
+        m_ValidationInfoQueue->UnregisterMessageCallback(m_ValidationCallbackCookie);
+        m_ValidationInfoQueue.Reset();
+    }
 }
 #pragma endregion
 
@@ -778,7 +887,12 @@ EResult DirectX12RHI::EndFrame()
 
     m_FrameFenceValues[m_CurrentBackBufferIndex] = frameFenceValue;
 
-    if (FAILED(presentResult))
+    // Diagnostic only: remove overlap of successive graphics frames without enabling the debug layer.
+    bool serializeFrame = false;
+#if !BAM_SHIPPING
+    serializeFrame = Engine::ConsoleRegistry::Get().GetBool("r.DX12SerializeFrame", false);
+#endif
+    if (FAILED(presentResult) || serializeFrame)
     {
         const EResult waitResult = WaitForFence(frameFenceValue);
         if (IsFailure(waitResult))
@@ -787,7 +901,7 @@ EResult DirectX12RHI::EndFrame()
             return waitResult;
         }
 
-        return EResult::Fail;
+        return FAILED(presentResult) ? EResult::Fail : EResult::Success;
     }
 
     CollectDeferredReleases();

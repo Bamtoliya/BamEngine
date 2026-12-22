@@ -29,15 +29,17 @@ void Renderer::BuildViewportJobs()
 	}
 }
 
-void Renderer::ClearDisabledPass(RenderPass* pass)
+EResult Renderer::ClearDisabledPass(RenderPass* pass)
 {
 	const bool shadow = pass->GetPassType() == ERenderPassType::Shadow;
 	if (pass->GetLoadOperation() != ERenderPassLoadOperation::RPLO_Clear &&
 		pass->GetStencilLoadOperation() != ERenderPassLoadOperation::RPLO_Clear &&
 		(!shadow || pass->IsShadowTransmittance()))
-		return;
+		return EResult::Success;
 
-	m_RHI->BeginRenderPass(pass);
+	if (const EResult begin = m_RHI->BeginRenderPass(pass); IsFailure(begin))
+		return begin;
+	EResult result = EResult::Success;
 	if (shadow && !pass->GetDepthStencilName().empty())
 	{
 		auto* target = RenderTargetManager::Get().GetRenderTarget(pass->GetDepthStencilName());
@@ -46,12 +48,14 @@ void Renderer::ClearDisabledPass(RenderPass* pass)
 		{
 			for (uint32 face = 0; face < 6; ++face)
 			{
-				m_RHI->BindDepthSlice(depth, face);
-				m_RHI->ClearDepthSlice(depth, face, 1.0f, 0);
+				result = m_RHI->BindDepthSlice(depth, face);
+				if (IsSuccess(result)) result = m_RHI->ClearDepthSlice(depth, face, 1.0f, 0);
+				if (IsFailure(result)) break;
 			}
 		}
 	}
-	m_RHI->EndRenderPass();
+	const EResult end = m_RHI->EndRenderPass();
+	return IsFailure(result) ? result : end;
 }
 
 bool Renderer::ShouldExecutePass(const RenderPass& pass, bool hasJobs) const
@@ -234,6 +238,10 @@ EResult Renderer::RenderShadowJob(f32 dt, RenderPass* pass, RenderPassID pid, co
 				{ return isRasterOnly(command.raytracedScene, command.raytracedViewID, command.raytracedEntityIndex); });
 		}
 	}
+	ProducedShadowOutput shadowOutput{};
+	DirectionalShadowCascades cascades{};
+	bool hasCascades = false;
+	const auto& shadowLights = LightManager::Get().GetShadowLights();
 	bool rasterOnly = false;
 	const auto setShadowEnvironment = [&](CameraBuffer& camera)
 	{
@@ -305,6 +313,7 @@ EResult Renderer::RenderShadowJob(f32 dt, RenderPass* pass, RenderPassID pid, co
 						return result;
 					}
 				}
+				shadowOutput.PointLight = shadowLights.PointLight;
 			}
 		}
 		else
@@ -313,8 +322,7 @@ EResult Renderer::RenderShadowJob(f32 dt, RenderPass* pass, RenderPassID pid, co
 			const uint32 halfH = rtHeight / 2;
 
 			// 1) Directional Light CSM (사분면 0, 1, 2). 캐스케이드는 이 패스를 등록한 뷰의 카메라를 덮는다.
-			DirectionalShadowCascades cascades;
-			const bool hasCascades = LightManager::Get().BuildDirectionalCascades(job.hasViewCamera ? &job.viewCamera : nullptr, cascades);
+			hasCascades = LightManager::Get().BuildDirectionalCascades(job.hasViewCamera ? &job.viewCamera : nullptr, cascades);
 			{
 				struct ScopedPancaking { bool& flag; bool prev; ScopedPancaking(bool& f, bool v) : flag(f), prev(f) { flag = v; } ~ScopedPancaking() { flag = prev; } };
 				const ScopedPancaking pancakingScope(m_DirectionalShadowPancaking, true);
@@ -347,6 +355,7 @@ EResult Renderer::RenderShadowJob(f32 dt, RenderPass* pass, RenderPassID pid, co
 					}
 				}
 			}
+			if (hasCascades) shadowOutput.CascadeLight = shadowLights.CascadeLight;
 
 			// 2) Spot Light Shadow (우하단 사분면: halfW, halfH)
 			if (LightManager::Get().HasSpotShadow())
@@ -376,8 +385,15 @@ EResult Renderer::RenderShadowJob(f32 dt, RenderPass* pass, RenderPassID pid, co
 					ENGINE_LOG_ERROR("Spot shadow mesh rendering failed.");
 					return result;
 				}
+				shadowOutput.SpotLight = shadowLights.SpotLight;
 			}
 		}
+	}
+	// Store the exact matrices and owners used to write this depth target.
+	if (depthRT && depthRT->GetTexture() && !pass->IsShadowTransmittance())
+	{
+		shadowOutput.Data = LightManager::Get().GetShadowDataFromCascades(hasCascades ? &cascades : nullptr);
+		m_ProducedShadowOutputs[pid] = shadowOutput;
 	}
 	return EResult::Success;
 }
