@@ -39,6 +39,11 @@ public:
 	EShortcutContext GetShortcutContext() const override { return EShortcutContext::ParticleTimeline; }
 	bool CanExecuteTimelineAction(EditorUI::TimelineAction action) const;
 	void ExecuteTimelineAction(EditorUI::TimelineAction action);
+	bool CanUndoDocument() const override { return CanExecuteTimelineAction(EditorUI::TimelineAction::Undo); }
+	bool CanRedoDocument() const override { return CanExecuteTimelineAction(EditorUI::TimelineAction::Redo); }
+	void UndoDocument() override { ExecuteTimelineAction(EditorUI::TimelineAction::Undo); }
+	void RedoDocument() override { ExecuteTimelineAction(EditorUI::TimelineAction::Redo); }
+	PreviewViewportWidget* GetPreviewViewportWidget() override { return &m_PreviewWidget; }
 	bool CanRenameSelectedEmitter() const;
 	void BeginRenameSelectedEmitter();
 	virtual void Update(f32 dt) override;

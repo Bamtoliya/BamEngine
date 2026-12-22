@@ -5,6 +5,7 @@
 
 BEGIN(Editor)
 class AssetPathRelocation;
+class PreviewViewportWidget;
 class ResourceEditorInterface : public IImGui
 {
 public:
@@ -13,10 +14,14 @@ public:
 	virtual bool HasUnsavedResourceChanges() const { return false; }
 	bool HasPendingResourceAction() const { return m_PendingDiscardAction || m_ConfirmedResourceAction; }
     virtual void SaveResource() {}
+    bool ExecuteSaveResource();
+    bool ForceDiscardAndClose();
+    virtual PreviewViewportWidget* GetPreviewViewportWidget() { return nullptr; }
     virtual bool CanUndoDocument() const { return false; }
     virtual bool CanRedoDocument() const { return false; }
     virtual void UndoDocument() {}
     virtual void RedoDocument() {}
+    static bool IsHistoryGestureActive();
     virtual bool BeginAsyncOpen(const std::filesystem::path& assetPath) { return false; }
     virtual bool StepAsyncOpen(float maxTimeSeconds = 0.002f) { return true; }
     virtual bool IsAsyncLoading() const { return false; }
@@ -59,7 +64,6 @@ protected:
     void DrawSaveButton(EditorUI::ToolbarLayout& toolbar);
     static void DrawHistoryMenuItems(std::string_view actionPrefix);
     static void DrawHistoryButtons(EditorUI::ToolbarLayout& toolbar, std::string_view actionPrefix);
-    static bool IsHistoryGestureActive();
     bool RestoreSavedChanges();
 
     // A panel can scope its own draw context around this call.

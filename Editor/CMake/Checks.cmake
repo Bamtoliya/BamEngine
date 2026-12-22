@@ -392,7 +392,8 @@ if(WIN32 AND BAMENGINE_WITH_EDITOR_AUTOMATION)
     add_executable(EditorBridgeCheck
         examples/EditorBridgeCheck.cpp
         Source/Automation/Private/EditorBridgeProtocol.cpp
-        Source/Automation/Private/EditorBridgeServer.cpp)
+        Source/Automation/Private/EditorBridgeServer.cpp
+        Source/Automation/Private/EditorBridgeCommandRegistry.cpp)
     target_include_directories(EditorBridgeCheck PRIVATE
         "${EDITOR_SOURCE_DIR}/Automation/Public")
     target_link_libraries(EditorBridgeCheck PRIVATE BamEngine bcrypt ws2_32)

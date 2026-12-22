@@ -939,7 +939,14 @@ namespace Editor::EditorBridgeDetail
 
                     invalidNum = false;
                     if (const auto rot = GetVec3(opObj, "eulerRotation", invalidNum))
-                        tf->SetEulerRotation(*rot);
+                    {
+                        if (!tf->SetEulerRotation(*rot))
+                        {
+                            res.ErrorCode = "INVALID_VALUE";
+                            res.ErrorMessage = "instantiate_model 'eulerRotation' contains invalid rotation values.";
+                            return res;
+                        }
+                    }
                     else if (invalidNum)
                     {
                         res.ErrorCode = "INVALID_VALUE";

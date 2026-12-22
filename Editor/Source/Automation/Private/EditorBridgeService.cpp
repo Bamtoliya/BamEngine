@@ -108,9 +108,44 @@ namespace Editor
         m_StartFailedForCurrentConfig = false;
     }
 
+    namespace
+    {
+        bool IsBridgeOwnerPluginEnabled(std::string_view ownerPluginId)
+        {
+            if (ownerPluginId.empty())
+                return true;
+            if (ProjectSessionManager::IsCreated() && !ProjectSessionManager::Get().IsPluginEnabled(ownerPluginId))
+                return false;
+            if (ImGuiManager::IsCreated())
+            {
+                const auto& host = ImGuiManager::Get().GetPluginHost();
+                if (const auto idx = host.FindEditorEntryIndexById(ownerPluginId))
+                {
+                    const auto& entry = host.GetEntry(*idx);
+                    if (!entry.BinaryPath.empty() && !host.GetStatus(*idx).IsLoaded)
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        const char* CommandOriginToString(EBridgeCommandOrigin origin) noexcept
+        {
+            switch (origin)
+            {
+            case EBridgeCommandOrigin::BuiltinPlugin: return "builtin";
+            case EBridgeCommandOrigin::CustomPlugin: return "custom";
+            case EBridgeCommandOrigin::Core:
+            default: return "core";
+            }
+        }
+    }
+
     BridgeRpcResponse EditorBridgeService::DispatchRpc(const std::string& method, const BridgeJsonObject& params)
     {
         if (method == "bridge.ping") return HandleBridgePing();
+        if (method == "bridge.list_commands") return HandleBridgeListCommands(params);
+        if (method == "bridge.invoke") return HandleBridgeInvoke(params);
         if (method == "editor.get_state") return HandleEditorGetState();
         if (method == "editor.get_logs") return HandleEditorGetLogs(params);
         if (method == "editor.get_stats") return HandleEditorGetStats();
@@ -175,6 +210,17 @@ namespace Editor
             if (method == "telemetry.exec_console") return m_Telemetry->HandleExecConsole(params);
         }
 
+        BridgeRpcResponse dynamicResponse;
+        if (EditorBridgeCommandRegistry::TryDispatch(
+                method,
+                params,
+                m_ActiveProjectRoot,
+                [](std::string_view ownerId) { return IsBridgeOwnerPluginEnabled(ownerId); },
+                dynamicResponse))
+        {
+            return dynamicResponse;
+        }
+
         return BridgeRpcResponse::Fail("METHOD_NOT_FOUND", "Unknown RPC method: " + method, -32601);
     }
 
@@ -186,7 +232,82 @@ namespace Editor
         result["pid"] = BridgeJson::Uint(GetCurrentProcessIdValue());
         result["port"] = BridgeJson::Uint(m_Server.GetPort());
         result["projectRoot"] = BridgeJson::String(Engine::Unicode::WideToUtf8(m_ActiveProjectRoot.wstring()));
+        result["commandsRevision"] = BridgeJson::Uint(EditorBridgeCommandRegistry::GetCatalogRevision());
         return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleBridgeListCommands(const BridgeJsonObject& params)
+    {
+        const bool includeDisabled = BridgeJson::GetBool(params, "includeDisabled").value_or(false);
+        const bool readOnlyOnly = BridgeJson::GetBool(params, "readOnlyOnly").value_or(false);
+        const auto prefixFilter = BridgeJson::GetString(params, "prefix");
+        const auto ownerFilter = BridgeJson::GetString(params, "ownerPluginId");
+        const std::string prefixLower = prefixFilter ? Engine::ToLowerAscii(*prefixFilter) : std::string{};
+
+        const auto snapshot = EditorBridgeCommandRegistry::GetSnapshot(
+            [](std::string_view ownerId) { return IsBridgeOwnerPluginEnabled(ownerId); },
+            includeDisabled);
+
+        BridgeJsonArray commands;
+        commands.reserve(snapshot.size());
+        for (const auto& desc : snapshot)
+        {
+            if (readOnlyOnly && !desc.ReadOnly)
+                continue;
+            if (!prefixLower.empty() && !Engine::ToLowerAscii(desc.Method).starts_with(prefixLower))
+                continue;
+            if (ownerFilter && !ownerFilter->empty() && desc.OwnerPluginId != *ownerFilter)
+                continue;
+
+            const bool enabled = IsBridgeOwnerPluginEnabled(desc.OwnerPluginId);
+
+            BridgeJsonValue schemaVal;
+            if (desc.InputSchemaJson.empty() || !BridgeJson::Parse(desc.InputSchemaJson, schemaVal) || !schemaVal.is_object())
+            {
+                BridgeJsonObject defaultSchema;
+                defaultSchema["type"] = BridgeJson::String("object");
+                schemaVal = BridgeJson::Object(std::move(defaultSchema));
+            }
+
+            BridgeJsonObject item;
+            item["method"] = BridgeJson::String(desc.Method);
+            item["mcpToolName"] = BridgeJson::String(EditorBridgeCommandRegistry::ToMcpToolName(desc.Method));
+            item["summary"] = BridgeJson::String(desc.Summary);
+            item["inputSchema"] = std::move(schemaVal);
+            item["ownerPluginId"] = BridgeJson::String(desc.OwnerPluginId);
+            item["targetPanelId"] = BridgeJson::String(Engine::Unicode::WideToUtf8(desc.TargetPanelId));
+            item["origin"] = BridgeJson::String(CommandOriginToString(desc.Origin));
+            item["readOnly"] = BridgeJson::Bool(desc.ReadOnly);
+            item["supportsUndo"] = BridgeJson::Bool(desc.SupportsUndo);
+            item["enabled"] = BridgeJson::Bool(enabled);
+            commands.push_back(BridgeJson::Object(std::move(item)));
+        }
+
+        BridgeJsonObject result;
+        result["ok"] = BridgeJson::Bool(true);
+        result["commandsRevision"] = BridgeJson::Uint(EditorBridgeCommandRegistry::GetCatalogRevision());
+        result["count"] = BridgeJson::Uint(commands.size());
+        result["commands"] = BridgeJson::Array(std::move(commands));
+        return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleBridgeInvoke(const BridgeJsonObject& params)
+    {
+        const auto methodOpt = BridgeJson::GetString(params, "method");
+        if (!methodOpt || methodOpt->empty())
+            return BridgeRpcResponse::Fail("MISSING_FIELD", "bridge.invoke requires non-empty string field 'method'.");
+
+        if (*methodOpt == "bridge.invoke")
+            return BridgeRpcResponse::Fail("INVALID_VALUE", "bridge.invoke cannot recursively invoke 'bridge.invoke'.");
+
+        BridgeJsonObject invokeParams;
+        if (const auto* rawParams = BridgeJson::Find(params, "params"))
+        {
+            if (!rawParams->is_object())
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "bridge.invoke 'params' must be a JSON object when provided.");
+            invokeParams = rawParams->get_object();
+        }
+        return DispatchRpc(*methodOpt, invokeParams);
     }
 
     BridgeRpcResponse EditorBridgeService::HandleEditorGetState()
@@ -195,6 +316,7 @@ namespace Editor
         result["projectRoot"] = BridgeJson::String(Engine::Unicode::WideToUtf8(m_ActiveProjectRoot.wstring()));
         result["projectName"] = BridgeJson::String(Engine::Unicode::WideToUtf8(m_ActiveProjectRoot.filename().wstring()));
         result["bridgePort"] = BridgeJson::Uint(m_Server.GetPort());
+        result["commandsRevision"] = BridgeJson::Uint(EditorBridgeCommandRegistry::GetCatalogRevision());
         result["sceneLoading"] = BridgeJson::Bool(IsSceneLoadingNow());
         result["hotReloading"] = BridgeJson::Bool(IsHotReloadingNow());
         result["inPrefabMode"] = BridgeJson::Bool(PrefabModeManager::IsCreated() && PrefabModeManager::Get().IsInPrefabMode());

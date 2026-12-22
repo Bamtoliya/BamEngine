@@ -282,6 +282,21 @@ bool ResourceEditorInterface::SavePendingResourceChanges()
     return action && ShortcutManager::Get().ExecuteAction(action) && !HasUnsavedResourceChanges();
 }
 
+bool ResourceEditorInterface::ExecuteSaveResource()
+{
+    if (HasPendingResourceAction() || IsAsyncLoading())
+        return false;
+    if (SavePendingResourceChanges())
+        return true;
+    SaveResource();
+    return !HasUnsavedResourceChanges();
+}
+
+bool ResourceEditorInterface::ForceDiscardAndClose()
+{
+    return CloseResourceDocument();
+}
+
 void ResourceEditorInterface::DrawDiscardConfirmation()
 {
     if (!m_PendingDiscardAction) return;

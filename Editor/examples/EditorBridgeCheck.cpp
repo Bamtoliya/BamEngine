@@ -10,6 +10,7 @@
 #include <windows.h>
 #endif
 
+#include "EditorBridgeCommandRegistry.h"
 #include "EditorBridgeProtocol.h"
 #include "EditorBridgeServer.h"
 
@@ -225,6 +226,152 @@ namespace
         Check(!server.IsRunning(), "Server must stop cleanly");
         Check(!std::filesystem::exists(discoveryPath), "Discovery file must be removed after Stop()");
     }
+
+    void TestCommandRegistry(const std::filesystem::path& projectRoot)
+    {
+        using namespace Editor;
+
+        Check(EditorBridgeCommandRegistry::ToMcpToolName("timeline.move_timing_pin") == "timeline_move_timing_pin",
+            "ToMcpToolName must normalize dots to underscores");
+        Check(EditorBridgeCommandRegistry::ToMcpToolName("plugin.user.panel-test.apply") == "plugin_user_panel_test_apply",
+            "ToMcpToolName must normalize hyphens and dots");
+
+        const std::uint64_t revBefore = EditorBridgeCommandRegistry::GetCatalogRevision();
+
+        // 1. Core command registration & dispatch
+        EditorBridgeCommandDescriptor coreDesc;
+        coreDesc.Method = "editor.test_unit.echo";
+        coreDesc.Summary = "Unit test echo command";
+        coreDesc.Origin = EBridgeCommandOrigin::Core;
+        coreDesc.ReadOnly = true;
+        coreDesc.Handler = [](const EditorBridgeCommandContext& ctx, const BridgeJsonObject& params)
+        {
+            BridgeJsonObject out;
+            out["method"] = BridgeJson::String(std::string(ctx.Method));
+            out["tag"] = BridgeJson::String(BridgeJson::GetString(params, "tag").value_or("none"));
+            return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(out)));
+        };
+
+        const BridgeCommandHandle coreHandle = EditorBridgeCommandRegistry::Register(std::move(coreDesc));
+        Check(coreHandle != InvalidBridgeCommandHandle, "Core command registration must succeed");
+        Check(EditorBridgeCommandRegistry::GetCatalogRevision() > revBefore, "CatalogRevision must advance on Register");
+
+        {
+            BridgeJsonObject params;
+            params["tag"] = BridgeJson::String("alpha");
+            BridgeRpcResponse resp;
+            Check(EditorBridgeCommandRegistry::TryDispatch("editor.test_unit.echo", params, projectRoot, {}, resp),
+                "Registered core command must dispatch");
+            Check(resp.Succeeded && resp.Result.is_object() &&
+                BridgeJson::GetString(resp.Result.get_object(), "tag").value_or("") == "alpha",
+                "Dispatched core command must return handler payload");
+        }
+
+        // 2. Duplicate core registration must be rejected
+        {
+            EditorBridgeCommandDescriptor dupCore;
+            dupCore.Method = "editor.test_unit.echo";
+            dupCore.Origin = EBridgeCommandOrigin::Core;
+            dupCore.Handler = [](const EditorBridgeCommandContext&, const BridgeJsonObject&)
+            {
+                return BridgeRpcResponse::Ok(BridgeJson::Object({}));
+            };
+            Check(EditorBridgeCommandRegistry::Register(std::move(dupCore)) == InvalidBridgeCommandHandle,
+                "Duplicate core command registration must fail");
+        }
+
+        // 3. Reserved core & builtin prefix protection against plugins
+        {
+            EditorBridgeCommandDescriptor badCoreHijack;
+            badCoreHijack.Method = "scene.hijack_attempt";
+            badCoreHijack.OwnerPluginId = "user.malicious";
+            badCoreHijack.Origin = EBridgeCommandOrigin::CustomPlugin;
+            badCoreHijack.Handler = [](const EditorBridgeCommandContext&, const BridgeJsonObject&)
+            {
+                return BridgeRpcResponse::Ok(BridgeJson::Object({}));
+            };
+            Check(EditorBridgeCommandRegistry::Register(std::move(badCoreHijack)) == InvalidBridgeCommandHandle,
+                "Plugin must not register reserved core prefix");
+
+            EditorBridgeCommandDescriptor badDomainHijack;
+            badDomainHijack.Method = "timeline.hijack_attempt";
+            badDomainHijack.OwnerPluginId = "user.malicious";
+            badDomainHijack.Origin = EBridgeCommandOrigin::CustomPlugin;
+            badDomainHijack.Handler = [](const EditorBridgeCommandContext&, const BridgeJsonObject&)
+            {
+                return BridgeRpcResponse::Ok(BridgeJson::Object({}));
+            };
+            Check(EditorBridgeCommandRegistry::Register(std::move(badDomainHijack)) == InvalidBridgeCommandHandle,
+                "Custom plugin must not register reserved builtin domain prefix");
+        }
+
+        // 4. Two-generation hot-reload overlap (Register Gen B -> Unregister Gen A) & plugin gating
+        auto makePluginCmd = [](const char* owner, const char* genLabel)
+        {
+            EditorBridgeCommandDescriptor desc;
+            desc.Method = "avatar.test_unit_hot_reload";
+            desc.OwnerPluginId = owner;
+            desc.Origin = EBridgeCommandOrigin::BuiltinPlugin;
+            desc.Handler = [label = std::string(genLabel)](const EditorBridgeCommandContext&, const BridgeJsonObject&)
+            {
+                BridgeJsonObject out;
+                out["generation"] = BridgeJson::String(label);
+                return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(out)));
+            };
+            return desc;
+        };
+
+        const BridgeCommandHandle genA = EditorBridgeCommandRegistry::Register(makePluginCmd("com.bam.avatar", "A"));
+        Check(genA != InvalidBridgeCommandHandle, "Builtin plugin Gen A registration must succeed");
+
+        // Cross-owner conflict must fail
+        Check(EditorBridgeCommandRegistry::Register(makePluginCmd("com.other.plugin", "X")) == InvalidBridgeCommandHandle,
+            "Different plugin owner must not overwrite active command");
+
+        // Disabled plugin gating check
+        {
+            BridgeRpcResponse gatedResp;
+            const bool matched = EditorBridgeCommandRegistry::TryDispatch(
+                "avatar.test_unit_hot_reload",
+                {},
+                projectRoot,
+                [](std::string_view id) { return id != "com.bam.avatar"; },
+                gatedResp);
+            Check(matched && !gatedResp.Succeeded && gatedResp.ErrorCode == "PLUGIN_DISABLED",
+                "Disabled plugin command must be gated with PLUGIN_DISABLED");
+        }
+
+        // Hot-reload overlap: Gen B registers BEFORE Gen A unregisters
+        const BridgeCommandHandle genB = EditorBridgeCommandRegistry::Register(makePluginCmd("com.bam.avatar", "B"));
+        Check(genB != InvalidBridgeCommandHandle && genB != genA, "Same-owner hot-reload Gen B registration must succeed");
+        Check(EditorBridgeCommandRegistry::Unregister(genA), "Old generation Unregister(genA) must succeed cleanly");
+
+        {
+            BridgeRpcResponse respB;
+            Check(EditorBridgeCommandRegistry::TryDispatch(
+                    "avatar.test_unit_hot_reload", {}, projectRoot, [](std::string_view) { return true; }, respB) &&
+                respB.Succeeded &&
+                BridgeJson::GetString(respB.Result.get_object(), "generation").value_or("") == "B",
+                "Gen B must remain active after Gen A unregisters");
+        }
+
+        // 5. Failed candidate rollback: Gen C registers, then fails startup and unregisters -> Gen B must be restored
+        const BridgeCommandHandle genC = EditorBridgeCommandRegistry::Register(makePluginCmd("com.bam.avatar", "C"));
+        Check(genC != InvalidBridgeCommandHandle, "Candidate Gen C registration must succeed");
+        Check(EditorBridgeCommandRegistry::Unregister(genC), "Failed candidate Unregister(genC) must succeed");
+
+        {
+            BridgeRpcResponse restoredResp;
+            Check(EditorBridgeCommandRegistry::TryDispatch(
+                    "avatar.test_unit_hot_reload", {}, projectRoot, [](std::string_view) { return true; }, restoredResp) &&
+                restoredResp.Succeeded &&
+                BridgeJson::GetString(restoredResp.Result.get_object(), "generation").value_or("") == "B",
+                "Rolling back failed candidate Gen C must restore previous active Gen B");
+        }
+
+        Check(EditorBridgeCommandRegistry::Unregister(genB), "Final Unregister(genB) must succeed");
+        Check(EditorBridgeCommandRegistry::Unregister(coreHandle), "Unregister(coreHandle) must succeed");
+    }
 }
 
 int main()
@@ -239,6 +386,7 @@ int main()
     TestSafePathResolution(tempRoot);
     TestHttpJsonRpcParser();
     TestLiveLoopbackServer(tempRoot);
+    TestCommandRegistry(tempRoot);
 
     std::filesystem::remove_all(tempRoot, ec);
 

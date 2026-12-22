@@ -38,6 +38,7 @@ public:
 	virtual void Update(f32 dt) override;
 	virtual void CaptureState(EditorWorkspace& workspace) const override;
 	virtual void RestoreState(const EditorWorkspace& workspace) override;
+	PreviewViewportWidget* GetPreviewViewportWidget() override { return &m_PreviewWidget; }
 
 private:
 	void SetupPreview();

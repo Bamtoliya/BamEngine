@@ -166,7 +166,8 @@ namespace
 			return false;
 
 		// 외부 파괴 후 PruneInvalid 방어
-		scene->DestroyEntity(e2);
+		if (!Expect(scene->DestroyEntity(e2), "DestroyEntity(e2) should succeed"))
+			return false;
 		const std::size_t pruned = pool.PruneInvalid();
 		if (!Expect(pruned == 1 && pool.GetActiveCount() == 0, "PruneInvalid should remove externally destroyed entity"))
 			return false;

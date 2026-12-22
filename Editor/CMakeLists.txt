@@ -160,6 +160,7 @@ if(BAMENGINE_WITH_TIMELINE_MODULE)
         "${EDITOR_SOURCE_DIR}/ImGui/TimelinePanel/Private/AnimationTimelinePanel.cpp"
         "${EDITOR_SOURCE_DIR}/ImGui/TimelinePanel/Private/AnimationTimelineUI.cpp"
         "${EDITOR_SOURCE_DIR}/ImGui/TimelinePanel/Private/AnimationTimelineTracks.cpp"
+        "${EDITOR_SOURCE_DIR}/ImGui/TimelinePanel/Private/AnimationTimelineBridgeCommands.cpp"
         PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
     )
 endif()
@@ -183,11 +184,13 @@ if(BAMENGINE_WITH_EDITOR_AUTOMATION)
         "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeRuntimeCommands.cpp"
         "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeTelemetry.cpp"
         "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeAssetImport.cpp"
+        "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeUiCommands.cpp"
         PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON
     )
     set_source_files_properties(
         "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeProtocol.cpp"
         "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeServer.cpp"
+        "${EDITOR_SOURCE_DIR}/Automation/Private/EditorBridgeCommandRegistry.cpp"
         PROPERTIES
             SKIP_UNITY_BUILD_INCLUSION ON
             SKIP_PRECOMPILE_HEADERS ON

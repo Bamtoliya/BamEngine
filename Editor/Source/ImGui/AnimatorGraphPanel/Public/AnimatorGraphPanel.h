@@ -47,6 +47,7 @@ public:
 	bool CanRunCanvasCommand(GraphCommon::EGraphCanvasCommand command) const override;
 	void DeleteSelectedElements() override { DeleteSelection(); }
 	void OpenFindNode() override { if (CanUseCanvas()) m_OpenFindNodePopup = true; }
+	PreviewViewportWidget* GetPreviewViewportWidget() override { return &m_PreviewWidget; }
 private:
 	void AlignSelectedNodes(char direction);
 	// GraphPanel 스타일 2단 메뉴/툴바

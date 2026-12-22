@@ -109,8 +109,14 @@ public:
 	bool CanRedo() const;
 	void Undo();
 	void Redo();
+	bool CanUndoDocument() const override { return CanUndo(); }
+	bool CanRedoDocument() const override { return CanRedo(); }
+	void UndoDocument() override { Undo(); }
+	void RedoDocument() override { Redo(); }
+	PreviewViewportWidget* GetPreviewViewportWidget() override { return &m_PreviewWidget; }
 
 private:
+	friend struct AnimationTimelineBridgeAccess;
 	// 이력과 저장 기준점의 단위는 저장되는 문서 내용 전체다(트랙, 작성 모델, 클립, 길이, 블렌드 아웃).
 	struct DocumentSnapshot
 	{

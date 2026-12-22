@@ -708,6 +708,28 @@ export function createBamMcpServer(router: BamToolRouter): McpServer {
     async (args) => toMcpToolResult(await router.execConsole(args))
   );
 
+  server.tool(
+    "list_editor_commands",
+    "Discover dynamically registered Editor UI, Resource Editor panel (e.g. timeline.*), and active Plugin MCP commands with their JSON Schemas and commandsRevision (live Editor only).",
+    {
+      prefix: z.string().optional().describe("Optional method prefix filter (e.g. 'editor.ui.', 'timeline.', 'avatar.')."),
+      ownerPluginId: z.string().optional().describe("Optional owning plugin ID filter (e.g. 'com.bam.timeline', 'com.bam.avatar')."),
+      includeDisabled: z.boolean().optional().describe("Include commands whose owning plugin is currently disabled in the project (default false)."),
+      readOnlyOnly: z.boolean().optional().describe("Return only read-only inspection/sampling commands (default false)."),
+    },
+    async (args) => toMcpToolResult(await router.listEditorCommands(args))
+  );
+
+  server.tool(
+    "invoke_editor_command",
+    "Invoke any dynamically registered Editor UI (editor.ui.*), domain panel (timeline.*), or Plugin MCP command on the live Editor main thread with native Undo/preview support.",
+    {
+      method: z.string().min(3).describe("Registered bridge command method name (e.g. 'editor.ui.open_asset', 'timeline.edit_timing_pin', 'timeline.bake_timing_to_curve')."),
+      params: z.record(z.unknown()).optional().describe("JSON object parameters matching the command's inputSchema from list_editor_commands."),
+    },
+    async (args) => toMcpToolResult(await router.invokeEditorCommand(args))
+  );
+
   return server;
 }
 

@@ -144,7 +144,7 @@ namespace
 			const entt::entity entity = scene->CreateEntity().GetEntityHandle();
 			auto& transform = world.get_or_emplace<TransformComponent>(entity);
 			auto& worldTransform = world.get_or_emplace<WorldTransformComponent>(entity);
-			transform.SetLocalPosition(position);
+			(void)transform.SetLocalPosition(position);
 			TransformSystem::UpdateRootWorld(transform, worldTransform);
 			return entity;
 		}

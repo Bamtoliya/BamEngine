@@ -345,7 +345,7 @@ namespace
 		scene->SetActive(true);
 		auto& world = scene->GetRegistry();
 		const auto owner = scene->CreateEntity().GetEntityHandle();
-		world.get_or_emplace<Engine::WorldTransformComponent>(owner);
+		(void)world.get_or_emplace<Engine::WorldTransformComponent>(owner);
 		auto& timeline = world.emplace<Engine::ActionTimelineComponent>(owner);
 		timeline.timelineAsset = timelineAsset;
 		timeline.Play();

@@ -1098,6 +1098,31 @@ export class BamToolRouter {
     return this.callLiveOnly("telemetry.exec_console", payload, "exec_console");
   }
 
+  async listEditorCommands(params: {
+    prefix?: string;
+    ownerPluginId?: string;
+    includeDisabled?: boolean;
+    readOnlyOnly?: boolean;
+  }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = {};
+    if (params.prefix !== undefined) payload.prefix = params.prefix;
+    if (params.ownerPluginId !== undefined) payload.ownerPluginId = params.ownerPluginId;
+    if (params.includeDisabled !== undefined) payload.includeDisabled = params.includeDisabled;
+    if (params.readOnlyOnly !== undefined) payload.readOnlyOnly = params.readOnlyOnly;
+    return this.callLiveOnly("bridge.list_commands", payload, "list_editor_commands");
+  }
+
+  async invokeEditorCommand(params: {
+    method: string;
+    params?: Record<string, unknown>;
+  }): Promise<ToolResponsePayload> {
+    return this.callLiveOnly(
+      "bridge.invoke",
+      { method: params.method, params: params.params ?? {} },
+      "invoke_editor_command"
+    );
+  }
+
   private async callLiveOnly(method: string, params: Record<string, unknown>, toolName: string): Promise<ToolResponsePayload> {
     if (await this.isEditorLive()) {
       try {

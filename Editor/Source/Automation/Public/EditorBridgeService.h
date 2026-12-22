@@ -37,6 +37,8 @@ namespace Editor
         BridgeRpcResponse DispatchRpc(const std::string& method, const BridgeJsonObject& params);
 
         BridgeRpcResponse HandleBridgePing();
+        BridgeRpcResponse HandleBridgeListCommands(const BridgeJsonObject& params);
+        BridgeRpcResponse HandleBridgeInvoke(const BridgeJsonObject& params);
         BridgeRpcResponse HandleEditorGetState();
         BridgeRpcResponse HandleEditorGetLogs(const BridgeJsonObject& params);
         BridgeRpcResponse HandleEditorGetStats();

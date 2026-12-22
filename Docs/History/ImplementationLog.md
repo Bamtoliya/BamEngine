@@ -2,6 +2,21 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-23] 에디터·플러그인 실시간 MCP 브리지 확장 (Phase M0 ~ M2) 및 라이브 에디터 UI 실조작 검증
+
+- **Phase M0 · 세대 안전 `EditorBridgeCommandRegistry` 및 코어 동적 디스패치 개방 (`EditorBridgeCommandRegistry.{h,cpp}`, `EditorBridgeService.{h,cpp}`, `EditorBridgeCheck.cpp`)**:
+  - 단조 증가 64비트 `BridgeCommandHandle`과 메서드별 1단 `PreviousGeneration` 백업 슬롯을 도입해 `PluginLifecycleSession::Replace`의 2세대 공존 핫리로드(`신세대 Startup() → 구세대 Shutdown()`) 시 구세대 해제가 신세대 등록을 지우지 않고 후보 기동 실패 시 직전 세대로 자동 롤백되도록 구현했다.
+  - 코어 예약 접두사(`bridge.`, `editor.`, `scene.`, `viewport.`, `pie.`, `assets.`, `schema.`, `shader.`, `terrain.`, `telemetry.`, `prefab.`) 및 내장 도메인 접두사(`timeline.`, `avatar.`, `gameplay.`, `vfx.`, `particle.`, `animator.`) 하이재킹 차단, `OwnerPluginId` 기반 `.bamproject` `enabledPlugins`·`PluginHost` 게이팅(`PLUGIN_DISABLED`), `commandsRevision` 카운터, 메타 RPC `bridge.list_commands` / `bridge.invoke`를 추가하고 `EditorBridgeCheck` CTest(`TestCommandRegistry`)로 검증했다.
+- **Phase M1 · 공통 리소스 에디터 제어(`editor.ui.*` 8종) 및 `ResourceEditorInterface` 이력·프리뷰 표준화 (`ResourceEditorInterface.{h,cpp}`, `EditorBridgeUiCommands.cpp`)**:
+  - `ResourceEditorInterface`에 `ExecuteSaveResource()`, `ForceDiscardAndClose()`, `GetPreviewViewportWidget()`, `IsHistoryGestureActive()` 공개 조회를 정리하고 5개 리소스 에디터(`AnimationTimelinePanel`, `VFXEditorPanel`, `ParticleEditorPanel`, `AnimatorGraphPanel`, `ModelEditor`)의 문서 `CommandHistory` Undo/Redo 및 3D 프리뷰 뷰포트를 연결했다.
+  - `editor.ui.list_panels`, `open_asset`, `focus_panel`, `close_panel`(`UNSAVED_CHANGES_BLOCK` 보호), `save_resource`, `history`, `trigger_shortcut`, `capture_preview`(비-PIE `Engine::SaveTextureToPng`)를 등록했다.
+- **Phase M2 · 타임라인 패널 실시간 조작(`timeline.*` 8종) 및 `Tools/MCP` 범용 동적 진입점 (`AnimationTimelineBridgeCommands.cpp`, `Tools/MCP/src/{router,index}.ts`)**:
+  - `Editor/Source/Automation/`이 개별 패널 헤더를 역참조하지 않도록 `TimelinePanel` 모듈 내부에서 `#if BAM_WITH_EDITOR_AUTOMATION` 가드 아래 `OwnerPluginId = "com.bam.timeline"`으로 `timeline.get_state`, `transport`, `sample_preview_pose`(RenderGraph 이중 제출 방지 즉시 본 평가), `set_retime_options`, `edit_timing_pin`(노티파이 연동 리플), `bake_timing_to_curve`(`Ctrl+B` 경로), `edit_curve_track`, `open_notify_effect`(이펙트 에디터 교차 열기)를 자가 등록했다.
+  - `Tools/MCP`에 `list_editor_commands` 및 `invoke_editor_command`를 추가하고 `ActionTimelinePlaybackCheck`·`GameplayCommonCheck`·`AIDecisionCheck`·`EditorBridgeServiceHelpers`의 `[[nodiscard]]`(`C4834`) 경고를 정리했다.
+- **검증 결과**:
+  - 로컬 빌드(`EditorBridgeCheck`, `ActionTimelinePlaybackCheck`, `GameplayCommonCheck`, `AIDecisionCheck`, `Editor`) 및 해당 CTest 전체 통과.
+  - 실행 중인 `Editor.exe`(`127.0.0.1:11311`) 라이브 MCP 실조작 검증 통과: `commandsRevision=17` 16개 동적 명령 조회, `RigMedium_Throw_TimingWarpTest.bamtimeline.json` 오픈, `hand.r`/`handslot.r` 비-PIE 소켓 월드 좌표 샘플링(`t=0.25s→0.78s`, `rate=0.986→0.350`), 리플 ON(`Pin[1] 0.70→0.50s` 시 노티파이 `0.72→0.536s`, `0.76→0.608s` 비례 이동) vs OFF(`0.72s`, `0.76s` 고정), 미저장 닫기 `UNSAVED_CHANGES_BLOCK`, `undo` 1회 핀·노티파이 원자 복원(`isDirty=false`), `CustomCurve` 19키 베이킹·탄젠트 `AutoClamped→Aligned`, `Throw_Release_VFX` → `Composite VFX Editor` 교차 오픈 및 두 패널 비-PIE 3D 프리뷰 PNG 캡처(`1766x809`, `1730x1314`) 확인 완료. Phase M3~M5(`PluginBridgeApiV1`, `BamAvatar`, `dynamicTools.ts`)는 후속 구현 진행.
+
 ### [2026-12-22] 플러그인 동적 소유권 조회, 매니페스트 `provides` 폴백 및 모듈 소유 에디터 로컬라이제이션 CSV 분리
 
 - **레지스트리 기반 동적 소유권 등록·조회 (`ReflectionRegistry`, `RuntimeSystemRegistry`, `EditorPanelRegistry`, `ProjectSessionManager`)**:
