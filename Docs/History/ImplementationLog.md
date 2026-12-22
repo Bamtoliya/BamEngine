@@ -2,6 +2,42 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-22] MediaPipe VMC 브리지 손 방향·엄지 굽힘·몸통 클램핑·가림 유지 보정
+
+- **`Tools/Avatar/mediapipe_vmc_bridge.py`**:
+  - `solve_hand_and_fingers`: T-포즈(손바닥 아래 `-Y`, 검지 앞 `+Z`) 기준 양손 `palm_up` 외적 부호 반전으로 손목이 180° 뒤집히던 문제를 `LeftHand`(`cross(hand_out, across)`), `RightHand`(`cross(across, hand_out)`)로 수정하고, 비반전 `frame_bgr` 입력에 대한 `handedness` 폴백 좌/우 극성(`avatar_side = mp_label if mirror else ...`)을 바로잡았다.
+  - 엄지 굽힘 축을 `Z` 중심(`(0, -curl_sign*0.35, curl_sign*0.94)` 정규화)으로 조정하고, 인접 마디 각도 배율(`1.55`)과 손바닥 너비 대비 엄지 끝(4)–소지 MCP(17) 접근 비율 보조 신호를 합산해 엄지 굴곡 반응을 개선했다.
+  - `solve_pose_upper_body_and_arms`: 상완/전완의 몸통 안쪽 침투를 완화하는 로컬 방향 클램핑(`min_out_x=0.22`)과 손목 가시성 저하(`vis < 0.45`) 시 `LowerArm`을 `identity`로 초기화하는 대신 직전 회전을 유지(`prev_arm_state`)하도록 추가했다(`[M]` 미러 전환 시 초기화).
+  - `run_self_test()`: T-포즈 손바닥 법선 항등 회전, 몸통 클램핑, 손목 가림 유지, 엄지 굽힘 보조 신호 검증을 추가했다.
+- **문서 동기화**: `Docs/APIReference/Avatar/Avatar.md`와 본 로그를 갱신했다(Notion MCP 미연결 상태로 로컬 문서 우선 반영).
+
+### [2026-12-22] Nature 정지 화면 점멸 조사 및 SSR 이력·볼륨 안개 보정
+
+- RendererPasses와 RenderTarget에서 성공한 패스 전 색상 복사의 갱신 번호를 기록하고 리사이즈 때 초기화한다. DeferredSceneLighting은 복사가 생략된 프레임의 이력을 거르고 조명 드로우 성공 후 시점을 저장한다. SSR 계산 실패 시에도 그래픽 파이프라인을 복원한다.
+- postProcessAtmospherePS의 볼륨 안개가 유효한 깊이를 무시하고 최대 거리까지 적분하지 않도록 색상 알파 조건을 분리했다. lightingPS의 진단용 타일 조명 강제 비활성화는 해제했다.
+- 녹화 프레임과 수정 전 MCP 캡처, 소스 흐름을 비교했다. 이상 프레임의 GPU 입력과 직접적인 인과관계, 빌드·CTest·실행 결과는 미확인이다. 검증 조건은 RenderingDevelopmentPlan M3에 기록했다.
+
+### [2026-12-22] 아바타 심화 1~4단계 — VRM SpringBone 자동 연동 · FMOD 실시간 마이크 립싱크 · 에셋 피커 · 웹캠 고주사율(60FPS 병렬/1-Euro/120Hz VMC) · 2D 클리핑 마스크 & Spout2 DX12 실링크
+
+- **1단계 (`AF-20` VRM SpringBone 자동 연동 및 충돌 그룹 정밀화 — `SpringBone.h/.cpp`, `SpringBoneAutoBuilder.h/.cpp`, `AvatarControllerComponent.h`, `AvatarRuntime.h/.cpp`, `AvatarSystem.cpp`, `SpringBoneAutoCheck.cpp`)**:
+  - `SpringBoneSolver`에 서브스텝 기준 회전 보존(`restLocalRots`), 비단위 월드 스케일 정규직교 분해, 런타임 강성·감쇠·중력 배율 즉시 갱신(`SetParameterScales`), 관절별 `colliderMask` 비트마스크 필터링을 구현했다.
+  - `SpringBoneAutoBuilder`로 VRM 1.0(`VRMC_springBone`), VRM 0.x(`VRM.secondaryAnimation`), 단독 `.bamvrmspring.json` 파싱(`Project://` 가상 URI 및 Windows 한글 경로 지원), `<Stem>_Skeleton.bamskel` 옆 동반 `.vrm` 자동 탐색(`TryFindCompanionVrmPath`), 스켈레톤 명명 규칙(`J_Sec_*`, Hair/Skirt/Ribbon/Bust) 기반 자동 체인 및 신체 충돌체 생성(`BustAccessory` 가슴 자기충돌 마스킹 포함)을 연결했다.
+- **아바타·RL 전용 에셋 확장자 및 인스펙터 `AssetPathPicker` 통합 (`ReflectionPropertyDrawerValues.cpp`, `ContentBrowserGridItem.cpp`, `ContentBrowserPanelInternal.h`, `AssetPathRelocation.cpp`, `Avatar2DDeformer.cpp`, `RLPolicy.cpp`, `RigParameterOptimizer.cpp`, `generate_sample_avatar2d.py`)**:
+  - `META("AssetPicker", "Vrm" | "Avatar2D" | "RLPolicy" | "RigOpt")`를 도입해 `.vrm`/`.bamvrmspring.json`, `.bamavatar2d.json`/`.bamavatar2d`, `.bampolicy.json`/`.bampolicy`/`.onnx`, `.bamrigopt.json`/`.bamrigopt` 에셋을 인스펙터 리소스 피커·드래그앤드롭으로 선택하고 콘텐츠 브라우저 이동·이름 변경 시 자동 추적되도록 통합했다. 2D 아바타 로더가 에셋 폴더 기준 상대 파츠 텍스처 경로를 가상 URI로 자동 해석하도록 보강했다.
+- **2단계 (`AF-59` 실시간 마이크 립싱크 — 외부 SDK 0개, 3D VRoid + 2D 아바타 동시 구동 — `MicrophoneAudioCapture.h/.cpp`, `AvatarRuntime.h/.cpp`, `AvatarSystem.h/.cpp`, `InspectorPanelProperties.cpp`, `Engine.csv`, `Editor.Inspector.csv`, `AvatarMicLipSyncCheck.cpp`)**:
+  - FMOD Core Recording API(`recordStart` 1초 순환 `PCMFLOAT` 링버퍼) 기반 논블로킹 `MicrophoneAudioCapture`와 `AvatarSystem::m_SharedMicCaptures` 공유 버스를 구현해 단일 마이크 핸들에서 3D VRoid 5모음(`Fcl_MTH_A/I/U/E/O`, `jawOpen` 덮어쓰기 간섭 차단)과 2D 아바타(`ParamMouthOpenY`, VMC 기준값 분리 합성)를 동시에 구동하도록 연결했다.
+  - 인스펙터에 마이크 장치 선택 드롭다운과 실시간 음량(RMS)·입 개구도 `ProgressBar` 미터 및 5모음 수치를 추가했다.
+- **3단계 & 고주사율 모션 스무딩 (웹캠 MediaPipe 상반신/팔/손/30손가락 · 60FPS 비동기 캡처 · 3모델 병렬 추론 · 1-Euro 적응형 필터 · 120Hz 보간 송신 — `Tools/Avatar/mediapipe_vmc_bridge.py`, `Tools/Avatar/requirements.txt`, `HumanoidBoneMap.cpp`, `AvatarTrackingTypes.cpp`, `AvatarRuntime.h/.cpp`, `AvatarSystem.h/.cpp`, `AvatarTrackingCheck.cpp`)**:
+  - `mediapipe_vmc_bridge.py`에 공식 `.task` 모델 3종(Face/Pose/Hand) 자동 다운로드 및 Windows 한글 경로 안전한 메모리 버퍼 로딩(`model_asset_buffer`), `LatestFrameGrabber`(`CAP_DSHOW`, `MJPG` `640x480@60FPS`, `BUFFERSIZE=1`), `ThreadPoolExecutor` 3스레드 병렬 추론(GIL 해제 활용 + `F` 단축키 Hand 스트라이드 전환), 각속도·변화율 기반 1-Euro 적응형 필터(`OneEuroQuatFilter`/`OneEuroScalarFilter`), `HighRateVmcSender`(120Hz 보간 VMC UDP 송신), `NeutralPoseCalibrator`, 상반신·양팔·양손·30손가락 3D 키네마틱스, `< 3200B` 다중 OSC 번들 분할을 구현했다.
+  - C++ `HumanoidBoneMap`에 30손가락 본 자동 매핑(`std::array<std::string_view, 7>` 정적 수명 보장), `AvatarTrackingApplier`에 프레임레이트 독립(`dt * 60` 정규화) 및 큰 각변위 반응 가속 스무딩, `AvatarRuntime::UpdateTrackingSettings` 실시간 인스펙터 반영, 2D 아바타 VMC 프레임 보간을 추가했다.
+- **4단계 (2D 아바타 클리핑 마스크 & 방송 출력 Spout2 DX12 실링크 — `Avatar2DRenderBridge.cpp`, `generate_sample_avatar2d.py`, `BroadcastOutput.h/.cpp`, `CMakeLists.txt`, `Engine/CMakeLists.txt`, `Client/Source/Main.cpp`, `GameViewportPanel.h/.cpp`, `ImGuiManager.h/.cpp`, `Editor/Source/Application/Private/Application.cpp`, `Editor.Viewport.csv`, `Avatar2DRenderBroadcastCheck.cpp`)**:
+  - `Avatar2DRenderBridge::BuildAvatar2DDrawCommands`에서 셰이더 ABI 변경 없이 2D 변형 공간 Sutherland–Hodgman 삼각형-다각형 정밀 클리핑 + 무게중심 UV 보간 + 다단계 중첩 클리핑 체인(순환 방어) + 숨김 마스크 파츠 자동 컬링을 구현하고, `generate_sample_avatar2d.py`에 흰자(`EyeWhiteL/R`)에 클리핑되는 눈동자(`IrisL/R`) 데모를 추가했다.
+  - `Spout2BroadcastOutput`을 Windows 표준 `D3D11On12`(`ID3D11On12Device::CreateWrappedResource` → `D3D11_RESOURCE_MISC_SHARED` DXGI 공유 핸들 복사) 및 Spout 2.007 호환 공유 메모리(`SpoutSenderNames`, 280바이트 `SharedTextureInfo`, `<Sender>_SpoutAccessMutex`, `<Sender>_Count_Semaphore`)로 실구현하여 외부 DLL 없이도 OBS `obs-spout2-plugin`·`SpoutReceiver`·VTube Studio와 즉시 연동되도록 연결했다(`WIN32` 기본 `BAMENGINE_ENABLE_SPOUT2=ON`).
+  - `Client/Source/Main.cpp::RunFrame`에서 누락되어 있던 매 프레임 `m_BroadcastOutput->SubmitFrame(...)` 호출을 연결하고, 에디터 `Game View` 옵션 메뉴에도 `방송 출력 (Spout2)` 실시간 송출 토글 및 상태 표시를 추가했다.
+- **검증 기록 및 잔여 확인 항목**:
+  - 1·2단계 Release 빌드/CTest 통과 및 3단계 에디터 실 웹캠 MediaPipe VRoid 구동 확인 완료.
+  - 이번 고주사율 웹캠 보강 및 4단계(`GenerateLocalization`, `Engine`, `Editor`, `Client`, `Avatar2DRenderBroadcastCheck`, `AvatarTrackingCheck`, `mediapipe_vmc_bridge.py --self-test` / `--preview`, 샘플 2D 아바타 재생성)는 사용자 빌드·실행 확인 대기 상태다.
+
 ### [2026-12-21] 아바타 실전 고도화 — `.vrm` 직접 임포트·VRoid 표정 자동 매핑·공유 VMC 포트·모션/모프 크래시 수정·2D 아바타 인스펙터 UI
 
 - **`.vrm` 직접 임포트 & VRoid/VRM 표정 자동 매핑 (`ModelConverter.cpp`, `AssetManager.cpp`, `AssetCache.cpp`, `ContentBrowser*`, `ToolBar.cpp`, `EditorBridge*`, `BlendshapePresetMap.h/.cpp`)**:
