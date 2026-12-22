@@ -17,6 +17,7 @@ AI 에이전트와 개발자를 위한 로컬 우선 탐색 경로. 먼저 작�
 | 실행 샘플 | [Samples](Samples/) |
 | 문서 이미지 | [Images](Images/README.md) |
 | ProjectSlime 개발 | [Stage plan](ProjectSlimeStageDevelopmentPlan.md) |
+| v0.1 Alpha 릴리즈 노트·제약 | [ReleaseNotes_v0.1_Alpha.md](ReleaseNotes_v0.1_Alpha.md) |
 
 ## 탐색 규칙
 

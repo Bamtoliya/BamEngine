@@ -1,0 +1,44 @@
+BamEngine Software License Notice (Developer Preview / v0.1 Alpha)
+==================================================================
+
+Copyright (c) 2025-2026 Bamtoliya. All Rights Reserved.
+
+1. Scope
+   This license notice governs the original BamEngine, BamEditor, BamClient,
+   BamTool, Reflection, Archive, and accompanying first-party source code,
+   shaders, tools, documentation, and first-party sample assets contained in
+   this repository or binary distribution ("the Software").
+
+2. Developer Preview / Evaluation Terms
+   Permission is granted to download, build, inspect, and execute the Software
+   for personal evaluation, learning, research, and non-commercial prototyping.
+
+   Redistribution of the Software (in source or binary form), sublicensing, or
+   commercial distribution of products built with the Software requires prior
+   written permission from the copyright holder, unless and until a separate
+   open-source or commercial license is explicitly published for a release.
+
+3. Third-Party Software & Assets
+   The Software incorporates third-party open-source and proprietary libraries
+   (including Jolt Physics, Box2D, Slang, enkiTS, FreeType, EnTT, SDL3, Dear
+   ImGui, GLM, Glaze, {fmt}, LZ4, Lua, meshoptimizer, Assimp, DirectXTex,
+   AMD FidelityFX SDK, and optional FMOD Engine runtime libraries).
+
+   Each third-party component remains the property of its respective copyright
+   holders and is governed by its own license terms listed in:
+     THIRD_PARTY_NOTICES.txt
+
+   IMPORTANT (FMOD Audio Backend):
+   FMOD Sound System is copyright (c) Firelight Technologies Pty, Ltd. Any
+   public or commercial redistribution of binaries linking or bundling FMOD
+   runtime libraries (`fmod.dll` / `fmodL.dll`) must independently comply with
+   Firelight Technologies' End User License Agreement and attribution rules.
+
+4. Disclaimer of Warranty
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING
+   FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+   DEALINGS IN THE SOFTWARE.

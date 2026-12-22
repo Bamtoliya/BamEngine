@@ -2,6 +2,17 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-23] 미커밋 작업 트리 5단위 격리 정리(`ab11e3aa`~`b75a19b5`) 및 `v0.1.0-alpha` 외부 공개 블로커 마감 (`LICENSE`, `THIRD_PARTY_NOTICES.txt`, `About`, `ClientPackageHygiene`, 공개 문서)
+
+- **미커밋 작업 트리 논리 단위 분리 커밋 및 루트 위생 정리 (`ab11e3aa` ~ `b75a19b5`)**:
+  - 저장소 루트의 임시 스크립트·부산물(`apply_remaining_terrain_upgrades.py`, `Docs.zip`, `새 폴더`, `actor_direct.bamprefab.json`, `test-*.bam*.json`, `test_inc.obj`, `test_vs.cso` 등 15종)을 제거하고, `SceneArchiveCheck.cpp`의 `actor.bamprefab.json`에도 `ActorPrefabCleanup` RAII 자동 삭제 및 `.gitignore` 제외를 추가했다.
+  - 작업 트리에 혼재되어 있던 38개 수정·신규 파일을 심볼 의존성 경계에 맞춰 5개 커밋으로 분리했다: ① `ab11e3aa` 타임라인 워프·커브 `Config/engine-schema.json` 및 `Engine.csv` 동기화, ② `ae3f947b` 뷰포트 `ChannelFilter`·프리뷰 툴바 플래그 보정, ③ `67745743` KCC 30° 경사로 진입 스냅 방지(`CheckRamp30EntryNoSnap`), ④ `46e69d63` `r.LightingDebug`(0~12) 실시간 조명 점멸 진단 및 `ProducedShadowOutput` 추적, ⑤ `b75a19b5` 경사 하천 5점 볼록 단면(`TerrainUtility`)·SSFR 엣지 깊이 복원·PBF 고체 접촉(`U2-4.3`) 연동.
+- **`v0.1.0-alpha` 라이선스·패키징 누수 검증·온보딩 문서 마감 (`ArchitectureQualityOverhaulPlan.md` §2.1 · §7.2)**:
+  - 루트 `LICENSE`(`Copyright (c) 2025-2026 Bamtoliya. All Rights Reserved.` 개발자 프리뷰 고지 + FMOD 재배포 주의사항)를 신설하고, `THIRD_PARTY_NOTICES.txt`에서 FreeType(FTL 필수 크레딧)을 Active로 승격하며 `imgui-node-editor`, `libvterm`, `ONNX Runtime`, `Spout2`, `@modelcontextprotocol/sdk`/`Zod` 및 zlib/BSD/FTL/OFL 라이선스 요약을 보강했다.
+  - `ToolBar::LoadThirdPartyNotices()`가 엔진·프로젝트 루트뿐 아니라 독립 바이너리 배포 실행 폴더(`GetExecutableDirectory()`)에서도 `LICENSE`와 `THIRD_PARTY_NOTICES.txt`를 결합 로드하도록 확장하고 `Editor.Help.csv`를 갱신했다.
+  - `Editor/Source/Build/Public|Private/ClientPackageHygiene.{h,cpp}`를 구현해 `ClientPackage.cpp`(`PublishPackage` 직전)와 `PackageClient.ps1`에서 `LICENSE`·`THIRD_PARTY_NOTICES.txt` 자동 동봉, 디버그 심볼·에디터 전용 바이너리(`.pdb`, `*EditorPlugin.dll`, `Editor.exe`, `.bamassetid` 등) 유입 차단, 설정·매니페스트 JSON 내 개인 절대 경로(`I:/...`, `C:\Users\...`) 누수 자동 차단을 수행하도록 연결하고 `ClientPackageHygieneCheck` CTest 및 `Tools/Audit/ReleaseAuditor/audit_release_readiness.py`를 추가했다.
+  - `Docs/ReleaseNotes_v0.1_Alpha.md`, `README.md`, `README.en.md`, `Docs/UserGuide/GettingStarted.{md,en.md}`를 2026-12-23 `v0.1.0-alpha` 상태와 1:1 정합화하고 미완성 기능에 `[Experimental]` 표기를 명시했다.
+
 ### [2026-12-23] 플러그인 C ABI 브리지(`PluginBridgeApiV1`), 멀티모듈·리소스 에디터 조작 확산(`avatar.*`, `vfx.*`, `particle.*`, `animator.*`) 및 `Tools/MCP` 동적 네이티브 툴 승격 (Phase M3 ~ M5) (`7f230a2a`)
 
 - **Phase M3 · `PluginBridgeApiV1` 선택적 C ABI, `provides.mcpCommands` 매니페스트 및 `PluginHost` 2세대 핫리로드 연동 (`EditorPanelPluginApi.h`, `PluginBridgeSession.h`, `PluginDiscovery.h`, `RuntimePluginManifest.{h,cpp}`, `PluginHost.{h,cpp}`, `PluginManagerPanel.cpp`, `PanelPluginGenerator.cpp`, `PanelPluginGeneratorCheck.cpp`)**:

@@ -3191,6 +3191,15 @@ namespace
         prefabChallenge.HitHeight = 2.75f;
         prefabChallenge.UseGraphAttackInput = true;
 
+        struct ActorPrefabCleanup
+        {
+            ~ActorPrefabCleanup()
+            {
+                std::error_code cleanupEc;
+                std::filesystem::remove(L"actor.bamprefab.json", cleanupEc);
+            }
+        } actorPrefabCleanup;
+
         archive::JsonArchive prefabWriter;
         if (manager.SavePrefab(prefabWriter, L"actor.bamprefab.json", rootEntity) != Engine::EResult::Success)
             return Fail("SavePrefab failed.");

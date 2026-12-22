@@ -547,3 +547,20 @@ if(BUILD_TESTING)
     add_test(NAME TimelineProfilerModelCheck COMMAND EditorDiagnosticsToolsCheck timeline_profiler)
     add_test(NAME GraphEditorCommonCheck COMMAND EditorDiagnosticsToolsCheck graph_common)
 endif()
+
+# ClientPackageHygieneCheck: v0.1 Alpha legal notice staging, debug/editor artifact leak block & personal path leak check
+add_executable(ClientPackageHygieneCheck
+    examples/ClientPackageHygieneCheck.cpp
+    Source/Build/Private/ClientPackageHygiene.cpp
+)
+target_include_directories(ClientPackageHygieneCheck PRIVATE
+    "${EDITOR_SOURCE_DIR}/Build/Public"
+)
+target_compile_definitions(ClientPackageHygieneCheck PRIVATE NOMINMAX)
+set_target_properties(ClientPackageHygieneCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+if(MSVC)
+    target_compile_options(ClientPackageHygieneCheck PRIVATE /utf-8)
+endif()
+if(BUILD_TESTING)
+    add_test(NAME ClientPackageHygieneCheck COMMAND ClientPackageHygieneCheck)
+endif()

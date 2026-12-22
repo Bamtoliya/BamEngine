@@ -1,4 +1,4 @@
-﻿# BamEngine
+# BamEngine
 
 [한국어](README.md) | [English](README.en.md)
 
@@ -17,7 +17,24 @@
 
 https://github.com/user-attachments/assets/905b768b-487f-4b3b-8b1d-44f6cb54f924
 
-> 메인 시연 영상 추가 예정.
+> 기존 시연 영상입니다. 최신 기능의 시연·사용법은 아래 가이드에서 기능별로 확인할 수 있습니다.
+
+| 처음 보는 분께 | 직접 사용해 보기 |
+| --- | --- |
+| [기술 개발기 및 포트폴리오](https://bamowl.com/dev) | [시작하기](Docs/UserGuide/GettingStarted.md) |
+| [기능별 시연·실습 안내](Docs/UserGuide/DemoAndTutorials.md) | [에디터 기본 작업](Docs/UserGuide/EditorWorkflow.md) |
+| [렌더링](Docs/UserGuide/Rendering.md) · [지형과 식생](Docs/UserGuide/TerrainAndLandscape.md) | [머티리얼 그래프](Docs/UserGuide/MaterialEditor.md) · [애니메이션](Docs/UserGuide/Animation.md) |
+| [AI 에이전트 MCP](Tools/MCP/README.md) | [콘솔·MCP 실습](Docs/UserGuide/TerminalConsoleAndAIGuide.md) |
+
+**실제 시연 — 2026-12-23 Windows DX12 Release**
+
+[![자연 씬 게임뷰 — 폭포와 호수](Docs/Images/Tutorials/nature-game-view.jpg)](Docs/UserGuide/DemoAndTutorials.md#실제-시연-자료)
+
+**에디터 + MCP: 파티클 에디터의 방출률 변경과 패널 Undo**
+
+![MCP 파티클 방출률 65에서 195, Undo로 65 복원](Docs/Images/Tutorials/mcp-particle-undo.gif)
+
+[기능별 영상·따라하기](Docs/UserGuide/DemoAndTutorials.md#실제-시연-자료)에서 게임뷰 영상, 씬 생성·Undo, 파티클 편집 및 머티리얼 프리뷰를 볼 수 있습니다. 촬영 조건과 제한은 [시연 자료 기록](Docs/Images/Tutorials/README.md)을 참고하세요.
 
 ## 주요 기능
 
@@ -27,35 +44,34 @@ https://github.com/user-attachments/assets/905b768b-487f-4b3b-8b1d-44f6cb54f924
 
 | 영역 | 구현 범위 |
 | --- | --- |
-| 렌더링 구조 | DirectX 12 RHI, 부분 구현 SDL GPU 백엔드, Deferred / Forward, Render Graph(런타임 실행·배리어·Transient 풀), RenderPass·RenderTarget·공용 렌더 파이프라인 프로필 |
-| 재질 및 조명 | PBR, IBL, HDR, 방향·점광원 그림자, Tiled Light Culling, 재질 플래그 및 셰이더 그래프 |
-| 고급 렌더링 | DXR 기반 그림자·반사, BLAS/TLAS, Probe GI, TAA 및 모션 벡터, Temporal Upscaling(자체 TSR·CAS 샤프닝·선택적 FidelityFX SDK 2.4.0 DX12 FSR·동적 해상도), FXAA, Ambient Occlusion, 디퍼드 데칼 |
-| 환경 및 후처리 | 대기 산란, 볼류메트릭 구름·볼류메트릭 포그·갓레이·국소 안개·렌즈 플레어, 자동 노출, 피사계 심도, 톤 매핑, 디스토션, HDR 환경맵 캡처, 식생 GPU 컬링 |
-| 성능 및 GPU 자원 | 메시 인스턴싱, 화면 크기 기반 LOD, GPU 스키닝, PSO 캐시, Dynamic Buffer, Fence 기반 지연 해제, GPU Heap Page 관리, CPU/GPU 패스 계측, VRAM·디스크립터 통계 |
+| 렌더링 구조 | DirectX 12 + Vulkan 1.3 Explicit RHI 2.0(`RHICommandList`, Enhanced Barriers/Sync2, 전면 Bindless), RenderGraph 2.0 물리 힙 에일리어싱(`RGTransientHeapAllocator`), `RenderThread`, Slang 단일 셰이더 툴체인(DXIL/SPIR-V/WGSL), 경량 호환 계층(`SDLGPU`/`WebGPU` `[Experimental]`) |
+| 재질 및 조명 | PBR, IBL, HDR, CSM/VSM(`[Experimental]`)·점광원 그림자, Tiled Light Culling, `r.LightingDebug` 실시간 진단, 셰이더 그래프 |
+| 고급 렌더링 | DXR 기반 그림자·반사, Probe GI, ReSTIR GI/DI(`[Experimental]`), TAA 및 모션 벡터, 자체 TSR·CAS·AMD FidelityFX SDK 2.4.0 DX12 FSR·동적 해상도, GTAO/RTAO, 디퍼드 데칼 |
+| 환경·수면 및 후처리 | 대기 산란, 볼류메트릭 구름·안개·3D 오일러 유체 연기, 통합 수면(`UnifiedWaterPipeline`·FFT Ocean·2D SWE·PBF 유체/SSFR), WeatherMap 적설/젖음, AgX 톤 매핑, 식생 GPU 컬링·임포스터 |
+| 성능 및 GPU 자원 | `enkiTS` 공용 `JobSystem`, Meshlet/VisBuffer(`[Experimental]`), GPU 스키닝, `BinaryDDC`(LZ4+CRC32+BEVE)·`PSOPrewarm`, `VkPipelineCache`, 내장 CPU×GPU 타임라인 프로파일러·Size Map |
 
 ### 게임 런타임
 
 | 영역 | 구현 범위 |
 | --- | --- |
-| 월드 및 실행 | EnTT ECS, Scene·Entity 계층, Persistent ID, FixedUpdate / Update / LateUpdate, 게임 모듈 DLL |
-| 물리 및 캐릭터 | 2D·3D 충돌 질의, Raycast·Sweep·Overlap, Trigger, Kinematic Character Controller |
-| 애니메이션 및 시퀀스 | 스켈레탈 애니메이션, Animator 상태 머신, Blend Tree, 액션 타임라인, 카메라 트랙, 스플라인 |
-| 2D 및 UI | Sprite Atlas·Animation, 타일맵·오토타일, Pixel Perfect Camera, Canvas·RectTransform, UI 위젯·레이아웃 |
-| 게임 시스템 | 입력, FMOD 오디오·믹서, SaveGame, 런타임 설정, 비동기 씬 로드·스트리밍, NavGrid/NavMesh·AI Perception, AI 의사결정(Blackboard·FSM `.bamaifsm.json`·Behavior Tree `.bamaibt.json`) |
-| 스크립팅 | Logic 그래프 실행, Reflection 기반 노드, 인스펙터 이벤트 바인딩(`EventBindingComponent`), Lua 및 선택적 .NET/C# 호스트, 실행 예산 및 디버깅 |
-| 네트워크 | 소켓 전송, 패킷 프로토콜, 연결·세션, 스폰/파괴 리플리케이션, 신뢰성 UDP ACK/재전송, `DirtyMask` 컴포넌트 델타·클라이언트 예측·로비/씬 동기화 (`NetworkRpcCheck` 루프백 검증, 실전 WAN·다중 프로세스 검증은 후속) |
+| 월드 및 실행 | EnTT ECS, 12B 값 타입 `EntityHandle`, 다중 `World` 격리, `SystemScheduler` DAG, LWC/World Partition(`[Experimental]`), 게임 모듈 및 런타임 플러그인 SDK(`IRuntimePlugin`) |
+| 물리 및 캐릭터 | **Jolt Physics 5.7.0 (3D)** + **Box2D v3 (2D)**, 조인트/CCD/Heightfield, Raycast·Sweep·Overlap, Kinematic Character Controller |
+| 애니메이션 및 시퀀스 | 스켈레탈·희소 Morph Target, Animator 상태 머신·Blend Tree, 이중 시간축 액션 타임라인(GLM 31종 이징 타이밍 핀·노티파이 리플·단조 `FloatCurve` 트랙), 스플라인 |
+| 2D 및 UI | 2D Lit Sprite / Normal Atlas / 2D 광원·차폐, 타일맵·오토타일, Pixel Perfect Camera, OneWay UI 데이터 바인딩·가상화 리스트·테마·RichText |
+| 게임 시스템 | 입력, FMOD 오디오·차폐·발소리 매핑, 계층형 `GameplayTag`, `BamGameplay`(`SmartObject`·`GameplayAbility`·RPG·대화), NavGrid/NavMesh, AI 의사결정(FSM/BT) |
+| 아바타 (`BamAvatar`) | **`[Experimental]`** `.vrm` 직접 임포트, VMC/iFacialMocap OSC 추적, 2-Bone Arm IK, SpringBone 자동 체인, 마이크 립싱크, 2D 디포머·클리핑 마스크, `D3D11On12` Spout2 방송 송출 |
+| 네트워크 | **`[Experimental]`** 소켓 전송, 신뢰성 UDP ACK/재전송, 스폰/파괴 및 `DirtyMask` 컴포넌트 델타 리플리케이션 (`NetworkRpcCheck` 루프백 검증 완료, WAN·다중 프로세스 검증 후속) |
 
 ### 에디터 및 제작 도구
 
 | 영역 | 구현 범위 |
 | --- | --- |
 | 씬 제작 | Scene/Game View, Hierarchy, Inspector, 다중 선택, Gizmo, 피킹, PIE |
-| 편집 데이터 | Reflection 기반 속성 편집, Undo/Redo, 미저장 변경 추적, 누락 리소스 관대 로드·복구 UI, Prefab 생성·격리 편집·인스턴스 오버라이드 |
-| 콘텐츠 제작 | Content Browser, Resource Picker, 모델·텍스처 임포트 및 미리보기, 스프라이트 슬라이싱, Tile Palette |
-| 그래프 및 타임라인 | Logic·Animator·Shader·AI(FSM/BT) 그래프, 공용 캔버스(`GraphCommon`), 머티리얼 편집, 액션·애니메이션 타임라인, CPU/GPU 파티클·VFX 제작 |
-| 지형 | 하이트맵 및 지형 데이터, 레이어 편집, 지형 머티리얼 그래프, 내비게이션 베이크·오버레이 |
-| 개발 도구 | Project Hub, 프로젝트/게임 모듈 관리, 단축키·통합 설정, 한/영 현지화, MetricsPanel, RenderGraphViewerPanel, 에디터 플러그인(자동 빌드·외부 폴더·Blank/Runtime 모듈) |
-| 빌드 및 배포 | `BuildTarget` 플랫폼 표, Windows Client 빌드·내보내기, 증분 하드링크 스테이징, Web (Preview) 내보내기, 선택적 리소스 패키징, .bampak, Shipping 구성 |
+| 편집 데이터 | Property-Diff 통합 Undo/Redo(10K 엔티티 p95 `< 1.0ms`), 5대 패널 순수 C++ ViewModel, 누락 플러그인/컴포넌트 복구 모달, Prefab 격리 편집·오버라이드(`PrefabOverrideDiff`) |
+| 콘텐츠 제작 | Out-of-Process `BamAssetWorker`, 모델·VRM·텍스처 배열(`TextureArrayBuilder`) 임포트·프리뷰, 스프라이트 슬라이싱, Tile Palette |
+| 그래프 및 타임라인 | Logic·Animator·Shader·AI(FSM/BT) 공용 그래프(`GraphCommon`), 통합 커브 캔버스(`CurveCanvasWidget`), 액션 타임라인, 파티클·Composite VFX 편집기 |
+| 개발 도구 & 라이브 MCP | FreeType/Per-Monitor DPI/한글 IME, 개발자 콘솔(CVar)·ConPTY 터미널, 멀티모듈 `PluginManager` 및 C ABI(`BamGetPluginV2`·`BamPlugin_GetBridgeApiV1`), **`Tools/MCP` 실시간 브리지(정적 59 + 동적 네이티브 승격 29 = 88종 도구)** |
+| 빌드 및 배포 | `BuildTarget`, Windows Client 빌드·내보내기, 증분 하드링크 스테이징, `.bampak`, `LICENSE`/`THIRD_PARTY_NOTICES.txt` 자동 동봉 및 `.pdb`/Editor DLL/절대 경로 누수 자동 차단(`ClientPackageHygiene`) |
 
 ### Reflection 및 데이터 파이프라인
 
@@ -65,12 +81,11 @@ https://github.com/user-attachments/assets/905b768b-487f-4b3b-8b1d-44f6cb54f924
 - ResourceHandle(index + generation), Engine:// 및 Project:// 가상 URI, 비동기 로딩·프리로딩·스트리밍, 별도 AssetWorker 프로세스를 활용합니다.
 - CMake 기반 셰이더 컴파일(HLSL → DXIL / SPIR-V), 현지화 CSV → JSON 및 코드 생성 자동화를 제공합니다.
 
-### AI 강화학습 (개발 중)
+### AI 강화학습 (`[Experimental]`)
 
-- Headless CartPole 환경과 Gymnasium 호환 Python 어댑터([bam_gym_env.py](Tools/RL/bam_gym_env.py)).
-- SceneRLEnvironment, VectorizedRLEnvironment, 외부 제어 서버 및 reset/step 인터페이스.
-- 관측·행동·보상·종료 상태, 커리큘럼 및 SaveGame 연동 기반.
-- 전체 학습·정책 재생과 병렬 환경 안정성은 검증 중입니다.
+- `--rl-env` CLI 일반화, `BamVectorRLEnv` 및 Gymnasium 호환 Python 어댑터([bam_gym_env.py](Tools/RL/bam_gym_env.py)).
+- Jolt PD 모터 기반 `ArticulatedRig`, DeepMimic형 `ArticulatedMotionRLEnvironment`, 무의존성 `MlpRLPolicy` + 선택적 `OnnxRLPolicy` 추론 및 비파괴 `.bamrigopt.json` 파라미터 최적화.
+- 단위 환경 학습·추론 CTest 검증을 마쳤으며 대규모 장기 병렬 학습 안정화는 진행 중입니다.
 
 ## 아키텍처
 
@@ -119,13 +134,13 @@ BamEngine/
 | --- | --- |
 | 언어·빌드 | C++20 기반 / 일부 C++23 타깃, CMake 3.21+, vcpkg manifest |
 | 개발 환경 | Windows, Visual Studio 18 2026, MSVC, Windows SDK |
-| 그래픽스·셰이더 | DirectX 12, SDL3 GPU, HLSL, DXC, Vulkan SDK, glslang, SPIRV-Tools, SPIRV-Cross, 선택적 AMD FidelityFX SDK 2.4.0 |
-| ECS·수학·데이터 | EnTT, GLM, Glaze, fmt, LZ4 |
-| 에디터 | Dear ImGui, ImGuizmo, imgui-node-editor, Qt6 Widgets (선택, `BAM_ENABLE_QT_EDITOR=OFF` 기본) |
+| 그래픽스·셰이더 | DirectX 12, Vulkan 1.3, Slang (`slangc` DXIL/SPIR-V/WGSL), DXC, SPIRV-Cross, 선택적 AMD FidelityFX SDK 2.4.0 |
+| 코어·물리·데이터 | EnTT, enkiTS (`JobSystem`), Jolt Physics 5.7.0, Box2D v3, GLM, Glaze, fmt, LZ4 |
+| 에디터 | Dear ImGui + FreeType (`FTL`), ImGuizmo, imgui-node-editor, libvterm (`ConPTY`) |
 | 에셋 | Assimp, DirectXTex, stb, meshoptimizer, efsw |
-| 스크립팅·코드 생성·오디오 | Lua, 선택적 .NET Host (`hostfxr`), LLVM/Clang 20.1.8, Python 3, FMOD SDK |
+| 스크립팅·코드 생성·오디오 | Lua, LLVM/Clang 20.1.8, Python 3, Node.js (`Tools/MCP`), FMOD SDK |
 
-빌드 전 vcpkg 설치 경로, LLVM/Clang 라이브러리와 resource 디렉터리, DXC/Vulkan SDK 및 로컬 FMOD SDK를 준비해야 합니다. 현재 Windows 프리셋의 CMAKE_TOOLCHAIN_FILE은 I:/vcpkg/scripts/buildsystems/vcpkg.cmake를 사용하므로 환경에 맞게 조정하세요. 상세 요구사항은 [시작하기](Docs/UserGuide/GettingStarted.md)와 [CMakePresets.json](CMakePresets.json)을 참고합니다.
+소스 빌드 시 로컬 경로(`CMAKE_TOOLCHAIN_FILE` 등)는 추적 파일을 수정하는 대신 `.gitignore`에 제외된 `CMakeUserPresets.json`으로 오버라이드하는 것을 권장합니다. 바이너리 3분 실행 및 소스 빌드 상세 절차는 [시작하기](Docs/UserGuide/GettingStarted.md)와 [v0.1.0-alpha 릴리즈 노트](Docs/ReleaseNotes_v0.1_Alpha.md)를 참고하세요.
 
 ## 빌드 및 실행
 
@@ -157,26 +172,22 @@ ctest --test-dir out/build/x64-debug -C Debug -R '^(SceneReflection|SceneArchive
 
 ## 현재 개발 상태
 
-**2026-12-18 기준 · WIP (`main` `2ca16d66`)**
+**2026-12-23 기준 · `v0.1.0-alpha` (Developer Preview)** — 상세 사양과 제약은 [v0.1.0-alpha 릴리즈 노트](Docs/ReleaseNotes_v0.1_Alpha.md) 참조
 
 | 구분 | 상태 |
 | --- | --- |
-| Windows / DirectX 12 | 주력 개발·검증 경로 |
-| 아키텍처 · 계층 분리 | 24개 Engine 모듈 헤더 SCC 0 달성, 독립 `OBJECT` 타깃 11개 확대, 4계층 책임 분리(`BamAssetTools` 분리·`EngineGameplayCombat`/`EngineRLBenchmarks` 격리) 완료 |
-| 2D·3D 게임 제작 및 에디터 | 핵심 제작 기능 구현 + Command Palette·Component Preset·Game Template 4종·도킹 레이아웃 프리셋·개발자 콘솔(CVar)·내장 ConPTY 터미널·`bamengine` MCP 연동 완료 |
-| Render Graph · Temporal Upscaling | Render Graph 기본 ON 실행·뷰어 확인, 자체 TSR·CAS·동적 해상도 및 FidelityFX SDK 2.4.0 DX12 FSR(`resolveCameraMotionCS` 포함) 실연동 확인 (DLSS 플러그인 대기) |
-| 그래픽 품질 · 자연물 · 날씨 | UR-11 그래픽 화질 개선 1~13차(AgX, 6-Mip Bloom, Probe GI 실내 반사·양면 재질, GTAO/RTAO, TAA Disocclusion·식생 바람 모션, 정적 `.hdr` GPU IBL 컨볼루션, `CloudSunCache` 고도화, `CameraBuffer` Bindless 분리 등), `NatureValley` 식생·DX12 최적화, WeatherMap W1~W3, GPU 파티클/머티리얼 E1~E4, 구름/안개 바람 이류·연막 자가 그림자·전 시스템 바람 방향 일원화 MCP 실환경 검증 완료 |
-| AI 의사결정 · 네트워크 | Blackboard·FSM·BT 에셋 및 `AIGraphEditor` 보기(E1)·편집(E2) 확인 완료; 네트워크 1·2차 확장 `NetworkRpcCheck` 루프백 UDP 검증 (다중 프로세스/WAN 검증 후속) |
-| Windows 독립 Shipping Client | 2026-11-25 빌드·내보내기·구동 확인 기록 (`BuildTarget`·증분 스테이징 추가분 재검증 대기) |
-| .bampak 패키징 | 2026-11-25 원본 Assets 없이 팩 로딩 확인 기록 |
-| HDR 환경맵 캡처 | 2026-11-25 실행 확인 기록 |
-| SDL GPU | 부분 구현; 인스턴싱·Compute 등 기능 동등성 미확보 |
-| Web / WebGPU | 독립 Web 프리뷰(`Web (Preview)` 내보내기 배관 포함) 및 셰이더 변환 경로 초안; 실제 Wasm Client와 전체 WebGPU 렌더링 미완료 |
-| Native Vulkan / Metal | 스텁; Linux/macOS 프리셋이 실제 플랫폼 지원을 의미하지 않음 |
-| AI 강화학습 | 환경·외부 제어·벡터화·Slime RL 환경 및 모니터 기반 구현; 2026-11-30 사용자 해소 보고 후 전체 학습·병렬 안정성 후속 검증 |
-| VTuber / 모델·리깅 제작 | 장기 목표; VRM, 추적, 립싱크, 2D 변형·방송 및 전문 제작 도구 미완료 |
+| Windows / DirectX 12 | **Alpha Core** — 주력 제작·PIE·독립 Shipping Client 패키징 경로 |
+| Vulkan 1.3 RHI | **Preview** — Explicit RHI 2.0·Sync2·Bindless·`DrawIndexedInstancedIndirect`·Slang SPIR-V 160/160 및 Release 벤치마크 검증 완료 |
+| 아키텍처 · 플러그인 SDK | 26개 모듈 전체(`.cpp`/헤더) 순환 SCC **0**, Engine 싱글턴 `23→4`, 12B `EntityHandle`, Runtime/Editor 멀티모듈 플러그인 SDK(`P0~P4`) 완료 |
+| 에디터 · 실시간 MCP (`Tools/MCP`) | FreeType/DPI/한글 IME, Property-Diff Undo, 5대 패널 ViewModel, 동적 `EditorBridgeCommandRegistry` + `PluginBridgeApiV1` + **88종 네이티브 MCP 도구**([M0~M5 검증 기록](Docs/Plans/Editor/EditorBridgeAndPluginMcpPlan.md)) 완료 |
+| 물리 · 애니메이션 · 게임플레이 | Jolt 5.7.0(3D) + Box2D v3(2D), 이중 시간축 타임라인 워프·커브 트랙(`T1~T4`), `BamGameplay`(GAS/SmartObject/RPG/대화), 2D Lit Sprite 구현 |
+| 그래픽 품질 · 수면 · 진단 | UR-11 1~22차, `UnifiedWaterPipeline`(FFT Ocean·2D SWE·PBF 액체/SSFR·하천 단면), WeatherMap 적설/젖음; 야외 간헐적 조명 변동은 `r.LightingDebug`([진단 문서](Docs/Testing/RenderingFlickerDiagnostics.md))로 조사 중 |
+| Windows 독립 Client 패키징 | `.bampak` 2-팩·증분 하드링크 스테이징·`LICENSE`/`THIRD_PARTY_NOTICES.txt` 자동 동봉 및 `.pdb`/Editor DLL/절대 경로 누수 자동 차단(`ClientPackageHygiene`) 반영 |
+| `BamAvatar` (3D VRM / 2D / Spout2) | **`[Experimental]`** `.vrm` 임포트, VMC/iFacialMocap OSC, 마이크 립싱크, 2D 클리핑, `D3D11On12` Spout2 송출 구현 |
+| AI 강화학습 (`Track A`) | **`[Experimental]`** Jolt PD 모터 `ArticulatedRig`, MLP/ONNX 정책 추론 및 파라미터 최적화 CTest 검증 (장기 병렬 학습 안정화 중) |
+| 네트워크 · 대세계(`Phase 4`) · Web/SDLGPU | **`[Experimental]`** 루프백 UDP RPC / Meshlet·VSM·ReSTIR·LWC 코어 CTest 통과 (WAN 멀티프로세스·초대형 오픈월드·Wasm Client 미완) |
 
-2026-11-20의 x64-ninja-debug 빌드 및 CTest 44/44 통과는 당시 시점의 기록입니다. 이후 `x64-debug`/`x64-ninja-debug` 프리셋 기준 CMake 등록 CTest 타깃은 총 89개로 확대되었고 개별 기능 검사(`RenderGraphCheck`, `TemporalUpscalingCheck`, `NetworkRpcCheck`, `AIDecisionCheck`, `GraphLayoutCheck` 등) 통과가 누적되었으나, 최근 변경 전체의 일괄 실행이나 GPU·UI 전체 동작을 보증하지는 않습니다. 최신 수동 확인, 실패 및 검증 대기 항목은 [통합 개발 우선순위 11절](Docs/Plans/Roadmap/DevelopmentPriorities.md#11-현재-작업-트리-기준-우선순위-재평가-2026-11-14-갱신)과 [구현 기록](Docs/History/ImplementationLog.md)을 참고하세요.
+최신 단계별 검증 결과와 잔여 실환경 QA 항목은 [통합 개발 우선순위 11.10절](Docs/Plans/Roadmap/DevelopmentPriorities.md), [구현 기록](Docs/History/ImplementationLog.md), [v0.1.0-alpha 릴리즈 노트](Docs/ReleaseNotes_v0.1_Alpha.md)를 참고하세요.
 
 ## 개발 방향
 
@@ -206,4 +217,4 @@ ctest --test-dir out/build/x64-debug -C Debug -R '^(SceneReflection|SceneArchive
 
 이슈와 PR을 환영합니다. 기존 C++ 코드 스타일과 모듈 경계, [공통 지침](Docs/Guidelines/EngineEditorClientGuidelines.md)을 따라 주세요. 큰 변경은 설계와 목표를 먼저 논의합니다.
 
-현재 저장소 루트에 프로젝트 라이선스 파일이 명시되어 있지 않습니다. 재배포 또는 상업적 이용 전 라이선스 정책을 확인해야 하며, 외부 라이브러리에는 각 라이선스가 적용됩니다.
+BamEngine 자체 코드·도구·문서의 개발자 프리뷰 이용 조건은 루트 [LICENSE](LICENSE)(`Copyright (c) 2025-2026 Bamtoliya. All Rights Reserved.`)를 따르며, 엔진·에디터에 포함된 서드파티 오픈소스 및 상용 SDK(FreeType FTL, Slang Apache-2.0, Jolt/Box2D MIT, enkiTS/SDL3 zlib, FMOD EULA 등)의 저작권 고지는 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)(및 에디터 `도움말 > BamEngine 정보...`)에서 확인할 수 있습니다.

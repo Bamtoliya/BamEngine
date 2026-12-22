@@ -17,7 +17,24 @@ The immediate goal is a shared foundation for creating and shipping games. Long-
 
 https://github.com/user-attachments/assets/905b768b-487f-4b3b-8b1d-44f6cb54f924
 
-> Main demo video will be added here.
+> This is an earlier demonstration. See the feature-specific guides below for current workflows and demonstrations.
+
+| Explore | Try it yourself |
+| --- | --- |
+| [Engineering blog and portfolio](https://bamowl.com/dev) | [Getting started](Docs/UserGuide/GettingStarted.en.md) |
+| [Demo and tutorial index](Docs/UserGuide/DemoAndTutorials.en.md) | [Basic editor workflow](Docs/UserGuide/EditorWorkflow.en.md) |
+| [Rendering](Docs/UserGuide/Rendering.md) · [Terrain and foliage](Docs/UserGuide/TerrainAndLandscape.md) (Korean) | [Material graph](Docs/UserGuide/MaterialEditor.md) · [Animation](Docs/UserGuide/Animation.md) (Korean) |
+| [AI agent MCP](Tools/MCP/README.md) (Korean) | [Console and MCP workflows](Docs/UserGuide/TerminalConsoleAndAIGuide.md) (Korean) |
+
+**Live demonstrations — Windows DX12 Release, 2026-12-23**
+
+[![Nature Game View — waterfall and lake](Docs/Images/Tutorials/nature-game-view.jpg)](Docs/UserGuide/DemoAndTutorials.en.md#recorded-demonstrations)
+
+**Editor + MCP: live particle emission editing and panel Undo**
+
+![MCP changes the emission rate from 65 to 195, then Undo restores 65](Docs/Images/Tutorials/mcp-particle-undo.gif)
+
+[Recorded clips and walkthroughs](Docs/UserGuide/DemoAndTutorials.en.md#recorded-demonstrations) include Game View, scene creation and Undo, particle editing and a material preview. See [capture notes](Docs/Images/Tutorials/README.md) for conditions and limitations.
 
 ## Features
 
@@ -27,35 +44,34 @@ The following features have implementation paths in the repository. See [Current
 
 | Area | Implementation scope |
 | --- | --- |
-| Rendering architecture | DirectX 12 RHI, partial SDL GPU backend, deferred/forward rendering, Render Graph (runtime execution, barriers, transient pool), render passes and targets, shared render pipeline profiles |
-| Materials and lighting | PBR, IBL, HDR, directional/point-light shadows, tiled light culling, material flags and shader graphs |
-| Advanced rendering | DXR shadows and reflections, BLAS/TLAS, probe GI, TAA and motion vectors, Temporal Upscaling (native TSR, CAS sharpening, optional FidelityFX SDK 2.4.0 DX12 FSR, dynamic resolution), FXAA, ambient occlusion, deferred decals |
-| Environment and post-processing | Atmospheric scattering, volumetric clouds, volumetric fog/god rays/local fog volumes/lens flare, auto exposure, depth of field, tone mapping, distortion, HDR environment capture, GPU foliage culling |
-| Performance and GPU resources | Mesh instancing, screen-size LOD, GPU skinning, PSO cache, dynamic buffers, fence-based deferred release, GPU heap pages, CPU/GPU pass timing, VRAM and descriptor metrics |
+| Rendering architecture | DirectX 12 + Vulkan 1.3 Explicit RHI 2.0 (`RHICommandList`, Enhanced Barriers/Sync2, full Bindless), RenderGraph 2.0 physical heap aliasing (`RGTransientHeapAllocator`), `RenderThread`, unified Slang shader toolchain (DXIL/SPIR-V/WGSL), lightweight compatibility backends (`SDLGPU`/`WebGPU` `[Experimental]`) |
+| Materials and lighting | PBR, IBL, HDR, CSM/VSM (`[Experimental]`), point-light shadows, tiled light culling, `r.LightingDebug` live diagnostics, shader graphs |
+| Advanced rendering | DXR shadows and reflections, Probe GI, ReSTIR GI/DI (`[Experimental]`), TAA and motion vectors, native TSR, CAS, optional FidelityFX SDK 2.4.0 DX12 FSR, dynamic resolution, GTAO/RTAO, deferred decals |
+| Environment, water and post-processing | Atmospheric scattering, volumetric clouds/fog/3D Euler fluid smoke, `UnifiedWaterPipeline` (GPU FFT ocean, 2D SWE, PBF liquid/SSFR), WeatherMap snow/wetness, AgX tone mapping, GPU foliage culling & impostors |
+| Performance and GPU resources | `enkiTS` work-stealing `JobSystem`, Meshlet/VisBuffer (`[Experimental]`), GPU skinning, `BinaryDDC` (LZ4+CRC32+BEVE) & `PSOPrewarm`, `VkPipelineCache`, built-in CPU×GPU timeline profiler & Size Map |
 
 ### Game Runtime
 
 | Area | Implementation scope |
 | --- | --- |
-| World and execution | EnTT ECS, scene/entity hierarchy, persistent IDs, fixed/update/late update, game-module DLLs |
-| Physics and characters | 2D/3D collision queries, raycast/sweep/overlap, triggers, kinematic character controller |
-| Animation and sequencing | Skeletal animation, animator state machines, blend trees, action timelines, camera tracks, splines |
-| 2D and UI | Sprite atlases and animation, tilemaps and autotiling, pixel-perfect camera, canvas/rect transforms, UI widgets and layout |
-| Game systems | Input, FMOD audio and mixer, save games, runtime settings, async scene loading and streaming, NavGrid/NavMesh and AI perception, AI decision-making (Blackboard, FSM `.bamaifsm.json`, Behavior Tree `.bamaibt.json`) |
-| Scripting | Logic graph execution, reflection-backed nodes, inspector event bindings (`EventBindingComponent`), Lua and optional .NET/C# hosting, execution budgets and debugging |
-| Networking | Socket transport, packet protocol, connections/sessions, spawn/destroy replication, reliable UDP ACK/retransmit, `DirtyMask` component deltas, client prediction and lobby/scene sync (validated via local loopback `NetworkRpcCheck`; production WAN/multi-process validation pending) |
+| World and execution | EnTT ECS, 12-byte value `EntityHandle`, isolated multi-`World` runtime, `SystemScheduler` DAG, LWC/World Partition (`[Experimental]`), game-module DLLs and `IRuntimePlugin` SDK |
+| Physics and characters | **Jolt Physics 5.7.0 (3D)** + **Box2D v3 (2D)**, constraints/CCD/heightfields, raycast/sweep/overlap, kinematic character controller |
+| Animation and sequencing | Skeletal & sparse morph targets, animator state machines & blend trees, dual-clock action timelines (31 GLM easings, notify ripple retiming, monotonic `FloatCurve` tracks), splines |
+| 2D and UI | 2D Lit Sprites / normal atlases / 2D lights & occlusion, tilemaps/autotiling, pixel-perfect camera, OneWay UI data binding, virtualized lists, themes & RichText |
+| Game systems | Input, FMOD audio/occlusion/footstep mapping, hierarchical `GameplayTag`, `BamGameplay` (`SmartObject`, `GameplayAbility`, RPG, dialogue), NavGrid/NavMesh, AI FSM/BT |
+| Avatar (`BamAvatar`) | **`[Experimental]`** Direct `.vrm` import, VMC/iFacialMocap OSC tracking, 2-Bone Arm IK, SpringBone auto-chains, mic lip-sync, 2D deformers/clipping masks, `D3D11On12` Spout2 broadcast output |
+| Networking | **`[Experimental]`** Socket transport, reliable UDP ACK/retransmit, spawn/destroy and `DirtyMask` delta replication (validated via loopback `NetworkRpcCheck`; WAN/multi-process validation pending) |
 
 ### Editor and Authoring
 
 | Area | Implementation scope |
 | --- | --- |
 | Scene authoring | Scene/Game View, hierarchy, inspector, multi-selection, gizmos, picking, Play In Editor |
-| Editing data | Reflection-backed property editing, undo/redo, dirty-state tracking, lenient scene loading with missing-resource recovery modal, prefab creation, isolated editing and instance overrides |
-| Content creation | Content browser, resource picker, model/texture import and previews, sprite slicing, tile palette |
-| Graphs and timelines | Logic, animator, shader and AI (FSM/BT) graphs, shared canvas helpers (`GraphCommon`), material editing, action/animation timelines and CPU/GPU particle/VFX authoring |
-| Terrain | Heightmaps and terrain data, layer editing, terrain material graphs, navigation baking and overlays |
-| Developer tools | Project hub, project/game-module management, shortcuts and unified settings, Korean/English localization, metrics panel, `RenderGraphViewerPanel`, editor plugins (auto-build on save, external folders, blank/runtime lifecycle modules) |
-| Build and delivery | `BuildTarget` table, Windows client build/export, incremental hardlink staging, Web (Preview) export, selective asset packaging, .bampak, shipping configuration |
+| Editing data | Property-Diff unified Undo/Redo (10K-entity p95 `< 1.0ms`), 5 pure C++ panel ViewModels, missing-plugin/component recovery modals, isolated prefab editing & `PrefabOverrideDiff` |
+| Content creation | Out-of-process `BamAssetWorker`, model/VRM/`TextureArrayBuilder` import & live 3D previews, sprite slicing, tile palette |
+| Graphs and timelines | Shared graph canvas (`GraphCommon`) for Logic/Animator/Shader/AI, unified `CurveCanvasWidget`, action timelines, Particle & Composite VFX editors |
+| Developer tools & Live MCP | FreeType/Per-Monitor DPI/IME UI, Developer Console (CVar) & ConPTY Terminal, multi-module `PluginManager` & C ABI (`BamGetPluginV2`, `BamPlugin_GetBridgeApiV1`), **live `Tools/MCP` bridge (59 core + 29 dynamically promoted native tools = 88 tools)** |
+| Build and delivery | `BuildTarget`, Windows client build/export, incremental hardlink staging, `.bampak`, automatic `LICENSE`/`THIRD_PARTY_NOTICES.txt` bundling and `.pdb`/Editor DLL/personal path leak verification (`ClientPackageHygiene`) |
 
 ### Reflection and Data Pipeline
 
@@ -65,12 +81,11 @@ The following features have implementation paths in the repository. See [Current
 - ResourceHandle (index + generation), Engine:// and Project:// virtual URIs, asynchronous loading, preloading, streaming and a separate AssetWorker process.
 - CMake-based HLSL compilation to DXIL/SPIR-V, localization CSV-to-JSON conversion and code generation.
 
-### AI Reinforcement Learning (in development)
+### AI Reinforcement Learning (`[Experimental]`)
 
-- Headless CartPole environment and [Gymnasium-compatible Python adapter](Tools/RL/bam_gym_env.py).
-- SceneRLEnvironment, VectorizedRLEnvironment, external control server and reset/step interfaces.
-- Observation, action, reward and termination contracts, curriculum and save-game integration foundations.
-- End-to-end training, policy playback and parallel-environment stability remain under validation.
+- Generalized `--rl-env` CLI, `BamVectorRLEnv` and [Gymnasium-compatible Python adapter](Tools/RL/bam_gym_env.py).
+- Jolt PD-motor `ArticulatedRig`, DeepMimic-style `ArticulatedMotionRLEnvironment`, dependency-free `MlpRLPolicy` + optional `OnnxRLPolicy` inference, and non-destructive `.bamrigopt.json` rig parameter optimization.
+- Unit environment training and policy inference CTests pass; large-scale parallel long-run training remains under stabilization.
 
 ## Architecture
 
@@ -119,13 +134,13 @@ BamEngine/
 | --- | --- |
 | Language/build | C++20 baseline, selected C++23 targets, CMake 3.21+, vcpkg manifest |
 | Development | Windows, Visual Studio 18 2026, MSVC, Windows SDK |
-| Graphics/shaders | DirectX 12, SDL3 GPU, HLSL, DXC, Vulkan SDK, glslang, SPIRV-Tools, SPIRV-Cross, optional AMD FidelityFX SDK 2.4.0 |
-| ECS/math/data | EnTT, GLM, Glaze, fmt, LZ4 |
-| Editor | Dear ImGui, ImGuizmo, imgui-node-editor, Qt6 Widgets (optional, `BAM_ENABLE_QT_EDITOR=OFF` by default) |
+| Graphics/shaders | DirectX 12, Vulkan 1.3, Slang (`slangc` DXIL/SPIR-V/WGSL), DXC, SPIRV-Cross, optional AMD FidelityFX SDK 2.4.0 |
+| Core/physics/data | EnTT, enkiTS (`JobSystem`), Jolt Physics 5.7.0, Box2D v3, GLM, Glaze, fmt, LZ4 |
+| Editor | Dear ImGui + FreeType (`FTL`), ImGuizmo, imgui-node-editor, libvterm (`ConPTY`) |
 | Assets | Assimp, DirectXTex, stb, meshoptimizer, efsw |
-| Scripting/codegen/audio | Lua, optional .NET Host (`hostfxr`), LLVM/Clang 20.1.8, Python 3, FMOD SDK |
+| Scripting/codegen/audio | Lua, LLVM/Clang 20.1.8, Python 3, Node.js (`Tools/MCP`), FMOD SDK |
 
-Before configuring, prepare vcpkg, LLVM/Clang libraries and resource directory, DXC/Vulkan SDK, and local FMOD SDK files. The Windows presets currently use I:/vcpkg/scripts/buildsystems/vcpkg.cmake for CMAKE_TOOLCHAIN_FILE; adjust it for your installation. See [Getting Started](Docs/UserGuide/GettingStarted.en.md) and [CMakePresets.json](CMakePresets.json).
+For source builds, override local toolchain paths via an untracked `CMakeUserPresets.json` (git-ignored) rather than modifying `CMakePresets.json`. See [Getting Started](Docs/UserGuide/GettingStarted.en.md) and the [v0.1.0-alpha Release Notes](Docs/ReleaseNotes_v0.1_Alpha.md) for binary quickstart and build setup.
 
 ## Build and Run
 
@@ -157,26 +172,22 @@ These commands illustrate selected checks; they do not replace the full suite or
 
 ## Current Status
 
-**As of 2026-12-18 · Work in progress (`main` `2ca16d66`)**
+**As of 2026-12-23 · `v0.1.0-alpha` (Developer Preview)** — see [v0.1.0-alpha Release Notes](Docs/ReleaseNotes_v0.1_Alpha.md) for system requirements and known issues
 
 | Area | Status |
 | --- | --- |
-| Windows / DirectX 12 | Primary development and validation path |
-| Architecture · Layer Separation | 0 header cyclic SCCs across 24 Engine modules, 11 standalone `OBJECT` targets, and 4-layer responsibility separation (`BamAssetTools` extraction, `EngineGameplayCombat`/`EngineRLBenchmarks` isolation) completed |
-| 2D/3D game creation and editor | Core authoring features plus Command Palette, Component Preset, 4 Game Templates, Docking Layout Presets, Developer Console (CVar), Embedded ConPTY Terminal, and `bamengine` MCP integration completed |
-| Render Graph · Temporal Upscaling | Render Graph enabled by default with live viewer; native TSR, CAS, dynamic resolution and FidelityFX SDK 2.4.0 DX12 FSR (including `resolveCameraMotionCS`) verified (DLSS plugin pending) |
-| Graphics Quality · Nature · Weather | UR-11 graphics quality rounds 1–13 (AgX, 6-Mip Bloom, Probe GI indoor reflections/two-sided, GTAO/RTAO, TAA disocclusion & foliage wind motion, static `.hdr` GPU IBL convolution, `CloudSunCache` upgrade, Bindless `GroundWetnessGrid` separation), `NatureValley` foliage/DX12 optimization, WeatherMap W1–W3, GPU particle/material E1–E4, cloud/fog wind advection, smoke self-shadowing, and unified scene wind direction verified via live MCP |
-| AI decision-making · Networking | Blackboard, FSM/BT assets and `AIGraphEditor` view (E1) & editing (E2) verified; networking phase 1–2 extensions passed loopback `NetworkRpcCheck` (multi-process/WAN validation pending) |
-| Standalone Windows shipping client | Build, export and launch recorded as verified on 2026-11-25 (re-verification pending for `BuildTarget` and incremental staging additions) |
-| .bampak packaging | Loading without loose original Assets recorded as verified on 2026-11-25 |
-| HDR environment capture | Execution recorded as verified on 2026-11-25 |
-| SDL GPU | Partial backend; feature parity including instancing and compute not established |
-| Web / WebGPU | Independent web preview (including `Web (Preview)` export plumbing) and shader-conversion draft; full Wasm client and WebGPU renderer unfinished |
-| Native Vulkan / Metal | Stubs; Linux/macOS presets do not establish platform support |
-| AI reinforcement learning | Environment, external control, vectorization, and Slime RL environment/monitor foundations; user reported `RLSimulationCheck` fix on 2026-11-30, full training and parallel stability validation pending |
-| VTuber / model and rig authoring | Long-term goals; VRM, tracking, lip sync, 2D deformation, broadcasting and specialized authoring unfinished |
+| Windows / DirectX 12 | **Alpha Core** — primary authoring, PIE, and standalone Windows Client packaging path |
+| Vulkan 1.3 RHI | **Preview** — Explicit RHI 2.0, Sync2, Bindless, `DrawIndexedInstancedIndirect`, Slang SPIR-V 160/160, and Release benchmarks verified |
+| Architecture · Plugin SDK | 0 cyclic SCCs across all 26 modules (`.cpp` & headers), Engine singletons reduced `23→4`, 12B `EntityHandle`, Runtime/Editor modular plugin SDK (`P0~P4`) completed |
+| Editor · Live MCP (`Tools/MCP`) | FreeType/DPI/IME UI, Property-Diff Undo, 5 pure C++ ViewModels, `EditorBridgeCommandRegistry` + `PluginBridgeApiV1` + **88 native MCP tools** ([M0–M5 record](Docs/Plans/Editor/EditorBridgeAndPluginMcpPlan.md)) live-verified |
+| Physics · Animation · Gameplay | Jolt 5.7.0 (3D) + Box2D v3 (2D), dual-clock timeline timing warp & curve tracks (`T1~T4`), `BamGameplay` (GAS/SmartObject/RPG/Dialogue), 2D Lit Sprites implemented |
+| Graphics Quality · Water · Diagnostics | UR-11 rounds 1–22, `UnifiedWaterPipeline` (FFT Ocean, 2D SWE, PBF liquid/SSFR, river cross-sections), WeatherMap snow/wetness; intermittent outdoor lighting flicker remains under investigation via `r.LightingDebug` ([diagnostics](Docs/Testing/RenderingFlickerDiagnostics.md)) |
+| Windows Client Packaging | `.bampak` 2-pak, incremental hardlink staging, automatic `LICENSE`/`THIRD_PARTY_NOTICES.txt` bundling, and `.pdb`/Editor DLL/personal path leak verification (`ClientPackageHygiene`) integrated |
+| `BamAvatar` (3D VRM / 2D / Spout2) | **`[Experimental]`** Direct `.vrm` import, VMC/iFacialMocap OSC, mic lip-sync, 2D clipping masks, and `D3D11On12` Spout2 broadcast output implemented |
+| AI Reinforcement Learning (`Track A`) | **`[Experimental]`** Jolt PD-motor `ArticulatedRig`, MLP/ONNX policy inference, and rig parameter optimization CTests pass (long-run parallel training stabilization ongoing) |
+| Networking · Large World (`Phase 4`) · Web/SDLGPU | **`[Experimental]`** Loopback UDP RPC and Meshlet/VSM/ReSTIR/LWC core CTests pass (WAN multi-process, 50km open-world tuning, and full Wasm Client pending) |
 
-A user-confirmed `x64-ninja-debug` build and 44/44 CTest pass was recorded on 2026-11-20. The CMake presets (`x64-debug`/`x64-ninja-debug`) now register 89 CTest targets with subsequent feature-level passes (`RenderGraphCheck`, `TemporalUpscalingCheck`, `NetworkRpcCheck`, `AIDecisionCheck`, `GraphLayoutCheck`, etc.) logged in `ImplementationLog.md`, which does not certify a full-suite rerun or all GPU/UI workflows. See [Development Priorities](Docs/Plans/Roadmap/DevelopmentPriorities.md#11-현재-작업-트리-기준-우선순위-재평가-2026-11-14-갱신) and [Implementation Log](Docs/History/ImplementationLog.md) for current checks, failures and pending manual validation.
+See [Development Priorities §11.10](Docs/Plans/Roadmap/DevelopmentPriorities.md), [Implementation Log](Docs/History/ImplementationLog.md), and [v0.1.0-alpha Release Notes](Docs/ReleaseNotes_v0.1_Alpha.md) for detailed validation records and remaining manual QA items.
 
 ## Development Direction
 
@@ -206,4 +217,4 @@ Detailed development plans are primarily written in Korean.
 
 Issues and pull requests are welcome. Follow the existing C++ style, module boundaries and [project guidelines](Docs/Guidelines/EngineEditorClientGuidelines.md). Discuss significant design changes first.
 
-The repository does not currently declare a root-level project license. Confirm licensing before redistribution or commercial use; third-party libraries retain their respective licenses.
+First-party BamEngine code, tools, and documentation are governed by the root [LICENSE](LICENSE) (`Copyright (c) 2025-2026 Bamtoliya. All Rights Reserved.` Developer Preview notice). Third-party open-source and proprietary SDK attributions (FreeType FTL, Slang Apache-2.0, Jolt/Box2D MIT, enkiTS/SDL3 zlib, FMOD EULA, etc.) are documented in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) and accessible in the Editor under `Help > About BamEngine...`.

@@ -148,8 +148,15 @@ if (Test-Path -LiteralPath $StagingDir) {
 [void][System.IO.Directory]::CreateDirectory((Join-Path $StagingDir "Config"))
 [void][System.IO.Directory]::CreateDirectory((Join-Path $StagingDir "Engine"))
 
-# 패키지 소유 마커 생성 (.bam-client-package)
+# 패키지 소유 마커 생성 (.bam-client-package) 및 라이선스 고지 동봉
 [System.IO.File]::WriteAllText((Join-Path $StagingDir ".bam-client-package"), "BamEngine Client Package (CLI Helper)`n")
+foreach ($legalFile in @("THIRD_PARTY_NOTICES.txt", "LICENSE")) {
+    $legalSrc = Join-Path $Root $legalFile
+    if (Test-Path -LiteralPath $legalSrc) {
+        Copy-Item -LiteralPath $legalSrc -Destination (Join-Path $StagingDir $legalFile) -Force
+        Write-Host "Copied legal notice: $legalFile" -ForegroundColor Green
+    }
+}
 
 foreach ($file in $RequiredBinaries) {
     Copy-Item -LiteralPath (Join-Path $BinDir $file) -Destination $StagingDir -Force

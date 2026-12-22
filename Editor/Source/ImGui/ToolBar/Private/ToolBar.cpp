@@ -861,18 +861,53 @@ void ToolBar::LoadThirdPartyNotices()
 	m_ThirdPartyNoticesLoaded = true;
 	m_ThirdPartyNoticesText.clear();
 
-	std::filesystem::path noticesPath = Engine::PlatformPath::GetEngineRoot() / "THIRD_PARTY_NOTICES.txt";
-	std::error_code ec;
-	if (!std::filesystem::is_regular_file(noticesPath, ec))
-		noticesPath = Engine::PlatformPath::GetProjectRoot() / "THIRD_PARTY_NOTICES.txt";
-	if (!std::filesystem::is_regular_file(noticesPath, ec))
-		return;
+	const std::filesystem::path exeDir = Engine::PlatformPath::GetExecutableDirectory();
+	const std::filesystem::path roots[] = {
+		Engine::PlatformPath::GetEngineRoot(),
+		Engine::PlatformPath::GetProjectRoot(),
+		exeDir,
+		exeDir.has_parent_path() ? exeDir.parent_path() : std::filesystem::path{}
+	};
 
-	std::ifstream file(noticesPath, std::ios::in | std::ios::binary);
-	if (!file.is_open()) return;
-	std::ostringstream buffer;
-	buffer << file.rdbuf();
-	m_ThirdPartyNoticesText = buffer.str();
+	const auto readFirstAvailable = [&](std::initializer_list<const char*> fileNames) -> std::string
+	{
+		std::error_code ec;
+		for (const auto& root : roots)
+		{
+			if (root.empty()) continue;
+			for (const char* name : fileNames)
+			{
+				const std::filesystem::path candidate = root / name;
+				if (!std::filesystem::is_regular_file(candidate, ec) || ec) continue;
+				std::ifstream file(candidate, std::ios::in | std::ios::binary);
+				if (!file.is_open()) continue;
+				std::ostringstream buffer;
+				buffer << file.rdbuf();
+				std::string content = buffer.str();
+				if (!content.empty()) return content;
+			}
+		}
+		return {};
+	};
+
+	const std::string projectLicense = readFirstAvailable({ "LICENSE", "LICENSE.txt" });
+	const std::string thirdPartyNotices = readFirstAvailable({ "THIRD_PARTY_NOTICES.txt" });
+
+	if (!projectLicense.empty() && !thirdPartyNotices.empty())
+	{
+		m_ThirdPartyNoticesText = projectLicense;
+		if (m_ThirdPartyNoticesText.back() != '\n') m_ThirdPartyNoticesText.push_back('\n');
+		m_ThirdPartyNoticesText += "\n";
+		m_ThirdPartyNoticesText += thirdPartyNotices;
+	}
+	else if (!thirdPartyNotices.empty())
+	{
+		m_ThirdPartyNoticesText = thirdPartyNotices;
+	}
+	else
+	{
+		m_ThirdPartyNoticesText = projectLicense;
+	}
 }
 
 void ToolBar::DrawAboutModal()

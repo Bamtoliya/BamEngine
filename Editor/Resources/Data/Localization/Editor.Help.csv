@@ -2,9 +2,9 @@ Group,Key,English,Korean
 Help,TriggerCrashTest,Trigger Crash (Diagnostics Test),크래시 유발 (진단 및 복원 테스트)
 Help,About,About BamEngine...,BamEngine 정보...
 Help,AboutTitle,About BamEngine,BamEngine 정보
-Help,AboutSummary,C++ 2D/3D Game Engine & Editor,C++ 기반 2D/3D 게임 엔진 및 에디터
-Help,AboutThirdPartyHeader,Third-Party Software Notices,서드파티 오픈소스 및 라이선스 고지
-Help,AboutNoticesMissing,THIRD_PARTY_NOTICES.txt was not found in the engine root.,엔진 루트에서 THIRD_PARTY_NOTICES.txt 파일을 찾을 수 없습니다.
+Help,AboutSummary,C++ 2D/3D Game Engine & Editor (v0.1.0-alpha Developer Preview),C++ 기반 2D/3D 게임 엔진 및 에디터 (v0.1.0-alpha 개발자 프리뷰)
+Help,AboutThirdPartyHeader,License & Third-Party Software Notices,라이선스 및 서드파티 오픈소스 고지
+Help,AboutNoticesMissing,THIRD_PARTY_NOTICES.txt was not found in the engine or executable root.,엔진 또는 실행 파일 루트에서 THIRD_PARTY_NOTICES.txt 파일을 찾을 수 없습니다.
 Help,AboutCopyNotices,Copy Notices,고지 복사
-Help,AboutNoticesCopied,Third-party notices copied to clipboard.,서드파티 고지를 클립보드에 복사했습니다.
+Help,AboutNoticesCopied,License and third-party notices copied to clipboard.,라이선스 및 서드파티 고지를 클립보드에 복사했습니다.
 Help,AboutClose,Close,닫기

@@ -2,15 +2,15 @@
 BamEngine Third-Party Software Notices and Licenses
 ================================================================================
 
-This product ("BamEngine", including BamEditor and BamClient) incorporates
-third-party open-source and proprietary software components. The copyright
-notices and license obligations for components currently used in this
-repository are listed below.
+This product ("BamEngine", including BamEditor, BamClient, BamTool, and
+Tools/MCP) incorporates third-party open-source and proprietary software
+components. The copyright notices and license obligations for all active and
+optional components used in this distribution are listed below.
 
-Last updated: 2026-12-19
+Last updated: 2026-12-23
 
 --------------------------------------------------------------------------------
-1. Core Runtime & Editor Dependencies (Active)
+1. Core Runtime, Editor & Tooling Dependencies (Active)
 --------------------------------------------------------------------------------
 
 - EnTT
@@ -28,6 +28,12 @@ Last updated: 2026-12-19
   License: MIT License
   https://github.com/ocornut/imgui
 
+- FreeType (ImGui High-DPI / Subpixel Font Rasterizer)
+  Portions of this software are copyright (c) 2026 The FreeType Project
+  (www.freetype.org). All rights reserved.
+  License: FreeType License (FTL)
+  https://freetype.org/
+
 - ImGuizmo
   Copyright (c) Cedric Guillemet
   License: MIT License
@@ -37,9 +43,19 @@ Last updated: 2026-12-19
   Copyright (c) ImViewGuizmo contributors
   License: MIT License
 
+- imgui-node-editor (ShaderGraph, AnimatorGraph, AIGraphEditor canvas)
+  Copyright (c) 2019-2024 Michal Cichon
+  License: MIT License
+  https://github.com/thedmd/imgui-node-editor
+
+- libvterm (Embedded Editor Terminal VT220/xterm parser)
+  Copyright (c) Paul "LeoNerd" Evans
+  License: MIT License
+  https://www.leonerd.org.uk/code/libvterm/
+
 - Font Awesome (IconsFontAwesome7 headers & font assets)
   Copyright (c) Fonticons, Inc.
-  License: SIL OFL 1.1 (fonts) / MIT (code headers)
+  License: SIL Open Font License 1.1 (fonts) / MIT License (code headers)
   https://fontawesome.com/
 
 - GLM (OpenGL Mathematics)
@@ -98,16 +114,6 @@ Last updated: 2026-12-19
   https://github.com/microsoft/DirectXTex
   https://github.com/microsoft/DirectX-Headers
 
-- AMD FidelityFX SDK (FSR, optional build feature)
-  Copyright (c) Advanced Micro Devices, Inc.
-  License: MIT License
-  https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
-
-- Vulkan Headers / SPIRV-Cross
-  Copyright (c) The Khronos Group Inc. and contributors
-  License: Apache License 2.0 / BSD / MIT (per component)
-  https://github.com/KhronosGroup
-
 - enkiTS (Work-Stealing Multi-Core Job System)
   Copyright (c) Doug Binks
   License: zlib License
@@ -123,35 +129,56 @@ Last updated: 2026-12-19
   License: MIT License
   https://box2d.org/
 
-- Slang Shader Compiler (slangc)
-  Copyright (c) The Khronos Group Inc. / NVIDIA Corporation and contributors
+- Slang Shader Compiler (slangc unified DXIL / SPIR-V / WGSL toolchain)
+  Copyright (c) NVIDIA Corporation, The Khronos Group Inc., and contributors
   License: Apache License 2.0 with LLVM Exception
   https://shader-slang.org/
+
+- Vulkan Headers & SPIRV-Cross
+  Copyright (c) The Khronos Group Inc. and contributors
+  License: Apache License 2.0 / MIT License (per component)
+  https://github.com/KhronosGroup
+
+--------------------------------------------------------------------------------
+2. Optional SDKs, Plugins & External Tooling Dependencies
+--------------------------------------------------------------------------------
+
+- AMD FidelityFX SDK 2.4.0 (FSR / Native Upscaling, optional DX12 DLLs)
+  Copyright (c) Advanced Micro Devices, Inc.
+  License: MIT License
+  https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK
+
+- ONNX Runtime (Optional RL policy inference `-DBAMENGINE_ENABLE_ONNX=ON`)
+  Copyright (c) Microsoft Corporation
+  License: MIT License
+  https://onnxruntime.ai/
+
+- Spout2 Interop Protocol / SpoutDX (Optional `BamAvatar` broadcast output)
+  Copyright (c) Lynn Jarvis, Leadedge
+  License: BSD 2-Clause License
+  https://spout.zeal.co/
+
+- Model Context Protocol TypeScript SDK & Zod (`Tools/MCP` server)
+  Copyright (c) Anthropic, PBC and contributors (`@modelcontextprotocol/sdk`)
+  Copyright (c) Colin McDonnell (`zod`)
+  License: MIT License
+  https://modelcontextprotocol.io/
 
 - FMOD Engine (Audio backend, optional/local SDK binaries)
   FMOD Sound System, copyright (c) Firelight Technologies Pty, Ltd.
   License: FMOD End User License Agreement (Proprietary / Commercial / Indie)
   https://www.fmod.com/
-  NOTE: Public redistribution of FMOD runtime binaries requires compliance with
-  Firelight Technologies' license registration and attribution terms.
+  NOTE: Public redistribution of FMOD runtime binaries (`fmod.dll`, `fmodL.dll`)
+  requires compliance with Firelight Technologies' license registration and
+  attribution requirements.
 
-- LLVM / Clang (Build-time ReflectionGenerator tool only, not shipped in Client)
+- LLVM / Clang (Build-time `ReflectionGenerator` tool only; not shipped in Client)
   Copyright (c) LLVM Project contributors
   License: Apache License 2.0 with LLVM Exception
   https://llvm.org/
 
 --------------------------------------------------------------------------------
-2. Planned Standard Integrations (Architecture Overhaul Phase 2)
-   Notices below take effect as each library is linked into builds:
---------------------------------------------------------------------------------
-
-- FreeType (Planned Phase 2, Editor ImGui Font Rasterizer, FTL option)
-  Portions of this software are copyright (c) The FreeType Project
-  (www.freetype.org). All rights reserved.
-  License: FreeType License (FTL)
-
---------------------------------------------------------------------------------
-3. Standard Permissive License Summaries
+3. Standard License Texts and Attribution Clauses
 --------------------------------------------------------------------------------
 
 MIT License:
@@ -177,4 +204,39 @@ Apache License 2.0 (with LLVM Exception):
 Licensed under the Apache License, Version 2.0 (the "License"); you may not use
 these files except in compliance with the License. You may obtain a copy of the
 License at https://www.apache.org/licenses/LICENSE-2.0
+Unless required by applicable law or agreed to in writing, software distributed
+under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+CONDITIONS OF ANY KIND, either express or implied.
 Full LLVM Exception text: https://llvm.org/LICENSE.txt
+
+zlib License (SDL3, enkiTS):
+This software is provided 'as-is', without any express or implied warranty.
+In no event will the authors be held liable for any damages arising from the
+use of this software. Permission is granted to anyone to use this software for
+any purpose, including commercial applications, and to alter it and
+redistribute it freely, subject to the following restrictions:
+1. The origin of this software must not be misrepresented; you must not claim
+   that you wrote the original software. If you use this software in a product,
+   an acknowledgment in the product documentation would be appreciated but is
+   not required.
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+
+BSD 2-Clause / 3-Clause License Summary (LZ4, Spout2, Assimp):
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that redistributions of source code and
+binary form reproduce the respective copyright notice, list of conditions, and
+disclaimer in the documentation and/or other materials provided with the
+distribution, and (for BSD 3-Clause) neither the name of the copyright holder
+nor the names of its contributors are used to endorse or promote products
+derived from the software without specific prior written permission.
+
+FreeType License (FTL) Attribution:
+Portions of this software are copyright (c) 2026 The FreeType Project
+(www.freetype.org). All rights reserved.
+Full FreeType License text: https://gitlab.freedesktop.org/freetype/freetype/-/blob/master/docs/FTL.TXT
+
+SIL Open Font License 1.1 (Font Awesome Fonts):
+Font assets are licensed under the SIL Open Font License, Version 1.1.
+Full license text: https://openfontlicense.org/

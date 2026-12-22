@@ -125,6 +125,7 @@ test-mi.bammatinst.json
 test-model.bammodel.json
 test-skel.bamskel.json
 test-vs.bamshader.json
+actor.bamprefab.json
 actor_direct.bamprefab.json
 resource-scene.json
 round-trip.json

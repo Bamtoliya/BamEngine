@@ -1,4 +1,5 @@
 ﻿#include "ClientPackage.h"
+#include "ClientPackageHygiene.h"
 
 #include "AssetIdResolver.h"
 #include "AssetReferenceValidator.h"
@@ -2011,14 +2012,7 @@ namespace Editor
         marker << "BamEngine Windows Client\n" << request.ProgramName << ".exe\n";
         marker.close();
 
-        if (const auto noticesSource = Path::GetEngineRoot() / "THIRD_PARTY_NOTICES.txt"; fs::is_regular_file(noticesSource))
-        {
-            CopyPackageFile(noticesSource, staging / "THIRD_PARTY_NOTICES.txt");
-        }
-        else if (const auto projectNotices = projectRoot / "THIRD_PARTY_NOTICES.txt"; fs::is_regular_file(projectNotices))
-        {
-            CopyPackageFile(projectNotices, staging / "THIRD_PARTY_NOTICES.txt");
-        }
+        StageClientPackageLegalFiles(staging, Path::GetEngineRoot(), projectRoot, Path::GetExecutableDirectory());
 
         {
             std::vector<fs::path> metadataToRemove;
@@ -2162,6 +2156,18 @@ namespace Editor
         }
         emit(output);
         output.clear();
+
+        {
+            ClientPackageHygieneOptions hygieneOptions{};
+            hygieneOptions.RequireThirdPartyNotices = true;
+            hygieneOptions.RequireLicenseFile = IsRegularNonReparseFile(Path::GetEngineRoot() / "LICENSE") ||
+                IsRegularNonReparseFile(projectRoot / "LICENSE");
+            const auto hygieneReport = VerifyStagedClientPackageHygiene(staging, hygieneOptions);
+            if (!hygieneReport.Passed())
+                throw std::runtime_error(hygieneReport.FormatFailureSummary());
+            emit(fmt::format("[Package hygiene] Verified {} staged file(s) ({} config/manifest JSON file(s)): legal notices present, 0 debug/editor artifacts, 0 personal path leaks.\n",
+                hygieneReport.ScannedFiles, hygieneReport.ScannedTextFiles));
+        }
 
         const auto inspected = InspectClientPackageDestination(projectRoot, request);
         if (inspected.Directory != destination || inspected.ExistingPackage != request.Destination.ExistingPackage)
