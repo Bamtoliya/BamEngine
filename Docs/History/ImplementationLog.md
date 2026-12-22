@@ -2,6 +2,25 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-22] Animation Timing Remapping & Curve Track 확장 (Phase T1 ~ T4) 및 커브 위젯·교차 에디터 동선 통합 (`23d98537`, `133e99c7`, `3d8f3c82`, `4f34d054`)
+
+- **Phase T1 · GLM 31종 이징 안전 래퍼 및 단조 `FloatCurve` 탄젠트 (`23d98537`)**:
+  - `Engine/Source/Core/Geometry/Public|Private/Easing.{h,cpp}`에 `EEasingType`(31종 Penner/GLM 이징), Debug `assert` 방지를 위한 경계 안전 가드 `EvaluateEasing` 및 `EvaluateEasingClamped01`을 추가했다(`EngineCoreLeaf`의 `DISABLE_PRECOMPILE_HEADERS ON` 환경 대응 `GLM_ENABLE_EXPERIMENTAL` 명시).
+  - `FloatCurve.{h,cpp}`에 `ETangentMode`(`Free=0` `ALLOW_MISSING` 구버전 호환, `AutoClamped`, `Aligned`, `Broken`), Fritsch-Butland(1984) 가중 조화평균 기반 비균등 키 단조 탄젠트(`RecomputeAutoTangents`), `BakeFromEasing`을 구현하고 `FloatCurveCheck.cpp` CTest를 등록했다.
+- **Phase T2 · 이중 시간축(Dual-Clock) 타이밍 워프·배속 커브 및 단일 이력 통합 (`133e99c7`)**:
+  - PCH 비의존 `ActionTimelinePlayback.h`에 `TimelineTimingPin`, `TimelineClipTimingWarp`, `TimelineFloatCurveTrack` 및 무상태 순수 함수(`NormalizeClipTimingWarp`, `EvaluateClipSampleTime`, `EvaluateTimelinePlaybackRateScale` `[0.01f, 10.0f]` 클램프, `BakeSectionsToCustomCurve`, `RemapNotifyTimeForTimingPinMove`)를 정의하고 `ActionTimelineAsset` 직렬화(`ALLOW_MISSING`), `ActionTimelineSystem::OnUpdate`, `AnimationTimelinePanel::Update`에 연결했다.
+  - `AnimationTimelinePanel`에서 호출부가 없던 미사용 `m_ViewModel` 멤버를 제거(`AnimationTimelineViewModel.{h,cpp}`는 `EditorViewModelCheck`용으로 유지)하고 `DocumentSnapshot` 단일 스냅샷 이력으로 통합했다.
+- **Phase T3 · 공용 `CurveCanvasWidget` 통합, 포즈 타이밍 핀·인라인 커브 UI 및 이펙트 교차 에디터 동선 (`3d8f3c82`)**:
+  - `Editor/Source/ImGui/Public|Private/CurveCanvasWidget.{h,cpp}`를 신설해 `CurveEditorModal.cpp`, 인스펙터 `DrawFloatCurveField`(`ReflectionPropertyDrawerWidgets.cpp`), `AnimationTimelinePanel` 1:1 시간축 동기화 인라인 커브 뷰의 중복 캔버스 렌더러를 통합했다.
+  - 포즈 트랙(`DrawAnimPoseTrack`)에 더블클릭 핀 추가, 속도 비율 히트맵·배지, `Link Notifies on Retime` 비례 리플 드래그를 추가하고, `SpawnCompositeVFX`·`Particle`·`MeshToParticles` 노티파이 마커 더블클릭 및 인스펙터 버튼을 통한 `.bamvfx` / `.bameffect` 에디터(`VFXEditorPanel` / `ParticleEditorPanel`) 바로 열기 동선을 연결했다.
+  - `EditorActionRegistry.cpp`에 `Timeline.ToggleCurveView`(`C`), `Timeline.AddTimingPin`(`P`), `Timeline.BakeTimingToCurve`(`Ctrl+B`), `Timeline.CycleTangentMode`(`T`) 단축키를 등록하고 로캘 CSV(`Engine.csv`, `Editor.Action.csv`, `Editor.Timeline.csv`)를 갱신했다.
+- **Phase T4 · 5종 확장 커브 타깃 구동 및 세션 종료 시 원본 상태 무손실 복원 (`4f34d054`)**:
+  - `ActionTimelineComponent.h`, `ActionTimelineCamera.cpp`, `ActionTimelineSystem.cpp`, `AnimationTimelineUI.cpp`에서 `AnimatorLayerWeight`, `MorphTargetWeight`, `CameraFOVOffset`(프레임 간 드리프트 없는 가산), `CameraShakeScale`, `MaterialScalar`(`StaticMeshRendererComponent::customData`, `SkinnedMeshRendererComponent::temporaryEffect`, `MaterialInterface::SetFloat`)를 실시간 구동하고, 자연 종료·`Stop()`·에셋 교체·비활성·컴포넌트 파괴 시 `EndCameraOverride` 및 `EndCurveTargetOverrides`로 원본 값을 무손실 복원하도록 구현했다.
+  - `ActionTimelinePlaybackCheck.cpp`에 Phase T2·T4 회귀 테스트(`CheckTimelineTimingWarpAndPlaybackRateCurve`, `CheckTimelineExtendedCurveTargetsAndRestore`)를 추가했다.
+- **검증 상태**:
+  - 정적 감사 완료: `audit_localization.py --root . --strict` (**1,454파일 / 6,530키**, 누락·미번역·하드코딩·중복·미등록 단축키 **0건**) 및 `audit_layer_boundaries.py` (`LAY-02/05/06/07` **0건**) 통과.
+  - 실행 검증 대기: 로컬 `CMake` 빌드(`GenerateLocalization`, `FloatCurveCheck`, `ActionTimelinePlaybackCheck`, `Editor`, `Client`) 및 `CTest`·에디터 실환경 확인은 사용자 로컬 빌드 기준 대기. (컨텍스트 압축·재연결 이후 세션에서 Notion MCP 도구가 분리되어 로컬 문서 우선 동기화 완료; `@Notion MCP` 재첨부 시 Notion #52·#25·#18·FP-05 즉시 반영 가능).
+
 ### [2026-12-22] 에디터 패널·뷰포트 우클릭 포커스 전환 및 분할 뷰포트 루트 포커스 유지
 
 - **공통 패널 우클릭 포커스 (`Editor/Source/ImGui/Private/ImGuiInterface.cpp`)**:

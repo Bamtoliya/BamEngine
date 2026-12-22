@@ -314,62 +314,63 @@ flowchart TD
 
 ## 14. FloatCurve·GLM 기반 애니메이션 타이밍 리매핑 및 커브 트랙 확장 설계 (2026-12-22)
 
-- **상태:** 심화 설계 초안 (기준 SHA `4fd7e1d4`, 정적 코드 분석 기반, 미구현·미빌드). 상세 설계 원문은 [Notion 설계 문서 #52](https://app.notion.com/p/43e90b2f7c8f8117aeeceb52c27f5754?pvs=204)에 기록한다.
+- **상태:** Phase T1 ~ T4 코드·회귀 테스트·정적 감사 구현 완료 (`23d98537`, `133e99c7`, `3d8f3c82`, `4f34d054`). 로컬 `CMake` 빌드·`CTest`(`FloatCurveCheck`, `ActionTimelinePlaybackCheck`)·에디터 실환경 및 독립 Client 재생 확인은 사용자 로컬 빌드 기준 대기다. 상세 설계 원문은 [Notion 설계 문서 #52](https://app.notion.com/p/43e90b2f7c8f8117aeeceb52c27f5754?pvs=204)에 기록한다.
 - **목적:** 외부 DCC에서 임포트한 애니메이션 클립을 재수출하지 않고 `AnimationTimelinePanel` 내부에서 구간별 모션 타이밍(선딜레이·스윙 가속·임팩트 홀드·후딜레이)과 연출 강약(배속·레이어·모프·카메라·머티리얼)을 비파괴적으로 제어한다.
 
 ### 14.1 기술 스택 결정 (`FloatCurve` + `GLM`, 외부 라이브러리 무추가)
 
-| 구성 요소 | 현재 저장소 상태 (`4fd7e1d4`) | 본 설계에서의 역할 | 보강·주의 사항 |
+| 구성 요소 | 구현 위치 및 상태 | 역할 | 보강·반영 사항 |
 |---|---|---|---|
-| `Engine::FloatCurve` | `Engine/Source/Core/Geometry/Public/FloatCurve.h`에 3차 에르미트(`CubicBezier`) 보간, `Reflection`, JSON/BEVE 직렬화 및 인스펙터 위젯(`DrawFloatCurveField`) 구현 완료 | 다중 키프레임 자유 곡선 저장·직렬화, 비대칭 기울기(`inTangent`/`outTangent`) 평가 | 비균등 키 간격 오버슈트 방지를 위한 `ETangentMode::AutoClamped`(Fritsch-Carlson 단조 제한) 추가 필요 |
-| `GLM` (`<glm/gtx/easing.hpp>`, `<glm/gtx/spline.hpp>`) | `vcpkg.json` 설치 및 `Engine_Includes.h:104`·CMake에 `GLM_ENABLE_EXPERIMENTAL` 정의 완료 (`x64-windows`·`wasm32-emscripten` 공통) | 31종 표준 Penner 이징 기반 무키프레임 구간 타이밍 워프 및 프리셋 베이킹 | `backEase*`·`elasticEase*`는 $[0, 1]$ 밖으로 오버슈트하므로 시간·배속 평가 시 역행/데드락 클램프 필수 |
+| `Engine::FloatCurve` | `Engine/Source/Core/Geometry/Public/FloatCurve.h/.cpp` | 다중 키프레임 자유 곡선 저장·직렬화, 비대칭 기울기(`inTangent`/`outTangent`) 평가 | `ETangentMode`(`Free=0` 하위 호환 기본값, `AutoClamped`, `Aligned`, `Broken`), Fritsch-Butland(1984) 가중 조화평균 단조 탄젠트(`RecomputeAutoTangents`), `BakeFromEasing` 구현 완료 (`23d98537`) |
+| `GLM` (`<glm/gtx/easing.hpp>`) | `Engine/Source/Core/Geometry/Public/Easing.h/.cpp` (`EngineCoreLeaf`) | 31종 표준 Penner 이징 기반 무키프레임 구간 타이밍 워프 및 프리셋 베이킹 | `DISABLE_PRECOMPILE_HEADERS ON` 환경에서 `GLM_ENABLE_EXPERIMENTAL` 명시 정의, Debug `assert(a >= 0 && a <= 1)` 방지를 위한 `t <= 0 -> 0`, `t >= 1 -> 1` 경계 가드 및 `EvaluateEasingClamped01` 구현 완료 (`23d98537`) |
 | `ImCurveEdit.h` (`ImGuizmo`) | `vcpkg.json`(`!emscripten`)에 포함 | **채택 제외** | `ImVec2` 포인트만 다뤄 에르미트 `in/outTangent` 분리 편집 불가, `TimelineView.h` 시간 눈금자와 X축 픽셀 정렬 불일치 |
 
-### 14.2 현행 구조 진단과 이중 시간축 분리 (Dual-Clock Separation)
+### 14.2 이중 시간축 분리 (Dual-Clock Separation)
 
-현재 런타임(`Engine/Source/Timeline/Private/ActionTimelineSystem.cpp`)과 에디터 프리뷰(`Editor/Source/ImGui/TimelinePanel/Private/AnimationTimelineUI.cpp`)는 타임라인 시간(`currentTime`)과 클립 샘플링 시간(`clipSampleTime`)이 `1:1`로 결합되어 있다. 단순 `playRate` 조절만으로는 모션과 VFX/사운드 타이밍이 충돌하고, 프레임별 배속 적분 방식은 에디터 스크러빙 비결정성과 `0` 배속 데드락을 유발한다.
-
-이를 해결하기 위해 타임라인 시간 $t \in [0, D]$에서 파생되는 **3가지 커브 의미론**을 분리한다.
+런타임(`ActionTimelineSystem.cpp`)과 에디터 프리뷰(`AnimationTimelineUI.cpp`)에서 타임라인 시간(`currentTime`)과 클립 샘플링 시간(`clipSampleTime`)을 분리해 타임라인 시간 $t \in [0, D]$에서 파생되는 **3가지 커브 의미론**을 독립 구동한다.
 
 ```mermaid
 flowchart LR
     Clock["실시간 dt * PlayRateCurve(t)\n(하한 0.01x 보장)"] --> T["타임라인 시간 t ∈ [0, Duration]\n(노티파이·히트박스·카메라 기준축)"]
     T --> Warp["ClipTimingWarp τ(t)\n(구간 GLM Easing / FloatCurve)"]
     Warp --> Pose["AnimationEvaluator::EvaluateLocalPose\n(스크러빙 O(1) 결정론적 포즈)"]
-    T --> Env["TimelineFloatCurveTrack v(t)\n(LayerWeight / Morph / FOV / Material)"]
+    T --> Env["TimelineFloatCurveTrack v(t)\n(LayerWeight / Morph / FOV / Shake / Material)"]
 ```
 
 | 구분 | 수식 및 입출력 | 적용 대상 | 안전장치 (불변식) |
 |---|---|---|---|
-| **1. 클립 타이밍 워프 $\tau(t)$** | 타임라인 시각 $t \in [0, D] \mapsto$ 클립 시각 $\tau \in [0, L_{\text{clip}}]$ | 베이스 스켈레탈 애니메이션 클립 포즈 샘플링 | 순수 함수 $O(1)$ 평가(스크러빙 결정론 보장). `AllowReverse == false`일 때 구간 내 단조 증가 클램프 |
-| **2. 타임 딜레이션 배속 $r(t)$** | `effectiveDt = timelineDt * clamp(r(t), 0.01f, 10.0f)` | `ETimelineCurveTarget::PlaybackRate` (포즈·노티파이·지속 VFX 동시 가감속) | 하한 `0.01f` 강제로 `0` 정지 데드락 차단. 완전 정지(`0.0`)는 `unscaledDt` 기반 `Hitstop` 노티파이가 전담 |
-| **3. 연출 강약 엔벨로프 $v(t)$** | `value = base + scale * curve.Evaluate(t)` | `AnimatorLayerWeight`, `MorphTargetWeight`, `CameraFOVOffset`, `CameraShakeScale`, `MaterialScalar` | 타임라인 종료·중단(`EndAnimatorOverride` / `EndCameraOverride`) 시 원본 상태 복원 |
+| **1. 클립 타이밍 워프 $\tau(t)$** | 타임라인 시각 $t \in [0, D] \mapsto$ 클립 시각 $\tau \in [0, L_{\text{clip}}]$ | 베이스 스켈레탈 애니메이션 클립 포즈·모프 샘플링 | 무상태 순수 함수 $O(1)$ 평가(스크러빙 결정론 보장). `AllowReverse == false`일 때 구간 내 단조 증가 클램프 |
+| **2. 타임 딜레이션 배속 $r(t)$** | `effectiveDt = timelineDt * playRate * clamp(r(t), 0.01f, 10.0f)` | `ETimelineCurveTarget::PlaybackRate` (포즈·노티파이·지속 VFX 동시 가감속) | 하한 `0.01f` 강제로 `0` 정지 데드락 차단. 완전 정지(`0.0`)는 `unscaledDt` 기반 `Hitstop` 노티파이가 전담 |
+| **3. 연출 강약 엔벨로프 $v(t)$** | 타깃별 보간·가산·배율 평가 | `AnimatorLayerWeight`, `MorphTargetWeight`, `CameraFOVOffset`, `CameraShakeScale`, `MaterialScalar` | 타임라인 자연 종료·`Stop()`·에셋 교체·비활성·컴포넌트 파괴 시 `EndCameraOverride` 및 `EndCurveTargetOverrides`로 원본 상태 무손실 복원 (`4f34d054`) |
 
 ### 14.3 코어 수학 및 `ActionTimelineAsset` 데이터 모델 확장
 
-- **코어 수학 (`Core/Math/Public/Easing.h`, `Core/Geometry/Public/FloatCurve.h`):**
-  - `<glm/gtx/easing.hpp>` 31종 이징을 리플렉션 `ENUM()`인 `EEasingType`과 `EvaluateEasing(EEasingType, float)`로 공용화한다.
-  - `FloatCurve` 키에 `ETangentMode` (`Free` = 구버전 기본값, `AutoClamped`, `Aligned`, `Broken`)를 하위 호환 방식으로 추가한다.
-- **에셋 직렬화 (`Engine/Source/Animation/Timeline/Public/ActionTimelineAsset.h`, `ALLOW_MISSING` 하위 호환):**
-  - **구간 리타이밍 (`ETimelineWarpMode::Sections`):** `TimelineTimingPin { TimelineTime, ClipTime, EaseToNext }` 목록으로 구간 $[t_i, t_{i+1}]$의 정규화 진행도 $u$에 `EvaluateEasing`을 적용해 클립 시각 $\tau(t)$를 계산한다.
-  - **자유 커브 (`ETimelineWarpMode::CustomCurve`):** 정규화 시간 $t / D \in [0, 1]$에서 정규화 클립 위치 $\tau / L_{\text{clip}}$로 매핑하는 `FloatCurve CustomCurve`를 평가한다. 구간 핀 설정을 `FloatCurve` 키프레임으로 변환하는 `Bake to Curve`를 지원한다.
-  - **커브 트랙 (`TimelineFloatCurveTrack`):** `TrackName`, `IsMuted`, `Target`(`PlaybackRate` / `AnimatorLayerWeight` / `MorphTargetWeight` / `CameraFOVOffset` / `CameraShakeScale` / `MaterialScalar`), `TargetName`, `Curve`를 저장한다.
-- **단일 평가 진입점 (`ActionTimelinePlayback.h`):**
-  - `EvaluateClipSampleTime(warp, timelineTime, timelineDuration, clipLength)`를 순수 함수로 두어 `ActionTimelineSystem::OnUpdate`와 `AnimationTimelinePanel::Update`가 동일한 포즈를 계산하게 한다.
-  - `Mode == None`이거나 `clipLength <= 0.0f`이면 `timelineTime`을 그대로 반환해 기존 에셋과 100% 호환을 유지한다. 소켓 위치(`GetSocketWorldTransform`)는 갱신된 본 행렬을 그대로 참조하므로 리타이밍된 포즈의 정확한 소켓 위치에서 파티클이 생성된다.
+- **PCH 비의존 데이터·평가 계층 (`Engine/Source/Animation/Timeline/Public/ActionTimelinePlayback.h`):**
+  - `EngineAnimationCore`가 PCH 없이 컴파일되므로 `ETimelineWarpMode`, `ETimelineCurveTarget`, `TimelineTimingPin`, `TimelineClipTimingWarp`, `TimelineFloatCurveTrack`와 순수 평가 함수(`NormalizeClipTimingWarp`, `EvaluateClipSampleTime`, `EvaluateTimelinePlaybackRateScale`, `EvaluateTimelineCameraFOVOffset`, `EvaluateTimelineCameraShakeScale`, `BakeSectionsToCustomCurve`, `RemapNotifyTimeForTimingPinMove`)를 `"FloatCurve.h"`만 참조하는 `ActionTimelinePlayback.h`에 배치하고 `ActionTimelineAsset.h`가 이를 포함하도록 의존 방향을 정립했다.
+- **에셋 직렬화 (`ActionTimelineAsset.h/.cpp`, `ALLOW_MISSING` 하위 호환):**
+  - `m_ClipTimingWarp`와 `m_CurveTracks`를 `ALLOW_MISSING` 속성으로 직렬화해 구버전 `.bamtimeline.json` / `.actiontimeline.json` 로드 시 `ETimelineWarpMode::None` 및 빈 커브 트랙으로 안전하게 기본값 복원된다.
+  - `ResolveEffectiveClipDuration`은 끝점 핀이 클립 종단(`ClipTime >= rawClipLength`)을 리매핑할 때 해당 핀의 `TimelineTime`을 유효 클립 길이로 해석하고, 내부 핀만 있을 때는 `max(rawClipLength, lastPin.TimelineTime)`을 유지한다.
 
-### 14.4 에디터 UI/UX · 단축키 · 로캘 규칙 (`AnimationTimelinePanel`)
+### 14.4 에디터 UI/UX · 공용 커브 위젯 통합 · 교차 에디터 동선 (`AnimationTimelinePanel`)
 
-- **시간축 1:1 공유 인라인 커브 레인:** `CurveEditorModal.cpp`와 `ReflectionPropertyDrawerWidgets.cpp`의 중복 곡선 렌더러를 공용 `EditorUI::CurveCanvasWidget`으로 통합하고, 타임라인 인라인 모드에서는 `EditorUI::MakeTimelineScale(...)`을 X축 변환에 그대로 주입해 눈금자·노티파이 마커·재생 헤드·커브 키프레임의 픽셀 정렬을 일치시킨다.
-- **타이밍 핀 & 노티파이 연동(Ripple) 토글:** 베이스 클립 트랙(`DrawAnimPoseTrack`)에서 더블클릭으로 `TimelineTimingPin`을 추가하고 드래그 시 구간별 상대 배속과 감속(청색)/가속(주황색) 열지도 색상을 표시한다. 툴바의 `Link Notifies on Retime` 토글이 켜진 상태에서 핀을 이동하면 해당 포즈에 맞춘 노티파이 `TriggerTime`을 비례 이동한다.
-- **Undo/Redo 통합:** `AnimationTimelinePanel::DocumentSnapshot`에 `ClipTimingWarp`와 `CurveTracks`를 포함해 기존 `CommitDocumentEdit()` 스냅샷 비교 Undo/Redo 및 `m_IsDirty` 판정을 그대로 재사용한다.
-- **단축키 및 로캘:** 하드코딩 키 입력을 금지하고 `EShortcutContext::AnimationTimeline`에 `Timeline.ToggleCurveView`, `Timeline.AddTimingPin`, `Timeline.BakeTimingToCurve`, `Timeline.CycleTangentMode`를 등록한다. 신규 로캘 키는 `Engine/Resources/Data/Localization/*.csv` 및 `Editor/Resources/Data/Localization/Editor.Timeline.csv` 원본에만 추가한다.
+- **공용 `EditorUI::CurveCanvasWidget` 통합 (`Editor/Source/ImGui/Public|Private/CurveCanvasWidget.h/.cpp`):**
+  - `CurveEditorModal.cpp`(VFX/Particle 모달, GLM 31종 이징 베이킹 콤보 추가), `ReflectionPropertyDrawerWidgets.cpp`(`DrawFloatCurveField`), `AnimationTimelinePanel` 인라인 커브 뷰 3곳의 중복 곡선 캔버스를 단일 위젯으로 통합했다.
+  - 타임라인 인라인 모드에서는 `EditorUI::MakeTimelineScale(...)`을 `ExternalTimelineScale`로 주입해 눈금자·노티파이 마커·재생 헤드·커브 키프레임이 1:1 픽셀 정렬된다.
+- **타이밍 핀·속도 히트맵·노티파이 연동 리플 (`AnimationTimelineTracks.cpp`):**
+  - 포즈 트랙 더블클릭 또는 `P` 단축키로 `TimelineTimingPin`을 추가하고, 드래그 시 감속(청색)/가속(주황색) 속도 비율 히트맵과 배속 배지(`0.50x`, `2.20x`)를 실시간 표시한다.
+  - 트랜스포트 바의 `Link Notifies on Retime` 토글이 켜진 상태에서 핀을 이동하면 인접 구간의 노티파이 `TriggerTime`이 비례 리플 이동된다.
+- **단일 이력 구조 (`DocumentSnapshot`) 정리:**
+  - `AnimationTimelinePanel` 내 호출부가 없던 미사용 `m_ViewModel` 멤버를 제거하고(`AnimationTimelineViewModel.h/.cpp`는 `EditorViewModelCheck`용으로 보존), `DocumentSnapshot`에 `ClipTimingWarp`와 `CurveTracks`를 편입해 핀 이동+노티파이 리플, 커브 베이킹 등 복합 편집이 1단계 원자적 Undo/Redo로 기록되도록 단일화했다.
+- **교차 에디터 바로 열기 동선:**
+  - `SpawnCompositeVFX`, `Particle`, `MeshToParticles` 노티파이 마커를 타임라인에서 **더블클릭**하거나 우클릭 컨텍스트 메뉴·인스펙터의 **`이펙트 에디터에서 열기`** 버튼을 누르면 `ImGuiManager::RequestOpenResourceEditor`를 통해 참조된 `.bamvfx` / `.bameffect` 에셋을 `VFXEditorPanel` / `ParticleEditorPanel`에서 즉시 연다.
+- **단축키 및 로캘:**
+  - `EditorActionRegistry.cpp`(`EShortcutContext::AnimationTimeline`)에 `Timeline.ToggleCurveView`(`C`), `Timeline.AddTimingPin`(`P`), `Timeline.BakeTimingToCurve`(`Ctrl+B`), `Timeline.CycleTangentMode`(`T`)를 중앙 등록하고, `Engine.csv`, `Editor.Action.csv`, `Editor.Timeline.csv` 원본 카탈로그에 모든 키를 등록했다.
 
-### 14.5 단계별 구현 및 검증 계획 (Phase T1 ~ T4)
+### 14.5 단계별 구현 결과 및 검증 현황 (Phase T1 ~ T4)
 
-| 단계 | 작업 범위 | 주요 대상 파일 | 검증 계약 (CTest 및 실환경 확인) |
+| 단계 | 커밋 SHA | 구현 범위 | 정적 감사 및 회귀 테스트 현황 |
 |---|---|---|---|
-| **Phase T1** | `EEasingType`(GLM 31종 래퍼) + `FloatCurve` `ETangentMode`(`AutoClamped`/`Aligned`/`Broken`) | `Core/Geometry/Public/FloatCurve.h/.cpp`, `Core/Math/Public/Easing.h` | 신규 `FloatCurveCheck`: GLM 31종 경계값(`t=0, 1`), 비균등 키 `AutoClamped` 오버슈트 `0` 검증, 구버전 JSON 역직렬화 호환 |
-| **Phase T2** | `TimelineClipTimingWarp`·`TimelineFloatCurveTrack` 데이터 모델 및 `EvaluateClipSampleTime` 런타임/프리뷰 연결 | `ActionTimelineAsset.h/.cpp`, `ActionTimelinePlayback.h`, `ActionTimelineSystem.cpp` | `ActionTimelinePlaybackCheck` 확장: 구간 리타이밍 정확도, 역재생 방지 클램프, `PlaybackRate` 하한 `0.01f` 데드락 방지, 노티파이 단일 발동 불변성 |
-| **Phase T3** | 공용 `CurveCanvasWidget`(탄젠트 핸들) + `AnimationTimelinePanel` 타이밍 핀·인라인 커브 뷰·Undo·단축키·CSV 로캘 | `CurveCanvasWidget.h/.cpp`, `AnimationTimelinePanel.*`, `AnimationTimelineTracks.cpp`, `Editor.Timeline.csv` | `audit_localization.py --strict` 오류 0건, `EditorHistoryCheck`, 비-PIE 스크러빙 포즈·소켓 기즈모 즉시 일치 확인 |
-| **Phase T4** | 강약 커브 타깃(`LayerWeight`, `MorphTarget`, `CameraFOV`, `MaterialScalar`) 연결 및 독립 Client 일치 검증 | `ActionTimelineSystem.cpp`, `ActionTimelineCamera.cpp`, `AnimationTimelineUI.cpp` | 에디터 프리뷰·PIE·독립 Client(`x64`/`wasm`) 3환경 재생 결과 및 종료 시 원본 상태 복원 확인 |
+| **Phase T1** | `23d98537` | `EEasingType`(GLM 31종 안전 래퍼) + `FloatCurve` `ETangentMode`·Fritsch-Butland 단조 탄젠트·`BakeFromEasing` | `FloatCurveCheck.cpp` 신설 등록, `audit_localization.py --strict`·`audit_layer_boundaries.py` 통과 |
+| **Phase T2** | `133e99c7` | 이중 시계(`ClipTimingWarp`, `PlaybackRate` `[0.01, 10.0]` 안전 클램프), 단일 이력(`DocumentSnapshot`) 통합 | `ActionTimelinePlaybackCheck`에 구간 리타이밍·역주행 방지·`0` 배속 클램프·노티파이 1회 발화·JSON 하위 호환 테스트 추가, 정적 감사 통과 |
+| **Phase T3** | `3d8f3c82` | 공용 `CurveCanvasWidget` 통합 + 포즈 타이밍 핀·히트맵·리플 + 1:1 인라인 커브 트랙 + `.bamvfx`/`.bameffect` 바로 열기 | `audit_localization.py --strict`(6,530키 누락·중복·미번역·미등록 단축키 0건) 및 `audit_layer_boundaries.py` 통과 |
+| **Phase T4** | `4f34d054` | 5종 확장 커브 타깃(`AnimatorLayerWeight`, `MorphTargetWeight`, `CameraFOVOffset`, `CameraShakeScale`, `MaterialScalar`) 런타임·프리뷰 구동 및 세션 종료 시 원본 복원 | `ActionTimelinePlaybackCheck`에 5종 타깃 구동·드리프트 부재·`Stop()`/자연 종료 시 무손실 복원 검증 추가, 정적 감사 통과 (로컬 CMake 빌드·CTest 실행·UI 실환경 확인 대기) |
