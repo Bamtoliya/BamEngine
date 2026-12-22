@@ -40,17 +40,19 @@
 | `LAY-05` | Client → Editor 역참조 (`client_editor_leaks`) | **0** | 없음 |
 | `LAY-06` | Editor 내 헤드리스 가능 에셋 도구 헤더 (`editor_trapped_asset_tools`) | **10** | `Editor/Source/AssetManager/Importer/` 8종, `SpriteSheetBaker.h`, `AssetReferenceValidator.h` |
 
-### 현재 실측치 비교 (Phase 0 → 2026-12-17 완료 기준)
+### 현재 실측치 비교 (Phase 0 → 2026-12-17 → 2026-12-22 `46a9c5e2`)
 
-| 규칙 | 측정 항목 | Phase 0 | 현재 | 비고 |
-| --- | --- | ---: | ---: | --- |
-| `LAY-01` | `sample_shader_files` | 9 | **0** | `coastalDiorama*` 7종 `Assets/Shader/hlsl/` 이관 완료 |
-| `LAY-01` | `genre_engine_files` | 16 | **7** | 비-리플렉션 10종 `Projects/Plugins/BamGameplay/` 이동 (리플렉션 컴포넌트 5종 + `CartPoleEnvironment` 2종 잔존) |
-| `LAY-01` | `genre_engine_unisolated_cpp` | 6 | **0** | `EngineGameplayCombat` + `EngineRLBenchmarks` 100% 격리 |
-| `LAY-02` | `engine_imgui_includes` / `editor_shaders` / `preview_branches` | 1 / 2 / 1 | **0 / 0 / 0** | `Engine_Includes.h`·`editorGrid`·프리뷰 문자열 완전 해소 |
-| `LAY-04` | `bam_editor_occurrences` | 61 | **61** | Phase 2(`60→68`) 이후 `GraphSystem`·`SystemManager` 헬퍼 통합으로 `68 → 61` 축소 |
-| `LAY-05` | `client_editor_leaks` | 0 | **0** | 역참조 없음 유지 |
-| `LAY-06` | `editor_trapped_asset_tools` | 10 | **0** | `BamAssetTools` 17개 파일 분리 완료 |
+| 규칙 | 측정 항목 | Phase 0 | `2026-12-17` (`39f7ea16`) | **`2026-12-22` (`46a9c5e2`)** | 비고 |
+| --- | --- | ---: | ---: | ---: | --- |
+| `LAY-01` | `sample_shader_files` | 9 | 0 | **0** | `coastalDiorama*` 7종 `Assets/Shader/hlsl/` 이관 유지 |
+| `LAY-01` | `genre_engine_files` | 16 | 7 | **7** | 리플렉션 호환 컴포넌트 5종 + `CartPoleEnvironment` 2종 잔존 |
+| `LAY-01` | `genre_engine_unisolated_cpp` | 6 | 0 | **0** | `EngineGameplayCombat` + `EngineRLBenchmarks` 100% 격리 |
+| `LAY-02` | `engine_imgui_includes` / `editor_shaders` / `preview_branches` | 1 / 2 / 1 | 0 / 0 / 0 | **0 / 0 / 0** | `Engine_Includes.h`·`editorGrid`·프리뷰 문자열 완전 해소 유지 |
+| `LAY-03` | `engine_picking_files` / `vfx_playstate_files` | 15 / 0 | — | **16 / 0** | `VFX` `PlayState` 0건 유지 |
+| `LAY-04` | `bam_editor_occurrences` | 61 | 61 | **67** | `Engine/Source/Plugin/` 신규 7건 포함 (`Core` 12, `Resource` 9, `Runtime` 9 등) |
+| `LAY-05` | `client_editor_leaks` | 0 | 0 | **0** | 역참조 없음 유지 |
+| `LAY-06` | `editor_trapped_asset_tools` | 10 | 0 | **0** | `BamAssetTools` 17개 파일 분리 유지 |
+| `LAY-07` | `engine_plugin_reverse_refs` / `unguarded_plugin_includes` | — | — | **0 / 0** | `ModularPluginMigrationPlan` P0~P4 + 멀티모듈 통합 이후 코어→플러그인 역참조 0건 |
 
 ---
 

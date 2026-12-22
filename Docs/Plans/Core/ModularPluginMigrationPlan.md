@@ -1,7 +1,7 @@
 # BamEngine 모듈·플러그인 분리 개편 계획 (`ModularPluginMigrationPlan`)
 
 - 작성일: 2026-12-22
-- 기준 커밋선: `main` (`a474c315`)
+- 기준 커밋선: `main` (`a474c315` → `46a9c5e2`, Phase P0~P4 및 후속 고도화 반영 완료)
 - 관련 Notion: [Notion 47번 (`BamEngine | 47 · Modular Plugin Migration`)](https://app.notion.com/p/43e90b2f7c8f81b0bfbcd2b08a47a0d8)
 - 연계 기준 문서:
   - [LayerResponsibilityMatrix.md](../../Technical/Core/LayerResponsibilityMatrix.md) (`4계층 책임 판별 매트릭스` · `Projects/Plugins/BamGameplay` 선행 사례)

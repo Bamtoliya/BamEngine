@@ -1,6 +1,6 @@
 # BamEngine Architecture Audit Baseline (UR-03 / ARCH-01)
 
-- 작성일: 2026-12-14 (최종 갱신: 2026-12-22 · 로컬 `main` `a474c315`)
+- 작성일: 2026-12-14 (최종 갱신: 2026-12-22 · 로컬 `main` `46a9c5e2`)
 - 검사 도구:
   - [audit_architecture.py](../../../Tools/Audit/ArchitectureAuditor/audit_architecture.py) (읽기 전용 정적 `#include "..."` 및 순환 SCC 분석)
   - [audit_layer_boundaries.py](../../../Tools/Audit/ArchitectureAuditor/audit_layer_boundaries.py) (Engine / Editor / Client / Plugin 계층 책임 누수 정적 분석)
@@ -13,25 +13,34 @@
 
 ## 기준선 요약 (2026-12-14 최초 → 2026-12-22 현행)
 
-| 항목 | 최초 기준선 (`2026-12-14`) | UR-04/05 완료 후 (`2026-12-14`) | UR-08/09/10 완료 후 (`2026-12-15`) | **현행 기준선 (`2026-12-22` · `a474c315`)** |
+| 항목 | 최초 기준선 (`2026-12-14`) | UR-08/09/10 완료 후 (`2026-12-15`) | Phase 1~4 후 (`2026-12-22` · `a474c315`) | **현행 기준선 (`2026-12-22` · `46a9c5e2`)** |
 | --- | --- | --- | --- | --- |
-| Engine 파일 수 | 748 | 749 | 761 | **926** |
-| Editor 파일 수 | 399 | 399 | 407 | **496** |
-| Engine 모듈 수 | 24 | 24 | 24 | **26 (`Avatar`, `Timeline` 포함)** |
-| 고유 모듈 간 `#include` 간선 수 (헤더 전용) | 110 | 97 | 97 | **105** |
-| 고유 모듈 간 `#include` 간선 수 (전체 `.cpp` 포함) | 176 | — | 152 | **150** |
-| 순환 SCC (크기 > 1, 헤더 전용) | 1개 (**21개 모듈**) | **0개 (`None detected.`)** | **0개** | **0개 (`None detected.`)** |
-| 순환 SCC (크기 > 1, 전체 `.cpp` 포함) | 1개 (**23개 모듈**) | 1개 (22개 모듈) | 1개 (15개 모듈) | **0개 (`None detected.`)** |
+| Engine 파일 수 | 748 | 761 | 926 | **902** (`Plugins/` 이관 반영) |
+| Editor 파일 수 | 399 | 407 | 496 | **498** |
+| Engine 모듈 수 | 24 | 24 | 26 | **26** |
+| 고유 모듈 간 `#include` 간선 수 (헤더 전용) | 110 | 97 | 105 | **96** |
+| 고유 모듈 간 `#include` 간선 수 (전체 `.cpp` 포함) | 176 | 152 | 150 | **148** |
+| 순환 SCC (크기 > 1, 헤더 전용) | 1개 (**21개 모듈**) | **0개** | **0개 (`None detected.`)** | **0개 (`None detected.`)** |
+| 순환 SCC (크기 > 1, 전체 `.cpp` 포함) | 1개 (**23개 모듈**) | 1개 (15개 모듈) | **0개 (`None detected.`)** | **1개 (9개 모듈 — P0/P4 `Runtime` 훅 `.cpp` 참조)** |
 | `Engine` → `Editor` 역방향 include | **0** | **0** | **0** | **0** |
+
+### 2026-12-22 모듈·플러그인 분리(`P0~P4`) 및 후속 고도화 실측 (`46a9c5e2`)
+
+- **헤더 DAG 완전 유지 · `.cpp` 구현부 후속 분리 후보 포착 (`audit_architecture.py`)**:
+  - `BamAvatar` 등 플러그인 이관으로 `Engine` 스캔 파일이 `926 → 902`, 헤더 전용 간선이 `105 → 96`, 전체 간선이 `150 → 148`로 줄었으며 **헤더 전용 순환 SCC는 0개(`None detected.`)**, `Engine → Editor` 역방향 include는 **0건**, `Core` Fan-Out은 **0**을 유지한다.
+  - 다만 Phase P0/P4 자가 등록 훅 도입 과정에서 `AI`, `Graph`, `Navigation`, `Network`, `Spline`, `Terrain`, `Tilemap`, `VFX`의 `.cpp`가 `Runtime` 측 레지스트리 헤더를 include하면서 `Runtime` Fan-In이 `0 → 8`로 늘고 `.cpp` 전용 순환 SCC 1개(9개 모듈)가 새로 포착되었다. 해당 레지스트리 인터페이스를 `Core` 계층으로 내리는 작업은 후속 정리 대상으로 추적한다.
+- **계층 책임 경계 실측 (`audit_layer_boundaries.py`, exit 0)**:
+  - **위반 0건 유지 항목**: `LAY-01` 샘플 셰이더 **0건** · 미격리 장르 `.cpp` **0건**, `LAY-02` Engine 내 ImGui / 에디터 셰이더 / 프리뷰 분기 **0 / 0 / 0건**, `LAY-03` VFX `PlayState` **0건**, `LAY-05` `Client → Editor` **0건**, `LAY-06` `Editor` 내 헤드리스 에셋 도구 **0건**, `LAY-07` `Core → Plugins` 역참조 **0건** · 미가드 include **0건**.
+  - **점진 축소 추적 항목**: `LAY-01` 장르 헤더 등 7파일, `LAY-03` `Picking` 참조 **16파일**(`17 → 16`), `LAY-04` `BAM_EDITOR` **67건**(`Core` 12, `Resource` 9, `Runtime` 9, `Graph` 8, `World` 8, `Plugin` 7, `Animation` 5, `Model` 4, `Render` 4, `Terrain` 1).
+- **로캘·입력·UI 엄격 감사 (`audit_localization.py --strict`, exit 0)**: **1,450파일 · 6,447키**, 8/8 전 항목 오류 **0건**.
 
 ### 2026-12-20~22 대규모 구조 개편(`Phase 1~4`) 및 아바타·RL 확장 이후 실측 (`a474c315`)
 
 - **전 모듈 완전 비순환 DAG 달성 (`scc_cycles = []`)**:
-  - 2026-12-20 대규모 구조 개편 `Phase 1`(`Q1-B/C`, [ArchitectureQualityOverhaulPlan.md](../../Plans/Roadmap/ArchitectureQualityOverhaulPlan.md))을 통해 기존 15개 모듈에 걸쳐 남아 있던 `.cpp` 구현부 순환 SCC를 **0개**로 완전 해소했고, 이후 `Timeline`·`Avatar` 2개 신규 모듈과 RL(`Simulation`) 확장이 추가된 `a474c315` 시점에도 **헤더 전용(간선 105)과 전체 `.cpp` 포함(간선 150) 모두 순환 SCC 0개**를 유지하고 있다.
-  - 조립 계층인 `Runtime`(Fan-Out 23, Fan-In **0**)과 기반 리프인 `Core`(Fan-Out **0**, Fan-In 25), `Input`/`Resource`/`Time`(각 외부 의존 `Core` 단독)의 단방향 계층 경계가 유지된다.
-- **계층 책임 경계 실측 (`audit_layer_boundaries.py`, 2026-12-22)**:
-  - **위반 0건 유지 항목**: `LAY-01` 샘플 셰이더 누수 **0건**, 미격리 장르 `.cpp` **0건**(`BAM_WITH_GAMEPLAY_PACK` 및 `BamGameplay` 플러그인 분리), `LAY-02` Engine 내 ImGui include / 에디터 전용 셰이더 / 프리뷰 분기 **0 / 0 / 0건**, `LAY-03` VFX `PlayState` 결합 **0건**, `LAY-05` `Client → Editor` 역참조 **0건**, `LAY-06` `Editor` 내 갇힌 헤드리스 에셋 도구 **0건**(`BamAssetTools` 분리).
-  - **점진 축소 추적 항목**: `LAY-01` 리플렉션 호환용 장르 컴포넌트 헤더 등 7파일(`Health`/`Hitbox`/`AttackChallenge`/`Interactable`/`ThirdPersonController` 컴포넌트, `CartPoleEnvironment.h/.cpp`), `LAY-03` `Picking` 참조 17파일, `LAY-04` `BAM_EDITOR` 조건부 컴파일 60건(`Core` 12, `Resource` 9, `Runtime` 9, `Graph` 8, `World` 8, `Animation` 5, `Model` 4, `Render` 4, `Terrain` 1).
+  - 2026-12-20 대규모 구조 개편 `Phase 1`(`Q1-B/C`, [ArchitectureQualityOverhaulPlan.md](../../Plans/Roadmap/ArchitectureQualityOverhaulPlan.md))을 통해 기존 15개 모듈에 걸쳐 남아 있던 `.cpp` 구현부 순환 SCC를 **0개**로 완전 해소했고, 이후 `Timeline`·`Avatar` 2개 신규 모듈과 RL(`Simulation`) 확장이 추가된 `a474c315` 시점에도 **헤더 전용(간선 105)과 전체 `.cpp` 포함(간선 150) 모두 순환 SCC 0개**를 유지했다.
+  - 조립 계층인 `Runtime`(Fan-Out 23, Fan-In **0**)과 기반 리프인 `Core`(Fan-Out **0**, Fan-In 25), `Input`/`Resource`/`Time`(각 외부 의존 `Core` 단독)의 단방향 계층 경계가 유지되었다.
+- **계층 책임 경계 실측 (`audit_layer_boundaries.py`, `a474c315`)**:
+  - `LAY-01` 7파일(미격리 `.cpp` 0건), `LAY-02` 0/0/0건, `LAY-03` Picking 17파일(`PlayState` 0건), `LAY-04` `BAM_EDITOR` 60건, `LAY-05` 0건, `LAY-06` 0건.
 
 #### 현행 상위 Fan-Out / Fan-In (`audit_architecture.py`, 전체 `.cpp` 포함, `a474c315`)
 

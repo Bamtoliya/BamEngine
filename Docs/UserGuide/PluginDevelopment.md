@@ -2,13 +2,21 @@
 
 [사용자 가이드 목차](README.md)
 
-> 2026-12-13에 설치형 DLL의 교체와 종료 경로를 소스에서 확인했다. 그 외 항목은 2026-12-05의 `b1deac22` 기준이다. [상태 표기](README.md#상태-표기)
+> 2026-12-22(`46a9c5e2`)에 Runtime Plugin SDK, Built-in/Third-Party 멀티모듈(`Runtime`+`Editor`) 통합, 씬 누락 플러그인·미빌드 프로젝트 C++ 모듈 복구 모달을 반영했다. 설치형 패널 DLL 교체/종료 경로는 2026-12-13 확인분, 그 외 항목은 2026-12-05(`b1deac22`) 기준이다. [상태 표기](README.md#상태-표기)
 
-**코드 확인 / 일부 실환경 검증.** `PluginManagerPanel`, `PluginHost`, `EditorPanelPluginApi`, `ResourcePanelPluginApi`를 통해 개발용/설치형(Builtin·Custom) 에디터 패널 DLL과 Blank/Runtime 라이프사이클 모듈을 발견·승인·로드할 수 있다. 외부 Blank/Runtime DLL의 실제 `Startup()`/`Shutdown()` 호출 시나리오와 다국어 외부 폴더 경로 회귀는 후속 실환경 검증 대상이다.
+**코드 확인 / 자동 검사 및 일부 실환경 검증.** `Engine/Source/Plugin/`의 Runtime Plugin SDK(`RuntimePluginInterface.h`, `RuntimePluginManager.h`, `RuntimePluginManifest.h`)와 에디터 `PluginManagerPanel`·`PluginHost`를 통해 Built-in 및 Third-Party 멀티모듈(`Runtime` + `Editor`) 플러그인과 단독 에디터 패널 DLL을 일관된 매니페스트(`plugin.json`)로 발견·승인·로드할 수 있다.
 
-## 확장 경계
+## 확장 경계 및 멀티모듈 구조 (`46a9c5e2`)
 
-게임 규칙은 [C++ 프로젝트 개발](CppDevelopment.md)의 프로젝트 모듈에 우선 배치한다. 에디터 전용 패널과 리소스 편집기는 Client 런타임과 분리한다. 런타임 플러그인은 Engine 공개 API에 의존하도록 설계한다.
+- **엔진–에디터 독립성**: 엔진 런타임은 에디터 모듈을 알지 못하며(`LAY-07` 역참조 0건), 하나의 플러그인 패키지 안에서 `Runtime` 모듈(엔진·클라이언트 공용)과 `Editor` 모듈(패널·인스펙터 확장)을 분리해 선언한다.
+- **내장(Built-in) 및 서드파티(Third-Party) 통합**:
+  - 내장 플러그인(`Plugins/BamAvatar` → `com.bam.avatar`, `Projects/Plugins/BamGameplay` → `com.bam.gameplay`)은 빌드 시 `BuiltinPlugins/<id>/`로 스테이징되며, 프로젝트 루트 `Plugins/` 및 외부 플러그인 폴더의 서드파티 플러그인과 동일한 발견·게이팅 규칙을 따른다.
+  - 프로젝트별 활성 플러그인은 `.bamproject`의 `enabledPlugins`로 제어하며, 비활성 플러그인의 에디터 패널·컴포넌트 추가 메뉴는 프로젝트 단위로 게이팅된다.
+  - `ClientPackage` 패키징 시 활성화된 런타임 플러그인 DLL과 매니페스트가 독립 `Client` 출력에 자동 스테이징된다.
+- **누락 플러그인·컴포넌트 및 미빌드 프로젝트 C++ 모듈 복구**:
+  - 플러그인이 꺼져 있거나 누락된 상태에서 씬을 열어도 크래시하지 않고 `Engine::UnknownComponentsComponent`로 직렬화 데이터를 무손실 보존한다. 에디터는 `EditorSceneLoader::InspectSceneMissingPlugins`·`DrawMissingPluginsModal`과 `InspectorPanel` 경고 배너로 소유 플러그인을 안내하고 복구를 유도한다.
+  - 프로젝트에 C++ 게임 모듈 소스가 있으나 아직 빌드되지 않은 경우에는 씬 누락 모달과 분리된 **미빌드 프로젝트 모듈 컴파일 모달**(`HotReloadManager` + `ImGuiManager::DrawUnbuiltProjectModuleModal`)을 띄워 즉시 컴파일·빌드 로그 확인·재시도 또는 모듈 없이 계속 진행을 선택할 수 있다.
+- 게임 고유 규칙은 [C++ 프로젝트 개발](CppDevelopment.md)의 프로젝트 모듈에 우선 배치하고, 여러 프로젝트에서 재사용할 기능 패키지나 에디터 도구를 플러그인으로 분리한다.
 
 ## 에디터 플러그인 관리 및 확장 절차 (`PluginManagerPanel`)
 
