@@ -133,8 +133,8 @@ void BaseViewportPanel::DrawRenderTargetImage(const wstring& rtName, bool native
 	const float imageHeight = image.SourceSize.y;
 	ImVec2 finalSize = panelSize;
 
-	m_Focused = ImGui::IsWindowFocused();
-	m_Hovered = ImGui::IsWindowHovered();
+	m_Focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+	m_Hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows);
 	if (m_Focused)
 		s_ActiveViewport = this;
 

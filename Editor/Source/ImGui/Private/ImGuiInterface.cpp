@@ -46,7 +46,11 @@ bool IImGui::BeginPanelWindow(const char* title, bool& open, ImGuiWindowFlags fl
 	if (ImGuiWindow* window = ImGui::GetCurrentWindow())
 	{
 		m_PanelWindowId = window->ID;
-		if (focusRequested)
+		const bool rightClickFocus = visible &&
+			!ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+			ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows) &&
+			ImGui::IsMouseClicked(ImGuiMouseButton_Right);
+		if (focusRequested || rightClickFocus)
 		{
 			ImGui::FocusWindow(window, ImGuiFocusRequestFlags_UnlessBelowModal);
 			ImGui::BringWindowToDisplayFront(window);

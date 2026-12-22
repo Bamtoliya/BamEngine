@@ -2,6 +2,16 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-22] 에디터 패널·뷰포트 우클릭 포커스 전환 및 분할 뷰포트 루트 포커스 유지
+
+- **공통 패널 우클릭 포커스 (`Editor/Source/ImGui/Private/ImGuiInterface.cpp`)**:
+  - `IImGui::BeginPanelWindow()`에서 비포커스 상태의 패널·뷰포트(및 내부 자식 창) 위에 마우스가 있고 우클릭(`ImGuiMouseButton_Right`)이 입력되면 `ImGui::FocusWindow(..., ImGuiFocusRequestFlags_UnlessBelowModal)`와 `ImGui::BringWindowToDisplayFront()`(분리된 멀티 뷰포트 OS 창이면 `Platform_SetWindowFocus`)를 호출해 포커스를 전환하도록 추가했다.
+  - 씬 뷰가 비포커스 상태일 때 좌클릭으로 포커스를 잡으려다 엔티티 피킹이 발생해 인스펙터 대상이 바뀌는 문제를 우클릭(및 우클릭 드래그 카메라 조작)만으로 회피할 수 있게 되었으며, 모든 에디터 패널·뷰포트에 일괄 적용된다.
+- **분할 뷰포트 포커스·호버 유지 (`Editor/Source/ImGui/ViewportPanel/Private/BaseViewportPanel.cpp`)**:
+  - `BaseViewportPanel::DrawRenderTargetImage()`의 `m_Focused`/`m_Hovered` 판정에 `ImGuiFocusedFlags_RootAndChildWindows`/`ImGuiHoveredFlags_RootAndChildWindows`를 적용해, 분할 뷰포트(`BeginChild("##PrimaryViewportPane")`)에서 루트 패널 포커스가 덮어써지지 않도록 수정했다.
+- **검증 상태**:
+  - 정적 코드 점검 완료. `x64-ninja-release` 재빌드 및 에디터 실동작 확인(비포커스 씬 뷰 우클릭 드래그 카메라 이동·피킹 미발생, 일반 패널 우클릭 포커스, 모달 차단)은 사용자 로컬 빌드 기준 대기(Notion MCP 미연결 상태로 로컬 문서 우선 반영).
+
 ### [2026-12-22] 플러그인 관리자 Built-in/Third-Party 멀티모듈 통합, 프로젝트 단위 패널·컴포넌트 게이팅, 누락 컴포넌트·미빌드 C++ 모듈 복구 모달 및 커스텀 에디터 레이아웃
 
 - **Built-in vs. Third-Party 멀티모듈 플러그인 아키텍처 및 패키지 통합 (`PluginCatalog.{h,cpp}`, `PluginDiscovery.cpp`, `PluginHost.{h,cpp}`, `RuntimePluginManager.{h,cpp}`, `PluginManagerPanel.{h,cpp}`, `ClientPackage.cpp`)**:
