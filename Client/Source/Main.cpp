@@ -2,6 +2,7 @@
 #include "Macro.h"
 #include "PlatformPath.h"
 #include "ModuleManager.h"
+#include "RuntimePluginManager.h"
 #include "ProjectDescriptor.h"
 #include "Functions.h"
 #include "Unicode.h"
@@ -11,7 +12,7 @@
 #include <cctype>
 #include "InputManager.h"
 #include "Logger.h"
-#if !BAM_SHIPPING
+#if !BAM_SHIPPING && BAM_WITH_SIMULATION_MODULE
 #include "CartPoleEnvironment.h"
 #include "SceneRLEnvironment.h"
 #include "ArticulatedMotionRLEnvironment.h"
@@ -21,7 +22,9 @@
 #include "RLServer.h"
 #endif
 #include "ClientCliOptions.h"
+#if BAM_WITH_AVATAR_MODULE
 #include "BroadcastOutput.h"
+#endif
 #include "ConsoleRegistry.h"
 #include "ClientGameRuntime.h"
 #include "ClientStartupSplash.h"
@@ -57,11 +60,13 @@ public:
 
     ~Application()
     {
+#if BAM_WITH_AVATAR_MODULE
         if (m_BroadcastOutput)
         {
             m_BroadcastOutput->Shutdown();
             m_BroadcastOutput.reset();
         }
+#endif
         if (Engine::RuntimeSettingsManager::IsCreated())
             Engine::RuntimeSettingsManager::Get().SetHostCallbacks({});
 
@@ -231,6 +236,7 @@ public:
         if (initialized != Engine::EResult::Success)
             return initialized;
 
+#if BAM_WITH_AVATAR_MODULE
         if (m_Cli.TransparentBackground || !m_Cli.BroadcastSpoutSender.empty())
         {
             Engine::Avatar::BroadcastOutputDesc bDesc{};
@@ -254,6 +260,7 @@ public:
                 BAM_LOG(Warn, "Client", "Broadcast", "Requested broadcast backend unavailable ({}); continuing with standard window output.", bErr);
             }
         }
+#endif
 
 #if !BAM_SHIPPING
         for (const auto& cmd : m_Cli.ExecCommands)
@@ -325,6 +332,7 @@ public:
 
         splash.Hide();
         m_ExecutedFrames = 1;
+        SubmitBroadcastFrameIfActive();
         DrainLogs();
         time.ResetFrameClock();
         const auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - startupBegan);
@@ -538,6 +546,8 @@ public:
 
         const auto frameResult = m_ClientRuntime.RunFrame(static_cast<Engine::uint32>(width), static_cast<Engine::uint32>(height),
             glm::vec2(logicalWidth, logicalHeight), SDL_GetKeyboardFocus() == m_Window, SDL_GetMouseFocus() == m_Window);
+        if (frameResult == Engine::EResult::Success)
+            SubmitBroadcastFrameIfActive();
 
         const bool uiTextFocused = (SDL_GetKeyboardFocus() == m_Window) && m_ClientRuntime.HasFocusedTextInput();
         if (uiTextFocused)
@@ -564,6 +574,21 @@ public:
     }
 
 private:
+    void SubmitBroadcastFrameIfActive()
+    {
+#if BAM_WITH_AVATAR_MODULE
+        if (!m_BroadcastOutput)
+            return;
+        const auto& targetName = m_ClientRuntime.GetRenderPipeline().GetLastColorTargetName();
+        auto* rt = (!targetName.empty() && Engine::RenderTargetManager::IsCreated())
+            ? Engine::RenderTargetManager::Get().GetRenderTarget(targetName)
+            : nullptr;
+        auto* texture = rt ? rt->GetTexture() : nullptr;
+        const double nowSec = Engine::TimeManager::IsCreated() ? Engine::TimeManager::Get().GetTotalTime() : 0.0;
+        (void)m_BroadcastOutput->SubmitFrame(texture, ++m_BroadcastFrameCounter, nowSec);
+#endif
+    }
+
     Engine::EResult LoadGameModule()
     {
         const auto exeDir = Engine::PlatformPath::GetExecutableDirectory();
@@ -575,10 +600,23 @@ private:
             projectFile = Engine::ProjectDescriptor::FindProjectFile(exeDir);
 
         Engine::ProjectDescriptor desc;
+        const bool hasProjectDescriptor = !projectFile.empty() &&
+            Engine::ProjectDescriptor::LoadFromFile(projectFile, desc);
 
-        if (!projectFile.empty() &&
-            Engine::ProjectDescriptor::LoadFromFile(projectFile, desc) &&
-            !desc.Modules.empty())
+        // 0. .bamproject에 선언된 EnabledPlugins 런타임 플러그인 자동 로드
+        if (hasProjectDescriptor && !desc.EnabledPlugins.empty())
+        {
+            const auto summary = Engine::RuntimePluginManager::Get().LoadEnabledPlugins(
+                m_ProjectRoot, desc.EnabledPlugins, { exeDir / L"Plugins", exeDir / L"BuiltinPlugins" });
+            if (!summary.FailedPluginErrors.empty())
+            {
+                for (const auto& err : summary.FailedPluginErrors)
+                    BAM_LOG(Error, "Client", "Plugin", "Runtime plugin load error: {}", err);
+                return Engine::EResult::Fail;
+            }
+        }
+
+        if (hasProjectDescriptor && !desc.Modules.empty())
         {
             const bool packaged = std::filesystem::is_regular_file(
                 m_ProjectRoot / ".bam-client-package", ec);
@@ -718,7 +756,10 @@ private:
     SDL_Window* m_Window = nullptr;
     ClientGameRuntime m_ClientRuntime;
     ClientCliOptions m_Cli;
+#if BAM_WITH_AVATAR_MODULE
     std::unique_ptr<Engine::Avatar::IBroadcastOutput> m_BroadcastOutput;
+    Engine::uint64 m_BroadcastFrameCounter = 0;
+#endif
     Engine::TexturePngCaptureResult m_CaptureResult;
     std::vector<Engine::LogEntry> m_CapturedLogs;
     std::uint64_t m_DroppedLogCount = 0;
@@ -744,6 +785,10 @@ int main(int argc, char* argv[])
     // ── 강화학습 헤드리스 모드 (--rl 또는 --headless-rl) ──
     if (cliOptions.HeadlessRL)
     {
+#if !BAM_WITH_SIMULATION_MODULE
+        fmt::print(stderr, "Headless RL mode (--rl) requires BAMENGINE_WITH_SIMULATION_MODULE=ON.\n");
+        return 1;
+#else
         Engine::RLServer server;
         auto makeArticulatedConfig = [](bool dynamicBalance) -> Engine::ArticulatedMotionRLConfig
         {
@@ -907,6 +952,7 @@ int main(int argc, char* argv[])
                 server.ServeClient();
         }
         return 0;
+#endif
     }
 #else
     (void)argc;

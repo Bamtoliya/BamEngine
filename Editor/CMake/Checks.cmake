@@ -387,7 +387,7 @@ if(BUILD_TESTING)
     add_test(NAME GameTemplateCheck COMMAND GameTemplateCheck)
 endif()
 
-if(WIN32)
+if(WIN32 AND BAMENGINE_WITH_EDITOR_AUTOMATION)
     add_executable(EditorBridgeCheck
         examples/EditorBridgeCheck.cpp
         Source/Automation/Private/EditorBridgeProtocol.cpp

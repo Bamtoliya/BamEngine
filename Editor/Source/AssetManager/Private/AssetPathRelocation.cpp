@@ -4,6 +4,13 @@
 #include "AnimatorComponent.h"
 #include "ActionTimelineAsset.h"
 #include "ActionTimelineComponent.h"
+#if BAM_WITH_SIMULATION_MODULE
+#include "ArticulatedPolicyPlayerComponent.h"
+#endif
+#if BAM_WITH_AVATAR_MODULE
+#include "Avatar2DComponent.h"
+#include "AvatarControllerComponent.h"
+#endif
 #include "PrefabInstanceComponent.h"
 #include "GraphBindingComponent.h"
 #include "GraphSystem.h"
@@ -96,6 +103,26 @@ namespace Editor
             AddUtf8(animator.controllerPath, true);
             AddUtf8(animator.loadedControllerPath, true);
         }
+#if BAM_WITH_AVATAR_MODULE
+        for (const auto entity : std::as_const(registry).view<Engine::AvatarControllerComponent>())
+        {
+            auto& avatar = registry.get<Engine::AvatarControllerComponent>(entity);
+            AddUtf8(avatar.vrmSpringBonePath, true);
+        }
+        for (const auto entity : std::as_const(registry).view<Engine::Avatar2DComponent>())
+        {
+            auto& av2d = registry.get<Engine::Avatar2DComponent>(entity);
+            AddUtf8(av2d.assetPath, true);
+        }
+#endif
+#if BAM_WITH_SIMULATION_MODULE
+        for (const auto entity : std::as_const(registry).view<Engine::ArticulatedPolicyPlayerComponent>())
+        {
+            auto& player = registry.get<Engine::ArticulatedPolicyPlayerComponent>(entity);
+            AddUtf8(player.policyPath, true);
+            AddUtf8(player.rigOverridePath, true);
+        }
+#endif
         return true;
     }
 

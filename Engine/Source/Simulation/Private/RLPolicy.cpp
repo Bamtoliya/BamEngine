@@ -1,4 +1,6 @@
 #include "RLPolicy.h"
+#include "PlatformPath.h"
+#include "Unicode.h"
 
 #include <glaze/glaze.hpp>
 #include <algorithm>
@@ -58,9 +60,25 @@ namespace Engine
 			return true;
 		}
 
+		std::filesystem::path ResolvePolicyFilesystemPath(std::string_view utf8Path)
+		{
+			const std::wstring wide = Unicode::Utf8ToWide(utf8Path);
+			if (PlatformPath::IsVirtualUri(wide))
+				return PlatformPath::ResolveUri(wide);
+			const std::filesystem::path raw(wide);
+			std::error_code ec;
+			if (std::filesystem::is_regular_file(raw, ec))
+				return raw;
+			const std::filesystem::path proj = PlatformPath::ResolveProjectRelative(raw);
+			if (std::filesystem::is_regular_file(proj, ec))
+				return proj;
+			return raw;
+		}
+
 		std::string ToLowerExt(std::string_view filePath)
 		{
-			std::string ext = std::filesystem::path(filePath).extension().string();
+			const std::wstring wide = Unicode::Utf8ToWide(filePath);
+			std::string ext = Unicode::WideToUtf8(std::filesystem::path(wide).extension().wstring());
 			for (char& ch : ext)
 				ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
 			return ext;
@@ -195,7 +213,7 @@ namespace Engine
 	bool MlpRLPolicy::LoadFromFile(std::string_view filePath, std::string& outError)
 	{
 		outError.clear();
-		std::ifstream file(std::filesystem::path(filePath), std::ios::binary);
+		std::ifstream file(ResolvePolicyFilesystemPath(filePath), std::ios::binary);
 		if (!file.is_open())
 		{
 			outError = "Failed to open policy file: " + std::string(filePath);
@@ -280,7 +298,7 @@ namespace Engine
 			Ort::SessionOptions opts;
 			opts.SetIntraOpNumThreads(1);
 			opts.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_EXTENDED);
-			const std::filesystem::path p(onnxPath);
+			const std::filesystem::path p = ResolvePolicyFilesystemPath(onnxPath);
 			if (!std::filesystem::exists(p))
 			{
 				outError = "ONNX policy file not found: " + std::string(onnxPath);
@@ -366,14 +384,14 @@ namespace Engine
 				return nullptr;
 			return policy;
 		}
-		if (ext == ".json")
+		if (ext == ".json" || ext == ".bampolicy" || ext == ".rlpolicy")
 		{
 			auto policy = std::make_unique<MlpRLPolicy>();
 			if (!policy->LoadFromFile(filePath, outError))
 				return nullptr;
 			return policy;
 		}
-		outError = "Unsupported policy file extension (expected .json or .onnx): " + std::string(filePath);
+		outError = "Unsupported policy file extension (expected .bampolicy/.json or .onnx): " + std::string(filePath);
 		return nullptr;
 	}
 

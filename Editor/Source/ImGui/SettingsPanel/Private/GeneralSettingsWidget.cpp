@@ -204,6 +204,7 @@ void GeneralSettingsWidget::Draw()
         ImGui::Spacing();
     }
 
+#if BAM_WITH_EDITOR_AUTOMATION
     // 5. AI 에이전트 브리지
     if (ImGui::CollapsingHeader(LOCAL_CSTR("Settings.SectionAIBridge"), ImGuiTreeNodeFlags_DefaultOpen))
     {
@@ -226,4 +227,5 @@ void GeneralSettingsWidget::Draw()
         }
         ImGui::Spacing();
     }
+#endif
 }

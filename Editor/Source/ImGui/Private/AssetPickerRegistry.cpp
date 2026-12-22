@@ -28,7 +28,7 @@ namespace Editor
 			return s_Storage;
 		}
 
-		// Phase P2에서 BamSimulation 모듈로 이관되기 전까지 기본 등록되는 RL/RigOpt 피커.
+#if BAM_WITH_SIMULATION_MODULE
 		const ScopedAssetPickerRegistrar s_RLPolicyPickerRegistrar(
 			"RLPolicy",
 			AssetPathPickerDesc{
@@ -48,6 +48,7 @@ namespace Editor
 					return HasAnyLowerAssetSuffix(path, { ".bamrigopt.json", ".bamrigopt", ".rigopt.json" });
 				}
 			});
+#endif
 	}
 
 	bool HasAnyLowerAssetSuffix(const std::filesystem::path& path, std::initializer_list<std::string_view> suffixes)

@@ -1,4 +1,6 @@
 #include "RigParameterOptimizer.h"
+#include "PlatformPath.h"
+#include "Unicode.h"
 
 #include <glaze/glaze.hpp>
 #include <algorithm>
@@ -288,7 +290,8 @@ namespace Engine
 		std::string json;
 		if (!SaveToJsonString(json, outError)) return false;
 
-		const std::filesystem::path p(filePath);
+		const std::wstring wide = Unicode::Utf8ToWide(filePath);
+		const std::filesystem::path p = PlatformPath::IsVirtualUri(wide) ? PlatformPath::ResolveUri(wide) : std::filesystem::path(wide);
 		if (p.has_parent_path())
 		{
 			std::error_code fsEc;
@@ -312,7 +315,16 @@ namespace Engine
 	bool RigOptimizationOverride::LoadFromFile(std::string_view filePath, std::string& outError)
 	{
 		outError.clear();
-		std::ifstream in(std::filesystem::path(filePath), std::ios::binary);
+		const std::wstring wide = Unicode::Utf8ToWide(filePath);
+		std::filesystem::path resolved = PlatformPath::IsVirtualUri(wide) ? PlatformPath::ResolveUri(wide) : std::filesystem::path(wide);
+		std::error_code fsEc;
+		if (!PlatformPath::IsVirtualUri(wide) && !std::filesystem::is_regular_file(resolved, fsEc))
+		{
+			const std::filesystem::path proj = PlatformPath::ResolveProjectRelative(resolved);
+			if (std::filesystem::is_regular_file(proj, fsEc))
+				resolved = proj;
+		}
+		std::ifstream in(resolved, std::ios::binary);
 		if (!in.is_open())
 		{
 			outError = "Failed to open rig override file: " + std::string(filePath);

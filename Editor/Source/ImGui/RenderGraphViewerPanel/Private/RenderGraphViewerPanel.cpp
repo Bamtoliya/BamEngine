@@ -1,6 +1,7 @@
 #include "RenderGraphViewerPanel.h"
 
 #include "DeferredProfilePasses.h"
+#include "EditorPanelRegistry.h"
 #include "EditorUI.h"
 #include "Functions.h"
 #include "LocalizationManager.h"
@@ -48,6 +49,14 @@ namespace
 		}
 		return nullptr;
 	}
+
+	const Editor::ScopedEditorPanelRegistrar s_RenderGraphViewerPanelRegistrar({
+		L"Render Graph Viewer",
+		Editor::EPanelMenuCategory::Diagnostics,
+		10,
+		false,
+		[]() -> Editor::IImGui* { return new Editor::RenderGraphViewerPanel(); }
+	});
 }
 
 Editor::RenderGraphViewerPanel::RenderGraphViewerPanel()

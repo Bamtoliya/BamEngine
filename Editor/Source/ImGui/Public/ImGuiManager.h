@@ -50,6 +50,7 @@ public:
 public:
 	void Update(f32 dt);
 	void SubmitSceneAndGameViews(f32 dt);
+	void PublishBroadcastViews();
 	void NotifyBeforeSceneUnload();
 	bool HasUnsavedResourceChanges() const;
 	void CancelResourceOpens();

@@ -1,5 +1,6 @@
 #include "SizeMapPanel.h"
 #include "EditorDesignTokens.h"
+#include "EditorPanelRegistry.h"
 #include "EditorUI.h"
 #include "Functions.h"
 #include "IconsFontAwesome7.h"
@@ -46,6 +47,14 @@ namespace
 		const std::size_t slash = key.find_last_of("/\\");
 		return slash != std::string::npos ? key.substr(slash + 1) : key;
 	}
+
+	const Editor::ScopedEditorPanelRegistrar s_SizeMapPanelRegistrar({
+		L"Size Map",
+		Editor::EPanelMenuCategory::Diagnostics,
+		20,
+		false,
+		[]() -> Editor::IImGui* { return new Editor::SizeMapPanel(); }
+	});
 }
 
 Editor::SizeMapPanel::SizeMapPanel()

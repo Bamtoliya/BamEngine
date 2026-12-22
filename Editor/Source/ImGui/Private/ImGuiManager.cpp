@@ -245,6 +245,15 @@ void ImGuiManager::SubmitSceneAndGameViews(f32 dt)
 	EditorSettingsService::Get().CompleteViewportResolutionChange();
 }
 
+void ImGuiManager::PublishBroadcastViews()
+{
+	for (IImGui* panel : m_ImGuiPanels)
+	{
+		if (auto* game = dynamic_cast<GameViewportPanel*>(panel))
+			game->PublishBroadcastFrame();
+	}
+}
+
 void ImGuiManager::NotifyBeforeSceneUnload()
 {
 	m_SceneLoader->Recovery().Clear();
