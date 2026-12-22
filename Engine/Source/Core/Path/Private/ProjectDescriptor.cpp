@@ -35,6 +35,19 @@ namespace Engine
             std::string AssetDirectory = "Assets";
             std::vector<MountEntryDto> ContentMounts{};
             std::vector<ModuleDescDto> Modules{};
+            std::vector<std::string> EnabledPlugins{};
+        };
+
+        struct ProjectDescriptorLoadDto
+        {
+            uint32_t SchemaVersion = ProjectDescriptor::CurrentSchemaVersion;
+            std::string ProjectName = "Untitled";
+            std::string EngineVersion = BAMEGINE_VERSION;
+            std::string AssetDirectory = "Assets";
+            std::vector<MountEntryDto> ContentMounts{};
+            std::vector<ModuleDescDto> Modules{};
+            std::vector<std::string> EnabledPlugins{};
+            std::vector<std::string> enabledPlugins{};
         };
 
         struct DefaultProjectSettingsInnerDto
@@ -405,7 +418,7 @@ namespace Engine
             return false;
         }
 
-        ProjectDescriptorDetail::ProjectDescriptorDto dto;
+        ProjectDescriptorDetail::ProjectDescriptorLoadDto dto;
         const auto parseEc = glz::read<glz::opts{ .error_on_unknown_keys = false }>(dto, json);
         if (parseEc)
         {
@@ -448,6 +461,17 @@ namespace Engine
             loaded.Modules.push_back(std::move(mod));
         }
 
+        auto appendEnabledPlugin = [&](std::string pluginId)
+        {
+            if (pluginId.empty()) return;
+            if (std::find(loaded.EnabledPlugins.begin(), loaded.EnabledPlugins.end(), pluginId) == loaded.EnabledPlugins.end())
+                loaded.EnabledPlugins.push_back(std::move(pluginId));
+        };
+        for (auto& pluginId : dto.EnabledPlugins)
+            appendEnabledPlugin(std::move(pluginId));
+        for (auto& pluginId : dto.enabledPlugins)
+            appendEnabledPlugin(std::move(pluginId));
+
         outDescriptor = std::move(loaded);
         return true;
     }
@@ -486,6 +510,14 @@ namespace Engine
             modDto.Type = mod.Type.empty() ? std::string("Runtime") : mod.Type;
             modDto.RuntimeLibraries = mod.RuntimeLibraries;
             dto.Modules.push_back(std::move(modDto));
+        }
+
+        dto.EnabledPlugins.reserve(descriptor.EnabledPlugins.size());
+        for (const auto& pluginId : descriptor.EnabledPlugins)
+        {
+            if (pluginId.empty()) continue;
+            if (std::find(dto.EnabledPlugins.begin(), dto.EnabledPlugins.end(), pluginId) == dto.EnabledPlugins.end())
+                dto.EnabledPlugins.push_back(pluginId);
         }
 
         std::string outJson;

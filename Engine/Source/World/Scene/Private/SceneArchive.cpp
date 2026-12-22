@@ -2,8 +2,10 @@
 #include "SceneDomainHooks.h"
 #include "SceneEntityIds.h"
 #include "WorldComponents.h"
+#include "UnknownComponentsComponent.h"
 #include "TransformSystem.h"
 #include "PrefabInstanceComponent.h"
+#include "Logger.h"
 #include <archive/ArchiveInterface.h>
 #include <reflection_archive/ReflectionArchiveAdapter.h>
 #include "ResourceHandleArchiveAdapter.h"
@@ -151,6 +153,7 @@ namespace
         {
             if (!storage.contains(entity.Handle) || storageId == entt::type_hash<Engine::IDComponent>::value() ||
                 storageId == entt::type_hash<Engine::HierarchyComponent>::value() ||
+                storageId == entt::type_hash<Engine::UnknownComponentsComponent>::value() ||
                 (isPrefabRoot && storageId == entt::type_hash<Engine::PrefabInstanceComponent>::value()))
                 continue;
             const auto* entry = registry.FindComponent(storageId);
@@ -229,14 +232,30 @@ namespace
                     if (!field) return field;
                 }
 
-                return value.WriteObjectArray("Components", entity.Components,
-                    [&](archive::IArchive& component, const auto* entry) -> archive::ArchiveResult
+                const auto* unknown = world.try_get<Engine::UnknownComponentsComponent>(entity.Handle);
+                const std::size_t knownCount = entity.Components.size();
+                const std::size_t unknownCount = unknown ? unknown->Components.size() : 0;
+
+                return value.WriteObjectArray("Components", knownCount + unknownCount,
+                    [&](archive::IArchive& component, std::size_t index) -> archive::ArchiveResult
                     {
-                        auto data = component.Write("Type", entry->ReflectionType->QualifiedName);
-                        if (data && !Engine::IsComponentEnabled(world, entity.Handle, entry->StorageId))
+                        if (index < knownCount)
+                        {
+                            const auto* entry = entity.Components[index];
+                            auto data = component.Write("Type", entry->ReflectionType->QualifiedName);
+                            if (data && !Engine::IsComponentEnabled(world, entity.Handle, entry->StorageId))
+                                data = component.Write("Enabled", false);
+                            if (data) data = Engine::ReflectionRegistry::Get().WriteComponent(
+                                component, "Data", world, entity.Handle, entry->Type);
+                            return data;
+                        }
+
+                        const auto& record = unknown->Components[index - knownCount];
+                        auto data = component.Write("Type", record.Type);
+                        if (data && !record.Enabled)
                             data = component.Write("Enabled", false);
-                        if (data) data = Engine::ReflectionRegistry::Get().WriteComponent(
-                            component, "Data", world, entity.Handle, entry->Type);
+                        if (data)
+                            data = component.WriteRawJson("Data", record.RawDataJson);
                         return data;
                     });
             });
@@ -433,9 +452,45 @@ namespace
             std::string type;
             auto result = component.Read("Type", type);
             if (!result) return result;
+            if (type.empty())
+                return { archive::ArchiveErrorCode::InvalidValue, "Type" };
             const auto* entry = registry.FindComponent(std::string_view(type));
             if (entry == nullptr)
-                return { archive::ArchiveErrorCode::UnsupportedType, "Type" };
+            {
+                if (!types.insert(type).second)
+                    return { archive::ArchiveErrorCode::InvalidValue, "Type" };
+
+                bool hasEnableState = false;
+                result = component.HasField("Enabled", hasEnableState);
+                if (!result) return result;
+                bool componentEnabled = true;
+                if (hasEnableState)
+                {
+                    result = component.Read("Enabled", componentEnabled);
+                    if (!result) return result;
+                }
+
+                bool hasData = false;
+                result = component.HasField("Data", hasData);
+                if (!result) return result;
+                std::string rawDataJson = "{}";
+                if (hasData)
+                {
+                    result = component.ReadRawJson("Data", rawDataJson);
+                    if (!result) return result;
+                }
+
+                auto& preserved = world.get_or_emplace<Engine::UnknownComponentsComponent>(handle);
+                preserved.Components.push_back(Engine::UnknownComponentRecord{
+                    type,
+                    componentEnabled,
+                    std::move(rawDataJson)
+                });
+                BAM_LOG(Warn, "Scene", "Archive",
+                    "[SceneArchive] Preserved unregistered component '{}' on entity (plugin may be disabled or unloaded).",
+                    type);
+                return {};
+            }
             if (!types.insert(type).second || entry->Type == std::type_index(typeid(Engine::IDComponent)))
                 return { archive::ArchiveErrorCode::InvalidValue, "Type" };
             bool enabled = true;

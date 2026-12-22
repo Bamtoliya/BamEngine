@@ -16,6 +16,7 @@
 #include "ProjectDescriptor.h"
 #include "ReflectionRegistry.h"
 #include "Renderer.h"
+#include "RuntimePluginManager.h"
 #include "StartupResourceLoader.h"
 
 #include <archive/JsonArchive.h>
@@ -158,6 +159,44 @@ namespace
         {
             addBinary(binDirectory / L"GameModule.dll", fs::path(L"GameModule.dll"));
             addBinary(binDirectory / L"GameplayScore.dll", fs::path(L"GameplayScore.dll"));
+        }
+
+        if (!desc.EnabledPlugins.empty())
+        {
+            if (outProjectFileToStage.empty() && !projectFile.empty())
+                outProjectFileToStage = projectFile;
+
+            std::vector<fs::path> searchRoots;
+            searchRoots.push_back(binDirectory / L"BuiltinPlugins");
+            searchRoots.push_back(binDirectory / L"Plugins");
+            const auto defaultRoots = Engine::RuntimePluginManager::BuildDefaultSearchRoots(projectRoot);
+            searchRoots.insert(searchRoots.end(), defaultRoots.begin(), defaultRoots.end());
+            std::vector<Engine::RuntimePluginManifest> discovered;
+            Engine::RuntimePluginManager::DiscoverPlugins(searchRoots, discovered);
+
+            for (const auto& enabledId : desc.EnabledPlugins)
+            {
+                const auto it = std::find_if(discovered.begin(), discovered.end(),
+                    [&](const Engine::RuntimePluginManifest& m) { return m.Id == enabledId; });
+                if (it == discovered.end())
+                    throw std::runtime_error("Enabled runtime plugin was not found for packaging: " + enabledId);
+
+                const auto runtimeModules = it->FindRuntimeModules();
+                if (runtimeModules.empty())
+                    continue;
+
+                const fs::path pluginStageDir = fs::path(L"Plugins") / Engine::Utf8ToPath(it->Id);
+                if (!it->ManifestPath.empty() && fs::is_regular_file(it->ManifestPath))
+                    addBinary(it->ManifestPath, pluginStageDir / it->ManifestPath.filename());
+
+                for (const auto* mod : runtimeModules)
+                {
+                    const fs::path binarySource = it->ResolveModuleBinaryPath(*mod);
+                    if (binarySource.empty())
+                        throw std::runtime_error("Unsafe or invalid binary path in runtime plugin '" + it->Id + "': " + mod->Binary);
+                    addBinary(binarySource, pluginStageDir / Engine::Utf8ToPath(mod->Binary));
+                }
+            }
         }
 
         return binaries;

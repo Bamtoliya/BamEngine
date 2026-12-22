@@ -1,0 +1,16 @@
+{
+    "manifestVersion": 1,
+    "id": "com.bam.gameplay",
+    "name": "BamGameplay",
+    "version": "1.0.0",
+    "contentRoot": "Content",
+    "modules": [
+        {
+            "id": "BamGameplayRuntime",
+            "environment": "Runtime",
+            "apiVersion": 1,
+            "sdkCompatibility": "",
+            "binary": "Binaries/BamGameplayRuntimePlugin.dll"
+        }
+    ]
+}

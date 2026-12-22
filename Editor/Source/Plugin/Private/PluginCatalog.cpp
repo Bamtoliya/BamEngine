@@ -57,6 +57,7 @@ namespace Editor
             const fs::path& directory, fs::path& binary, std::string& outEnvironment)
         {
             const PluginManifestModule* editorModule = nullptr;
+            const PluginManifestModule* bothModule = nullptr;
             const PluginManifestModule* runtimeModule = nullptr;
             for (const auto& module : manifest.modules)
             {
@@ -65,6 +66,11 @@ namespace Editor
                     if (editorModule) return CatalogStatus::UnsupportedEditorModules;
                     editorModule = &module;
                 }
+                else if (module.environment == "Both")
+                {
+                    if (bothModule) return CatalogStatus::UnsupportedEditorModules;
+                    bothModule = &module;
+                }
                 else if (module.environment == "Runtime")
                 {
                     if (runtimeModule) return CatalogStatus::UnsupportedEditorModules;
@@ -72,7 +78,7 @@ namespace Editor
                 }
             }
 
-            const PluginManifestModule* targetModule = editorModule ? editorModule : runtimeModule;
+            const PluginManifestModule* targetModule = editorModule ? editorModule : (bothModule ? bothModule : runtimeModule);
             if (!targetModule)
                 return CatalogStatus::UnsupportedEditorModules;
             if (sdkCompatibility.empty() || targetModule->apiVersion != 1 ||

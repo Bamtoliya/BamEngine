@@ -95,6 +95,18 @@ bool RuntimeSystemRegistry::Unregister(RuntimeSystemHandle handle)
 	return true;
 }
 
+std::size_t RuntimeSystemRegistry::UnregisterByOwner(std::string_view owner)
+{
+	if (owner.empty())
+		return 0;
+
+	auto& storage = GetStorage();
+	std::lock_guard<std::mutex> lock(storage.Mutex);
+
+	return std::erase_if(storage.Entries,
+		[owner](const RuntimeSystemEntry& entry) { return entry.Registration.Owner == owner; });
+}
+
 bool RuntimeSystemRegistry::ApplySlot(SystemManager& manager, ERuntimeSystemSlot slot, ERuntimeSystemTarget target)
 {
 	const auto snapshot = CollectSlotSnapshot(slot, target);

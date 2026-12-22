@@ -283,4 +283,123 @@ archive::ArchiveResult ReflectionRegistry::WriteComponents(archive::IArchive& ar
     });
 }
 
+reflection::ModuleId ReflectionRegistry::ComputeOwnerModuleId(std::string_view owner) noexcept
+{
+    if (owner.empty())
+        return reflection::DefaultModuleId;
+
+    // FNV-1a 32-bit hash (never returns DefaultModuleId == 0 for non-empty owner)
+    uint32 hash = 2166136261u;
+    for (unsigned char ch : owner)
+    {
+        hash ^= static_cast<uint32>(ch);
+        hash *= 16777619u;
+    }
+    return hash == reflection::DefaultModuleId ? 1u : hash;
+}
+
+void ReflectionRegistry::SetActiveRegistrationOwner(std::string owner)
+{
+    m_ActiveRegistrationOwner = std::move(owner);
+    m_Registry.SetActiveModule(ComputeOwnerModuleId(m_ActiveRegistrationOwner));
+}
+
+void ReflectionRegistry::ClearActiveRegistrationOwner()
+{
+    m_ActiveRegistrationOwner.clear();
+    m_Registry.SetActiveModule(reflection::DefaultModuleId);
+}
+
+std::size_t ReflectionRegistry::UnregisterComponentsByOwner(std::string_view owner, entt::registry* activeWorld)
+{
+    if (owner.empty())
+        return 0;
+
+    // DLL 언로드 전 활성 월드에서 해당 소유자 컴포넌트 인스턴스와 EnTT 스토리지 풀을 먼저 안전하게 제거한다.
+    if (activeWorld != nullptr)
+    {
+        for (const auto& entry : m_Components)
+        {
+            if (entry.Owner == owner)
+            {
+                if (entry.ClearFromWorld != nullptr)
+                    entry.ClearFromWorld(*activeWorld);
+                if (entry.StorageId != 0)
+                    (void)activeWorld->reset(entry.StorageId);
+            }
+        }
+    }
+
+    const std::size_t removedComponents = std::erase_if(m_Components,
+        [owner](const ComponentReflectionEntry& entry) { return entry.Owner == owner; });
+
+    std::erase_if(m_AssetPathBindings,
+        [owner](const ComponentAssetPathBinding& binding) { return binding.Owner == owner; });
+
+    // 하위 reflection::Registry에 등록된 타입/열거형/자유 함수 메타데이터도 함께 해제한다.
+    (void)m_Registry.UnregisterModule(ComputeOwnerModuleId(owner));
+    return removedComponents;
+}
+
+std::vector<std::string> ReflectionRegistry::GetComponentNamesByOwner(std::string_view owner) const
+{
+    std::vector<std::string> names;
+    if (owner.empty())
+        return names;
+
+    for (const auto& entry : m_Components)
+    {
+        if (entry.Owner != owner)
+            continue;
+        if (entry.ReflectionType != nullptr && !entry.ReflectionType->QualifiedName.empty())
+            names.push_back(entry.ReflectionType->QualifiedName);
+        else
+            names.push_back(entry.Name);
+    }
+    return names;
+}
+
+namespace
+{
+    struct ModuleReflectionInitializerEntry
+    {
+        std::string ModuleName;
+        ReflectionRegistry::ModuleReflectionInitializer Initializer = nullptr;
+    };
+
+    std::vector<ModuleReflectionInitializerEntry>& GetModuleInitializers()
+    {
+        static std::vector<ModuleReflectionInitializerEntry> s_Initializers;
+        return s_Initializers;
+    }
+}
+
+void ReflectionRegistry::RegisterModuleInitializer(std::string moduleName, ModuleReflectionInitializer initializer)
+{
+    if (initializer == nullptr)
+        return;
+    auto& list = GetModuleInitializers();
+    for (auto& existing : list)
+    {
+        if (existing.ModuleName == moduleName)
+        {
+            existing.Initializer = initializer;
+            return;
+        }
+    }
+    list.push_back({ std::move(moduleName), initializer });
+}
+
+bool ReflectionRegistry::InvokeModuleInitializers()
+{
+    for (const auto& entry : GetModuleInitializers())
+    {
+        if (entry.Initializer == nullptr)
+            continue;
+        if (!entry.Initializer(*this, m_RegistrationResult))
+            return false;
+    }
+    return true;
+}
+
 END

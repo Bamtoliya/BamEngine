@@ -21,6 +21,8 @@ namespace archive
         [[nodiscard]] ArchiveResult IsNull(std::string_view key, bool& isNull) const override;
         [[nodiscard]] ArchiveResult WriteNull(std::string_view key) override;
         [[nodiscard]] ArchiveResult GetFieldNames(std::vector<std::string>& names) const override;
+        [[nodiscard]] ArchiveResult ReadRawJson(std::string_view key, std::string& json) const override;
+        [[nodiscard]] ArchiveResult WriteRawJson(std::string_view key, std::string_view json) override;
         [[nodiscard]] ArchiveResult BeginWriteObject(std::string_view key) override;
         [[nodiscard]] ArchiveResult BeginReadObject(std::string_view key) override;
         [[nodiscard]] ArchiveResult EndObject() override;

@@ -13,6 +13,7 @@
 #include "Scene.h"
 #include "TransformComponent.h"
 #include "Unicode.h"
+#include "UnknownComponentsComponent.h"
 #include "WorldTransformComponent.h"
 
 #include <archive/JsonArchive.h>
@@ -444,6 +445,28 @@ namespace bamtool
         if (loaded.Scene != nullptr)
         {
             entityCount = CollectSortedEntities(*loaded.Scene).size();
+
+            // Scene::CreateFromArchive는 비활성 플러그인 컴포넌트를 UnknownComponentsComponent로 보존한다.
+            // validate-scene에서는 미등록 컴포넌트 타입을 UNSUPPORTED_TYPE 진단으로 보고한다.
+            const auto& world = loaded.Scene->GetRegistry();
+            for (const auto entityHandle : world.view<Engine::UnknownComponentsComponent>())
+            {
+                const auto* idComp = world.try_get<Engine::IDComponent>(entityHandle);
+                const std::uint64_t persistentId = idComp ? idComp->id : 0;
+                const auto& unknown = world.get<Engine::UnknownComponentsComponent>(entityHandle);
+                for (const auto& rec : unknown.Components)
+                {
+                    diagnostics.push_back(MakeObject(MakeDiagnostic(
+                        "error",
+                        "UNSUPPORTED_TYPE",
+                        "Unknown or unregistered component type: " + rec.Type,
+                        options.SceneArg,
+                        persistentId,
+                        rec.Type,
+                        ""
+                    )));
+                }
+            }
         }
 
         if (!loaded.LoadResult)

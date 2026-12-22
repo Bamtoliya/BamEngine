@@ -750,6 +750,16 @@ namespace archive
         [[nodiscard]] virtual ArchiveResult WriteNull(std::string_view key) = 0;
         [[nodiscard]] virtual ArchiveResult GetFieldNames(std::vector<std::string>& names) const = 0;
 
+        // Raw JSON subtree read/write for lossless unknown-payload preservation.
+        [[nodiscard]] virtual ArchiveResult ReadRawJson(std::string_view key, std::string&) const
+        {
+            return { ArchiveErrorCode::UnsupportedType, std::string{ key } };
+        }
+        [[nodiscard]] virtual ArchiveResult WriteRawJson(std::string_view key, std::string_view)
+        {
+            return { ArchiveErrorCode::UnsupportedType, std::string{ key } };
+        }
+
         //Object
         [[nodiscard]] virtual std::size_t GetObjectDepth() const noexcept = 0;
         [[nodiscard]] virtual ArchiveResult BeginWriteObject(std::string_view key) = 0;

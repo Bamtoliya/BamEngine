@@ -1,0 +1,16 @@
+{
+    "manifestVersion": 1,
+    "id": "com.bam.avatar",
+    "name": "BamAvatar",
+    "version": "1.0.0",
+    "contentRoot": "Content",
+    "modules": [
+        {
+            "id": "BamAvatarRuntime",
+            "environment": "Both",
+            "apiVersion": 1,
+            "sdkCompatibility": "",
+            "binary": "Binaries/BamAvatarRuntimePlugin.dll"
+        }
+    ]
+}

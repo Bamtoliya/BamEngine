@@ -1,4 +1,5 @@
 ﻿#include <archive/GlazeArchiveBase.h>
+#include <glaze/json.hpp>
 
 namespace archive
 {
@@ -189,6 +190,52 @@ namespace archive
         }
 
         names = std::move(candidate);
+        return {};
+    }
+
+    ArchiveResult GlazeArchiveBase::ReadRawJson(std::string_view key, std::string& json) const
+    {
+        const auto* object = FindObject(m_Root, m_ObjectPath);
+
+        if (!object)
+        {
+            return { ArchiveErrorCode::InvalidOperation, std::string{ key } };
+        }
+
+        const auto it = object->find(key);
+
+        if (it == object->end())
+        {
+            return { ArchiveErrorCode::MissingField, std::string{ key } };
+        }
+
+        std::string encoded;
+        if (glz::write_json(it->second, encoded))
+        {
+            return { ArchiveErrorCode::SerializationFailed, std::string{ key } };
+        }
+
+        json = std::move(encoded);
+        return {};
+    }
+
+    ArchiveResult GlazeArchiveBase::WriteRawJson(std::string_view key, std::string_view json)
+    {
+        auto* object = FindObject(m_Root, m_ObjectPath);
+
+        if (!object)
+        {
+            return { ArchiveErrorCode::InvalidOperation, std::string{ key } };
+        }
+
+        std::string text{ json.empty() ? std::string_view{ "{}" } : json };
+        Value parsed;
+        if (glz::read_json(parsed, text))
+        {
+            return { ArchiveErrorCode::InvalidValue, std::string{ key } };
+        }
+
+        object->insert_or_assign(std::string{ key }, std::move(parsed));
         return {};
     }
 

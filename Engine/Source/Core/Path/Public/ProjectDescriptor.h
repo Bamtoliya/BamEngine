@@ -69,6 +69,7 @@ namespace Engine
         std::string AssetDirectory = "Assets";
         std::vector<ProjectMountEntry> ContentMounts;
         std::vector<ProjectModuleDesc> Modules;
+        std::vector<std::string> EnabledPlugins;
 
         // 프로젝트 루트 기준 에셋 루트 물리 경로 계산
         ENGINE_API std::filesystem::path ResolveAssetRoot(const std::filesystem::path& projectRoot) const;
