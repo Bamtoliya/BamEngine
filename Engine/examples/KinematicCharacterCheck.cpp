@@ -239,6 +239,54 @@ namespace
         return false;
     }
 
+    bool CheckRamp30EntryNoSnap(KinematicCharacterSystem& system, const MeshShape& floorShape, f32 dt)
+    {
+        std::unique_ptr<Scene, ReleaseObject> scene(Scene::Create());
+        if (!scene || AddSurface(*scene, floorShape, vec3(0.0f), vec3(16.0f, 1.0f, 16.0f)) == entt::null)
+            return false;
+        const auto ramp = AddSurface(*scene, BoxShape{}, vec3(0.0f, 0.9134f, 0.0f), vec3(2.5f, 0.2f, 4.0f), 30.0f);
+        if (ramp == entt::null) return false;
+        auto& world = scene->GetRegistry();
+        const auto character = scene->CreateEntity().GetEntityHandle();
+        if (!SetPosition(world, character, vec3(0.0f, 0.0f, 3.0f))) return false;
+        const auto& transform = world.get<TransformComponent>(character);
+        auto& controller = world.emplace<CharacterControllerComponent>(character);
+        controller.AutoUpdateAnimator = false;
+
+        // 초기 접지 상태를 확정한 뒤 평지에서 30도 경사로로 진입한다.
+        system.OnUpdate(world, { scene.get() }, dt);
+        if (!controller.IsGrounded)
+            return false;
+
+        const f32 maxHorizStep = controller.WalkSpeed * dt + 0.015f;
+        const f32 maxVertRise = controller.WalkSpeed * dt * glm::sin(glm::radians(30.0f)) + 0.015f;
+        bool climbedRamp = false;
+        for (f32 elapsed = 0.0f; elapsed < 1.5f; elapsed += dt)
+        {
+            const vec3 prevPos = transform.position;
+            controller.Move(vec3(0.0f, 0.0f, -1.0f));
+            system.OnUpdate(world, { scene.get() }, dt);
+
+            const vec3 delta = transform.position - prevPos;
+            const f32 horizStep = glm::length(vec3(delta.x, 0.0f, delta.z));
+            if (!controller.IsGrounded || horizStep > maxHorizStep || delta.y > maxVertRise)
+            {
+                std::cerr << "  ramp30 entry snap: t=" << elapsed
+                    << " horizStep=" << horizStep << " (max=" << maxHorizStep << ")"
+                    << " dy=" << delta.y << " (max=" << maxVertRise << ")"
+                    << " grounded=" << controller.IsGrounded
+                    << " pos=(" << transform.position.x << ", " << transform.position.y << ", " << transform.position.z << ")\n";
+                return false;
+            }
+            if (controller.GroundEntity == ramp && transform.position.y >= 0.5f)
+            {
+                climbedRamp = true;
+                break;
+            }
+        }
+        return climbedRamp;
+    }
+
     bool CheckAirborneRampContact(KinematicCharacterSystem& system, f32 dt)
     {
         std::unique_ptr<Scene, ReleaseObject> scene(Scene::Create());
@@ -974,6 +1022,11 @@ int main()
         if (!CheckRampEntryStop(*system, meshFloor, dt))
         {
             std::cerr << "Ramp entry or stopping after input release failed. dt=" << dt << '\n';
+            return 1;
+        }
+        if (!CheckRamp30EntryNoSnap(*system, meshFloor, dt))
+        {
+            std::cerr << "30-degree ramp entry snapped horizontally or vertically. dt=" << dt << '\n';
             return 1;
         }
         if (!CheckAirborneRampContact(*system, dt))

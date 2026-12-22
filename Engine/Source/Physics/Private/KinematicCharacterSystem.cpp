@@ -655,8 +655,8 @@ void KinematicCharacterSystem::UpdateCharacter(Scene& scene, entt::entity entity
 
                 const bool isWalkableSlope = IsWalkableNormal(kcc, hit.normal.y);
 
-                // 계단/턱 오르기 (Step-Up: 상향 헤드룸 천장 검사 포함)
-                if (kcc.IsGrounded && hasMoveInput && kcc.StepOffset > 0.001f)
+                // 계단/턱 오르기 (Step-Up: 보행 가능한 경사면은 일반 슬라이딩으로 처리하고, 상향 헤드룸 천장 검사 포함)
+                if (kcc.IsGrounded && hasMoveInput && !isWalkableSlope && kcc.StepOffset > 0.001f)
                 {
                     HitResult ceilHit{};
                     f32 allowedStepUp = kcc.StepOffset;
@@ -668,29 +668,55 @@ void KinematicCharacterSystem::UpdateCharacter(Scene& scene, entt::entity entity
                     {
                         const vec3 stepUpPos = currentPos + vec3(0.0f, allowedStepUp, 0.0f);
                         HitResult forwardHit{};
-                        const f32 minStepForward = glm::max(kcc.SkinWidth * 3.0f, 0.15f);
-                        const f32 forwardDist = glm::max(remainingDist, minStepForward);
-                        f32 actualForward = forwardDist;
-                        if (SweepCharacter(scene, kcc, stepUpPos, moveDir, forwardDist, forwardHit, entity))
+                        const f32 minStepProbe = glm::max(kcc.SkinWidth * 3.0f, 0.15f);
+                        const f32 probeDist = glm::max(remainingDist, minStepProbe);
+                        f32 probeForward = probeDist;
+                        if (SweepCharacter(scene, kcc, stepUpPos, moveDir, probeDist, forwardHit, entity))
                         {
-                            actualForward = glm::max(0.0f, forwardHit.distance - kcc.SkinWidth);
+                            probeForward = glm::max(0.0f, forwardHit.distance - kcc.SkinWidth);
                         }
-                        if (actualForward > 0.01f)
+                        if (probeForward > 0.01f)
                         {
-                            const vec3 forwardPos = stepUpPos + moveDir * actualForward;
+                            const vec3 probePos = stepUpPos + moveDir * probeForward;
                             GroundSupport stepUp{};
                             const f32 downCheckDist = allowedStepUp + kcc.SkinWidth + 0.05f;
-                            if (FindGroundSupport(scene, kcc, forwardPos, downCheckDist, stepUp, entity))
+                            if (FindGroundSupport(scene, kcc, probePos, downCheckDist, stepUp, entity))
                             {
                                 const auto& groundHit = stepUp.Contact.Hit;
-                                const f32 landedY = forwardPos.y - stepUp.Drop;
-                                const f32 rise = landedY - currentPos.y;
-                                if (IsWalkableNormal(kcc, groundHit.normal.y) && rise > 0.005f &&
-                                    rise <= allowedStepUp + GroundContactTolerance)
+                                const f32 probeLandedY = probePos.y - stepUp.Drop;
+                                const f32 probeRise = probeLandedY - currentPos.y;
+                                if (IsWalkableNormal(kcc, groundHit.normal.y) && probeRise > 0.005f &&
+                                    probeRise <= allowedStepUp + GroundContactTolerance)
                                 {
-                                    currentPos = forwardPos;
-                                    currentPos.y = landedY;
-                                    setGroundContact(stepUp.Contact);
+                                    // 전방 탐지(probeForward)와 실제 커밋 이동(commitForward)을 분리해 고FPS에서의 과도한 전방 스냅을 줄인다.
+                                    // 하향 AABB 스윕의 수평 축소(0.01m)와 SkinWidth를 넘겨 다음 프레임에도 디딤판 접지가 유지되도록 최소 전진 거리를 보장한다.
+                                    const f32 minCommitForward = kcc.SkinWidth + 0.02f;
+                                    const f32 commitForward = glm::min(probeForward, glm::max(remainingDist, minCommitForward));
+                                    vec3 commitPos = probePos;
+                                    f32 commitLandedY = probeLandedY;
+                                    GroundSupport commitSupport = stepUp;
+                                    if (commitForward < probeForward - GroundContactTolerance)
+                                    {
+                                        const vec3 candidatePos = stepUpPos + moveDir * commitForward;
+                                        GroundSupport candidateSupport{};
+                                        if (FindGroundSupport(scene, kcc, candidatePos, downCheckDist, candidateSupport, entity))
+                                        {
+                                            const f32 candidateLandedY = candidatePos.y - candidateSupport.Drop;
+                                            const f32 candidateRise = candidateLandedY - currentPos.y;
+                                            if (IsWalkableNormal(kcc, candidateSupport.Contact.Hit.normal.y) &&
+                                                candidateRise > 0.005f &&
+                                                candidateRise <= allowedStepUp + GroundContactTolerance)
+                                            {
+                                                commitPos = candidatePos;
+                                                commitLandedY = candidateLandedY;
+                                                commitSupport = candidateSupport;
+                                            }
+                                        }
+                                    }
+
+                                    currentPos = commitPos;
+                                    currentPos.y = commitLandedY;
+                                    setGroundContact(commitSupport.Contact);
                                     kcc.Velocity.y = 0.0f;
                                     stepped = true;
                                     remainingDist = 0.0f;
