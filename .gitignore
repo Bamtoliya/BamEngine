@@ -125,6 +125,14 @@ test-mi.bammatinst.json
 test-model.bammodel.json
 test-skel.bamskel.json
 test-vs.bamshader.json
+actor_direct.bamprefab.json
+resource-scene.json
+round-trip.json
+round-trip.beve
+round-trip-modern.json
+round-trip-modern.beve
+runtime-version.bammesh.json
+.claude/
 Docs/GamePlan
 
 Saved/PerfCaptures/

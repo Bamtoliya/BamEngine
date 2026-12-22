@@ -19,16 +19,15 @@
 | Editor 파일 수 | 399 | 407 | 496 | **498** |
 | Engine 모듈 수 | 24 | 24 | 26 | **26** |
 | 고유 모듈 간 `#include` 간선 수 (헤더 전용) | 110 | 97 | 105 | **96** |
-| 고유 모듈 간 `#include` 간선 수 (전체 `.cpp` 포함) | 176 | 152 | 150 | **148** |
+| 고유 모듈 간 `#include` 간선 수 (전체 `.cpp` 포함) | 176 | 152 | 150 | **141** |
 | 순환 SCC (크기 > 1, 헤더 전용) | 1개 (**21개 모듈**) | **0개** | **0개 (`None detected.`)** | **0개 (`None detected.`)** |
-| 순환 SCC (크기 > 1, 전체 `.cpp` 포함) | 1개 (**23개 모듈**) | 1개 (15개 모듈) | **0개 (`None detected.`)** | **1개 (9개 모듈 — P0/P4 `Runtime` 훅 `.cpp` 참조)** |
+| 순환 SCC (크기 > 1, 전체 `.cpp` 포함) | 1개 (**23개 모듈**) | 1개 (15개 모듈) | **0개 (`None detected.`)** | **0개 (`None detected.`)** |
 | `Engine` → `Editor` 역방향 include | **0** | **0** | **0** | **0** |
 
-### 2026-12-22 모듈·플러그인 분리(`P0~P4`) 및 후속 고도화 실측 (`46a9c5e2`)
+### 2026-12-22 모듈·플러그인 분리(`P0~P4`) · 후속 고도화 및 SCC 0 복구 실측
 
-- **헤더 DAG 완전 유지 · `.cpp` 구현부 후속 분리 후보 포착 (`audit_architecture.py`)**:
-  - `BamAvatar` 등 플러그인 이관으로 `Engine` 스캔 파일이 `926 → 902`, 헤더 전용 간선이 `105 → 96`, 전체 간선이 `150 → 148`로 줄었으며 **헤더 전용 순환 SCC는 0개(`None detected.`)**, `Engine → Editor` 역방향 include는 **0건**, `Core` Fan-Out은 **0**을 유지한다.
-  - 다만 Phase P0/P4 자가 등록 훅 도입 과정에서 `AI`, `Graph`, `Navigation`, `Network`, `Spline`, `Terrain`, `Tilemap`, `VFX`의 `.cpp`가 `Runtime` 측 레지스트리 헤더를 include하면서 `Runtime` Fan-In이 `0 → 8`로 늘고 `.cpp` 전용 순환 SCC 1개(9개 모듈)가 새로 포착되었다. 해당 레지스트리 인터페이스를 `Core` 계층으로 내리는 작업은 후속 정리 대상으로 추적한다.
+- **전 모듈 완전 비순환 DAG 유지 (`audit_architecture.py`)**:
+  - `BamAvatar` 등 플러그인 이관과 `RuntimeSystemRegistry.h/.cpp`의 `Engine/Source/Runtime/` → `Engine/Source/World/System/` 이동을 통해 `Engine` 스캔 파일 `926 → 902`, 헤더 전용 간선 `105 → 96`, 전체(`.cpp` 포함) 간선 `150 → 141`로 축소되었으며 **헤더 전용과 전체 `.cpp` 포함 모두 순환 SCC 0개(`None detected.`)**, `Runtime` Fan-In **0**, `Core` Fan-Out **0**, `Engine → Editor` 역방향 include **0건**을 유지한다.
 - **계층 책임 경계 실측 (`audit_layer_boundaries.py`, exit 0)**:
   - **위반 0건 유지 항목**: `LAY-01` 샘플 셰이더 **0건** · 미격리 장르 `.cpp` **0건**, `LAY-02` Engine 내 ImGui / 에디터 셰이더 / 프리뷰 분기 **0 / 0 / 0건**, `LAY-03` VFX `PlayState` **0건**, `LAY-05` `Client → Editor` **0건**, `LAY-06` `Editor` 내 헤드리스 에셋 도구 **0건**, `LAY-07` `Core → Plugins` 역참조 **0건** · 미가드 include **0건**.
   - **점진 축소 추적 항목**: `LAY-01` 장르 헤더 등 7파일, `LAY-03` `Picking` 참조 **16파일**(`17 → 16`), `LAY-04` `BAM_EDITOR` **67건**(`Core` 12, `Resource` 9, `Runtime` 9, `Graph` 8, `World` 8, `Plugin` 7, `Animation` 5, `Model` 4, `Render` 4, `Terrain` 1).

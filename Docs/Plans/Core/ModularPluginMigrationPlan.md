@@ -150,4 +150,34 @@ BamEngine은 2D/3D 게임, 강화학습(RL), 3D/2D 아바타(VTuber), 방송 출
   - `ProjectSessionManager` 기반 프로젝트 단위 에디터 패널 및 인스펙터 컴포넌트 게이팅을 적용하고, 씬 로드 시 비활성 플러그인·`UnknownComponentsComponent` 무손실 보존 컴포넌트를 감지하는 복구 모달(`EditorSceneLoader::DrawMissingPluginsModal`)과 인스펙터 경고 배너·누락 컴포넌트 카드를 추가.
   - 프로젝트 열기 시 미빌드 C++ 게임 모듈 DLL을 별도 감지하는 **미빌드 프로젝트 모듈 컴파일 모달**(`HotReloadManager` + `ImGuiManager::DrawUnbuiltProjectModuleModal`)을 분리 신설하고, 컴파일·핫리로드 완료 후 씬 누락 모달이 자동 재검사(`NeedsRescan`)하도록 연동.
   - `<EditorPrefsDir>/Layouts/*.json` 기반 사용자 정의 에디터 레이아웃 저장/적용/삭제 기능 추가(`ImGuiManagerLayout.cpp`, `ToolBar`).
-  - 정적 감사: `audit_localization.py --strict`(6,447키 8/8 통과) · `audit_layer_boundaries.py`(`LAY-02/05/06/07` 0건) 통과.
+  - 정적 감사: `audit_localization.py --strict`(6,447키 8/8 통과) · `audit_layer_boundaries.py`(`LAY-02/05/06/07` 0건) · `audit_architecture.py`(헤더·전체 `.cpp` 순환 SCC 0건, `RuntimeSystemRegistry` → `World/System` 이동) 통과.
+
+---
+
+## 7. Phase P0~P4 수동·실환경 검증 체크리스트
+
+에디터 UI, 런타임 동작, CMake OFF 조합, 플러그인 패키징의 수동 검증 추적표다(2026-12-22 기준 **3/16 확인 완료**).
+
+### P0·P1 훅 & 아바타
+- [x] **자가 등록 패널 메뉴 노출 및 열기/닫기 확인** — `Graph & Animation -> Avatar Editor` 등 `EditorPanelRegistry` 등록 패널 정상 표시
+- [ ] **DebugOverlayRegistry 기즈모 렌더링 확인** — Avatar Editor에서 SpringBone 충돌체 기즈모 토글 시 씬 뷰포트 오버레이 출력
+- [x] **AssetPicker 필터 및 `Plugins://` 다국어 전환 확인** — 인스펙터 `Vrm`/`Avatar2D`/`RLPolicy`/`RigOpt` 피커 필터와 한/영 전환 시 `Editor.AvatarEditor.csv` 반영
+- [x] **BamAvatar ON: 기존 3D/2D 아바타 씬 왕복 및 기능 확인** — `AvatarControllerComponent`/`Avatar2DComponent` 로드·저장 호환, 표정 프리셋/중립 복귀, Avatar 2D 파츠 편집, VMC/Spout2
+- [ ] **BamAvatar OFF: 클린 기동 및 정적 감사 확인** — `-DBAMENGINE_WITH_AVATAR_MODULE=OFF`로 Editor/Client 실행 시 아바타 패널·Spout2 없이 정상 기동
+
+### P2 옵션 모듈
+- [ ] **BamDevDiagnostics ON/OFF 전환 확인** — `Diagnostics` 메뉴의 `RenderGraphViewerPanel`·`SizeMapPanel` 표시 여부 및 OFF/Shipping 기동
+- [ ] **BamAutomation ON/OFF 전환 확인** — `GeneralSettings`의 AI 에이전트 브리지 UI 섹션 및 `--enable-bridge` 옵션 동작/제외
+- [ ] **BamSimulation ON/OFF 및 `Client --rl` 예외 처리 확인** — OFF 빌드에서 `Client --rl` 실행 시 안내 출력 후 종료 코드 `1` 반환, 인스펙터 `RLPolicy`/`RigOpt` 피커 제외
+
+### P3 런타임 플러그인
+- [ ] **`BuiltinPlugins/` 내장 런타임 DLL 스테이징 확인** — 빌드 출력의 `BuiltinPlugins/` 아래 `com.bam.avatar`, `com.bam.gameplay` DLL 및 `plugin.json` 존재 확인
+- [ ] **`.bamproject` `enabledPlugins` 토글 동작 확인** — `enabledPlugins`에서 `com.bam.avatar`/`com.bam.gameplay` 추가·제거 후 Editor/Client 로드 상태 비교
+- [ ] **Unknown Component 무손실 왕복 및 `BamTool` 진단 확인** — 플러그인 OFF 상태로 씬 열기·재저장 → 다시 ON 후 데이터 복원, `BamTool validate-scene` 경고 출력
+- [ ] **`ClientPackage` 패키징 및 독립 `Client.exe` 실행 확인** — 패키징 결과물에 활성 런타임 플러그인 DLL·매니페스트가 자동 복사되고 독립 실행 정상 동작
+
+### P4 장르 모듈 7종
+- [ ] **BamTilemap & BamTimeline 에디터·런타임 동작 확인** — `TilePalettePanel`/타일맵 렌더, `AnimationTimelinePanel` 편집·재생 및 각각 OFF 빌드 기동
+- [ ] **BamAI & BamNavigation 동작 및 OFF 조합 확인** — `AIGraphEditor`, NavMesh/`NavigationSystem` 동작 및 `AI=OFF` 또는 `Navigation=OFF` 기동
+- [ ] **`NETWORK=OFF` + `AVATAR=ON` 교차 조합 확인** — `BamNetwork` 비활성 상태에서도 `EngineNetworkCore` 최소 UDP로 아바타 VMC/iFacialMocap 수신 정상
+- [ ] **BamSpline & BamTerrain 동작 및 코어 잔류 확인** — `SplineFollowSystem` 추종, 지형 패널 4종·물리 충돌 확인 및 OFF 시 `SplineComponent`/`WaterBodyComponent` 유지
