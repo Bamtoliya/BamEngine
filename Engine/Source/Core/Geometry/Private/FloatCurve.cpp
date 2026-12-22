@@ -1,4 +1,4 @@
-﻿#include "FloatCurve.h"
+#include "FloatCurve.h"
 #include <algorithm>
 #include <cmath>
 
@@ -11,10 +11,7 @@ namespace Engine
 		if (time <= keys.front().time) return keys.front().value;
 		if (time >= keys.back().time) return keys.back().value;
 
-		// 시간 기준으로 우측 키프레임 탐색
-		auto it = std::upper_bound(keys.begin(), keys.end(), time,
-			[](float t, const CurveKey& k) { return t < k.time; });
-
+		auto it = std::upper_bound(keys.begin(), keys.end(), time, [](float t, const CurveKey& k) { return t < k.time; });
 		const auto& k1 = *it;
 		const auto& k0 = *(it - 1);
 
@@ -22,7 +19,6 @@ namespace Engine
 		if (dt <= 1e-6f) return k0.value;
 
 		const float u = (time - k0.time) / dt;
-
 		switch (k0.interpMode)
 		{
 		case ECurveInterpMode::Constant:
@@ -45,15 +41,13 @@ namespace Engine
 
 			const float m0 = k0.outTangent * dt;
 			const float m1 = k1.inTangent * dt;
-
 			return h00 * k0.value + h10 * m0 + h01 * k1.value + h11 * m1;
 		}
 		}
 	}
 
-	int FloatCurve::AddKey(float time, float value, float inTangent, float outTangent, ECurveInterpMode interp)
+	int FloatCurve::AddKey(float time, float value, float inTangent, float outTangent, ECurveInterpMode interp, ETangentMode tanMode)
 	{
-		// 동일 시간대(1e-4초 이내)의 키가 이미 존재하면 갱신
 		for (std::size_t i = 0; i < keys.size(); ++i)
 		{
 			if (std::abs(keys[i].time - time) <= 1e-4f)
@@ -62,17 +56,18 @@ namespace Engine
 				keys[i].inTangent = inTangent;
 				keys[i].outTangent = outTangent;
 				keys[i].interpMode = interp;
+				keys[i].tangentMode = tanMode;
+				RecomputeAutoTangents();
 				return static_cast<int>(i);
 			}
 		}
 
-		keys.emplace_back(time, value, inTangent, outTangent, interp);
+		keys.emplace_back(time, value, inTangent, outTangent, interp, tanMode);
 		SortKeys();
 
 		for (std::size_t i = 0; i < keys.size(); ++i)
 		{
-			if (std::abs(keys[i].time - time) <= 1e-4f)
-				return static_cast<int>(i);
+			if (std::abs(keys[i].time - time) <= 1e-4f) return static_cast<int>(i);
 		}
 		return static_cast<int>(keys.size() - 1);
 	}
@@ -80,19 +75,72 @@ namespace Engine
 	bool FloatCurve::RemoveKey(std::size_t index)
 	{
 		if (index >= keys.size()) return false;
-		keys.erase(keys.begin() + index);
+		keys.erase(keys.begin() + static_cast<std::ptrdiff_t>(index));
+		RecomputeAutoTangents();
 		return true;
 	}
 
 	void FloatCurve::SortKeys()
 	{
-		std::stable_sort(keys.begin(), keys.end(),
-			[](const CurveKey& a, const CurveKey& b) { return a.time < b.time; });
+		std::stable_sort(keys.begin(), keys.end(), [](const CurveKey& a, const CurveKey& b) { return a.time < b.time; });
+		RecomputeAutoTangents();
 	}
 
 	void FloatCurve::Clear()
 	{
 		keys.clear();
+	}
+
+	void FloatCurve::RecomputeAutoTangents() noexcept
+	{
+		const std::size_t n = keys.size();
+		if (n == 0) return;
+
+		for (auto& key : keys)
+		{
+			if (key.tangentMode == ETangentMode::Aligned) key.outTangent = key.inTangent;
+		}
+
+		if (n == 1)
+		{
+			if (keys[0].tangentMode == ETangentMode::AutoClamped)
+			{
+				keys[0].inTangent = 0.0f;
+				keys[0].outTangent = 0.0f;
+			}
+			return;
+		}
+
+		if (keys.front().tangentMode == ETangentMode::AutoClamped)
+		{
+			keys.front().inTangent = 0.0f;
+			keys.front().outTangent = 0.0f;
+		}
+		if (keys.back().tangentMode == ETangentMode::AutoClamped)
+		{
+			keys.back().inTangent = 0.0f;
+			keys.back().outTangent = 0.0f;
+		}
+
+		for (std::size_t i = 1; i + 1 < n; ++i)
+		{
+			if (keys[i].tangentMode != ETangentMode::AutoClamped) continue;
+
+			const float h0 = std::max(keys[i].time - keys[i - 1].time, 1e-6f);
+			const float h1 = std::max(keys[i + 1].time - keys[i].time, 1e-6f);
+			const float d0 = (keys[i].value - keys[i - 1].value) / h0;
+			const float d1 = (keys[i + 1].value - keys[i].value) / h1;
+
+			float slope = 0.0f;
+			if (d0 * d1 > 0.0f)
+			{
+				const float w1 = 2.0f * h1 + h0;
+				const float w2 = h1 + 2.0f * h0;
+				slope = (w1 + w2) / ((w1 / d0) + (w2 / d1));
+			}
+			keys[i].inTangent = slope;
+			keys[i].outTangent = slope;
+		}
 	}
 
 	FloatCurve FloatCurve::CreateConstant(float value)
@@ -125,7 +173,6 @@ namespace Engine
 	{
 		FloatCurve curve;
 		const float delta = endValue - startValue;
-		// 초반에 급격히 팽창(기울기 2.5배)하고 끝에서 완만하게 수렴 (폭발 표준)
 		curve.keys.emplace_back(0.0f, startValue, 0.0f, 2.5f * delta, ECurveInterpMode::CubicBezier);
 		curve.keys.emplace_back(1.0f, endValue, 0.0f, 0.0f, ECurveInterpMode::CubicBezier);
 		return curve;
@@ -146,6 +193,31 @@ namespace Engine
 		curve.keys.emplace_back(0.0f, 0.0f, 0.0f, (peakValue / clampedPeak) * 1.5f, ECurveInterpMode::CubicBezier);
 		curve.keys.emplace_back(clampedPeak, peakValue, 0.0f, 0.0f, ECurveInterpMode::CubicBezier);
 		curve.keys.emplace_back(1.0f, 0.0f, 0.0f, 0.0f, ECurveInterpMode::CubicBezier);
+		return curve;
+	}
+
+	FloatCurve FloatCurve::BakeFromEasing(EEasingType type, float startTime, float endTime, float startValue, float endValue, std::size_t sampleCount, bool clamp01)
+	{
+		FloatCurve curve;
+		const float spanT = std::max(endTime - startTime, 1e-4f);
+		const float spanV = endValue - startValue;
+		if (type == EEasingType::Linear)
+		{
+			const float slope = spanV / spanT;
+			curve.keys.emplace_back(startTime, startValue, slope, slope, ECurveInterpMode::Linear, ETangentMode::Free);
+			curve.keys.emplace_back(endTime, endValue, slope, slope, ECurveInterpMode::Linear, ETangentMode::Free);
+			return curve;
+		}
+
+		const std::size_t count = std::max<std::size_t>(sampleCount, 3);
+		curve.keys.reserve(count);
+		for (std::size_t i = 0; i < count; ++i)
+		{
+			const float u = static_cast<float>(i) / static_cast<float>(count - 1);
+			const float e = clamp01 ? EvaluateEasingClamped01(type, u) : EvaluateEasing(type, u);
+			curve.keys.emplace_back(startTime + u * spanT, startValue + e * spanV, 0.0f, 0.0f, ECurveInterpMode::CubicBezier, ETangentMode::AutoClamped);
+		}
+		curve.RecomputeAutoTangents();
 		return curve;
 	}
 }

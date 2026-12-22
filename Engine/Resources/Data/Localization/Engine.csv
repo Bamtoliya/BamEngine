@@ -2372,3 +2372,41 @@
 ,UI_SETTINGS_UNBOUND,Unbound,지정 안 됨
 ,UI_SETTINGS_VOICE_VOLUME,Voice Volume,음성 음량
 ,UI_SETTINGS_VSYNC,VSync,수직 동기화
+,ENUM_CURVE_TANGENT_MODE,Curve Tangent Mode,커브 탄젠트 모드
+,ENUM_EASING_TYPE,Easing Type,이징 유형
+,PROP_TANGENT_MODE,Tangent Mode,탄젠트 모드
+,Engine::ETangentMode.Free,Free,자유(수동)
+,Engine::ETangentMode.AutoClamped,Auto Clamped,자동(오버슈트 방지)
+,Engine::ETangentMode.Aligned,Aligned,정렬(연속)
+,Engine::ETangentMode.Broken,Broken,분리(꺾임)
+,Engine::EEasingType.Linear,Linear,선형
+,Engine::EEasingType.QuadIn,Quad In,2차 가속 (Quad In)
+,Engine::EEasingType.QuadOut,Quad Out,2차 감속 (Quad Out)
+,Engine::EEasingType.QuadInOut,Quad In/Out,2차 가감속 (Quad In/Out)
+,Engine::EEasingType.CubicIn,Cubic In,3차 가속 (Cubic In)
+,Engine::EEasingType.CubicOut,Cubic Out,3차 감속 (Cubic Out)
+,Engine::EEasingType.CubicInOut,Cubic In/Out,3차 가감속 (Cubic In/Out)
+,Engine::EEasingType.QuartIn,Quart In,4차 가속 (Quart In)
+,Engine::EEasingType.QuartOut,Quart Out,4차 감속 (Quart Out)
+,Engine::EEasingType.QuartInOut,Quart In/Out,4차 가감속 (Quart In/Out)
+,Engine::EEasingType.QuintIn,Quint In,5차 가속 (Quint In)
+,Engine::EEasingType.QuintOut,Quint Out,5차 감속 (Quint Out)
+,Engine::EEasingType.QuintInOut,Quint In/Out,5차 가감속 (Quint In/Out)
+,Engine::EEasingType.SineIn,Sine In,사인 가속 (Sine In)
+,Engine::EEasingType.SineOut,Sine Out,사인 감속 (Sine Out)
+,Engine::EEasingType.SineInOut,Sine In/Out,사인 가감속 (Sine In/Out)
+,Engine::EEasingType.CircIn,Circ In,원형 가속 (Circ In)
+,Engine::EEasingType.CircOut,Circ Out,원형 감속 (Circ Out)
+,Engine::EEasingType.CircInOut,Circ In/Out,원형 가감속 (Circ In/Out)
+,Engine::EEasingType.ExpoIn,Expo In,지수 가속 (Expo In)
+,Engine::EEasingType.ExpoOut,Expo Out,지수 감속 (Expo Out)
+,Engine::EEasingType.ExpoInOut,Expo In/Out,지수 가감속 (Expo In/Out)
+,Engine::EEasingType.ElasticIn,Elastic In,탄성 가속 (Elastic In)
+,Engine::EEasingType.ElasticOut,Elastic Out,탄성 감속 (Elastic Out)
+,Engine::EEasingType.ElasticInOut,Elastic In/Out,탄성 가감속 (Elastic In/Out)
+,Engine::EEasingType.BackIn,Back In,백스윙 가속 (Back In)
+,Engine::EEasingType.BackOut,Back Out,백스윙 감속 (Back Out)
+,Engine::EEasingType.BackInOut,Back In/Out,백스윙 가감속 (Back In/Out)
+,Engine::EEasingType.BounceIn,Bounce In,바운스 가속 (Bounce In)
+,Engine::EEasingType.BounceOut,Bounce Out,바운스 감속 (Bounce Out)
+,Engine::EEasingType.BounceInOut,Bounce In/Out,바운스 가감속 (Bounce In/Out)

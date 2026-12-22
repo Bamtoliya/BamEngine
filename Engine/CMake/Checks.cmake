@@ -246,6 +246,18 @@ if(BUILD_TESTING)
     add_test(NAME SpriteAtlasCheck COMMAND SpriteAtlasCheck)
 endif()
 
+add_executable(FloatCurveCheck examples/FloatCurveCheck.cpp)
+target_link_libraries(FloatCurveCheck PRIVATE BamEngine)
+set_target_properties(FloatCurveCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
+
+if(MSVC)
+    target_compile_options(FloatCurveCheck PRIVATE /utf-8)
+endif()
+
+if(BUILD_TESTING)
+    add_test(NAME FloatCurveCheck COMMAND FloatCurveCheck)
+endif()
+
 add_executable(RenderPipelineProfileCheck examples/RenderPipelineProfileCheck.cpp)
 target_link_libraries(RenderPipelineProfileCheck PRIVATE BamEngine)
 set_target_properties(RenderPipelineProfileCheck PROPERTIES UNITY_BUILD OFF FOLDER "Checks")
