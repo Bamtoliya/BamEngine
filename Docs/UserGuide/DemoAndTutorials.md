@@ -45,9 +45,9 @@ PIE에서 Game View를 활성화하고 폭포·수면·식생을 관찰한 뒤 �
 
 ![임시 엔티티 생성과 Undo](../Images/Tutorials/mcp-scene-undo.gif)
 
-[MP4 영상 (6.5초)](../Images/Tutorials/mcp-scene-undo.mp4) · [에디터 기본 작업](EditorWorkflow.md)
+[MP4 영상 (10초)](../Images/Tutorials/mcp-scene-undo.mp4) · [에디터 기본 작업](EditorWorkflow.md)
 
-1. editor-live 브리지에서 현재 씬과 Dirty 상태를 확인한다.
+1. 실제 MCP stdio 연결로 현재 씬과 Dirty 상태를 확인한다.
 2. 임시 엔티티를 만들고 Hierarchy에서 선택한다.
 3. Undo를 한 번 실행한다. 실제 시연에서 적용 단계 1, 씬 Dirty=false, Redo 가능 상태가 확인됐다. 원본 씬은 저장하지 않았다.
 
@@ -55,7 +55,7 @@ PIE에서 Game View를 활성화하고 폭포·수면·식생을 관찰한 뒤 �
 
 ![파티클 에디터에서 방출률 변경 후 문서 Undo](../Images/Tutorials/mcp-particle-undo.gif)
 
-[MP4 영상 (12초)](../Images/Tutorials/mcp-particle-undo.mp4) · [파티클·VFX](VFX.md) · [MCP 가이드](TerminalConsoleAndAIGuide.md)
+[MP4 영상 (13초)](../Images/Tutorials/mcp-particle-undo.mp4) · [파티클·VFX](VFX.md) · [MCP 가이드](TerminalConsoleAndAIGuide.md)
 
 실제 MCP stdio 클라이언트에서 DemoProject에 연결했을 때 76개 도구(정적 59, 동적 17)를 확인했다. 활성 플러그인에 따라 구성은 달라진다.
 
@@ -70,16 +70,18 @@ PIE에서 Game View를 활성화하고 폭포·수면·식생을 관찰한 뒤 �
 
 ### 4. Material Editor — 독립 프리뷰
 
-![머티리얼 에디터의 미리보기와 파이프라인 설정](../Images/Tutorials/material-preview.png)
+![머티리얼 에디터의 프리뷰 모형과 파이프라인 설정](../Images/Tutorials/material-preview.gif)
 
-[머티리얼 에디터 사용법](MaterialEditor.md). Content Browser에서 .bammat.json을 열거나 MCP의 editor_ui_open_asset로 열고, 셰이더·파이프라인 설정과 프리뷰를 함께 확인한다. 촬영에서는 금속 재질을 열어 미리보기만 수행했다.
+[MP4 영상 (20초, 핵심 구간 편집)](../Images/Tutorials/material-preview.mp4) · [고해상도 정지 화면](../Images/Tutorials/material-preview.png)
+
+[머티리얼 에디터 사용법](MaterialEditor.md). Content Browser에서 .bammat.json을 열거나 MCP의 editor_ui_open_asset로 열고, 셰이더·파이프라인 설정과 프리뷰를 함께 확인한다. 촬영에서는 금속 재질의 셰이더볼 → 큐브 → 구체 → 셰이더볼 프리뷰를 비교하고 타깃 포커스와 줌을 확인했다. 원본 재질은 수정하지 않았다.
 
 [시연 자료 기록 및 크레딧](../Images/Tutorials/README.md)
 
 ## 시연 자료를 읽는 법
 
 - 게임 화면: 최종 Game View 또는 독립 Client 출력에 집중한다. 에디터 UI는 별도 사용법 영상에서 보여 준다.
-- 에디터 화면: 작업 전 → 사용한 패널과 동작 → 결과 → Undo 또는 재확인 순서로 보는 것이 좋다.
+- 에디터 화면: 실제 패널·속성창·분할 영역을 넓히고 UI 글자를 키워 재촬영했다. 작업 전 → 동작 → 결과 → Undo 또는 재확인 순서로 보는 것이 좋다. 작은 화면에서는 MP4를 전체 화면으로 재생할 수 있다.
 - 성능 비교: 동일 씬·카메라·해상도·빌드·옵션에서 측정한 경우만 수치를 직접 비교한다. 평균 GPU 시간과 전체 FPS는 동일한 지표가 아니다.
 - 영상은 실제 녹화인지, 정적 스크린샷인지 구분한다. 최신 전체 실행이나 타 플랫폼 지원을 확인하지 않은 예시에는 그러한 보장을 하지 않는다.
 

@@ -39,21 +39,23 @@ Captured in the Windows DX12 Release Editor on 2026-12-23 using the separate Dem
 
 ### 2. Scene creation and Undo
 
-![Live bridge creates a temporary entity and undoes it](../Images/Tutorials/mcp-scene-undo.gif)
+![MCP creates a temporary entity and undoes it](../Images/Tutorials/mcp-scene-undo.gif)
 
-[MP4 (6.5 seconds)](../Images/Tutorials/mcp-scene-undo.mp4) · [Editor workflow](EditorWorkflow.en.md). A temporary entity was created and selected in the Hierarchy, then one Undo restored the scene to dirty=false. No scene save was performed.
+[MP4 (10 seconds)](../Images/Tutorials/mcp-scene-undo.mp4) · [Editor workflow](EditorWorkflow.en.md). An actual MCP stdio session created a temporary entity and selected in the Hierarchy, then one Undo restored the scene to dirty=false. No scene save was performed.
 
 ### 3. MCP dynamic tools — Particle Editor
 
 ![Emission rate changed from 65 to 195, then undone](../Images/Tutorials/mcp-particle-undo.gif)
 
-[MP4 (12 seconds)](../Images/Tutorials/mcp-particle-undo.mp4) · [MCP guide](TerminalConsoleAndAIGuide.md). An actual MCP stdio connection listed 76 tools in this particular project (59 static and 17 dynamic). Call particle_get_state to inspect the emitter, particle_transport to play, particle_edit_emitter to change emitter 1 from 65 to 195, and editor_ui_history to Undo. The original rate 65 and dirty=false were confirmed; no resource save was performed.
+[MP4 (13 seconds)](../Images/Tutorials/mcp-particle-undo.mp4) · [MCP guide](TerminalConsoleAndAIGuide.md). An actual MCP stdio connection listed 76 tools in this particular project (59 static and 17 dynamic). Call particle_get_state to inspect the emitter, particle_transport to play, particle_edit_emitter to change emitter 1 from 65 to 195, and editor_ui_history to Undo. The original rate 65 and dirty=false were confirmed; no resource save was performed.
 
 ### 4. Material Editor preview
 
-![Material editor preview and pipeline settings](../Images/Tutorials/material-preview.png)
+![Material editor preview shapes and pipeline settings](../Images/Tutorials/material-preview.gif)
 
-[Material guide](MaterialEditor.md). Open a material resource from Content Browser or with editor_ui_open_asset to inspect the preview and pipeline settings. The recording session opened a metal material without modifying it.
+[MP4 (20 seconds, edited highlights)](../Images/Tutorials/material-preview.mp4) · [Full-resolution still](../Images/Tutorials/material-preview.png)
+
+[Material guide](MaterialEditor.md). Open a material resource from Content Browser or with editor_ui_open_asset to inspect the preview and pipeline settings. The retake compares shaderball, cube, sphere, and shaderball again, including target focus and zoom, without modifying the material. The editor panels and splitters were physically enlarged before recording; use full-screen MP4 playback on small displays.
 
 [Capture notes and credits](../Images/Tutorials/README.md)
 
