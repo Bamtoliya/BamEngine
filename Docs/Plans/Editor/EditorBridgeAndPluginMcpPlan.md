@@ -1,7 +1,7 @@
 # 에디터·플러그인 실시간 조작을 위한 MCP 브리지 확장 계획 (`EditorBridgeAndPluginMcpPlan`)
 
 - 작성일: 2026-12-22 (최종 갱신: 2026-12-23)
-- 상태: 전체 6단계(Phase M0 ~ M5) 구현 및 로컬 빌드·CTest·`Tools/MCP` 단위 테스트 통과 완료 (Phase M3 ~ M5 라이브 `Editor.exe` 실플레이/실조작 검증 대기)
+- 상태: 전체 6단계(Phase M0 ~ M5) 구현, 로컬 빌드·CTest·`Tools/MCP` 단위 테스트 및 라이브 `Editor.exe` 실플레이 End-to-End MCP 검증 완료 (`f498eeae`, `7f230a2a`)
 - 기준 커밋선: `main` (`46a9c5e2` 이후 — Runtime/Editor 멀티모듈 플러그인 인프라 및 애니메이션 타이밍·커브 트랙 반영 기준)
 - 관련 Notion 설계 원본: [Notion 55번 (`BamEngine | 55 · Editor & Plugin Live MCP Manipulation`)](https://app.notion.com/p/43e90b2f7c8f8191ab0cef3790770fcc)
 - 연계 기준 문서:
@@ -335,8 +335,8 @@ namespace Editor
   2. `PluginDiscovery.h` / `PluginDiscovery.cpp`의 `PluginManifestProvides`에 `mcpCommands` 배열 파싱을 추가하고 `PluginManagerPanel` 상세 뷰에 제공 MCP 명령 배지 표시.
   3. `PluginHost`가 패널형(`PluginPanelModule`) 및 라이프사이클형(`PluginLifecycleSession`) DLL 로드·핫리로드·언로드 시 `BamPlugin_GetBridgeApiV1` 심볼을 자동 탐색하여 `EditorBridgeCommandRegistry`에 등록·세대 교체·해제하도록 연결.
   4. `PanelPluginGenerator`("새 패널 플러그인" 스캐폴드)에 선택적 샘플 브리지 명령 주석/보일러플레이트를 포함하고, `PanelPluginGeneratorCheck.cpp`에 브리지 명령 핫리로드 교체·실패 롤백 테스트 추가.
-- **완료 기준 (Exit Gate) — [2026-12-23 빌드·CTest 통과 / 라이브 플러그인 DLL 실조작 검증 예정]**:
-  - `EditorPanelPluginApi.h`의 `PanelHostServicesV2`·`PluginApiV2` 크기를 유지한 채 선택적 `BamPlugin_GetBridgeApiV1` 진입점을 추가하여 기존 V2 패널 DLL(`ConsolePanel`, `MetricsPanel`, `NetworkProfilerPanel`, `AssetReferencePanel`) 재빌드 없이 호환성 100% 보존.
+- **완료 기준 (Exit Gate) — [2026-12-23 완료]**:
+  - `EditorPanelPluginApi.h`의 `PanelHostServicesV2`·`PluginApiV2` 크기를 유지한 채 선택적 `BamPlugin_GetBridgeApiV1` 진입점을 추가했으며, 라이브 `Editor.exe`에서 등록 패널 **43개** 조회·`PluginManager` 포커스 및 기존 V2 패널 DLL 4종(`Console`, `Metrics`, `AssetReferenceChecker`, `Network Profiler`) 재빌드 없이 오픈·포커스 정상 동작 확인.
   - `PluginBridgeSession.h`와 `PluginHost` 연동을 통해 로드·2세대 공존 핫리로드·기동 실패 롤백·`TargetPanelId` 인스턴스 바인딩(`PANEL_NOT_OPEN`)·언로드 정리를 구현하고 `PanelPluginGeneratorCheck` CTest 통과 확인.
 
 ### Phase M4 — 멀티모듈 플러그인(`BamAvatar`) 및 핵심 리소스 에디터 확산
@@ -344,8 +344,13 @@ namespace Editor
 - **작업 내용**:
   1. 내장 멀티모듈 플러그인 1호 사례로 `BamAvatar` Editor 측(`Plugins/BamAvatar/Editor/Private/AvatarBridgeCommands.cpp`)에 `avatar.get_editor_state`, `avatar.apply_pose_preset`, `avatar.set_expression_preview`, `avatar.toggle_collider_gizmos` 등록 및 `Plugins/BamAvatar/plugin.json`의 `provides.mcpCommands` 갱신.
   2. 에디터 내 주요 그래프·이펙트 패널(`AnimatorGraphBridgeCommands.cpp`: `animator.get_state` / `edit_graph` / `preview_control`, `EffectEditorsBridgeCommands.cpp`: `vfx.get_state` / `transport` / `edit_track`, `particle.get_state` / `transport` / `edit_emitter`)의 상태 조회·편집(`CommandHistory` / `DocumentSnapshot` Undo)·프리뷰 구동 명령 등록.
-- **완료 기준 (Exit Gate) — [2026-12-23 `Editor` 빌드 통과 / 라이브 `Editor.exe` 실플레이 검증 예정]**:
-  - `.bamproject`에서 `com.bam.avatar` 활성화 시 `avatar.*` 4종 명령이 노출·동작하고 비활성화 시 `"PLUGIN_DISABLED"`로 게이팅되며, `vfx.*` / `particle.*` / `animator.*` 총 9종 코어 리소스 에디터 명령이 로컬 `CommandHistory`·3D 프리뷰와 연동.
+- **완료 기준 (Exit Gate) — [2026-12-23 완료]**:
+  - `.bamproject`에서 `com.bam.avatar` 활성화 시 `avatar.*` 4종 명령이 노출·동작하고 비활성화 시 `"PLUGIN_DISABLED"`로 게이팅(`EditorBridgeCheck`) 확인.
+  - 라이브 `Editor.exe`(`PID 26096`, `127.0.0.1:1258`)에서 네이티브 승격 MCP 도구로 4대 에디터 실조작·비-PIE 3D 프리뷰 PNG 캡처·원자적 Undo 전 항목 통과:
+    1. **Composite VFX Editor** (`Project://Effect/Fireball_Explosion_Composite.bamvfx.json`): `vfx_edit_track`으로 `Light` 트랙 추가·수정(`trackCount: 6 -> 7`, `isDirty: true`), `vfx_transport(scrub, 0.30s)` 30fps 스냅 시크(`currentTime = 0.300s`), 프리뷰 캡처(`Saved/Screenshots/mcp_m4_vfx_preview.png`, `1730x1314`) 후 `editor_ui_history(undo, steps=2)`로 `trackCount = 6`, `isDirty = false` 원자 복원.
+    2. **Particle Editor** (`Project://Effect/Explosion_Fireball.bameffect.json`): `particle_edit_emitter`로 `MCP_LiveVerify_Sparks` 추가(`emitterCount: 4 -> 5`, `emissionRate=140`, `maxParticles=1200`), `particle_transport(scrub, 0.30s)`(`simulatedTime = 0.300s`), 프리뷰 캡처(`Saved/Screenshots/mcp_m4_particle_preview.png`, `1342x1294`) 후 `editor_ui_history(undo, steps=1)`로 `emitterCount = 4`, `isDirty = false` 복원.
+    3. **Animator Graph**: 상태 2종(`MCP_Idle`, `MCP_Run`)·`MoveSpeed` 파라미터·전이 추가(`states: 1 -> 3`, `transitions: 0 -> 1`), 프리뷰 모델 미지정 시 Fail-Loud `PREVIEW_UNAVAILABLE` 반환, 뷰포트 캡처(`Saved/Screenshots/mcp_m4_animator_preview.png`, `605x382`) 후 `editor_ui_history(undo, steps=4)`로 초기 그래프(`states = 1`, `transitions = 0`) 복원.
+    4. **Avatar Editor & 라이브 ECS 바인딩**: 패널 단독 프리뷰(`Wave`, `Joy`, `showSpringCollidersGizmo`) 검증에 더해 임시 `Entity 14`(`MCP_Temp_AvatarVerify`) + `Engine::AvatarControllerComponent` 스폰 상태에서 `avatar_apply_pose_preset(entityId=14, "HeroPose")`, `avatar_set_expression_preview(entityId=14, "Surprised")`, `avatar_toggle_collider_gizmos(entityId=14, enabled=false, enableSpringBone=false)` 실시간 반영 및 2단계 씬 `undo_redo`로 `dirty = false` 복원.
 
 ### Phase M5 — `Tools/MCP` 동적 툴 디스커버리 완성 및 회귀 테스트화
 
@@ -353,8 +358,9 @@ namespace Editor
   1. `Tools/MCP/src/router.ts` 및 `index.ts`에 `list_editor_commands`(오프라인 시 `Plugins/*/plugin.json` `provides.mcpCommands` + `.bamproject` `enabledPlugins` 정적 폴백 포함), `invoke_editor_command`(`base64Png` 인라인 이미지 첨부 및 오프라인 `EDITOR_NOT_RUNNING` 반환) 구현.
   2. `Tools/MCP/src/dynamicTools.ts`(`DynamicToolSync`, `jsonSchemaToZodSchema`)를 구현해 에디터 라이브 연결 및 `commandsRevision` 변경 시 `bridge.list_commands` 결과를 네이티브 MCP 툴(`timeline_edit_timing_pin`, `avatar_apply_pose_preset` 등)로 동적 승격·갱신(`sendToolListChanged`)하고 오프라인 전환 시 라이브 전용 동적 툴 자동 해제.
   3. `Tools/MCP/test/dynamicTools.test.ts`에 JSON Schema → Zod 검증, 동적 툴 승격·핫리로드 리비전 알림·`PLUGIN_DISABLED` 전달·오프라인 매니페스트 폴백 테스트 추가 및 `Tools/MCP/README.md`·`Docs/UserGuide/PluginDevelopment.md` 동기화.
-- **완료 기준 (Exit Gate) — [2026-12-23 `npm --prefix Tools/MCP test` 전체 통과 완료]**:
-  - `npm --prefix Tools/MCP test`(`dynamicTools.test.ts`, `router.test.ts`, `httpServer.test.ts`) 전체 통과 확인, 라이브 `Editor.exe` 연동 실검증 예정.
+- **완료 기준 (Exit Gate) — [2026-12-23 완료]**:
+  - `npm --prefix Tools/MCP test`(`dynamicTools.test.ts`, `router.test.ts`, `httpServer.test.ts`) 전체 통과 확인.
+  - 실제 `Tools/MCP/dist/src/index.js`(`StdioClientTransport`) ↔ 실행 중인 `Editor.exe`(`PID 26096`, `127.0.0.1:1258`) End-to-End 연동에서 `commandsRevision = 30`, 동적 명령 **29종**(`animator` 3, `avatar` 4, `editor.ui` 8, `particle` 3, `timeline` 8, `vfx` 3)이 정적 코어 **59종**과 합쳐져 총 **88개** 네이티브 MCP 도구(`listTools()`)로 정상 노출·호출됨을 확인했고, `control_pie(play)` **93.0 FPS** 구동 중 게임 뷰포트 캡처(`Saved/Screenshots/mcp_m5_pie_game.png`, `1920x1080`) 및 `control_pie(stop)` 복귀 후 `errorLogs = 0`, 씬·패널 `dirty = false` 무결성까지 실측 통과.
 
 ## 5. 보안·안정성 및 호환성 체크리스트
 

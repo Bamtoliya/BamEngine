@@ -2,7 +2,7 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
-### [2026-12-23] 플러그인 C ABI 브리지(`PluginBridgeApiV1`), 멀티모듈·리소스 에디터 조작 확산(`avatar.*`, `vfx.*`, `particle.*`, `animator.*`) 및 `Tools/MCP` 동적 네이티브 툴 승격 (Phase M3 ~ M5)
+### [2026-12-23] 플러그인 C ABI 브리지(`PluginBridgeApiV1`), 멀티모듈·리소스 에디터 조작 확산(`avatar.*`, `vfx.*`, `particle.*`, `animator.*`) 및 `Tools/MCP` 동적 네이티브 툴 승격 (Phase M3 ~ M5) (`7f230a2a`)
 
 - **Phase M3 · `PluginBridgeApiV1` 선택적 C ABI, `provides.mcpCommands` 매니페스트 및 `PluginHost` 2세대 핫리로드 연동 (`EditorPanelPluginApi.h`, `PluginBridgeSession.h`, `PluginDiscovery.h`, `RuntimePluginManifest.{h,cpp}`, `PluginHost.{h,cpp}`, `PluginManagerPanel.cpp`, `PanelPluginGenerator.cpp`, `PanelPluginGeneratorCheck.cpp`)**:
   - 기존 V2 패널 DLL과의 바이너리 호환성(`sizeof(PanelHostServicesV2)` 불변)을 100% 보존하기 위해 직교 진입점 `BamPlugin_GetBridgeApiV1`(`PluginBridgeApiV1` / 할당자 독립 UTF-8 슬라이스 콜백 `WriteOk`/`WriteError`)을 추가했다.
@@ -17,7 +17,8 @@ This document tracks implementation details, architectural decisions, and techni
   - 오프라인 상태에서 `list_editor_commands` 호출 시 프로젝트·엔진 `Plugins/*/plugin.json`의 `provides.mcpCommands`와 `.bamproject` `enabledPlugins`를 스캔해 정적 폴백 목록을 반환하도록 확장했다.
 - **검증 결과**:
   - 정적 감사: `audit_localization.py --root . --strict`(**1,462파일 / 6,532키**, 누락·미번역·중복·하드코딩 **0건**), `audit_layer_boundaries.py`(`LAY-02/05/06/07` **0건**) 통과.
-  - 로컬 빌드 및 자동 테스트: CMake 빌드(`GenerateLocalization`, `PanelPluginGeneratorCheck`, `EditorBridgeCheck`, `Editor`), CTest(`PanelPluginGeneratorCheck`, `EditorBridgeCheck`), `npm --prefix Tools/MCP test`(`dynamicTools.test.ts` 포함 전체 테스트) 모두 통과 완료. 라이브 `Editor.exe` 실플레이/실조작 검증은 에디터 기동 후 이어서 수행 예정(현재 세션에 `@Notion MCP`가 분리되어 있어 로컬 Git 문서를 먼저 최신화 완료).
+  - 로컬 빌드 및 자동 테스트: CMake 빌드(`GenerateLocalization`, `PanelPluginGeneratorCheck`, `EditorBridgeCheck`, `Editor`), CTest(`PanelPluginGeneratorCheck`, `EditorBridgeCheck`), `npm --prefix Tools/MCP test`(`dynamicTools.test.ts` 포함 전체 테스트) 모두 통과 완료.
+  - 실행 중인 `Editor.exe`(`PID 26096`, `127.0.0.1:1258`) + `Tools/MCP/dist/src/index.js`(`StdioClientTransport`) 라이브 실플레이 End-to-End 검증 통과: `commandsRevision=30` 동적 명령 **29종**(`animator` 3, `avatar` 4 [`com.bam.avatar`], `editor.ui` 8, `particle` 3, `timeline` 8 [`com.bam.timeline`], `vfx` 3)이 정적 코어 **59종**과 결합되어 총 **88개** 네이티브 MCP 도구(`listTools()`)로 승격·노출됨을 확인. 등록 패널 **43개** 조회 및 기존 빌드된 V2 패널 DLL 4종(`Console`, `Metrics`, `AssetReferenceChecker`, `Network Profiler`) 무재빌드 오픈·포커스 정상 동작 확인. `Composite VFX Editor`(`Fireball_Explosion_Composite.bamvfx.json`, `Light` 트랙 `6->7->6`, `0.300s` 30fps 스냅 시크, `1730x1314` 캡처, 2단계 Undo `isDirty=false`), `Particle Editor`(`Explosion_Fireball.bameffect.json`, `Sparks` 이미터 `4->5->4`, `0.300s` 시뮬레이션, `1342x1294` 캡처, 1단계 Undo `isDirty=false`), `Animator Graph`(상태 `1->3->1`, 전이 `0->1->0`, `PREVIEW_UNAVAILABLE` Fail-Loud, `605x382` 캡처, 4단계 Undo), `Avatar Editor`(패널 단독 `Wave`/`Joy`/기즈모 및 라이브 ECS `Entity 14` + `AvatarControllerComponent` `activePosePreset="HeroPose"`/`Surprised`/`springBoneEnabled=false` 반영 후 2단계 씬 Undo `dirty=false`), PIE Play(**93.0 FPS**, `1920x1080` 게임 뷰포트 캡처) 및 Stop 복귀 후 `errorLogs=0` 무결성 확인 완료.
 
 ### [2026-12-23] 에디터·플러그인 실시간 MCP 브리지 확장 (Phase M0 ~ M2) 및 라이브 에디터 UI 실조작 검증 (`f498eeae`)
 
