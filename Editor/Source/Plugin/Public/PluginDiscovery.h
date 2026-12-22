@@ -23,6 +23,18 @@ namespace Editor
         std::string binary;
     };
 
+    struct PluginManifestProvides
+    {
+        std::vector<std::string> components;
+        std::vector<std::string> systems;
+        std::vector<std::string> panels;
+
+        [[nodiscard]] bool Empty() const noexcept
+        {
+            return components.empty() && systems.empty() && panels.empty();
+        }
+    };
+
     struct PluginManifest
     {
         std::uint32_t manifestVersion = 0;
@@ -31,6 +43,7 @@ namespace Editor
         std::string version;
         std::vector<PluginManifestModule> modules;
         std::string contentRoot;
+        PluginManifestProvides provides;
     };
 
     enum class EPluginManifestResult

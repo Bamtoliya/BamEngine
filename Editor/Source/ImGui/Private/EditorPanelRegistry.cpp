@@ -85,6 +85,37 @@ std::vector<EditorPanelRegistration> EditorPanelRegistry::GetSnapshot()
 	return result;
 }
 
+std::vector<std::wstring> EditorPanelRegistry::GetPanelIdsByOwner(std::string_view ownerPluginId)
+{
+	std::vector<std::wstring> ids;
+	if (ownerPluginId.empty())
+		return ids;
+
+	auto& storage = GetEditorPanelStorage();
+	std::lock_guard<std::mutex> lock(storage.Mutex);
+	for (const auto& rec : storage.Records)
+	{
+		if (rec.Registration.OwnerPluginId == ownerPluginId && !rec.Registration.Id.empty())
+			ids.push_back(rec.Registration.Id);
+	}
+	return ids;
+}
+
+std::string EditorPanelRegistry::FindPanelOwner(std::wstring_view panelId)
+{
+	if (panelId.empty())
+		return {};
+
+	auto& storage = GetEditorPanelStorage();
+	std::lock_guard<std::mutex> lock(storage.Mutex);
+	for (const auto& rec : storage.Records)
+	{
+		if (rec.Registration.Id == panelId)
+			return rec.Registration.OwnerPluginId;
+	}
+	return {};
+}
+
 std::size_t EditorPanelRegistry::GetRegisteredCount()
 {
 	auto& storage = GetEditorPanelStorage();

@@ -976,10 +976,12 @@ namespace
         const auto korEngine = Engine::PlatformPath::ResolveUri(L"Engine://Data/Localization/Korean.json").wstring();
         const auto engEditor = Engine::PlatformPath::ResolveUri(L"Editor://Data/Localization/English.json").wstring();
         const auto korEditor = Engine::PlatformPath::ResolveUri(L"Editor://Data/Localization/Korean.json").wstring();
+        const auto terrainEditorCsv = Engine::PlatformPath::ResolveUri(L"Plugins://BamTerrain/Editor/Resources/Data/Localization/Editor.TerrainEditor.csv").wstring();
         if (localization.RegisterLocalizationData(engEngine) != EResult::Success ||
             localization.RegisterLocalizationData(korEngine) != EResult::Success ||
             localization.RegisterLocalizationData(engEditor) != EResult::Success ||
             localization.RegisterLocalizationData(korEditor) != EResult::Success ||
+            localization.RegisterLocalizationData(terrainEditorCsv) != EResult::Success ||
             localization.LoadData() != EResult::Success)
             return Fail("Generated localization catalogs could not be loaded.");
         for (const auto language : { ELocalizationLanguage::English, ELocalizationLanguage::Korean })
@@ -1063,6 +1065,7 @@ int main()
 {
     Scope scope;
     Engine::PlatformPath::RegisterVirtualScheme({ L"Editor", Engine::PlatformPath::GetEngineRoot() / L"Editor/Resources", true, true });
+    Engine::PlatformPath::RegisterVirtualScheme({ L"Plugins", Engine::PlatformPath::GetEngineRoot() / L"Plugins", true, true });
     if (!Engine::LocalizationManager::Create() || !Engine::ResourceManager::Create() ||
         !Engine::ReflectionRegistry::Create() || !Engine::InputManager::Create() || !Engine::SceneManager::Create())
     {

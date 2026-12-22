@@ -372,6 +372,39 @@ bool ReflectionRegistry::RegisterComponentOperations()
         }
     }
     // Built-in creation policies and generated entries share the same display metadata.
+    const auto resolveBuiltinOwner = [](std::string_view storageTypeName, std::string_view displayNameKey) -> std::string
+    {
+        const auto matches = [&](std::string_view token, std::string_view key)
+        {
+            return (!storageTypeName.empty() && storageTypeName.find(token) != std::string_view::npos) ||
+                (!displayNameKey.empty() && displayNameKey == key);
+        };
+        if (matches("HealthComponent", "STRUCT_HEALTH") ||
+            matches("HitboxComponent", "STRUCT_HITBOX") ||
+            matches("AttackChallengeComponent", "STRUCT_ATTACK_CHALLENGE") ||
+            matches("InteractableComponent", "STRUCT_INTERACTABLE"))
+            return "com.bam.gameplay";
+        if (matches("TilemapComponent", "STRUCT_TILEMAP"))
+            return "com.bam.tilemap";
+        if (matches("ActionTimelineComponent", "STRUCT_ACTION_TIMELINE"))
+            return "com.bam.timeline";
+        if (matches("AIControllerComponent", "STRUCT_AI_CONTROLLER") ||
+            matches("AIPerceptionComponent", "STRUCT_AI_PERCEPTION"))
+            return "com.bam.ai";
+        if (matches("NavAgentComponent", "STRUCT_NAV_AGENT") ||
+            matches("NavMeshLinkComponent", "STRUCT_NAV_MESH_LINK"))
+            return "com.bam.navigation";
+        if (matches("NetworkIdentityComponent", "STRUCT_NETWORK_IDENTITY") ||
+            matches("NetworkTransformComponent", "STRUCT_NETWORK_TRANSFORM"))
+            return "com.bam.network";
+        if (matches("SplineFollowerComponent", "STRUCT_SPLINE_FOLLOWER"))
+            return "com.bam.spline";
+        if (matches("TerrainComponent", "STRUCT_TERRAIN") ||
+            matches("LandscapeComponent", "STRUCT_LANDSCAPE"))
+            return "com.bam.terrain";
+        return {};
+    };
+
     for (auto& entry : entries)
     {
         if (entry.ReflectionType != nullptr)
@@ -379,6 +412,8 @@ bool ReflectionRegistry::RegisterComponentOperations()
             entry.Name = MetadataText(*entry.ReflectionType, "DisplayName", entry.Name);
             entry.Category = MetadataText(*entry.ReflectionType, "Category", entry.Category);
         }
+        if (entry.Owner.empty())
+            entry.Owner = resolveBuiltinOwner(entry.StorageTypeName, entry.Name);
     }
     m_Components = std::move(entries);
     m_AssetPathBindings = {

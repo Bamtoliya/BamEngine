@@ -1463,7 +1463,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 				continue;
 			if (ProjectSessionManager::Get().IsComponentEnabledByProject(entry->StorageTypeName, entry->Name))
 				continue;
-			const std::string_view ownerId = ProjectSessionManager::FindOwningPluginIdForComponent(
+			const std::string ownerId = ProjectSessionManager::FindOwningPluginIdForComponent(
 				entry->StorageTypeName, entry->Name);
 			if (ownerId.empty())
 				continue;
@@ -1517,7 +1517,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 			{
 				ImGui::Indent(8.0f);
 				EditorUI::TextWrappedDisabled(LOCAL_CSTR("Inspector.MissingComponentPreservedNote"));
-				const std::string_view ownerId = ProjectSessionManager::FindOwningPluginIdForComponent(rec.Type);
+				const std::string ownerId = ProjectSessionManager::FindOwningPluginIdForComponent(rec.Type);
 				if (!ownerId.empty() && ProjectSessionManager::IsCreated() &&
 					!ProjectSessionManager::Get().IsPluginEnabled(ownerId))
 				{

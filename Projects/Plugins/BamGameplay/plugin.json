@@ -12,5 +12,13 @@
             "sdkCompatibility": "",
             "binary": "Binaries/BamGameplayRuntimePlugin.dll"
         }
-    ]
+    ],
+    "provides": {
+        "components": [
+            "HealthComponent",
+            "HitboxComponent",
+            "AttackChallengeComponent",
+            "InteractableComponent"
+        ]
+    }
 }

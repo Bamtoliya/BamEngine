@@ -8,10 +8,16 @@
 #include "ReflectionRegistry.h"
 #include "ResourceManager.h"
 #include "EditorPanelRegistry.h"
+#include "LocalizationCatalogRegistry.h"
 #include "Functions.h"
 
 namespace
 {
+	const Engine::ScopedLocalizationCatalogRegistrar s_TerrainLayerLocalizationRegistrar(
+		"com.bam.terrain",
+		L"Plugins://BamTerrain/Editor/Resources/Data/Localization/Editor.TerrainLayerEditor.csv",
+		10);
+
 	const Editor::ScopedEditorPanelRegistrar s_TerrainLayerEditorRegistrar([]()
 	{
 		Editor::EditorPanelRegistration reg;
@@ -19,6 +25,7 @@ namespace
 		reg.Category = Editor::EPanelMenuCategory::Assets;
 		reg.DefaultOpen = false;
 		reg.Factory = []() -> Editor::IImGui* { return new TerrainLayerEditor(); };
+		reg.OwnerPluginId = "com.bam.terrain";
 		return reg;
 	}());
 }

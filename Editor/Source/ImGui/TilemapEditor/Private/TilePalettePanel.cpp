@@ -1,5 +1,6 @@
-﻿#include "TilePalettePanel.h"
+#include "TilePalettePanel.h"
 #include "EditorPanelRegistry.h"
+#include "LocalizationCatalogRegistry.h"
 #include "EditorUI.h"
 #include "ImGuiManager.h"
 #include "ResourceManager.h"
@@ -20,12 +21,18 @@ namespace Editor
 {
 namespace
 {
+	const Engine::ScopedLocalizationCatalogRegistrar s_TilePaletteLocalizationRegistrar(
+		"com.bam.tilemap",
+		L"Plugins://BamTilemap/Editor/Resources/Data/Localization/Editor.TilePalette.csv",
+		10);
+
 	const ScopedEditorPanelRegistrar s_TilePalettePanelRegistrar({
 		L"Tile Palette",
 		EPanelMenuCategory::Assets,
 		0,
 		true,
-		[]() -> IImGui* { return new TilePalettePanel(); }
+		[]() -> IImGui* { return new TilePalettePanel(); },
+		"com.bam.tilemap"
 	});
 }
 

@@ -91,9 +91,10 @@ public:
     void SyncEnabledRuntimePlugins();
     [[nodiscard]] bool IsEditorPanelEnabledByProject(std::wstring_view panelName) const;
     [[nodiscard]] bool IsComponentEnabledByProject(std::string_view storageTypeName, std::string_view displayNameKey = {}) const;
-    [[nodiscard]] static std::string_view FindOwningPluginIdForComponent(std::string_view storageTypeName, std::string_view displayNameKey = {});
+    [[nodiscard]] static std::string FindOwningPluginIdForComponent(std::string_view storageTypeName, std::string_view displayNameKey = {});
     [[nodiscard]] static std::vector<std::wstring> GetAssociatedEditorPanelNames(std::string_view pluginId);
     [[nodiscard]] static std::vector<std::string> GetAssociatedComponentNames(std::string_view pluginId);
+    [[nodiscard]] static std::vector<std::string> GetAssociatedSystemNames(std::string_view pluginId);
 #pragma endregion
 
 #pragma region Queries & Hooks

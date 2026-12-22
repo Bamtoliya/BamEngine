@@ -26,6 +26,7 @@ namespace
 	{
 		RuntimeSystemRegistration reg;
 		reg.Name = "SplineFollowSystem";
+		reg.Owner = "com.bam.spline";
 		reg.Slot = ERuntimeSystemSlot::PostAll;
 		reg.Priority = -10;
 		reg.TargetMask = static_cast<uint8>(ERuntimeSystemTarget::All);

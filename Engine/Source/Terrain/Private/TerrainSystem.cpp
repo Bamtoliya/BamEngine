@@ -47,6 +47,7 @@ namespace
 	{
 		Engine::RuntimeSystemRegistration reg;
 		reg.Name = "TerrainSystem";
+		reg.Owner = "com.bam.terrain";
 		reg.Slot = Engine::ERuntimeSystemSlot::World;
 		reg.Priority = 0;
 		reg.TargetMask = static_cast<uint8>(Engine::ERuntimeSystemTarget::All);

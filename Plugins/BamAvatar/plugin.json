@@ -12,5 +12,17 @@
             "sdkCompatibility": "",
             "binary": "Binaries/BamAvatarRuntimePlugin.dll"
         }
-    ]
+    ],
+    "provides": {
+        "components": [
+            "AvatarControllerComponent",
+            "Avatar2DComponent"
+        ],
+        "systems": [
+            "AvatarSystem"
+        ],
+        "panels": [
+            "Avatar Editor"
+        ]
+    }
 }

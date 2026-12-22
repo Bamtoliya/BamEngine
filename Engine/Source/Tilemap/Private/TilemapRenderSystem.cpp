@@ -22,6 +22,7 @@ namespace
 	{
 		RuntimeSystemRegistration reg;
 		reg.Name = "TilemapRenderSystem";
+		reg.Owner = "com.bam.tilemap";
 		reg.Slot = ERuntimeSystemSlot::Rendering;
 		reg.Priority = -10;
 		reg.TargetMask = static_cast<uint8>(ERuntimeSystemTarget::All);

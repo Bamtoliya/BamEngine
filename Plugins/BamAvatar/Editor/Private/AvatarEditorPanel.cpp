@@ -30,7 +30,8 @@ namespace
         EPanelMenuCategory::GraphAnimation,
         0,
         false,
-        []() -> IImGui* { return new AvatarEditorPanel(); }
+        []() -> IImGui* { return new AvatarEditorPanel(); },
+        "com.bam.avatar"
     });
 
     const ScopedAssetPickerRegistrar s_VrmAssetPickerRegistrar(

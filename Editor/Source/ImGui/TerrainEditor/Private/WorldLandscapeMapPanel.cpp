@@ -1,6 +1,7 @@
 #include "WorldLandscapeMapPanel.h"
 #include "EditorUI.h"
 #include "EditorPanelRegistry.h"
+#include "LocalizationCatalogRegistry.h"
 #include "ImGuiManager.h"
 #include "SceneViewportPanel.h"
 #include "SceneManager.h"
@@ -26,6 +27,11 @@ WorldLandscapeMapPanel* WorldLandscapeMapPanel::s_Instance = nullptr;
 
 namespace
 {
+	const Engine::ScopedLocalizationCatalogRegistrar s_TerrainMapLocalizationRegistrar(
+		"com.bam.terrain",
+		L"Plugins://BamTerrain/Editor/Resources/Data/Localization/Editor.TerrainMap.csv",
+		10);
+
 	const Editor::ScopedEditorPanelRegistrar s_WorldLandscapeMapPanelRegistrar([]()
 	{
 		Editor::EditorPanelRegistration reg;
@@ -33,6 +39,7 @@ namespace
 		reg.Category = Editor::EPanelMenuCategory::SceneEditing;
 		reg.DefaultOpen = false;
 		reg.Factory = []() -> Editor::IImGui* { return new WorldLandscapeMapPanel(); };
+		reg.OwnerPluginId = "com.bam.terrain";
 		return reg;
 	}());
 

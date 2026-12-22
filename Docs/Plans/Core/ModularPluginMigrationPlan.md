@@ -151,6 +151,11 @@ BamEngine은 2D/3D 게임, 강화학습(RL), 3D/2D 아바타(VTuber), 방송 출
   - 프로젝트 열기 시 미빌드 C++ 게임 모듈 DLL을 별도 감지하는 **미빌드 프로젝트 모듈 컴파일 모달**(`HotReloadManager` + `ImGuiManager::DrawUnbuiltProjectModuleModal`)을 분리 신설하고, 컴파일·핫리로드 완료 후 씬 누락 모달이 자동 재검사(`NeedsRescan`)하도록 연동.
   - `<EditorPrefsDir>/Layouts/*.json` 기반 사용자 정의 에디터 레이아웃 저장/적용/삭제 기능 추가(`ImGuiManagerLayout.cpp`, `ToolBar`).
   - 정적 감사: `audit_localization.py --strict`(6,447키 8/8 통과) · `audit_layer_boundaries.py`(`LAY-02/05/06/07` 0건) · `audit_architecture.py`(헤더·전체 `.cpp` 순환 SCC 0건, `RuntimeSystemRegistry` → `World/System` 이동) 통과.
+- **플러그인 동적 소유권 조회 · 매니페스트 `provides` 폴백 · 모듈 소유 로컬라이제이션 분리 (2026-12-22)**:
+  - `ReflectionRegistry`·`RuntimeSystemRegistry`·`EditorPanelRegistry`에 소유자 기반 조회 API(`FindComponentOwner`, `GetSystemNamesByOwner`, `OwnerPluginId` / `GetPanelIdsByOwner` / `FindPanelOwner`)를 추가하고 내장 선택형 모듈·런타임 플러그인의 컴포넌트·시스템(8종)·에디터 패널(10종)에 표준 플러그인 ID(`com.bam.*`)를 태깅해 `ProjectSessionManager` 하드코딩 매핑을 동적 조회로 전환.
+  - `RuntimePluginManifest`·`PluginDiscovery`·`PluginCatalog`에 선택적 `"provides": { "components", "systems", "panels" }` 파싱을 도입(`Plugins/BamAvatar/plugin.json`, `Projects/Plugins/BamGameplay/plugin.json` 적용)하고, `PluginManagerPanel::DrawProvidedFeatures()`에서 로드/미로드 플러그인 모두의 제공 컴포넌트·런타임 시스템(`PluginManager.ProvidedSystemsLabel`)·에디터 패널을 통합 표시.
+  - 11개 선택형 모듈 에디터 번역 CSV(`BamTerrain` 4, `BamAI` 2, `BamDevDiagnostics` 2, `BamTilemap` 1, `BamTimeline` 1, `BamNetwork` 1)를 `Plugins/<Module>/Editor/Resources/Data/Localization/`으로 이관하고 각 소유 `.cpp`에 `ScopedLocalizationCatalogRegistrar`(`Plugins://...`) 등록 및 `ReflectionInspectorCheck.cpp` 검증을 반영.
+  - 정적 감사(`audit_localization.py --strict` 6,531키, `audit_architecture.py` 순환 SCC 0, `audit_layer_boundaries.py` `LAY-07` 0) + 로컬 빌드·전체 CTest·에디터 실실행 확인 완료.
 
 ---
 

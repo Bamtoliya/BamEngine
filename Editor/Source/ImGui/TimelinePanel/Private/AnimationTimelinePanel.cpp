@@ -1,14 +1,21 @@
 #include "AnimationTimelineInternal.h"
 #include "EditorPanelRegistry.h"
+#include "LocalizationCatalogRegistry.h"
 
 namespace
 {
+	const Engine::ScopedLocalizationCatalogRegistrar s_TimelineLocalizationRegistrar(
+		"com.bam.timeline",
+		L"Plugins://BamTimeline/Editor/Resources/Data/Localization/Editor.Timeline.csv",
+		10);
+
 	const Editor::ScopedEditorPanelRegistrar s_AnimationTimelinePanelRegistrar({
 		L"AnimationTimelinePanel",
 		Editor::EPanelMenuCategory::GraphAnimation,
 		0,
 		false,
-		[]() -> IImGui* { return new AnimationTimelinePanel(); }
+		[]() -> IImGui* { return new AnimationTimelinePanel(); },
+		"com.bam.timeline"
 	});
 }
 

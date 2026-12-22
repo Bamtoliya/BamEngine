@@ -598,7 +598,7 @@ void EditorSceneLoader::InspectSceneMissingPlugins(
 		{
 			if (session.IsComponentEnabledByProject(entry.StorageTypeName, entry.Name))
 				continue;
-			const std::string_view ownerId = ProjectSessionManager::FindOwningPluginIdForComponent(
+			const std::string ownerId = ProjectSessionManager::FindOwningPluginIdForComponent(
 				entry.StorageTypeName, entry.Name);
 			if (ownerId.empty())
 				continue;
@@ -623,7 +623,7 @@ void EditorSceneLoader::InspectSceneMissingPlugins(
 		{
 			if (rec.Type.empty())
 				continue;
-			const std::string_view ownerId = ProjectSessionManager::FindOwningPluginIdForComponent(rec.Type);
+			const std::string ownerId = ProjectSessionManager::FindOwningPluginIdForComponent(rec.Type);
 			if (!ownerId.empty())
 			{
 				std::string ownerStr(ownerId);

@@ -14,6 +14,7 @@ namespace
     {
         RuntimeSystemRegistration reg;
         reg.Name = "NetworkSystem";
+        reg.Owner = "com.bam.network";
         reg.Slot = ERuntimeSystemSlot::Network;
         reg.Priority = 0;
         reg.TargetMask = static_cast<uint8>(ERuntimeSystemTarget::All);

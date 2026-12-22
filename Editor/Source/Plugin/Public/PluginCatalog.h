@@ -46,6 +46,7 @@ namespace Editor
         std::string ModuleEnvironment; // "Editor", "Runtime", 또는 "Both"
         bool HasEditorModule = false;
         bool HasRuntimeModule = false;
+        PluginManifestProvides Provides;
         std::optional<PluginDevelopmentEntry> Development;
         EPluginManifestResult ManifestResult = EPluginManifestResult::Success;
     };

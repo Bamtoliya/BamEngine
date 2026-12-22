@@ -141,6 +141,7 @@ namespace Editor
             entry.Id = manifest.id;
             entry.DisplayName = manifest.name;
             entry.Version = manifest.version;
+            entry.Provides = manifest.provides;
             entry.Status = InspectPackageModule(manifest, sdkCompatibility, location.Directory, entry.BinaryPath,
                 entry.ModuleEnvironment, entry.HasEditorModule, entry.HasRuntimeModule);
             if (entry.Status == CatalogStatus::Ready && entry.Origin == EPluginOrigin::Custom)

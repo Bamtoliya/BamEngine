@@ -2,6 +2,20 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-22] 플러그인 동적 소유권 조회, 매니페스트 `provides` 폴백 및 모듈 소유 에디터 로컬라이제이션 CSV 분리
+
+- **레지스트리 기반 동적 소유권 등록·조회 (`ReflectionRegistry`, `RuntimeSystemRegistry`, `EditorPanelRegistry`, `ProjectSessionManager`)**:
+  - `ReflectionRegistry::FindComponentOwner`, `RuntimeSystemRegistry::GetSystemNamesByOwner`, `EditorPanelRegistry::OwnerPluginId` / `GetPanelIdsByOwner` / `FindPanelOwner`를 추가하고, 내장 선택형 모듈·런타임 플러그인의 컴포넌트(`BamAvatarModuleRegistration.cpp`, `EngineReflectionBindings.cpp`), 8개 자가 등록 런타임 시스템, 10개 에디터 패널에 표준 플러그인 ID(`com.bam.*`) 소유자를 태깅했다.
+  - `ProjectSessionManager`의 `GetAssociatedEditorPanelNames`·`GetAssociatedComponentNames`·신규 `GetAssociatedSystemNames`를 하드코딩 매핑 대신 라이브 레지스트리 조회로 전환하고, `FindOwningPluginIdForComponent`·`FindOwningPluginIdForPanel`은 라이브 레지스트리 → 언로드 패키지 매니페스트 `provides` → 컴파일 OFF 모듈 최소 폴백 순으로 안전 조회(`std::string` 반환)하도록 정리했다.
+- **매니페스트 `provides` 메타데이터 및 `PluginManagerPanel` 통합 (`RuntimePluginManifest`, `PluginDiscovery`, `PluginCatalog`, `PluginManagerPanel`)**:
+  - `plugin.json`에 선택적 `"provides": { "components", "systems", "panels" }` 스키마 파싱을 추가하고 `Plugins/BamAvatar/plugin.json`과 `Projects/Plugins/BamGameplay/plugin.json`에 선언했다.
+  - `PluginManagerPanel::DrawProvidedFeatures()`에서 라이브 레지스트리 데이터와 미로드 플러그인의 `provides` 메타데이터를 병합해 **제공 컴포넌트**·**제공 런타임 시스템**(`PluginManager.ProvidedSystemsLabel`)·**제공 에디터 패널**을 표시하도록 확장했다.
+- **모듈 소유 에디터 로컬라이제이션 CSV 분리 (11종 `git mv` + `ScopedLocalizationCatalogRegistrar`)**:
+  - `BamTerrain`(4), `BamAI`(2), `BamDevDiagnostics`(2), `BamTilemap`(1), `BamTimeline`(1), `BamNetwork`(1) 소속 에디터 CSV 11개를 `Editor/Resources/Data/Localization/`에서 `Plugins/<Module>/Editor/Resources/Data/Localization/`으로 이관하고 각 소유 `.cpp`에 `Plugins://...` 자가 등록을 연결했다. `ReflectionInspectorCheck.cpp`에 `Plugins://` 스킴 및 `Editor.TerrainEditor.csv` 로딩 검증을 반영했다.
+- **검증 결과**:
+  - 정적 감사: `audit_localization.py --strict`(**1,454파일 / 6,531키**, 누락·미번역·중복·하드코딩 **0건**), `audit_architecture.py` / `--headers-only`(순환 SCC **0건**, `Engine -> Editor` **0건**), `audit_layer_boundaries.py`(`LAY-02/05/06/07` **0건**) 통과.
+  - 로컬 전체 빌드, 전체 CTest(`ReflectionInspectorCheck` 포함) 및 에디터 실실행(Plugin Manager 동적 표시·미로드 폴백·한/영 전환·모듈 ON/OFF 게이팅) 이상 없음 확인 완료.
+
 ### [2026-12-22] Animation Timing Remapping & Curve Track 확장 (Phase T1 ~ T4) 및 커브 위젯·교차 에디터 동선 통합 (`23d98537`, `133e99c7`, `3d8f3c82`, `4f34d054`)
 
 - **Phase T1 · GLM 31종 이징 안전 래퍼 및 단조 `FloatCurve` 탄젠트 (`23d98537`)**:

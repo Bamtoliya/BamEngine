@@ -1,9 +1,20 @@
 ﻿#include "NetworkMetricsWidget.h"
 #if BAM_WITH_NETWORK_MODULE
+#include "LocalizationCatalogRegistry.h"
 #include "NetworkSystem.h"
 #include "SystemManager.h"
 #endif
 #include "MetricsCardUI.h"
+
+#if BAM_WITH_NETWORK_MODULE
+namespace
+{
+    const Engine::ScopedLocalizationCatalogRegistrar s_NetworkDisplayLocalizationRegistrar(
+        "com.bam.network",
+        L"Plugins://BamNetwork/Editor/Resources/Data/Localization/Editor.NetworkDisplay.csv",
+        10);
+}
+#endif
 
 bool NetworkMetricsWidget::DrawCard(f32 cardWidth, bool isSelected) const
 {

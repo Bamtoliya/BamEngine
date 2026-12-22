@@ -7,6 +7,7 @@ namespace
 {
     bool RegisterBamAvatarReflection(Engine::ReflectionRegistry& registry, reflection::RegistrationResult& failure)
     {
+        Engine::ReflectionRegistry::ScopedRegistrationOwner ownerScope(registry, "com.bam.avatar");
         if (!reflection_generated::Register_BamAvatar(registry.GetMutableRegistry(), failure))
             return false;
 

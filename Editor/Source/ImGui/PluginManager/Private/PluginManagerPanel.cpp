@@ -141,7 +141,9 @@ void PluginManagerPanel::InitModuleList()
 			const bool isBuiltinRuntime = manifest.Id.starts_with("com.bam.") || parentDirName == L"BuiltinPlugins";
 			item.Origin = isBuiltinRuntime ? EPluginOrigin::Builtin : EPluginOrigin::Custom;
 			item.HasRuntimeModule = true;
-			item.HasEditorModule = !ProjectSessionManager::GetAssociatedEditorPanelNames(item.Id).empty();
+			item.HasEditorModule = manifest.HasEditorModules() ||
+				!manifest.Provides.Panels.empty() ||
+				!ProjectSessionManager::GetAssociatedEditorPanelNames(item.Id).empty();
 			item.IsRuntimePlugin = true;
 			item.PackageDirectory = manifest.RootDirectory;
 			item.RuntimeManifest = std::move(manifest);
@@ -1546,14 +1548,52 @@ void PluginManagerPanel::DrawMetadataTable(const PluginModuleItem& item)
 
 void PluginManagerPanel::DrawProvidedFeatures(const PluginModuleItem& item)
 {
-	const auto associatedPanels = (item.IsRuntimePlugin || item.IsBuiltinEngineModule)
-		? ProjectSessionManager::GetAssociatedEditorPanelNames(item.Id)
-		: std::vector<std::wstring>{};
-	const auto associatedComponents = (item.IsRuntimePlugin || item.IsBuiltinEngineModule)
-		? ProjectSessionManager::GetAssociatedComponentNames(item.Id)
-		: std::vector<std::string>{};
+	auto appendUniqueStr = [](std::vector<std::string>& dst, const std::vector<std::string>& src)
+	{
+		for (const auto& s : src)
+		{
+			if (!s.empty() && std::ranges::find(dst, s) == dst.end())
+				dst.push_back(s);
+		}
+	};
+	auto appendUniqueWstr = [](std::vector<std::wstring>& dst, const std::vector<std::string>& src)
+	{
+		for (const auto& s : src)
+		{
+			if (s.empty())
+				continue;
+			std::wstring ws = Engine::Unicode::Utf8ToWide(s);
+			if (std::ranges::find(dst, ws) == dst.end())
+				dst.push_back(std::move(ws));
+		}
+	};
 
-	if (!item.HostIndex && !item.IsResourcePlugin && associatedPanels.empty() && associatedComponents.empty())
+	// 1) 라이브 레지스트리(Reflection / RuntimeSystem / EditorPanel) 동적 조회
+	std::vector<std::string> associatedComponents = ProjectSessionManager::GetAssociatedComponentNames(item.Id);
+	std::vector<std::string> associatedSystems = ProjectSessionManager::GetAssociatedSystemNames(item.Id);
+	std::vector<std::wstring> associatedPanels = ProjectSessionManager::GetAssociatedEditorPanelNames(item.Id);
+
+	// 2) 미로드 플러그인을 위한 매니페스트 provides 메타데이터 폴백 병합
+	if (item.RuntimeManifest)
+	{
+		appendUniqueStr(associatedComponents, item.RuntimeManifest->Provides.Components);
+		appendUniqueStr(associatedSystems, item.RuntimeManifest->Provides.Systems);
+		appendUniqueWstr(associatedPanels, item.RuntimeManifest->Provides.Panels);
+	}
+	if (item.HostIndex)
+	{
+		auto& host = ImGuiManager::Get().GetPluginHost();
+		if (*item.HostIndex < host.GetCount())
+		{
+			const auto& entry = host.GetEntry(*item.HostIndex);
+			appendUniqueStr(associatedComponents, entry.Provides.components);
+			appendUniqueStr(associatedSystems, entry.Provides.systems);
+			appendUniqueWstr(associatedPanels, entry.Provides.panels);
+		}
+	}
+
+	if (!item.HostIndex && !item.IsResourcePlugin &&
+		associatedPanels.empty() && associatedComponents.empty() && associatedSystems.empty())
 		return;
 
 	if (!ImGui::CollapsingHeader(LOCAL_CSTR("PluginManager.FeaturesHeader"), ImGuiTreeNodeFlags_DefaultOpen))
@@ -1564,7 +1604,16 @@ void PluginManagerPanel::DrawProvidedFeatures(const PluginModuleItem& item)
 		ImGui::TextDisabled("%s", LOCAL_CSTR("PluginManager.ProvidedComponentsLabel"));
 		for (const auto& componentName : associatedComponents)
 			ImGui::BulletText("%s", componentName.c_str());
-		if (!associatedPanels.empty())
+		if (!associatedSystems.empty() || !associatedPanels.empty() || item.HostIndex || item.IsResourcePlugin)
+			ImGui::Spacing();
+	}
+
+	if (!associatedSystems.empty())
+	{
+		ImGui::TextDisabled("%s", LOCAL_CSTR("PluginManager.ProvidedSystemsLabel"));
+		for (const auto& systemName : associatedSystems)
+			ImGui::BulletText("%s", systemName.c_str());
+		if (!associatedPanels.empty() || item.HostIndex || item.IsResourcePlugin)
 			ImGui::Spacing();
 	}
 
@@ -1572,9 +1621,6 @@ void PluginManagerPanel::DrawProvidedFeatures(const PluginModuleItem& item)
 	{
 		ImGui::TextDisabled("%s", LOCAL_CSTR("PluginManager.ProvidedPanelsLabel"));
 		auto& gui = ImGuiManager::Get();
-		const bool panelEnabled = !ProjectSessionManager::IsCreated() ||
-			ProjectSessionManager::Get().IsEditorPanelEnabledByProject(associatedPanels.front());
-		ImGui::BeginDisabled(!panelEnabled);
 		for (const auto& panelName : associatedPanels)
 		{
 			IImGui* targetPanel = nullptr;
@@ -1587,17 +1633,26 @@ void PluginManagerPanel::DrawProvidedFeatures(const PluginModuleItem& item)
 				}
 			}
 			if (!targetPanel)
+			{
+				ImGui::BeginDisabled(true);
+				ImGui::BulletText("%s", Engine::Unicode::WideToUtf8(panelName).c_str());
+				ImGui::EndDisabled();
 				continue;
+			}
+			const bool panelEnabled = !ProjectSessionManager::IsCreated() ||
+				ProjectSessionManager::Get().IsEditorPanelEnabledByProject(panelName);
+			ImGui::BeginDisabled(!panelEnabled);
 			const std::string label = targetPanel->GetDisplayName() + "###AssocPanel_" + Engine::Unicode::WideToUtf8(panelName);
 			if (ImGui::Selectable(label.c_str()))
 				targetPanel->SetOpen(true);
+			ImGui::EndDisabled();
 		}
-		ImGui::EndDisabled();
-		if (!item.HostIndex)
+		if (!item.HostIndex && !item.IsResourcePlugin)
 			return;
+		ImGui::Spacing();
 	}
 
-	if (!associatedComponents.empty() && !item.HostIndex && !item.IsResourcePlugin)
+	if ((!associatedComponents.empty() || !associatedSystems.empty()) && !item.HostIndex && !item.IsResourcePlugin)
 		return;
 
 	if (item.HostIndex)
@@ -1609,7 +1664,7 @@ void PluginManagerPanel::DrawProvidedFeatures(const PluginModuleItem& item)
 			return;
 		const auto panels = host.GetPanels(index);
 
-		if (panels.empty())
+		if (panels.empty() && associatedPanels.empty())
 			ImGui::TextUnformatted(LOCAL_CSTR("PluginManager.NoRegisteredPanels"));
 
 		for (const auto& panel : panels)

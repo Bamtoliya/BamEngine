@@ -11,7 +11,9 @@
 - **엔진–에디터 독립성**: 엔진 런타임은 에디터 모듈을 알지 못하며(`LAY-07` 역참조 0건), 하나의 플러그인 패키지 안에서 `Runtime` 모듈(엔진·클라이언트 공용)과 `Editor` 모듈(패널·인스펙터 확장)을 분리해 선언한다.
 - **내장(Built-in) 및 서드파티(Third-Party) 통합**:
   - 내장 플러그인(`Plugins/BamAvatar` → `com.bam.avatar`, `Projects/Plugins/BamGameplay` → `com.bam.gameplay`)은 빌드 시 `BuiltinPlugins/<id>/`로 스테이징되며, 프로젝트 루트 `Plugins/` 및 외부 플러그인 폴더의 서드파티 플러그인과 동일한 발견·게이팅 규칙을 따른다.
-  - 프로젝트별 활성 플러그인은 `.bamproject`의 `enabledPlugins`로 제어하며, 비활성 플러그인의 에디터 패널·컴포넌트 추가 메뉴는 프로젝트 단위로 게이팅된다.
+  - 프로젝트별 활성 플러그인은 `.bamproject`의 `enabledPlugins`로 제어하며, 비활성 플러그인의 에디터 패널·컴포넌트 추가 메뉴는 `ReflectionRegistry`·`RuntimeSystemRegistry`·`EditorPanelRegistry` 소유자 메타데이터 기반으로 프로젝트 단위로 게이팅된다.
+  - `plugin.json`에 선택적 `"provides": { "components": [...], "systems": [...], "panels": [...] }`를 선언하면 플러그인이 언로드된 상태에서도 `PluginManagerPanel`에 제공 컴포넌트·런타임 시스템·에디터 패널 목록이 폴백 표시된다.
+  - 선택형 모듈·플러그인의 에디터 번역 CSV는 `Plugins/<Module>/Editor/Resources/Data/Localization/`에 배치하고 소유 `.cpp`에서 `Engine::ScopedLocalizationCatalogRegistrar`(`Plugins://...`)로 자가 등록한다.
   - `ClientPackage` 패키징 시 활성화된 런타임 플러그인 DLL과 매니페스트가 독립 `Client` 출력에 자동 스테이징된다.
 - **누락 플러그인·컴포넌트 및 미빌드 프로젝트 C++ 모듈 복구**:
   - 플러그인이 꺼져 있거나 누락된 상태에서 씬을 열어도 크래시하지 않고 `Engine::UnknownComponentsComponent`로 직렬화 데이터를 무손실 보존한다. 에디터는 `EditorSceneLoader::InspectSceneMissingPlugins`·`DrawMissingPluginsModal`과 `InspectorPanel` 경고 배너로 소유 플러그인을 안내하고 복구를 유도한다.

@@ -38,6 +38,7 @@ namespace
 	{
 		RuntimeSystemRegistration reg;
 		reg.Name = "NavigationSystem";
+		reg.Owner = "com.bam.navigation";
 		reg.Slot = ERuntimeSystemSlot::Navigation;
 		reg.Priority = -10;
 		reg.TargetMask = static_cast<uint8>(ERuntimeSystemTarget::All);

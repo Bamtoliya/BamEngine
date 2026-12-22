@@ -276,6 +276,7 @@ public:
     [[nodiscard]] const std::string& GetActiveRegistrationOwner() const noexcept { return m_ActiveRegistrationOwner; }
     std::size_t UnregisterComponentsByOwner(std::string_view owner, entt::registry* activeWorld = nullptr);
     [[nodiscard]] std::vector<std::string> GetComponentNamesByOwner(std::string_view owner) const;
+    [[nodiscard]] std::string FindComponentOwner(std::string_view storageTypeName, std::string_view displayNameKey = {}) const;
 
     struct ScopedRegistrationOwner final
     {

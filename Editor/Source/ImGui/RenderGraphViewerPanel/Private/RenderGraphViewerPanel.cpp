@@ -4,6 +4,7 @@
 #include "EditorPanelRegistry.h"
 #include "EditorUI.h"
 #include "Functions.h"
+#include "LocalizationCatalogRegistry.h"
 #include "LocalizationManager.h"
 #include "PlatformPath.h"
 #include "RHI.h"
@@ -50,12 +51,18 @@ namespace
 		return nullptr;
 	}
 
+	const Engine::ScopedLocalizationCatalogRegistrar s_RenderGraphViewerLocalizationRegistrar(
+		"com.bam.devdiagnostics",
+		L"Plugins://BamDevDiagnostics/Editor/Resources/Data/Localization/Editor.RenderGraphViewer.csv",
+		10);
+
 	const Editor::ScopedEditorPanelRegistrar s_RenderGraphViewerPanelRegistrar({
 		L"Render Graph Viewer",
 		Editor::EPanelMenuCategory::Diagnostics,
 		10,
 		false,
-		[]() -> Editor::IImGui* { return new Editor::RenderGraphViewerPanel(); }
+		[]() -> Editor::IImGui* { return new Editor::RenderGraphViewerPanel(); },
+		"com.bam.devdiagnostics"
 	});
 }
 

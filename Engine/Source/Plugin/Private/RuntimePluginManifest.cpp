@@ -84,6 +84,13 @@ namespace
         std::string binary;
     };
 
+    struct ProvidesManifestDto
+    {
+        std::vector<std::string> components;
+        std::vector<std::string> systems;
+        std::vector<std::string> panels;
+    };
+
     struct PluginManifestDto
     {
         Engine::uint32 manifestVersion = 0;
@@ -92,7 +99,23 @@ namespace
         std::string version;
         std::string contentRoot;
         std::vector<ModuleManifestDto> modules;
+        ProvidesManifestDto provides;
     };
+
+    std::vector<std::string> SanitizeProvidesList(std::vector<std::string> values)
+    {
+        std::vector<std::string> result;
+        std::unordered_set<std::string> seen;
+        result.reserve(values.size());
+        for (auto& value : values)
+        {
+            if (value.empty())
+                continue;
+            if (seen.insert(value).second)
+                result.push_back(std::move(value));
+        }
+        return result;
+    }
 }
 
 template <>
@@ -109,6 +132,17 @@ struct glz::meta<ModuleManifestDto>
 };
 
 template <>
+struct glz::meta<ProvidesManifestDto>
+{
+    using T = ProvidesManifestDto;
+    static constexpr auto value = glz::object(
+        "components", &T::components,
+        "systems", &T::systems,
+        "panels", &T::panels
+    );
+};
+
+template <>
 struct glz::meta<PluginManifestDto>
 {
     using T = PluginManifestDto;
@@ -118,7 +152,8 @@ struct glz::meta<PluginManifestDto>
         "name", &T::name,
         "version", &T::version,
         "contentRoot", &T::contentRoot,
-        "modules", &T::modules
+        "modules", &T::modules,
+        "provides", &T::provides
     );
 };
 
@@ -262,6 +297,9 @@ bool RuntimePluginManifest::ParseJson(std::string_view jsonText, const std::file
     parsed.Name = dto.name.empty() ? parsed.Id : std::move(dto.name);
     parsed.Version = std::move(dto.version);
     parsed.ContentRoot = std::move(dto.contentRoot);
+    parsed.Provides.Components = SanitizeProvidesList(std::move(dto.provides.components));
+    parsed.Provides.Systems = SanitizeProvidesList(std::move(dto.provides.systems));
+    parsed.Provides.Panels = SanitizeProvidesList(std::move(dto.provides.panels));
     parsed.RootDirectory = rootDirectory.empty() ? std::filesystem::path{} : PlatformPath::Normalize(rootDirectory);
 
     if (!parsed.RootDirectory.empty() && !parsed.ContentRoot.empty())

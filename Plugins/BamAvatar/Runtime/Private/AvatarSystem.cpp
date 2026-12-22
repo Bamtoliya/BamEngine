@@ -72,6 +72,7 @@ namespace Engine
 		{
 			RuntimeSystemRegistration reg;
 			reg.Name = "AvatarSystem";
+			reg.Owner = "com.bam.avatar";
 			reg.Slot = ERuntimeSystemSlot::Rendering;
 			reg.Priority = 0;
 			reg.TargetMask = static_cast<uint8>(ERuntimeSystemTarget::All);

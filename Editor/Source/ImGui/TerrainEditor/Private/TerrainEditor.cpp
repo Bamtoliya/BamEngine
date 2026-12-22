@@ -4,6 +4,7 @@
 #include "EntityFactory.h"
 #include "EditorUI.h"
 #include "EditorPanelRegistry.h"
+#include "LocalizationCatalogRegistry.h"
 #include "ImGuiManager.h"
 #include "Application.h"
 #include "SceneManager.h"
@@ -40,6 +41,11 @@
 
 namespace
 {
+	const Engine::ScopedLocalizationCatalogRegistrar s_TerrainEditorLocalizationRegistrar(
+		"com.bam.terrain",
+		L"Plugins://BamTerrain/Editor/Resources/Data/Localization/Editor.TerrainEditor.csv",
+		10);
+
 	const Editor::ScopedEditorPanelRegistrar s_TerrainEditorPanelRegistrar([]()
 	{
 		Editor::EditorPanelRegistration reg;
@@ -47,6 +53,7 @@ namespace
 		reg.Category = Editor::EPanelMenuCategory::SceneEditing;
 		reg.DefaultOpen = true;
 		reg.Factory = []() -> Editor::IImGui* { return new TerrainEditor(); };
+		reg.OwnerPluginId = "com.bam.terrain";
 		return reg;
 	}());
 }

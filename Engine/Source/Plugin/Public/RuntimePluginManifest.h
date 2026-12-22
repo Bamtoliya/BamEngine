@@ -40,6 +40,18 @@ struct RuntimePluginModuleDesc
     std::string Binary;
 };
 
+struct RuntimePluginProvidesDesc
+{
+    std::vector<std::string> Components;
+    std::vector<std::string> Systems;
+    std::vector<std::string> Panels;
+
+    [[nodiscard]] bool Empty() const noexcept
+    {
+        return Components.empty() && Systems.empty() && Panels.empty();
+    }
+};
+
 struct ENGINE_API RuntimePluginManifest
 {
     static constexpr uint32 CurrentManifestVersion = 1;
@@ -50,6 +62,7 @@ struct ENGINE_API RuntimePluginManifest
     std::string Version;
     std::string ContentRoot;
     std::vector<RuntimePluginModuleDesc> Modules;
+    RuntimePluginProvidesDesc Provides;
 
     // 로드 시 채워지는 경로 메타데이터
     std::filesystem::path ManifestPath;

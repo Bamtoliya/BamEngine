@@ -20,12 +20,16 @@
 #include "SceneManager.h"
 #include "SceneTransitionManager.h"
 #include "RuntimePluginManager.h"
+#include "ReflectionRegistry.h"
+#include "RuntimeSystemRegistry.h"
+#include "EditorPanelRegistry.h"
 #include "GraphGameplayApi.h"
 #include "ResourceManager.h"
 #include "AsyncResourceLoader.h"
 #include "ResourceStreamer.h"
 #include "Renderer.h"
 #include "LocalizationManager.h"
+#include "Unicode.h"
 #include "Logger.h"
 #include <archive/JsonArchive.h>
 #include <SDL3/SDL.h>
@@ -842,17 +846,23 @@ bool ProjectSessionManager::CommitContentMounts(Engine::ProjectDescriptor candid
 
 namespace
 {
-    std::string_view FindOwningPluginIdForPanel(std::wstring_view panelName)
+    std::string StripComponentTypeQualifiers(std::string_view typeName)
     {
-        if (panelName == L"Avatar Editor") return "com.bam.avatar";
-        if (panelName == L"Tile Palette") return "com.bam.tilemap";
-        if (panelName == L"AnimationTimelinePanel") return "com.bam.timeline";
-        if (panelName == L"AI Graph Editor") return "com.bam.ai";
-        if (panelName == L"Terrain Editor" ||
-            panelName == L"World Landscape Map" ||
-            panelName == L"Terrain Layer Editor" ||
-            panelName == L"Foliage Type Editor")
-            return "com.bam.terrain";
+        constexpr std::string_view kStructPrefix = "struct ";
+        constexpr std::string_view kClassPrefix = "class ";
+        if (typeName.starts_with(kStructPrefix))
+            typeName.remove_prefix(kStructPrefix.size());
+        else if (typeName.starts_with(kClassPrefix))
+            typeName.remove_prefix(kClassPrefix.size());
+        if (const std::size_t sep = typeName.rfind("::"); sep != std::string_view::npos)
+            typeName.remove_prefix(sep + 2);
+        return std::string(typeName);
+    }
+
+    std::string FindOwningPluginIdForPanel(std::wstring_view panelName)
+    {
+        if (std::string owner = EditorPanelRegistry::FindPanelOwner(panelName); !owner.empty())
+            return owner;
         return {};
     }
 
@@ -874,9 +884,32 @@ namespace
     }
 }
 
-std::string_view ProjectSessionManager::FindOwningPluginIdForComponent(
+std::string ProjectSessionManager::FindOwningPluginIdForComponent(
     std::string_view storageTypeName, std::string_view displayNameKey)
 {
+    // 1. ReflectionRegistry에 동적 등록된 소유자 메타데이터 우선 조회
+    if (std::string owner = Engine::ReflectionRegistry::Get().FindComponentOwner(storageTypeName, displayNameKey); !owner.empty())
+        return owner;
+
+    // 2. 언로드된 패키지 플러그인의 매니페스트 provides.components 폴백 조회
+    if (ImGuiManager::IsCreated() && !storageTypeName.empty())
+    {
+        const std::string shortName = StripComponentTypeQualifiers(storageTypeName);
+        auto& host = ImGuiManager::Get().GetPluginHost();
+        for (std::size_t i = 0; i < host.GetCount(); ++i)
+        {
+            const auto& entry = host.GetEntry(i);
+            if (entry.Id.empty() || entry.Provides.components.empty())
+                continue;
+            for (const auto& provided : entry.Provides.components)
+            { 
+                if (provided == storageTypeName || provided == shortName)
+                    return entry.Id;
+            }
+        }
+    }
+
+    // 3. 컴파일 OFF된 내장 선택형 모듈이나 미로드 씬(UnknownComponentsComponent)용 최소 폴백
     const auto matches = [&](std::string_view token, std::string_view key) {
         return (!storageTypeName.empty() && storageTypeName.find(token) != std::string_view::npos) ||
             (!displayNameKey.empty() && displayNameKey == key);
@@ -913,40 +946,26 @@ std::string_view ProjectSessionManager::FindOwningPluginIdForComponent(
 
 std::vector<std::wstring> ProjectSessionManager::GetAssociatedEditorPanelNames(std::string_view pluginId)
 {
-    if (pluginId == "com.bam.avatar")
-        return { L"Avatar Editor" };
-    if (pluginId == "com.bam.tilemap")
-        return { L"Tile Palette" };
-    if (pluginId == "com.bam.timeline")
-        return { L"AnimationTimelinePanel" };
-    if (pluginId == "com.bam.ai")
-        return { L"AI Graph Editor" };
-    if (pluginId == "com.bam.terrain")
-        return { L"Terrain Editor", L"World Landscape Map", L"Terrain Layer Editor", L"Foliage Type Editor" };
-    return {};
+    return EditorPanelRegistry::GetPanelIdsByOwner(pluginId);
 }
 
 std::vector<std::string> ProjectSessionManager::GetAssociatedComponentNames(std::string_view pluginId)
 {
-    if (pluginId == "com.bam.avatar")
-        return { "AvatarControllerComponent", "Avatar2DComponent" };
-    if (pluginId == "com.bam.gameplay")
-        return { "HealthComponent", "HitboxComponent", "AttackChallengeComponent", "InteractableComponent" };
-    if (pluginId == "com.bam.tilemap")
-        return { "TilemapComponent" };
-    if (pluginId == "com.bam.timeline")
-        return { "ActionTimelineComponent" };
-    if (pluginId == "com.bam.ai")
-        return { "AIControllerComponent", "AIPerceptionComponent" };
-    if (pluginId == "com.bam.navigation")
-        return { "NavAgentComponent", "NavMeshLinkComponent" };
-    if (pluginId == "com.bam.network")
-        return { "NetworkIdentityComponent", "NetworkTransformComponent" };
-    if (pluginId == "com.bam.spline")
-        return { "SplineFollowerComponent" };
-    if (pluginId == "com.bam.terrain")
-        return { "TerrainComponent", "LandscapeComponent" };
-    return {};
+    const auto rawNames = Engine::ReflectionRegistry::Get().GetComponentNamesByOwner(pluginId);
+    std::vector<std::string> result;
+    result.reserve(rawNames.size());
+    for (const auto& raw : rawNames)
+    {
+        std::string shortName = StripComponentTypeQualifiers(raw);
+        if (!shortName.empty() && std::ranges::find(result, shortName) == result.end())
+            result.push_back(std::move(shortName));
+    }
+    return result;
+}
+
+std::vector<std::string> ProjectSessionManager::GetAssociatedSystemNames(std::string_view pluginId)
+{
+    return Engine::RuntimeSystemRegistry::GetSystemNamesByOwner(pluginId);
 }
 
 bool ProjectSessionManager::IsPluginEnabled(std::string_view pluginId) const
@@ -959,11 +978,11 @@ bool ProjectSessionManager::IsPluginEnabled(std::string_view pluginId) const
 
 bool ProjectSessionManager::IsEditorPanelEnabledByProject(std::wstring_view panelName) const
 {
-    const std::string_view ownerId = FindOwningPluginIdForPanel(panelName);
+    const std::string ownerId = FindOwningPluginIdForPanel(panelName);
     if (ownerId.empty())
         return true;
 
-    if (m_ExplicitlyDisabledPlugins.contains(std::string(ownerId)))
+    if (m_ExplicitlyDisabledPlugins.contains(ownerId))
         return false;
 
     return IsPluginEnabled(ownerId);
@@ -971,11 +990,11 @@ bool ProjectSessionManager::IsEditorPanelEnabledByProject(std::wstring_view pane
 
 bool ProjectSessionManager::IsComponentEnabledByProject(std::string_view storageTypeName, std::string_view displayNameKey) const
 {
-    const std::string_view ownerId = FindOwningPluginIdForComponent(storageTypeName, displayNameKey);
+    const std::string ownerId = FindOwningPluginIdForComponent(storageTypeName, displayNameKey);
     if (ownerId.empty())
         return true;
 
-    if (m_ExplicitlyDisabledPlugins.contains(std::string(ownerId)))
+    if (m_ExplicitlyDisabledPlugins.contains(ownerId))
         return false;
 
     return IsPluginEnabled(ownerId);

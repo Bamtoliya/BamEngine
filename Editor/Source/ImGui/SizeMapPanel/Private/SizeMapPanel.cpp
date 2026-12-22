@@ -5,6 +5,7 @@
 #include "Functions.h"
 #include "IconsFontAwesome7.h"
 #include "InputManager.h"
+#include "LocalizationCatalogRegistry.h"
 #include "LocalizationManager.h"
 #include "PlatformPath.h"
 #include "Resource.h"
@@ -48,12 +49,18 @@ namespace
 		return slash != std::string::npos ? key.substr(slash + 1) : key;
 	}
 
+	const Engine::ScopedLocalizationCatalogRegistrar s_SizeMapLocalizationRegistrar(
+		"com.bam.devdiagnostics",
+		L"Plugins://BamDevDiagnostics/Editor/Resources/Data/Localization/Editor.SizeMap.csv",
+		10);
+
 	const Editor::ScopedEditorPanelRegistrar s_SizeMapPanelRegistrar({
 		L"Size Map",
 		Editor::EPanelMenuCategory::Diagnostics,
 		20,
 		false,
-		[]() -> Editor::IImGui* { return new Editor::SizeMapPanel(); }
+		[]() -> Editor::IImGui* { return new Editor::SizeMapPanel(); },
+		"com.bam.devdiagnostics"
 	});
 }
 

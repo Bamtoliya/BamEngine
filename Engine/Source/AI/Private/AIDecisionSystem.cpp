@@ -21,6 +21,7 @@ namespace
 	{
 		RuntimeSystemRegistration reg;
 		reg.Name = "AIDecisionSystem";
+		reg.Owner = "com.bam.ai";
 		reg.Slot = ERuntimeSystemSlot::Navigation;
 		reg.Priority = 0;
 		reg.TargetMask = static_cast<uint8>(ERuntimeSystemTarget::All);

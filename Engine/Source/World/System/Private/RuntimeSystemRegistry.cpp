@@ -107,6 +107,22 @@ std::size_t RuntimeSystemRegistry::UnregisterByOwner(std::string_view owner)
 		[owner](const RuntimeSystemEntry& entry) { return entry.Registration.Owner == owner; });
 }
 
+std::vector<std::string> RuntimeSystemRegistry::GetSystemNamesByOwner(std::string_view owner)
+{
+	std::vector<std::string> names;
+	if (owner.empty())
+		return names;
+
+	auto& storage = GetStorage();
+	std::lock_guard<std::mutex> lock(storage.Mutex);
+	for (const auto& entry : storage.Entries)
+	{
+		if (entry.Registration.Owner == owner && !entry.Registration.Name.empty())
+			names.push_back(entry.Registration.Name);
+	}
+	return names;
+}
+
 bool RuntimeSystemRegistry::ApplySlot(SystemManager& manager, ERuntimeSystemSlot slot, ERuntimeSystemTarget target)
 {
 	const auto snapshot = CollectSlotSnapshot(slot, target);

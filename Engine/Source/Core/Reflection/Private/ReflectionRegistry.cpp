@@ -375,6 +375,31 @@ std::vector<std::string> ReflectionRegistry::GetComponentNamesByOwner(std::strin
     return names;
 }
 
+std::string ReflectionRegistry::FindComponentOwner(std::string_view storageTypeName, std::string_view displayNameKey) const
+{
+    if (storageTypeName.empty() && displayNameKey.empty())
+        return {};
+
+    for (const auto& entry : m_Components)
+    {
+        if (entry.Owner.empty())
+            continue;
+
+        const std::string suffix = storageTypeName.empty() ? std::string{} : ("::" + std::string(storageTypeName));
+        const bool matchesStorage = !storageTypeName.empty() && (
+            entry.StorageTypeName == storageTypeName ||
+            entry.StorageTypeName.ends_with(suffix) ||
+            (entry.ReflectionType != nullptr && (
+                entry.ReflectionType->QualifiedName == storageTypeName ||
+                entry.ReflectionType->QualifiedName.ends_with(suffix))));
+        const bool matchesDisplay = !displayNameKey.empty() && entry.Name == displayNameKey;
+
+        if (matchesStorage || matchesDisplay)
+            return entry.Owner;
+    }
+    return {};
+}
+
 namespace
 {
     struct ModuleReflectionInitializerEntry

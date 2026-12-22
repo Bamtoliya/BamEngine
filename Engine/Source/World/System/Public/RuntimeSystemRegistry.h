@@ -11,6 +11,7 @@
 #include <string_view>
 #include <typeindex>
 #include <utility>
+#include <vector>
 
 BEGIN(Engine)
 
@@ -79,6 +80,7 @@ public:
 
 	static bool Unregister(RuntimeSystemHandle handle);
 	static std::size_t UnregisterByOwner(std::string_view owner);
+	[[nodiscard]] static std::vector<std::string> GetSystemNamesByOwner(std::string_view owner);
 	static bool ApplySlot(SystemManager& manager, ERuntimeSystemSlot slot, ERuntimeSystemTarget target);
 	static bool VisitSlot(
 		ERuntimeSystemSlot slot,

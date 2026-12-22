@@ -1,5 +1,6 @@
 #include "AIGraphEditor.h"
 #include "EditorPanelRegistry.h"
+#include "LocalizationCatalogRegistry.h"
 #include "AIControllerComponent.h"
 #include "EditorUI.h"
 #include "EditorSettings.h"
@@ -33,12 +34,23 @@ namespace ed = ax::NodeEditor;
 
 namespace
 {
+	const Engine::ScopedLocalizationCatalogRegistrar s_AIGraphLocalizationRegistrar(
+		"com.bam.ai",
+		L"Plugins://BamAI/Editor/Resources/Data/Localization/Editor.AIGraph.csv",
+		10);
+
+	const Engine::ScopedLocalizationCatalogRegistrar s_AIControllerLocalizationRegistrar(
+		"com.bam.ai",
+		L"Plugins://BamAI/Editor/Resources/Data/Localization/Editor.AIController.csv",
+		10);
+
 	const Editor::ScopedEditorPanelRegistrar s_AIGraphEditorRegistrar({
 		L"AI Graph Editor",
 		Editor::EPanelMenuCategory::Assets,
 		0,
 		false,
-		[]() -> IImGui* { return new AIGraphEditor(); }
+		[]() -> IImGui* { return new AIGraphEditor(); },
+		"com.bam.ai"
 	});
 
 	namespace AIGraphColors = Editor::NodeEditorUI::Colors;

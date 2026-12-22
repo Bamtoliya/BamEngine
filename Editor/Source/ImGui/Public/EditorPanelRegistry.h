@@ -20,6 +20,7 @@ struct EditorPanelRegistration
 	int32 Priority = 0;
 	bool DefaultOpen = false;
 	std::function<IImGui*()> Factory;
+	std::string OwnerPluginId;
 };
 
 // ImGuiManagerPanels가 개별 도메인 패널 헤더를 직접 포함하지 않도록
@@ -30,6 +31,8 @@ public:
 	static EditorPanelHandle Register(EditorPanelRegistration registration);
 	static bool Unregister(EditorPanelHandle handle);
 	static std::vector<EditorPanelRegistration> GetSnapshot();
+	[[nodiscard]] static std::vector<std::wstring> GetPanelIdsByOwner(std::string_view ownerPluginId);
+	[[nodiscard]] static std::string FindPanelOwner(std::wstring_view panelId);
 	static std::size_t GetRegisteredCount();
 	static bool IsRegistered(std::wstring_view id);
 };
