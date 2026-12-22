@@ -36,6 +36,44 @@ namespace Engine::Avatar
 		{
 			m_SpringBone.Initialize(skeleton, springJoints, springColliders, initialWorld, initialPose);
 		}
+		else
+		{
+			m_SpringBone.Clear();
+		}
+
+		// 몸통(Hips/Spine/Chest/UpperChest) 충돌체만 선별해 팔-몸통 침투 회피에 재사용한다.
+		m_BodyColliders.clear();
+		auto isTorsoBone = [&](int32 boneIdx) -> bool
+		{
+			if (boneIdx < 0) return true;
+			const uint32 idx = static_cast<uint32>(boneIdx);
+			return idx == m_HumanoidMap.GetBoneIndex(EHumanoidBone::Hips) ||
+				idx == m_HumanoidMap.GetBoneIndex(EHumanoidBone::Spine) ||
+				idx == m_HumanoidMap.GetBoneIndex(EHumanoidBone::Chest) ||
+				idx == m_HumanoidMap.GetBoneIndex(EHumanoidBone::UpperChest);
+		};
+		for (const SpringBoneCollider& col : springColliders)
+		{
+			if (isTorsoBone(col.attachBoneIndex))
+				m_BodyColliders.push_back(col);
+		}
+
+		auto toSigned = [](uint32 idx) -> int32
+		{
+			return (idx == HumanoidBoneMap::kInvalidBoneIndex) ? -1 : static_cast<int32>(idx);
+		};
+		m_LeftArmChain = ArmIKChainDesc{};
+		m_LeftArmChain.upperArmIndex = toSigned(m_HumanoidMap.GetBoneIndex(EHumanoidBone::LeftUpperArm));
+		m_LeftArmChain.lowerArmIndex = toSigned(m_HumanoidMap.GetBoneIndex(EHumanoidBone::LeftLowerArm));
+		m_LeftArmChain.handIndex = toSigned(m_HumanoidMap.GetBoneIndex(EHumanoidBone::LeftHand));
+		m_RightArmChain = ArmIKChainDesc{};
+		m_RightArmChain.upperArmIndex = toSigned(m_HumanoidMap.GetBoneIndex(EHumanoidBone::RightUpperArm));
+		m_RightArmChain.lowerArmIndex = toSigned(m_HumanoidMap.GetBoneIndex(EHumanoidBone::RightLowerArm));
+		m_RightArmChain.handIndex = toSigned(m_HumanoidMap.GetBoneIndex(EHumanoidBone::RightHand));
+
+		AvatarPoseSolverConfig solverCfg = m_PoseSolver.GetConfig();
+		solverCfg.enabled = config.enableBodyCollisionAvoidance;
+		m_PoseSolver.SetConfig(solverCfg);
 
 		if (config.enableVmcReceiver)
 		{
@@ -53,7 +91,53 @@ namespace Engine::Avatar
 		m_TrackingApplier.ResetToNeutral();
 		m_LipSync.Reset();
 		m_HumanoidMap.Clear();
+		m_SpringBone.Clear();
+		m_BodyColliders.clear();
+		m_LeftArmChain = ArmIKChainDesc{};
+		m_RightArmChain = ArmIKChainDesc{};
 		m_Initialized = false;
+	}
+
+	void AvatarRuntime::UpdateTrackingSettings(f32 smoothingAlpha, f32 timeoutSeconds, f32 neutralReturnSpeed, bool mirrorLeftRight)
+	{
+		AvatarTrackingMappingConfig liveCfg = m_TrackingApplier.GetConfig();
+		liveCfg.smoothingAlpha = std::clamp(smoothingAlpha, 0.01f, 1.0f);
+		liveCfg.timeoutSeconds = std::max(timeoutSeconds, 0.0f);
+		liveCfg.neutralReturnSpeed = std::max(neutralReturnSpeed, 0.1f);
+		const bool mirrorChanged = (liveCfg.mirrorLeftRight != mirrorLeftRight);
+		liveCfg.mirrorLeftRight = mirrorLeftRight;
+		m_TrackingApplier.SetConfig(liveCfg);
+		if (mirrorChanged)
+			m_TrackingApplier.ResetToNeutral();
+		m_Config.trackingMapping.smoothingAlpha = liveCfg.smoothingAlpha;
+		m_Config.trackingMapping.timeoutSeconds = liveCfg.timeoutSeconds;
+		m_Config.trackingMapping.neutralReturnSpeed = liveCfg.neutralReturnSpeed;
+		m_Config.trackingMapping.mirrorLeftRight = liveCfg.mirrorLeftRight;
+	}
+
+	void AvatarRuntime::UpdateLipSyncSettings(const LipSyncConfig& config, ELipSyncBlendMode blendMode)
+	{
+		m_Config.lipSyncConfig = config;
+		m_Config.lipSyncBlendMode = blendMode;
+		m_LipSync.SetConfig(config);
+	}
+
+	void AvatarRuntime::SetSpringBoneScales(f32 stiffnessScale, f32 dragScale, f32 gravityScale)
+	{
+		m_SpringBone.SetParameterScales(stiffnessScale, dragScale, gravityScale);
+	}
+
+	void AvatarRuntime::SetBodyCollisionAvoidanceEnabled(bool enabled)
+	{
+		m_Config.enableBodyCollisionAvoidance = enabled;
+		AvatarPoseSolverConfig solverCfg = m_PoseSolver.GetConfig();
+		solverCfg.enabled = enabled;
+		m_PoseSolver.SetConfig(solverCfg);
+	}
+
+	void AvatarRuntime::ResetSpringBones(const Skeleton& skeleton, const mat4& worldMatrix, const std::vector<BoneLocalPose>& pose)
+	{
+		m_SpringBone.Reset(skeleton, worldMatrix, pose);
 	}
 
 	bool AvatarRuntime::IngestTrackingFrame(const AvatarTrackingFrame& frame, f64 nowSeconds)
@@ -89,8 +173,13 @@ namespace Engine::Avatar
 		// 2. 추적 스무딩 / 끊김 시 중립 복귀
 		m_TrackingApplier.Update(dt, nowSeconds);
 
-		// 3. 추적 본 회전 적용 -> SpringBone 보조 물리 적용 (표준 평가 순서)
+		// 3. 추적 본 회전 적용 -> 팔-몸통 충돌 회피 -> SpringBone 보조 물리 적용 (표준 평가 순서)
 		m_TrackingApplier.ApplyToLocalPose(skeleton, inOutLocalPose);
+		if (m_Config.enableBodyCollisionAvoidance && !m_BodyColliders.empty())
+		{
+			(void)m_PoseSolver.ApplyBodyCollisionAvoidance(skeleton, worldMatrix, m_LeftArmChain, m_BodyColliders, inOutLocalPose);
+			(void)m_PoseSolver.ApplyBodyCollisionAvoidance(skeleton, worldMatrix, m_RightArmChain, m_BodyColliders, inOutLocalPose);
+		}
 		if (m_SpringBone.GetJointCount() > 0u)
 		{
 			m_SpringBone.Step(dt, skeleton, worldMatrix, inOutLocalPose);
@@ -110,7 +199,50 @@ namespace Engine::Avatar
 	std::unordered_map<std::string, f32> AvatarRuntime::BuildMergedBlendshapes() const
 	{
 		std::unordered_map<std::string, f32> mergedBlends = m_TrackingApplier.GetSmoothedBlendshapes();
-		m_LipSync.ApplyToBlendshapes(mergedBlends, m_Config.lipSyncBlendMode);
+
+		auto blendOne = [&](const std::string& targetKey, f32 incoming)
+		{
+			const f32 existing = mergedBlends.contains(targetKey) ? mergedBlends[targetKey] : 0.0f;
+			switch (m_Config.lipSyncBlendMode)
+			{
+			case ELipSyncBlendMode::Override: mergedBlends[targetKey] = std::clamp(incoming, 0.0f, 1.0f); break;
+			case ELipSyncBlendMode::Additive: mergedBlends[targetKey] = std::clamp(existing + incoming, 0.0f, 1.0f); break;
+			case ELipSyncBlendMode::Max:
+			default: mergedBlends[targetKey] = std::clamp(std::max(existing, incoming), 0.0f, 1.0f); break;
+			}
+		};
+
+		const auto& aliases = m_TrackingApplier.GetConfig().blendshapeAliases;
+		auto resolveAlias = [&](const char* key) -> const std::string*
+		{
+			if (const auto it = aliases.find(key); it != aliases.end() && !it->second.empty())
+				return &it->second;
+			return nullptr;
+		};
+
+		const auto& cur = m_LipSync.GetCurrent();
+		const bool hasDistinctVowels = (resolveAlias("ih") != nullptr) || (resolveAlias("ou") != nullptr) ||
+			(resolveAlias("ee") != nullptr) || (resolveAlias("oh") != nullptr);
+		const std::string* jawAlias = resolveAlias("jawOpen");
+		const std::string* aaAlias = resolveAlias("aa");
+
+		// 원시 키(단위 테스트 및 ARKit/VRM 1.0 직접 매칭용) 기록
+		blendOne("jawOpen", cur.jawOpen);
+		blendOne("aa", cur.aa);
+		blendOne("ih", cur.ih);
+		blendOne("ou", cur.ou);
+		blendOne("ee", cur.ee);
+		blendOne("oh", cur.oh);
+
+		// VRoid(Fcl_MTH_A/I/U/E/O) 등 별칭 매핑된 메시 모프 타깃 기록 (5모음이 분리된 모델에서는 jawOpen이 Fcl_MTH_A를 덮어쓰지 않도록 보호)
+		if (jawAlias && *jawAlias != "jawOpen" && !(hasDistinctVowels && aaAlias && *jawAlias == *aaAlias))
+			blendOne(*jawAlias, cur.jawOpen);
+		if (aaAlias && *aaAlias != "aa") blendOne(*aaAlias, cur.aa);
+		if (const auto* a = resolveAlias("ih"); a && *a != "ih") blendOne(*a, cur.ih);
+		if (const auto* a = resolveAlias("ou"); a && *a != "ou") blendOne(*a, cur.ou);
+		if (const auto* a = resolveAlias("ee"); a && *a != "ee") blendOne(*a, cur.ee);
+		if (const auto* a = resolveAlias("oh"); a && *a != "oh") blendOne(*a, cur.oh);
+
 		return mergedBlends;
 	}
 }

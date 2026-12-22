@@ -45,6 +45,7 @@
 - `Engine/Source/Avatar/Public/AvatarSystem.h`: 동일 VMC 포트(`m_SharedVmcPorts`)와 동일 마이크 장치(`m_SharedMicCaptures`)를 단일 핸들로 폴링해 씬 내 모든 3D·2D 아바타에 동시 분배하고, 비활성화/삭제 시 즉시 회수(`FeedSharedMicrophonePcm`, `FeedAudioPcm` 지원).
 - 에디터 통합: `ReflectionPropertyDrawer`의 `META("AssetPicker", "Vrm" | "Avatar2D" | "RLPolicy" | "RigOpt")` 리소스 피커, 콘텐츠 브라우저 전용 배지(`VRM`, `AVATAR 2D`, `RL POLICY`, `ONNX`, `RIG OPT`), `AssetPathRelocation` 이동/이름 변경 자동 갱신, 인스펙터 마이크 장치 콤보 및 실시간 음량(RMS)/개구도/5모음 미터, 에디터 `Game View` 상단 `방송 출력 (Spout2)` 실시간 송출 메뉴.
 - `Engine/Source/Avatar/Public/BroadcastOutput.h`: `IBroadcastOutput`, `WindowBroadcastOutput`, Windows 기본 활성화된 `Spout2BroadcastOutput`(표준 Windows `D3D11On12` DX12 리소스 래핑 → `D3D11_RESOURCE_MISC_SHARED` DXGI 공유 핸들 복사 + Spout 2.007 호환 `SpoutSenderNames`/280바이트 `SharedTextureInfo`/접근 뮤텍스/프레임 세마포어 IPC, `Client --broadcast-spout` 및 `Editor Game View` 매 프레임 송출 연결).
+- `Engine/Source/Avatar/Public/AvatarPoseSolver.h`: 기존 `SpringBoneCollider`(구/캡슐) 명세를 재사용하는 해석적 2-Bone Arm IK(`SolveArmIK`, 코사인 법칙/도달 거리·팔꿈치·어깨 한계/폴 벡터/손목 월드 회전 보존), FK 침투 회피(`ApplyBodyCollisionAvoidance`), 공용 `ResolvePointOutOfColliders`.
 
 ## 회귀 테스트
 - `Engine/examples/MorphTargetCheck.cpp`
@@ -56,3 +57,6 @@
 - `Engine/examples/BlendshapePresetCheck.cpp`
 - `Engine/examples/SpringBoneAutoCheck.cpp`
 - `Engine/examples/AvatarMicLipSyncCheck.cpp`
+- `Engine/examples/AvatarPoseSolverCheck.cpp`
+- `Engine/examples/IFacialMocapCheck.cpp`
+- `Engine/examples/AvatarPresetOverrideCheck.cpp`

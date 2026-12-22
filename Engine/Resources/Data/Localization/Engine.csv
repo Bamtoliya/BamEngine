@@ -12,7 +12,9 @@
 ,CATEGORY_AUDIO,Audio,오디오
 ,CATEGORY_AUDIO_PLAYBACK,Audio Playback,오디오 재생
 ,CATEGORY_AUDIO_SPATIAL,Spatial Audio,공간 오디오
+,CATEGORY_AVATAR_LIPSYNC,Avatar Microphone Lip Sync,아바타 실시간 마이크 립싱크
 ,CATEGORY_AVATAR_MAPPING,Avatar Mapping,아바타 매핑
+,CATEGORY_AVATAR_PHYSICS,Avatar Secondary Physics (SpringBone),아바타 보조 물리 (SpringBone)
 ,CATEGORY_AVATAR_TRACKING,Avatar Tracking,아바타 추적
 ,CATEGORY_BODY_DYNAMICS,Body Dynamics,강체 역학
 ,CATEGORY_BODY_VELOCITY,Velocity,속도
@@ -200,6 +202,7 @@
 ,EFFECT_POST_PROCESS_VOLUMETRIC_ATMOSPHERE,Volumetric Atmosphere,볼류메트릭 대기 효과
 ,ENUM_ATMOSPHERE_LIGHT_ROLE,Atmosphere Light Role,대기 광원 역할
 ,ENUM_ATTENUATION_MODE,Attenuation Mode,감쇠 모드
+,ENUM_AVATAR_LIPSYNC_BLEND,Lip Sync Blend Mode,립싱크 합성 방식
 ,ENUM_CAMERA_TYPE,Camera Type,카메라 타입
 ,ENUM_CURVE_INTERP_MODE,Curve Interpolation Mode,커브 보간 모드
 ,ENUM_DEPTH_OF_FIELD_MODE,Depth of Field Mode,피사계 심도 모드
@@ -235,6 +238,9 @@
 ,Engine::EAudioBus.SFX,SFX,효과음
 ,Engine::EAudioBus.UI,UI,UI
 ,Engine::EAudioBus.Voice,Voice,음성
+,Engine::EAvatarLipSyncBlend.Additive,Additive,가산 합성
+,Engine::EAvatarLipSyncBlend.Max,Max (Tracking / Voice),최댓값 (추적/음성 중 큰 값)
+,Engine::EAvatarLipSyncBlend.Override,Override,음성으로 덮어쓰기
 ,Engine::ECameraType.Orthographic,Orthographic,직교
 ,Engine::ECameraType.Perspective,Perspective,원근
 ,Engine::ECanvasScaleMode.ConstantPhysicalSize,Constant Physical Size,고정 물리 크기
@@ -1241,13 +1247,27 @@
 ,PROP_AVATAR_AUTO_MAP_HUMANOID,Auto Map Humanoid Bones,휴머노이드 본 자동 매핑
 ,PROP_AVATAR_BLENDSHAPE_ALIASES,Blendshape Aliases,블렌드쉐이프 별칭
 ,PROP_AVATAR_BONE_ALIASES,Bone Aliases,본 별칭
+,PROP_AVATAR_ENABLE_MIC_LIPSYNC,Enable Microphone Lip Sync,실시간 마이크 립싱크 활성화
+,PROP_AVATAR_ENABLE_SPRING_BONE,Enable SpringBone (Hair/Cloth),SpringBone 보조 물리 활성화 (머리카락/치마)
 ,PROP_AVATAR_ENABLE_VMC,Enable VMC Receiver (UDP),VMC 수신기 활성화 (UDP)
+,PROP_AVATAR_LIPSYNC_BLEND_MODE,Lip Sync Blend Mode,립싱크 합성 방식
+,PROP_AVATAR_MIC_DEVICE_ID,Microphone Device ID,마이크 장치 ID
+,PROP_AVATAR_MIC_GAIN,Microphone Gain,마이크 증폭 게인
+,PROP_AVATAR_MIC_NOISE_GATE,Noise Gate (RMS),노이즈 게이트 임계값 (RMS)
 ,PROP_AVATAR_MIRROR,Mirror Left/Right,좌우 반전 (거울 모드)
 ,PROP_AVATAR_NEUTRAL_SPEED,Neutral Return Speed,중립 복귀 속도
 ,PROP_AVATAR_SMOOTHING,Tracking Smoothing,추적 스무딩
+,PROP_AVATAR_SPRING_DRAG,SpringBone Drag Scale,SpringBone 감쇠 배율
+,PROP_AVATAR_SPRING_GRAVITY,SpringBone Gravity Scale,SpringBone 중력 배율
+,PROP_AVATAR_ENABLE_BODY_COLLISION,Arm Body Collision Avoidance,팔-몸통 충돌 회피
+,PROP_AVATAR_ENABLE_IFACIALMOCAP,Enable iFacialMocap (ARKit UDP),iFacialMocap(ARKit UDP) 사용
+,PROP_AVATAR_IFACIALMOCAP_BIND_IP,iFacialMocap Bind IP,iFacialMocap 바인드 IP
+,PROP_AVATAR_IFACIALMOCAP_PORT,iFacialMocap Port,iFacialMocap 포트
+,PROP_AVATAR_SPRING_STIFFNESS,SpringBone Stiffness Scale,SpringBone 강성 배율
 ,PROP_AVATAR_TIMEOUT,Tracking Timeout (s),추적 끊김 타임아웃 (초)
 ,PROP_AVATAR_VMC_BIND_IP,VMC Bind IP,VMC 바인드 IP
 ,PROP_AVATAR_VMC_PORT,VMC UDP Port,VMC UDP 포트
+,PROP_AVATAR_VRM_SPRING_PATH,VRM Metadata Path (Optional),VRM 메타데이터 경로 (선택)
 ,PROP_BILLBOARD_MODE,Billboard Mode,빌보드 모드
 ,PROP_BITFLAG,BitFlag,비트 플래그
 ,PROP_BLEND_MODE,Blend Mode,블렌드 모드

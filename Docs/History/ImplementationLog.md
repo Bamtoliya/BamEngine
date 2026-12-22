@@ -2,6 +2,37 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-22] 아바타 Track B-Next 3 기초 — `AvatarEditorViewModel` (순수 C++ 저작/프리뷰 ViewModel)
+
+- **`Editor/Source/ViewModel/Public|Private/AvatarEditorViewModel.h/.cpp`**:
+  - ImGui 의존성이 없는 순수 C++ ViewModel을 신설해 `AvatarControllerComponent`의 VMC·iFacialMocap·마이크·SpringBone·몸통 충돌 회피·매핑 텔레메트리를 `AvatarTrackingStatusModel`로 동기화한다.
+  - 본/표정 별칭 필터링(`GetFilteredMappingRows`), 탭 전환(`Tracking`/`Mapping`/`Physics`/`Presets`/`Broadcast`), SpringBone 콜라이더 기즈모 표시 토글, 활성 표정/포즈 프리셋 상태를 관리한다.
+
+### [2026-12-22] 아바타 Track B-Next 2 마감 — `IFacialMocapReceiver` ECS 연결 및 `AvatarPresetOverrideLayer` 추가
+
+- **`IFacialMocapReceiver` 런타임 통합 (`AvatarControllerComponent.h`, `AvatarSystem.h/.cpp`, `Engine.csv`)**:
+  - `enableIFacialMocap`, `iFacialMocapBindIp`(`0.0.0.0`), `iFacialMocapPort`(`49983`) 프로퍼티와 로캘 키 3종을 추가하고, `m_SharedIFacialMocapPorts` 공유 포트 버스로 동일 포트를 단일 소켓 폴링·분배·자동 회수하도록 연결했다.
+- **`Engine/Source/Avatar/Public|Private/AvatarPresetOverride.h/.cpp`**:
+  - 실시간 추적 위에 표정(`Override`/`Max`/`Additive`, 페이드인/아웃, 기본 VRM 5표정 `Joy`/`Angry`/`Sorrow`/`Fun`/`Surprised`) 및 포즈(`quat` slerp 페이드) 프리셋을 합성하는 `AvatarPresetOverrideLayer`를 추가했다.
+- **회귀 테스트**: `Engine/examples/AvatarPresetOverrideCheck.cpp`를 추가하고 `Engine/CMake/Checks.cmake`에 등록했다.
+
+### [2026-12-22] 아바타 Track B-Next 2 — `IFacialMocapReceiver` (iPhone ARKit 52 BlendShapes + Head/Eye UDP 수신기)
+
+- **`Engine/Source/Avatar/Public|Private/IFacialMocapReceiver.h/.cpp`**:
+  - 기존 `SocketTransport`(UDP)와 공통 `AvatarTrackingFrame` 계약을 재사용하는 iFacialMocap 표준 수신기(기본 포트 `49983`)를 신설했다.
+  - `|` 구분 UTF-8 텍스트 패킷에서 ARKit 52 표정(`_L`/`_R` → `Left`/`Right` 정규화, `0..100` → `0..1`), `=head#rx,ry,rz,px,py,pz`, `leftEye#...`, `rightEye#...`를 파싱하고 손상 패킷 카운터와 `AvatarTrackingApplier` 연동을 제공한다.
+- **회귀 테스트**: `Engine/examples/IFacialMocapCheck.cpp`를 추가하고 `Engine/CMake/Checks.cmake`에 등록했다. 빌드/CTest 실행은 사용자 확인 대기 상태다.
+
+### [2026-12-22] 아바타 Track B-Next 1 기초 — `AvatarPoseSolver` (2-Bone Arm IK · 관절 한계 · 몸통 캡슐 회피)
+
+- **`Engine/Source/Avatar/Public|Private/AvatarPoseSolver.h/.cpp`**:
+  - 기존 `SpringBoneCollider`(구/캡슐) 명세를 그대로 재사용하는 엔진 측 포즈 보정 솔버 `AvatarPoseSolver`를 신설했다.
+  - 해석적 2-Bone Arm IK(코사인 법칙, 도달 거리/팔꿈치 굴곡 각도 한계 클램프, 어깨 스윙 원뿔 클램프, 폴 벡터 지향, 선택적 손목 월드 회전 보존)와 `ApplyBodyCollisionAvoidance`(FK 침투 팔꿈치/손목 밀어내기) 및 공용 `ResolvePointOutOfColliders`를 구현했다.
+- **회귀 테스트**: `Engine/examples/AvatarPoseSolverCheck.cpp`를 추가하고 `Engine/CMake/Checks.cmake`에 등록했다(도달 가능 얼굴 앞 목표 수렴, 도달 불가 클램프, 몸통 캡슐 회피, FK 침투 회피, 손목 회전 보존 검증).
+- **런타임·ECS 실전 연결 (`AvatarRuntime.h/.cpp`, `AvatarControllerComponent.h`, `AvatarSystem.cpp`, `Engine.csv`)**:
+  - `AvatarControllerComponent::enableArmBodyCollisionAvoidance`(기본 `true`, `PROP_AVATAR_ENABLE_BODY_COLLISION`)와 `AvatarRuntimeConfig::enableBodyCollisionAvoidance`를 추가했다.
+  - `AvatarRuntime::Initialize`에서 `SpringBoneCollider` 중 몸통(`Hips`/`Spine`/`Chest`/`UpperChest`/루트) 충돌체만 선별해 `m_BodyColliders`에 보관하고, `UpdateAndApply`에서 `ApplyToLocalPose` 직후·`SpringBone::Step` 직전에 양팔 `ApplyBodyCollisionAvoidance`를 실행하도록 연결했다. 빌드/CTest 실행은 사용자 확인 대기 상태다.
+
 ### [2026-12-22] MediaPipe VMC 브리지 손 방향·엄지 굽힘·몸통 클램핑·가림 유지 보정
 
 - **`Tools/Avatar/mediapipe_vmc_bridge.py`**:

@@ -294,6 +294,11 @@ foreach(sprint_c_check IN ITEMS
     Avatar2DRenderBroadcastCheck
     ArticulatedPolicyPlayerCheck
     BlendshapePresetCheck
+    SpringBoneAutoCheck
+    AvatarMicLipSyncCheck
+    AvatarPoseSolverCheck
+    IFacialMocapCheck
+    AvatarPresetOverrideCheck
     NetworkRpcCheck
     SceneStreamingCheck
     RLSimulationCheck
@@ -311,6 +316,10 @@ foreach(sprint_c_check IN ITEMS
         add_test(NAME ${sprint_c_check} COMMAND ${sprint_c_check})
     endif()
 endforeach()
+
+if(WIN32 AND TARGET Avatar2DRenderBroadcastCheck)
+    target_link_libraries(Avatar2DRenderBroadcastCheck PRIVATE d3d12 d3d11 dxgi)
+endif()
 
 # B3 FSM·BT 판단 비용 측정. 시간 측정이라 CTest에 넣지 않고 직접 실행한다.
 add_executable(AIDecisionBenchmark examples/AIDecisionBenchmark.cpp)

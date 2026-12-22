@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AnimationEvaluator.h"
+#include "AvatarPoseSolver.h"
 #include "AvatarTrackingTypes.h"
 #include "Engine_API.h"
 #include "HumanoidBoneMap.h"
@@ -28,6 +29,7 @@ namespace Engine::Avatar
 		LipSyncConfig lipSyncConfig{};
 		ELipSyncBlendMode lipSyncBlendMode = ELipSyncBlendMode::Max;
 		bool autoMapHumanoidBones = true;
+		bool enableBodyCollisionAvoidance = true;
 	};
 
 	// 3D 아바타 통합 런타임: VMC 수신(B2) + 휴머노이드 매핑 + 립싱크 + SpringBone(B3) + MorphTarget(B1)을
@@ -68,6 +70,12 @@ namespace Engine::Avatar
 		[[nodiscard]] const AvatarTrackingApplier& GetTrackingApplier() const { return m_TrackingApplier; }
 		[[nodiscard]] const LipSyncAnalyzer& GetLipSyncAnalyzer() const { return m_LipSync; }
 		[[nodiscard]] const SpringBoneSolver& GetSpringBoneSolver() const { return m_SpringBone; }
+		[[nodiscard]] const AvatarPoseSolver& GetPoseSolver() const { return m_PoseSolver; }
+		void UpdateTrackingSettings(f32 smoothingAlpha, f32 timeoutSeconds, f32 neutralReturnSpeed, bool mirrorLeftRight);
+		void UpdateLipSyncSettings(const LipSyncConfig& config, ELipSyncBlendMode blendMode);
+		void SetSpringBoneScales(f32 stiffnessScale, f32 dragScale, f32 gravityScale);
+		void SetBodyCollisionAvoidanceEnabled(bool enabled);
+		void ResetSpringBones(const Skeleton& skeleton, const mat4& worldMatrix, const std::vector<BoneLocalPose>& pose);
 		[[nodiscard]] std::unordered_map<std::string, f32> BuildMergedBlendshapes() const;
 
 	private:
@@ -77,6 +85,10 @@ namespace Engine::Avatar
 		AvatarTrackingApplier m_TrackingApplier;
 		LipSyncAnalyzer m_LipSync;
 		SpringBoneSolver m_SpringBone;
+		AvatarPoseSolver m_PoseSolver;
+		std::vector<SpringBoneCollider> m_BodyColliders;
+		ArmIKChainDesc m_LeftArmChain{};
+		ArmIKChainDesc m_RightArmChain{};
 		bool m_Initialized = false;
 	};
 }
