@@ -761,6 +761,143 @@
       ]
     },
     {
+      "name": "EEasingType",
+      "qualifiedName": "Engine::EEasingType",
+      "access": "none",
+      "isScoped": true,
+      "isUnsigned": true,
+      "underlyingType": "uint8",
+      "metadata": {
+        "DisplayName": "ENUM_EASING_TYPE"
+      },
+      "entries": [
+        {
+          "name": "Linear",
+          "value": 0
+        },
+        {
+          "name": "QuadIn",
+          "value": 1
+        },
+        {
+          "name": "QuadOut",
+          "value": 2
+        },
+        {
+          "name": "QuadInOut",
+          "value": 3
+        },
+        {
+          "name": "CubicIn",
+          "value": 4
+        },
+        {
+          "name": "CubicOut",
+          "value": 5
+        },
+        {
+          "name": "CubicInOut",
+          "value": 6
+        },
+        {
+          "name": "QuartIn",
+          "value": 7
+        },
+        {
+          "name": "QuartOut",
+          "value": 8
+        },
+        {
+          "name": "QuartInOut",
+          "value": 9
+        },
+        {
+          "name": "QuintIn",
+          "value": 10
+        },
+        {
+          "name": "QuintOut",
+          "value": 11
+        },
+        {
+          "name": "QuintInOut",
+          "value": 12
+        },
+        {
+          "name": "SineIn",
+          "value": 13
+        },
+        {
+          "name": "SineOut",
+          "value": 14
+        },
+        {
+          "name": "SineInOut",
+          "value": 15
+        },
+        {
+          "name": "CircIn",
+          "value": 16
+        },
+        {
+          "name": "CircOut",
+          "value": 17
+        },
+        {
+          "name": "CircInOut",
+          "value": 18
+        },
+        {
+          "name": "ExpoIn",
+          "value": 19
+        },
+        {
+          "name": "ExpoOut",
+          "value": 20
+        },
+        {
+          "name": "ExpoInOut",
+          "value": 21
+        },
+        {
+          "name": "ElasticIn",
+          "value": 22
+        },
+        {
+          "name": "ElasticOut",
+          "value": 23
+        },
+        {
+          "name": "ElasticInOut",
+          "value": 24
+        },
+        {
+          "name": "BackIn",
+          "value": 25
+        },
+        {
+          "name": "BackOut",
+          "value": 26
+        },
+        {
+          "name": "BackInOut",
+          "value": 27
+        },
+        {
+          "name": "BounceIn",
+          "value": 28
+        },
+        {
+          "name": "BounceOut",
+          "value": 29
+        },
+        {
+          "name": "BounceInOut",
+          "value": 30
+        }
+      ]
+    },
+    {
       "name": "EEntityFlag",
       "qualifiedName": "Engine::EEntityFlag",
       "access": "none",
@@ -2279,6 +2416,35 @@
       ]
     },
     {
+      "name": "ETangentMode",
+      "qualifiedName": "Engine::ETangentMode",
+      "access": "none",
+      "isScoped": true,
+      "isUnsigned": true,
+      "underlyingType": "uint8",
+      "metadata": {
+        "DisplayName": "ENUM_CURVE_TANGENT_MODE"
+      },
+      "entries": [
+        {
+          "name": "Free",
+          "value": 0
+        },
+        {
+          "name": "AutoClamped",
+          "value": 1
+        },
+        {
+          "name": "Aligned",
+          "value": 2
+        },
+        {
+          "name": "Broken",
+          "value": 3
+        }
+      ]
+    },
+    {
       "name": "ETerrainFoliageCardPreset",
       "qualifiedName": "Engine::ETerrainFoliageCardPreset",
       "access": "none",
@@ -2834,6 +3000,43 @@
       ]
     },
     {
+      "name": "ETimelineCurveTarget",
+      "qualifiedName": "Engine::ETimelineCurveTarget",
+      "access": "none",
+      "isScoped": true,
+      "isUnsigned": true,
+      "underlyingType": "uint8",
+      "metadata": {
+        "DisplayName": "ENUM_TIMELINE_CURVE_TARGET"
+      },
+      "entries": [
+        {
+          "name": "PlaybackRate",
+          "value": 0
+        },
+        {
+          "name": "AnimatorLayerWeight",
+          "value": 1
+        },
+        {
+          "name": "MorphTargetWeight",
+          "value": 2
+        },
+        {
+          "name": "CameraFOVOffset",
+          "value": 3
+        },
+        {
+          "name": "CameraShakeScale",
+          "value": 4
+        },
+        {
+          "name": "MaterialScalar",
+          "value": 5
+        }
+      ]
+    },
+    {
       "name": "ETimelineEndPolicy",
       "qualifiedName": "Engine::ETimelineEndPolicy",
       "access": "none",
@@ -2911,6 +3114,31 @@
         {
           "name": "CameraSpline",
           "value": 4
+        }
+      ]
+    },
+    {
+      "name": "ETimelineWarpMode",
+      "qualifiedName": "Engine::ETimelineWarpMode",
+      "access": "none",
+      "isScoped": true,
+      "isUnsigned": true,
+      "underlyingType": "uint8",
+      "metadata": {
+        "DisplayName": "ENUM_TIMELINE_WARP_MODE"
+      },
+      "entries": [
+        {
+          "name": "None",
+          "value": 0
+        },
+        {
+          "name": "Sections",
+          "value": 1
+        },
+        {
+          "name": "CustomCurve",
+          "value": 2
         }
       ]
     },
@@ -4323,6 +4551,34 @@
           "access": "private",
           "type": "std::vector<TimelineCameraSplineSection>",
           "canonicalType": "class std::vector<struct Engine::TimelineCameraSplineSection>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "m_ClipTimingWarp",
+          "qualifiedName": "Engine::ActionTimelineAsset::m_ClipTimingWarp",
+          "access": "private",
+          "type": "TimelineClipTimingWarp",
+          "canonicalType": "struct Engine::TimelineClipTimingWarp",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "m_CurveTracks",
+          "qualifiedName": "Engine::ActionTimelineAsset::m_CurveTracks",
+          "access": "private",
+          "type": "std::vector<TimelineFloatCurveTrack>",
+          "canonicalType": "class std::vector<struct Engine::TimelineFloatCurveTrack>",
           "isBitField": false,
           "isReference": false,
           "isVolatile": false,
@@ -9488,6 +9744,21 @@
           "metadata": {
             "DisplayName": "PROP_INTERP_MODE",
             "Editable": true
+          }
+        },
+        {
+          "name": "tangentMode",
+          "qualifiedName": "Engine::CurveKey::tangentMode",
+          "access": "public",
+          "type": "ETangentMode",
+          "canonicalType": "enum Engine::ETangentMode",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "DisplayName": "PROP_TANGENT_MODE",
+            "Editable": true,
+            "Optional": true
           }
         }
       ],
@@ -27534,6 +27805,165 @@
       "functions": []
     },
     {
+      "name": "TimelineClipTimingWarp",
+      "qualifiedName": "Engine::TimelineClipTimingWarp",
+      "kind": "struct",
+      "access": "none",
+      "isAbstract": false,
+      "bases": [],
+      "metadata": {
+        "DisplayName": "STRUCT_TIMELINE_CLIP_TIMING_WARP"
+      },
+      "properties": [
+        {
+          "name": "Mode",
+          "qualifiedName": "Engine::TimelineClipTimingWarp::Mode",
+          "access": "public",
+          "type": "ETimelineWarpMode",
+          "canonicalType": "enum Engine::ETimelineWarpMode",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "DisplayName": "PROP_WARP_MODE",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "AllowReverse",
+          "qualifiedName": "Engine::TimelineClipTimingWarp::AllowReverse",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "DisplayName": "PROP_ALLOW_REVERSE",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "Pins",
+          "qualifiedName": "Engine::TimelineClipTimingWarp::Pins",
+          "access": "public",
+          "type": "std::vector<TimelineTimingPin>",
+          "canonicalType": "class std::vector<struct Engine::TimelineTimingPin>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "DisplayName": "PROP_TIMING_PINS",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "CustomCurve",
+          "qualifiedName": "Engine::TimelineClipTimingWarp::CustomCurve",
+          "access": "public",
+          "type": "FloatCurve",
+          "canonicalType": "struct Engine::FloatCurve",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "DisplayName": "PROP_CUSTOM_CURVE",
+            "Editable": true,
+            "Optional": true
+          }
+        }
+      ],
+      "functions": []
+    },
+    {
+      "name": "TimelineFloatCurveTrack",
+      "qualifiedName": "Engine::TimelineFloatCurveTrack",
+      "kind": "struct",
+      "access": "none",
+      "isAbstract": false,
+      "bases": [],
+      "metadata": {
+        "DisplayName": "STRUCT_TIMELINE_FLOAT_CURVE_TRACK"
+      },
+      "properties": [
+        {
+          "name": "TrackName",
+          "qualifiedName": "Engine::TimelineFloatCurveTrack::TrackName",
+          "access": "public",
+          "type": "std::string",
+          "canonicalType": "class std::basic_string<char>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "DisplayName": "PROP_NAME",
+            "Editable": true
+          }
+        },
+        {
+          "name": "IsMuted",
+          "qualifiedName": "Engine::TimelineFloatCurveTrack::IsMuted",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "DisplayName": "PROP_IS_MUTED",
+            "Editable": true
+          }
+        },
+        {
+          "name": "Target",
+          "qualifiedName": "Engine::TimelineFloatCurveTrack::Target",
+          "access": "public",
+          "type": "ETimelineCurveTarget",
+          "canonicalType": "enum Engine::ETimelineCurveTarget",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "DisplayName": "PROP_CURVE_TARGET",
+            "Editable": true
+          }
+        },
+        {
+          "name": "TargetName",
+          "qualifiedName": "Engine::TimelineFloatCurveTrack::TargetName",
+          "access": "public",
+          "type": "std::string",
+          "canonicalType": "class std::basic_string<char>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "DisplayName": "PROP_TARGET_NAME",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "Curve",
+          "qualifiedName": "Engine::TimelineFloatCurveTrack::Curve",
+          "access": "public",
+          "type": "FloatCurve",
+          "canonicalType": "struct Engine::FloatCurve",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "DisplayName": "PROP_CURVE",
+            "Editable": true
+          }
+        }
+      ],
+      "functions": []
+    },
+    {
       "name": "TimelineNotifyTrack",
       "qualifiedName": "Engine::TimelineNotifyTrack",
       "kind": "struct",
@@ -27592,6 +28022,70 @@
           "isReference": false,
           "isVolatile": false,
           "metadata": {
+            "Editable": true
+          }
+        }
+      ],
+      "functions": []
+    },
+    {
+      "name": "TimelineTimingPin",
+      "qualifiedName": "Engine::TimelineTimingPin",
+      "kind": "struct",
+      "access": "none",
+      "isAbstract": false,
+      "bases": [],
+      "metadata": {
+        "DisplayName": "STRUCT_TIMELINE_TIMING_PIN"
+      },
+      "properties": [
+        {
+          "name": "TimelineTime",
+          "qualifiedName": "Engine::TimelineTimingPin::TimelineTime",
+          "access": "public",
+          "type": "float",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "DisplayName": "PROP_TIMELINE_TIME",
+            "Editable": true,
+            "Range": "0.0, 600.0, 0.005",
+            "RangeMax": 600,
+            "RangeMin": 0,
+            "Step": 0.0050000000000000001
+          }
+        },
+        {
+          "name": "ClipTime",
+          "qualifiedName": "Engine::TimelineTimingPin::ClipTime",
+          "access": "public",
+          "type": "float",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "DisplayName": "PROP_CLIP_TIME",
+            "Editable": true,
+            "Range": "0.0, 600.0, 0.005",
+            "RangeMax": 600,
+            "RangeMin": 0,
+            "Step": 0.0050000000000000001
+          }
+        },
+        {
+          "name": "EaseToNext",
+          "qualifiedName": "Engine::TimelineTimingPin::EaseToNext",
+          "access": "public",
+          "type": "EEasingType",
+          "canonicalType": "enum Engine::EEasingType",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "DisplayName": "PROP_EASING_TYPE",
             "Editable": true
           }
         }

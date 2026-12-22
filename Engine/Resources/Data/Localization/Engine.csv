@@ -205,7 +205,9 @@
 ,ENUM_AVATAR_LIPSYNC_BLEND,Lip Sync Blend Mode,립싱크 합성 방식
 ,ENUM_CAMERA_TYPE,Camera Type,카메라 타입
 ,ENUM_CURVE_INTERP_MODE,Curve Interpolation Mode,커브 보간 모드
+,ENUM_CURVE_TANGENT_MODE,Curve Tangent Mode,커브 탄젠트 모드
 ,ENUM_DEPTH_OF_FIELD_MODE,Depth of Field Mode,피사계 심도 모드
+,ENUM_EASING_TYPE,Easing Type,이징 유형
 ,ENUM_ENTITY_FLAG,Entity Flags,엔티티 플래그
 ,ENUM_FLUID_GRID_RESOLUTION,Grid Resolution,격자 해상도
 ,ENUM_FOG_TYPE,Fog Type,안개 타입
@@ -215,6 +217,8 @@
 ,ENUM_PARTICLE_FLUID_EMITTER_SHAPE,Emitter Shape,분출원 형태
 ,ENUM_PARTICLE_FLUID_SURFACE_MODE,Surface Mode,표면 렌더링 모드
 ,ENUM_SCENE_WEATHER,Scene Weather,씬 날씨
+,ENUM_TIMELINE_CURVE_TARGET,Timeline Curve Target,타임라인 커브 타깃
+,ENUM_TIMELINE_WARP_MODE,Timeline Warp Mode,타이밍 워프 모드
 ,ENUM_TRANSFORM_ABSOLUTE,Absolute Transform Channels,월드 기준 Transform 채널
 ,ENUM_WEATHER_ACCUMULATION_TYPE,Accumulation Type,표면 퇴적 종류
 ,ENUM_WET_SURFACE_RESPONSE,Wet Surface Response,젖음 재질 반응
@@ -251,6 +255,37 @@
 ,Engine::ECurveInterpMode.Linear,Linear,선형
 ,Engine::EDepthOfFieldMode.FocusRange,Focus Range,초점 범위
 ,Engine::EDepthOfFieldMode.PhysicalLens,Physical Lens,물리 렌즈
+,Engine::EEasingType.BackIn,Back In,백스윙 가속 (Back In)
+,Engine::EEasingType.BackInOut,Back In/Out,백스윙 가감속 (Back In/Out)
+,Engine::EEasingType.BackOut,Back Out,백스윙 감속 (Back Out)
+,Engine::EEasingType.BounceIn,Bounce In,바운스 가속 (Bounce In)
+,Engine::EEasingType.BounceInOut,Bounce In/Out,바운스 가감속 (Bounce In/Out)
+,Engine::EEasingType.BounceOut,Bounce Out,바운스 감속 (Bounce Out)
+,Engine::EEasingType.CircIn,Circ In,원형 가속 (Circ In)
+,Engine::EEasingType.CircInOut,Circ In/Out,원형 가감속 (Circ In/Out)
+,Engine::EEasingType.CircOut,Circ Out,원형 감속 (Circ Out)
+,Engine::EEasingType.CubicIn,Cubic In,3차 가속 (Cubic In)
+,Engine::EEasingType.CubicInOut,Cubic In/Out,3차 가감속 (Cubic In/Out)
+,Engine::EEasingType.CubicOut,Cubic Out,3차 감속 (Cubic Out)
+,Engine::EEasingType.ElasticIn,Elastic In,탄성 가속 (Elastic In)
+,Engine::EEasingType.ElasticInOut,Elastic In/Out,탄성 가감속 (Elastic In/Out)
+,Engine::EEasingType.ElasticOut,Elastic Out,탄성 감속 (Elastic Out)
+,Engine::EEasingType.ExpoIn,Expo In,지수 가속 (Expo In)
+,Engine::EEasingType.ExpoInOut,Expo In/Out,지수 가감속 (Expo In/Out)
+,Engine::EEasingType.ExpoOut,Expo Out,지수 감속 (Expo Out)
+,Engine::EEasingType.Linear,Linear,선형
+,Engine::EEasingType.QuadIn,Quad In,2차 가속 (Quad In)
+,Engine::EEasingType.QuadInOut,Quad In/Out,2차 가감속 (Quad In/Out)
+,Engine::EEasingType.QuadOut,Quad Out,2차 감속 (Quad Out)
+,Engine::EEasingType.QuartIn,Quart In,4차 가속 (Quart In)
+,Engine::EEasingType.QuartInOut,Quart In/Out,4차 가감속 (Quart In/Out)
+,Engine::EEasingType.QuartOut,Quart Out,4차 감속 (Quart Out)
+,Engine::EEasingType.QuintIn,Quint In,5차 가속 (Quint In)
+,Engine::EEasingType.QuintInOut,Quint In/Out,5차 가감속 (Quint In/Out)
+,Engine::EEasingType.QuintOut,Quint Out,5차 감속 (Quint Out)
+,Engine::EEasingType.SineIn,Sine In,사인 가속 (Sine In)
+,Engine::EEasingType.SineInOut,Sine In/Out,사인 가감속 (Sine In/Out)
+,Engine::EEasingType.SineOut,Sine Out,사인 감속 (Sine Out)
 ,Engine::EEntityFlag.Active,Active,활성
 ,Engine::EEntityFlag.Dead,Dead,사망
 ,Engine::EEntityFlag.Default,Default,기본값
@@ -350,13 +385,26 @@
 ,Engine::ESpriteFillMethod.Horizontal,Horizontal,가로
 ,Engine::ESpriteFillMethod.Radial360,Radial 360°,방사형 360도
 ,Engine::ESpriteFillMethod.Vertical,Vertical,세로
+,Engine::ETangentMode.Aligned,Aligned,정렬(연속)
+,Engine::ETangentMode.AutoClamped,Auto Clamped,자동(오버슈트 방지)
+,Engine::ETangentMode.Broken,Broken,분리(꺾임)
+,Engine::ETangentMode.Free,Free,자유(수동)
 ,Engine::ETerrainFoliageCardPreset.BentCluster,Bent Cluster,휘어진 카드 묶음
 ,Engine::ETerrainFoliageCardPreset.CrossQuad,Cross Quad,십자 카드
 ,Engine::ETerrainFoliageCardPreset.None,Use Mesh,지정 메시 사용
 ,Engine::ETerrainFoliageCardPreset.Star3Plane,Three-Plane Star,3면 별형 카드
+,Engine::ETimelineCurveTarget.AnimatorLayerWeight,Animator Layer Weight,애니메이터 레이어 가중치
+,Engine::ETimelineCurveTarget.CameraFOVOffset,Camera FOV Offset,카메라 시야각 오프셋
+,Engine::ETimelineCurveTarget.CameraShakeScale,Camera Shake Scale,카메라 셰이크 배율
+,Engine::ETimelineCurveTarget.MaterialScalar,Material Scalar,머티리얼 스칼라
+,Engine::ETimelineCurveTarget.MorphTargetWeight,Morph Target Weight,모프 타깃 가중치
+,Engine::ETimelineCurveTarget.PlaybackRate,Playback Rate,재생 배속
 ,Engine::ETimelineEndPolicy.ClipLength,Clip Length,클립 길이
 ,Engine::ETimelineEndPolicy.Fixed,Fixed Length,고정 길이
 ,Engine::ETimelineEndPolicy.LastTrackEnd,Last Track End,마지막 트랙 끝
+,Engine::ETimelineWarpMode.CustomCurve,Custom Curve,커스텀 커브
+,Engine::ETimelineWarpMode.None,None,없음
+,Engine::ETimelineWarpMode.Sections,Sections,구간 핀
 ,Engine::ETransformAbsolute.All,Independent Transform,Transform 전체 독립
 ,Engine::ETransformAbsolute.None,Inherit All,전체 상속
 ,Engine::ETransformAbsolute.Position,Absolute Position,위치 독립
@@ -1208,6 +1256,7 @@
 ,PROP_ALIGN_TO_SURFACE_DISK,Align To Surface Disk,표면 밀착 디스크 렌더링
 ,PROP_ALIGN_TO_SURFACE_NORMAL,Align To Surface Normal,표면 법선 방향 정렬
 ,PROP_ALIGN_TO_VELOCITY,Align to Velocity,속도 방향에 정렬
+,PROP_ALLOW_REVERSE,Allow Reverse,역주행 허용
 ,PROP_ALPHA_CURVE,Alpha Curve,알파 커브
 ,PROP_AMPLITUDE,Amplitude,진폭
 ,PROP_ANCHOR_MAX,Anchor Max,앵커 최대
@@ -1300,6 +1349,7 @@
 ,PROP_CHALLENGE_HIT_HEIGHT,Vertical Hit Distance,수직 판정 거리
 ,PROP_CHALLENGE_HIT_RADIUS,Horizontal Hit Radius,수평 판정 반경
 ,PROP_CHALLENGE_REQUIRED_HITS,Required Hits,목표 적중 횟수
+,PROP_CLIP_TIME,Clip Time,클립 시각
 ,PROP_CLOUD_AMBIENT_OCCLUSION,Ambient Occlusion Strength,구름 내부 차광 강도
 ,PROP_CLOUD_DEBUG_LIGHT_STEP,Diagnostic Light Step (m),진단 광원 간격 (m)
 ,PROP_CLOUD_DEBUG_VIEW,Cloud Debug View,구름 진단 보기
@@ -1347,6 +1397,9 @@
 ,PROP_CURRENT_HEALTH,Current Health,현재 체력
 ,PROP_CURRENT_TIME,Current Time,현재 재생 시간
 ,PROP_CURRENT_ZOOM,Current Zoom,현재 줌 배율
+,PROP_CURVE,Curve,커브
+,PROP_CURVE_TARGET,Curve Target,커브 타깃
+,PROP_CUSTOM_CURVE,Custom Curve,커스텀 커브
 ,PROP_CUSTOM_DATA,Custom Data,사용자 데이터
 ,PROP_DAMAGE,Damage,피해량
 ,PROP_DAY_DURATION,Day Duration (s),하루 길이(초)
@@ -1381,6 +1434,7 @@
 ,PROP_DYNAMIC_FRICTION,Dynamic Friction,운동 마찰
 ,PROP_DYNAMIC_SKY_IBL,Dynamic Sky IBL,동적 하늘 IBL
 ,PROP_DYNAMIC_SKY_IBL_THRESHOLD,Sky IBL Update Angle (deg),하늘 IBL 갱신 각도(도)
+,PROP_EASING_TYPE,Easing,이징
 ,PROP_EFFECTIVE_FLAG,Effective Flags,유효 플래그
 ,PROP_EFFECT_HANDLE,Effect Asset,이펙트 에셋
 ,PROP_EMISSION_DURATION,Emission Duration,방출 지속 시간
@@ -1937,11 +1991,13 @@
 ,PROP_SYNC_ROTATION,Sync Rotation,회전 동기화
 ,PROP_SYNC_SCALE,Sync Scale,스케일 동기화
 ,PROP_TAGS,Tags,태그
+,PROP_TANGENT_MODE,Tangent Mode,탄젠트 모드
 ,PROP_TAPER_RATIO,Taper Ratio,테이퍼링 비율
 ,PROP_TARGET_ARM_LENGTH,Target Arm Length,목표 암 길이
 ,PROP_TARGET_ENTITY,Target Entity,타깃 엔티티
 ,PROP_TARGET_FOV,Target FOV,목표 시야각
 ,PROP_TARGET_MEMORY_DURATION,Target Memory Duration,대상 기억 시간
+,PROP_TARGET_NAME,Target Name,타깃 이름
 ,PROP_TARGET_OFFSET,Target Offset,타깃 오프셋
 ,PROP_TARGET_POSITION,Target Position,타겟 위치
 ,PROP_TARGET_TAG,Target Tag,타겟 태그
@@ -2026,7 +2082,9 @@
 ,PROP_TIME,Time,시간
 ,PROP_TIMELINE_ASSET,Timeline Asset,타임라인 에셋
 ,PROP_TIMELINE_PATH,Timeline Path,타임라인 경로
+,PROP_TIMELINE_TIME,Timeline Time,타임라인 시각
 ,PROP_TIME_OF_DAY,Time of Day,하루 시간
+,PROP_TIMING_PINS,Timing Pins,타이밍 핀
 ,PROP_TOP,Top,상단
 ,PROP_TOTAL_DURATION,Total Duration,총 지속 시간
 ,PROP_TRACK_NAME,Track Name,트랙 이름
@@ -2132,6 +2190,7 @@
 ,PROP_VFX_PATH,VFX Asset,VFX 에셋
 ,PROP_VOLUME,Volume,볼륨
 ,PROP_WARMUP_TIME,Warmup Time,예열 시간
+,PROP_WARP_MODE,Warp Mode,워프 모드
 ,PROP_WATER_ANGULAR_DRAG,Water Angular Drag,물 각속도 항력
 ,PROP_WATER_BODY_TYPE,Body Type,수체 유형
 ,PROP_WATER_CONFORM_TO_TERRAIN,Conform to Terrain,지형 표면 밀착
@@ -2293,6 +2352,9 @@
 ,STRUCT_TERRAIN,Terrain,지형
 ,STRUCT_THIRD_PERSON_CONTROLLER,Third Person Controller,3인칭 컨트롤러
 ,STRUCT_TILEMAP,Tilemap,타일맵
+,STRUCT_TIMELINE_CLIP_TIMING_WARP,Clip Timing Warp,클립 타이밍 워프
+,STRUCT_TIMELINE_FLOAT_CURVE_TRACK,Timeline Float Curve Track,타임라인 실수 커브 트랙
+,STRUCT_TIMELINE_TIMING_PIN,Timeline Timing Pin,타임라인 타이밍 핀
 ,STRUCT_TRAIL,Trail,트레일
 ,STRUCT_TRANSFORM,Transform,트랜스폼
 ,STRUCT_TRIGGER_CALLBACK,Trigger Callback,트리거 콜백
@@ -2372,65 +2434,3 @@
 ,UI_SETTINGS_UNBOUND,Unbound,지정 안 됨
 ,UI_SETTINGS_VOICE_VOLUME,Voice Volume,음성 음량
 ,UI_SETTINGS_VSYNC,VSync,수직 동기화
-,ENUM_CURVE_TANGENT_MODE,Curve Tangent Mode,커브 탄젠트 모드
-,ENUM_EASING_TYPE,Easing Type,이징 유형
-,PROP_TANGENT_MODE,Tangent Mode,탄젠트 모드
-,Engine::ETangentMode.Free,Free,자유(수동)
-,Engine::ETangentMode.AutoClamped,Auto Clamped,자동(오버슈트 방지)
-,Engine::ETangentMode.Aligned,Aligned,정렬(연속)
-,Engine::ETangentMode.Broken,Broken,분리(꺾임)
-,Engine::EEasingType.Linear,Linear,선형
-,Engine::EEasingType.QuadIn,Quad In,2차 가속 (Quad In)
-,Engine::EEasingType.QuadOut,Quad Out,2차 감속 (Quad Out)
-,Engine::EEasingType.QuadInOut,Quad In/Out,2차 가감속 (Quad In/Out)
-,Engine::EEasingType.CubicIn,Cubic In,3차 가속 (Cubic In)
-,Engine::EEasingType.CubicOut,Cubic Out,3차 감속 (Cubic Out)
-,Engine::EEasingType.CubicInOut,Cubic In/Out,3차 가감속 (Cubic In/Out)
-,Engine::EEasingType.QuartIn,Quart In,4차 가속 (Quart In)
-,Engine::EEasingType.QuartOut,Quart Out,4차 감속 (Quart Out)
-,Engine::EEasingType.QuartInOut,Quart In/Out,4차 가감속 (Quart In/Out)
-,Engine::EEasingType.QuintIn,Quint In,5차 가속 (Quint In)
-,Engine::EEasingType.QuintOut,Quint Out,5차 감속 (Quint Out)
-,Engine::EEasingType.QuintInOut,Quint In/Out,5차 가감속 (Quint In/Out)
-,Engine::EEasingType.SineIn,Sine In,사인 가속 (Sine In)
-,Engine::EEasingType.SineOut,Sine Out,사인 감속 (Sine Out)
-,Engine::EEasingType.SineInOut,Sine In/Out,사인 가감속 (Sine In/Out)
-,Engine::EEasingType.CircIn,Circ In,원형 가속 (Circ In)
-,Engine::EEasingType.CircOut,Circ Out,원형 감속 (Circ Out)
-,Engine::EEasingType.CircInOut,Circ In/Out,원형 가감속 (Circ In/Out)
-,Engine::EEasingType.ExpoIn,Expo In,지수 가속 (Expo In)
-,Engine::EEasingType.ExpoOut,Expo Out,지수 감속 (Expo Out)
-,Engine::EEasingType.ExpoInOut,Expo In/Out,지수 가감속 (Expo In/Out)
-,Engine::EEasingType.ElasticIn,Elastic In,탄성 가속 (Elastic In)
-,Engine::EEasingType.ElasticOut,Elastic Out,탄성 감속 (Elastic Out)
-,Engine::EEasingType.ElasticInOut,Elastic In/Out,탄성 가감속 (Elastic In/Out)
-,Engine::EEasingType.BackIn,Back In,백스윙 가속 (Back In)
-,Engine::EEasingType.BackOut,Back Out,백스윙 감속 (Back Out)
-,Engine::EEasingType.BackInOut,Back In/Out,백스윙 가감속 (Back In/Out)
-,Engine::EEasingType.BounceIn,Bounce In,바운스 가속 (Bounce In)
-,Engine::EEasingType.BounceOut,Bounce Out,바운스 감속 (Bounce Out)
-,Engine::EEasingType.BounceInOut,Bounce In/Out,바운스 가감속 (Bounce In/Out)
-,ENUM_TIMELINE_WARP_MODE,Timeline Warp Mode,타이밍 워프 모드
-,ENUM_TIMELINE_CURVE_TARGET,Timeline Curve Target,타임라인 커브 타깃
-,STRUCT_TIMELINE_TIMING_PIN,Timeline Timing Pin,타임라인 타이밍 핀
-,STRUCT_TIMELINE_CLIP_TIMING_WARP,Clip Timing Warp,클립 타이밍 워프
-,STRUCT_TIMELINE_FLOAT_CURVE_TRACK,Timeline Float Curve Track,타임라인 실수 커브 트랙
-,PROP_TIMELINE_TIME,Timeline Time,타임라인 시각
-,PROP_CLIP_TIME,Clip Time,클립 시각
-,PROP_EASING_TYPE,Easing,이징
-,PROP_WARP_MODE,Warp Mode,워프 모드
-,PROP_ALLOW_REVERSE,Allow Reverse,역주행 허용
-,PROP_TIMING_PINS,Timing Pins,타이밍 핀
-,PROP_CUSTOM_CURVE,Custom Curve,커스텀 커브
-,PROP_CURVE_TARGET,Curve Target,커브 타깃
-,PROP_TARGET_NAME,Target Name,타깃 이름
-,PROP_CURVE,Curve,커브
-,Engine::ETimelineWarpMode.None,None,없음
-,Engine::ETimelineWarpMode.Sections,Sections,구간 핀
-,Engine::ETimelineWarpMode.CustomCurve,Custom Curve,커스텀 커브
-,Engine::ETimelineCurveTarget.PlaybackRate,Playback Rate,재생 배속
-,Engine::ETimelineCurveTarget.AnimatorLayerWeight,Animator Layer Weight,애니메이터 레이어 가중치
-,Engine::ETimelineCurveTarget.MorphTargetWeight,Morph Target Weight,모프 타깃 가중치
-,Engine::ETimelineCurveTarget.CameraFOVOffset,Camera FOV Offset,카메라 시야각 오프셋
-,Engine::ETimelineCurveTarget.CameraShakeScale,Camera Shake Scale,카메라 셰이크 배율
-,Engine::ETimelineCurveTarget.MaterialScalar,Material Scalar,머티리얼 스칼라
