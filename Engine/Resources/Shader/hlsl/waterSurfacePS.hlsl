@@ -63,9 +63,7 @@ Texture2D<float4> g_WaterFoamHistory : register(t15, space3);
 // Phase L6: 격자 축 정렬 및 미분 불연속(사각형 타일/등고선 접힘)을 원천 차단하는 C2 Quintic 보간 + 회전 FBM 노이즈
 float PlungeHash21(float2 p)
 {
-    p = frac(p * float2(123.34f, 456.21f));
-    p += dot(p, p + 45.32f);
-    return frac(p.x * p.y);
+    return WaterOrganicHash21(p + float2(17.0f, 31.0f));
 }
 
 float PlungeSmoothNoise(float2 p)

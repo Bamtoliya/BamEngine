@@ -219,9 +219,13 @@ float3 WaterInscatter(float3 absorption, float backscattering, float3 transmitta
 
 float WaterOrganicHash21(float2 p)
 {
-    p = frac(p * float2(127.1f, 311.7f));
-    p += dot(p, p + 34.23f);
-    return frac(p.x * p.y);
+    // Use exact integer lattice corners rather than context-dependent float hashes.
+    const uint2 cell = asuint(int2(p));
+    uint h = cell.x * 0x8da6b343u ^ cell.y * 0xd8163841u;
+    h = (h ^ (h >> 16u)) * 0x7feb352du;
+    h = (h ^ (h >> 15u)) * 0x846ca68bu;
+    h ^= h >> 16u;
+    return float(h >> 8u) * (1.0f / 16777216.0f);
 }
 
 float WaterOrganicNoise2D(float2 p)

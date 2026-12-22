@@ -116,6 +116,13 @@ PS_OUTPUT main(PS_INPUT input)
 			finalRoughness = lerp(finalRoughness, bedOrm.g, bedBlend);
 		}
 	}
+	// Submerged sediment has no separate air/water film on top of its grains.
+	// Use the existing standing-water level only where terrain is explicitly painted Water.
+	const float submergedBed = (commonData.EnvironmentPadding.y > 0.001f)
+		? smoothstep(0.10f, 0.30f, commonData.EnvironmentPadding.x - pixel.WorldPos.y) * smoothstep(0.25f, 0.75f, waterAttr)
+		: 0.0f;
+	const float bedRoughnessBeforeWet = finalRoughness;
+	const float3 bedNormalBeforeWet = worldNormal;
 	ApplyWetTerrainSurface(pixel, input.TexCoord, finalMetallic, finalColor.rgb, finalRoughness, worldNormal);
 	if (autoShoreWet > 0.005f)
 	{
@@ -126,6 +133,9 @@ PS_OUTPUT main(PS_INPUT input)
 		worldNormal = normalize(lerp(worldNormal, pixel.WorldNormal, wetFilm * 0.42f));
 	}
 	// 물막이 자갈 틈을 채우는 물가에서는 미세 Cavity 자기 그림자를 부드럽게 완화한다.
+	// Keep absorbed-moisture darkening, but remove puddle gloss and ripple flattening below the surface.
+	finalRoughness = lerp(finalRoughness, max(bedRoughnessBeforeWet, 0.45f), submergedBed * (1.0f - finalMetallic));
+	worldNormal = normalize(lerp(worldNormal, bedNormalBeforeWet, submergedBed));
 	finalCavity = clamp(lerp(finalCavity, 0.5f, saturate(max(waterAttr, autoShoreWet) * 0.85f)), 0.08f, 0.5f);
 
 	float3 terrainEmission = float3(0.0f, 0.0f, 0.0f);
