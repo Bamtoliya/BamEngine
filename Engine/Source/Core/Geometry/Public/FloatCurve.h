@@ -70,6 +70,7 @@ namespace Engine
 
 		// 키프레임 추가 또는 기존 시간의 키 갱신 (시간 순 자동 정렬)
 		int AddKey(float time, float value, float inTangent = 0.0f, float outTangent = 0.0f, ECurveInterpMode interp = ECurveInterpMode::CubicBezier, ETangentMode tanMode = ETangentMode::Free);
+		int AddKey(float time, float value, ECurveInterpMode interp, ETangentMode tanMode = ETangentMode::Free) { return AddKey(time, value, 0.0f, 0.0f, interp, tanMode); }
 
 		// 특정 인덱스의 키프레임 제거
 		bool RemoveKey(std::size_t index);

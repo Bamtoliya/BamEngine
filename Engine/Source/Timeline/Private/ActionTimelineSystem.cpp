@@ -346,7 +346,9 @@ namespace
 				if (auto* layer = animator->FindLayer(saved.layerName))
 				{
 					layer->weight = saved.savedWeight;
-					layer->fadeActive = saved.savedFadeActive;
+					layer->fadeTarget = saved.savedFadeTarget;
+					layer->fadeSpeed = saved.savedFadeSpeed;
+					layer->stopWhenFaded = saved.savedStopWhenFaded;
 				}
 			}
 		}
@@ -417,14 +419,16 @@ namespace
 				[&](const TimelineLayerWeightSavedState& s) { return s.animatorEntity == animatorEntity && s.layerName == track.TargetName; });
 			if (!alreadySaved)
 			{
-				timeline.savedLayerWeights.push_back({ animatorEntity, track.TargetName, layer->weight, layer->fadeActive });
+				timeline.savedLayerWeights.push_back({ animatorEntity, track.TargetName, layer->weight, layer->fadeTarget, layer->fadeSpeed, layer->stopWhenFaded });
 				MarkCurveTargetOverrideActive(timeline);
 			}
 			const float evaluated = track.Curve.Evaluate(timeline.currentTime, layer->weight);
 			if (std::isfinite(evaluated))
 			{
 				layer->weight = std::clamp(evaluated, 0.0f, 1.0f);
-				layer->fadeActive = false;
+				layer->fadeTarget = -1.0f;
+				layer->fadeSpeed = 0.0f;
+				layer->stopWhenFaded = false;
 			}
 		}
 	}

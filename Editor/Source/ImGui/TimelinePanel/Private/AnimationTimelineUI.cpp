@@ -50,7 +50,9 @@ void AnimationTimelinePanel::Update(f32 dt)
 				if (auto* layer = animator->FindLayer(curveTrack.TargetName))
 				{
 					layer->weight = std::clamp(curveTrack.Curve.Evaluate(m_CurrentTime, layer->weight), 0.0f, 1.0f);
-					layer->fadeActive = false;
+					layer->fadeTarget = -1.0f;
+					layer->fadeSpeed = 0.0f;
+					layer->stopWhenFaded = false;
 				}
 			}
 			else if (curveTrack.Target == Engine::ETimelineCurveTarget::MorphTargetWeight)

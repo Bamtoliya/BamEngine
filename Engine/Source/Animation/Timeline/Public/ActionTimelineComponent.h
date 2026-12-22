@@ -41,7 +41,9 @@ namespace Engine
 		entt::entity animatorEntity = entt::null;
 		std::string layerName;
 		f32 savedWeight = 0.0f;
-		bool savedFadeActive = false;
+		f32 savedFadeTarget = -1.0f;
+		f32 savedFadeSpeed = 0.0f;
+		bool savedStopWhenFaded = false;
 	};
 
 	struct TimelineMorphSavedState
