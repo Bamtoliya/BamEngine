@@ -2,6 +2,12 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-22] 아바타 Track B-Next 3 — `AvatarEditorPanel` (ImGui UI 5탭 패널 추가)
+
+- **`Editor/Source/ImGui/AvatarEditorPanel/Public|Private/AvatarEditorPanel.h/.cpp`**:
+  - `AvatarEditorViewModel` 위에 5탭(`Tracking`, `Mapping`, `Physics`, `Presets`, `Broadcast`) 구성의 전용 아바타 에디터 패널 UI를 구현했다.
+  - VMC/iFacialMocap/마이크 텔레메트리 및 스무딩 제어, 필터 가능한 본/표정 별칭 테이블, 팔-몸통 충돌 회피 및 SpringBone 배율·콜라이더 기즈모 토글, 기본 VRM 5표정 프리셋 선택, Spout2/OBS 방송 가이드를 제공한다.
+
 ### [2026-12-22] 아바타 Track B-Next 3 기초 — `AvatarEditorViewModel` (순수 C++ 저작/프리뷰 ViewModel)
 
 - **`Editor/Source/ViewModel/Public|Private/AvatarEditorViewModel.h/.cpp`**:
