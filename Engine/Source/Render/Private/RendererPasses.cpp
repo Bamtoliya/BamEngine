@@ -94,8 +94,11 @@ EResult Renderer::RenderPassJobs(f32 dt, RenderPass* pass, const std::vector<Vie
 			auto* dstRT = rtm.GetRenderTarget(pass->GetPrePassCopyDest());
 			if (srcRT && dstRT && srcRT->GetTexture() && dstRT->GetTexture())
 			{
-				m_RHI->CopyTexture(srcRT->GetTexture(), dstRT->GetTexture());
-				BuildSceneColorMips(pass);
+				if (IsSuccess(m_RHI->CopyTexture(srcRT->GetTexture(), dstRT->GetTexture())))
+				{
+					dstRT->MarkPrePassCopy();
+					BuildSceneColorMips(pass);
+				}
 			}
 		}
 		if (pass->HasPrePassDepthCopy() && m_RHI)

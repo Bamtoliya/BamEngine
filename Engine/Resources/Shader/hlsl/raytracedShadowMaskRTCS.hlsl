@@ -80,8 +80,22 @@ bool AcceptShadowCandidate(uint instanceIndex, uint primitiveIndex, float2 baryc
 			query.CommitNonOpaqueTriangleHit(); \
 	}
 
-// 조명 결과가 0인 픽셀(빛을 등진 면, 범위·원뿔 밖)은 광선을 쏘지 않는다.
-ShadowSample TraceVisibility(Light light, float3 origin, float3 normal, float2 disk)
+// 바람 변위를 쓰는 식생(잔디·나무 잎·가지)은 정적(무풍) TLAS BLAS와 G-Buffer 위치가 어긋나므로 TMin 여유를 둔다.
+bool IsFoliageShadowReceiver(uint packedData)
+{
+	return (packedData & SHADING_MODEL_MASK) == SHADING_MODEL_SUBSURFACE ||
+		(packedData & (FLAG_FOLIAGE_TRANSMISSION | FLAG_FOLIAGE_WIND)) != 0u;
+}
+
+// 얇은 잎(Subsurface Wrap 확산·역광 투과)은 N·L <= 0인 뒷면에서도 외부 차폐만 추적해야 터미네이터 점멸이 생기지 않는다.
+bool AllowsBackfaceShadowTrace(uint packedData)
+{
+	return (packedData & SHADING_MODEL_MASK) == SHADING_MODEL_SUBSURFACE ||
+		(packedData & FLAG_FOLIAGE_TRANSMISSION) != 0u;
+}
+
+// 조명 결과가 0인 픽셀(빛을 등진 불투명 면, 범위·원뿔 밖)은 광선을 쏘지 않는다.
+ShadowSample TraceVisibility(Light light, float3 worldPosition, float3 normal, float biasOffset, float2 disk, bool isFoliage, bool allowsBackface)
 {
 	ShadowSample result;
 	result.Visibility = 1.0f;
@@ -97,7 +111,7 @@ ShadowSample TraceVisibility(Light light, float3 origin, float3 normal, float2 d
 	}
 	else
 	{
-		const float3 delta = light.Position - origin;
+		const float3 delta = light.Position - worldPosition;
 		lightDistance = length(delta);
 		if (lightDistance <= LOCAL_LIGHT_NEAR || lightDistance > light.Range)
 			return result;
@@ -107,12 +121,14 @@ ShadowSample TraceVisibility(Light light, float3 origin, float3 normal, float2 d
 			return result;
 	}
 
-	if (dot(normal, toLight) <= 0.0f)
+	const float3 effectiveNormal = (allowsBackface && dot(normal, toLight) < 0.0f) ? -normal : normal;
+	if (!allowsBackface && dot(effectiveNormal, toLight) <= 0.0f)
 	{
 		result.Visibility = 0.0f;
 		return result;
 	}
 
+	const float3 origin = worldPosition + effectiveNormal * biasOffset;
 	float3 direction = toLight;
 	float maxDistance = gShadowParams.RayMaxDistance;
 	if (directional)
@@ -142,17 +158,21 @@ ShadowSample TraceVisibility(Light light, float3 origin, float3 normal, float2 d
 			return result;
 	}
 
-	// 광원 원판의 일부가 면 아래에 있으면 그 표본은 면 자신이 가린다.
-	if (dot(normal, direction) <= 0.0f)
+	// 광원 원판의 일부가 면 아래에 있으면 그 표본은 면 자신이 가린다(양면 투과 잎은 제외).
+	if (!allowsBackface && dot(effectiveNormal, direction) <= 0.0f)
 	{
 		result.Visibility = 0.0f;
 		return result;
 	}
 
+	const float rayTMin = isFoliage ? min(0.18f, maxDistance * 0.25f) : 0.0f;
+	if (maxDistance <= rayTMin)
+		return result;
+
 	RayDesc ray;
 	ray.Origin = origin;
 	ray.Direction = direction;
-	ray.TMin = 0.0f;
+	ray.TMin = rayTMin;
 	ray.TMax = maxDistance;
 
 	if (sourceSize > 0.0f)
@@ -192,17 +212,21 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	const float4 normalSample = gNormal.Load(pixel);
 	if (IsShadowReceiver(gDiffuse.Load(pixel), normalSample))
 	{
+		const uint packedData = UnpackShadingData(normalSample.a);
+		const bool isFoliage = IsFoliageShadowReceiver(packedData);
+		const bool allowsBackface = AllowsBackfaceShadowTrace(packedData);
 		const float3 normal = normalize(normalSample.rgb * 2.0f - 1.0f);
 		const float3 worldPosition = ReconstructWorldPositionFromPixel(int2(dispatchId.xy), 1.0f / float2(width, height), gDepth.Load(pixel));
 		const float cameraDistance = distance(worldPosition, commonData.CameraPos);
-		const float3 origin = worldPosition + normal * (gShadowParams.NormalBias + cameraDistance * gShadowParams.DistanceBiasScale);
+		const float baseNormalBias = isFoliage ? max(gShadowParams.NormalBias * 2.5f, 0.02f) : gShadowParams.NormalBias;
+		const float biasOffset = baseNormalBias + cameraDistance * gShadowParams.DistanceBiasScale;
 
 		for (uint channel = 0u; channel < MAX_RAYTRACED_SHADOW_LIGHTS; ++channel)
 		{
 			const uint lightIndex = gShadowParams.Lights[channel];
 			if (lightIndex == INVALID_LIGHT)
 				continue;
-			const ShadowSample shadowSample = TraceVisibility(LoadLight(lightIndex), origin, normal, SampleDisk(dispatchId.xy, channel));
+			const ShadowSample shadowSample = TraceVisibility(LoadLight(lightIndex), worldPosition, normal, biasOffset, SampleDisk(dispatchId.xy, channel), isFoliage, allowsBackface);
 			visibility[channel] = shadowSample.Visibility;
 			penumbra[channel] = shadowSample.Penumbra;
 		}

@@ -168,6 +168,8 @@ int main()
 			"Surface graph must vary grass albedo per clump.");
 		Expect(gbufferSource.find("defaultMeshFlags |= FLAG_FOLIAGE_TRANSMISSION") != std::string::npos,
 			"Surface graph must mark grass cards for foliage transmission.");
+		Expect(gbufferSource.find("(isFoliageCard ? 0u : FLAG_APPLY_SSAO)") != std::string::npos,
+			"Surface graph must exclude foliage cards from SSAO/RTAO.");
 		Expect(gbufferSource.find("ConstantBuffer<MaterialConstants> gMaterial : register(b0, space3);") != std::string::npos,
 			"Missing gMaterial ConstantBuffer declaration.");
 		Expect(gbufferSource.find("gMaterial.baseColor") != std::string::npos, "Default baseColor Fast-Path was incorrect.");
@@ -277,7 +279,7 @@ int main()
 		Accept(ShaderGraphCompiler::GenerateGBufferMaterialVS(matGraph, registry, vsSource));
 		std::string shadowWindSource;
 		Accept(ShaderGraphCompiler::GenerateShadowDepthMaterialVS(matGraph, registry, shadowWindSource));
-		const std::string windOffsetCall = "ComputeFoliageWindOffset(input.Position, worldPosition.xyz, g_Instances[instanceId])";
+		const std::string windOffsetCall = "ComputeFoliageWindOffset(input.Position, worldPosition.xyz, g_Instances[instanceId], input.Color)";
 		Expect(vsSource.find(windOffsetCall) != std::string::npos && shadowWindSource.find(windOffsetCall) != std::string::npos,
 			"Geometry and graph WPO shadow shaders must apply the same engine foliage displacement.");
 		Expect(vsSource.find("float3(0.00000000e+00f, 1.00000000e+00f, 0.00000000e+00f)") != std::string::npos,

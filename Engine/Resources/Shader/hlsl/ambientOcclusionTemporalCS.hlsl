@@ -6,10 +6,12 @@
 
 Texture2D<float> gRawOcclusion : register(t14, space3);
 Texture2D<float4> gHistory : register(t15, space3);
+Texture2D<float2> gMotion : register(t19, space3);
 [[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gOutput : register(u2, space3);
 
 static const int FILTER_RADIUS = 2;
+static const float AO_NO_MOTION = 100.0f;
 
 [numthreads(8, 8, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID)
@@ -65,50 +67,64 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	const float mean = moment1 / max(weightSum, 0.0001f);
 	const float deviation = sqrt(max(moment2 / max(weightSum, 0.0001f) - mean * mean, 0.0f));
 
-	// 2. 이전 화면에서 같은 면 찾기 (2x2 쌍선형 + 깊이·법선 가중 재투영).
+	// 2. 이전 화면에서 같은 면 찾기 (표면 모션 벡터 우선 + 2x2 쌍선형 깊이·법선 가중 재투영).
 	float history = mean;
 	float count = 0.0f;
 	if (gAOParams.HistoryValid != 0u)
 	{
-		const float4 previousClip = mul(gAOParams.PrevViewProjection, float4(position, 1.0f));
-		if (previousClip.w > 0.0001f)
+		float2 previousUV = float2(-1.0f, -1.0f);
+		bool surfaceMoved = false;
+		if (gAOParams.HasMotionVector != 0u)
 		{
-			const float2 previousUV = previousClip.xy / previousClip.w * float2(0.5f, -0.5f) + 0.5f + gAOParams.PrevJitterUV;
-			if (all(previousUV >= 0.0f) && all(previousUV < 1.0f))
+			const float2 motion = gMotion.Load(pixel).xy;
+			if (all(abs(motion) < AO_NO_MOTION * 0.5f))
 			{
-				const float2 texelPos = previousUV * float2(width, height) - 0.5f;
-				const int2 baseCoord = int2(floor(texelPos));
-				const float2 f = frac(texelPos);
-				const float expectedDistance = distance(position, gAOParams.PrevCameraPosition);
-				const float depthTol = isFoliage ? (0.25f + 0.08f * expectedDistance) : (0.08f + 0.05f * expectedDistance);
-				const float normalDotMin = isFoliage ? 0.35f : 0.75f;
+				previousUV = (float2(dispatchId.xy) + 0.5f) / float2(width, height) + motion;
+				surfaceMoved = true;
+			}
+		}
+		if (!surfaceMoved)
+		{
+			const float4 previousClip = mul(gAOParams.PrevViewProjection, float4(position, 1.0f));
+			if (previousClip.w > 0.0001f)
+				previousUV = previousClip.xy / previousClip.w * float2(0.5f, -0.5f) + 0.5f + gAOParams.PrevJitterUV;
+		}
+		if (all(previousUV >= 0.0f) && all(previousUV < 1.0f))
+		{
+			const float2 texelPos = previousUV * float2(width, height) - 0.5f;
+			const int2 baseCoord = int2(floor(texelPos));
+			const float2 f = frac(texelPos);
+			const float expectedDistance = distance(position, gAOParams.PrevCameraPosition);
+			const float depthTol = (isFoliage || surfaceMoved)
+				? (0.35f + 0.10f * expectedDistance)
+				: (0.08f + 0.05f * expectedDistance);
+			const float normalDotMin = isFoliage ? 0.35f : 0.75f;
 
-				float histSum = 0.0f;
-				float countSum = 0.0f;
-				float wSum = 0.0f;
+			float histSum = 0.0f;
+			float countSum = 0.0f;
+			float wSum = 0.0f;
+			[unroll]
+			for (int dy = 0; dy <= 1; ++dy)
+			{
 				[unroll]
-				for (int dy = 0; dy <= 1; ++dy)
+				for (int dx = 0; dx <= 1; ++dx)
 				{
-					[unroll]
-					for (int dx = 0; dx <= 1; ++dx)
-					{
-						const int2 c = clamp(baseCoord + int2(dx, dy), int2(0, 0), int2((int)width - 1, (int)height - 1));
-						const float4 prev = gHistory.Load(int3(c, 0));
-						if (prev.b <= 0.0f || abs(prev.g - expectedDistance) >= depthTol)
-							continue;
-						if (dot(normal, UnpackOctNormal10(prev.a)) <= normalDotMin)
-							continue;
-						const float bw = (dx == 0 ? (1.0f - f.x) : f.x) * (dy == 0 ? (1.0f - f.y) : f.y);
-						histSum += prev.r * bw;
-						countSum += prev.b * bw;
-						wSum += bw;
-					}
+					const int2 c = clamp(baseCoord + int2(dx, dy), int2(0, 0), int2((int)width - 1, (int)height - 1));
+					const float4 prev = gHistory.Load(int3(c, 0));
+					if (prev.b <= 0.0f || abs(prev.g - expectedDistance) >= depthTol)
+						continue;
+					if (dot(normal, UnpackOctNormal10(prev.a)) <= normalDotMin)
+						continue;
+					const float bw = (dx == 0 ? (1.0f - f.x) : f.x) * (dy == 0 ? (1.0f - f.y) : f.y);
+					histSum += prev.r * bw;
+					countSum += prev.b * bw;
+					wSum += bw;
 				}
-				if (wSum > 1e-4f)
-				{
-					history = histSum / wSum;
-					count = countSum / wSum;
-				}
+			}
+			if (wSum > 1e-4f)
+			{
+				history = histSum / wSum;
+				count = countSum / wSum;
 			}
 		}
 	}

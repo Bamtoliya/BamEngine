@@ -214,7 +214,7 @@ namespace
 		f32 NormalBias = 0.006f;
 		f32 DistanceBiasScale = 0.0005f;
 		uint32 InstanceTable = Engine::RHI::INVALID_BINDLESS_INDEX;
-		f32 Pad = 0.0f;
+		uint32 HasMotionVector = 0u;
 	};
 	static_assert(sizeof(AmbientOcclusionParams) == 176);
 	static_assert(offsetof(AmbientOcclusionParams, CameraPosition) == 64);
@@ -747,7 +747,8 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::DispatchAmbientOcclusion(Engi
 	// 화면 방향과 반경은 G-Buffer를 그린 카메라 기준이다(지터는 방향과 크기를 바꾸지 않는다).
 	const ScreenAxes axes = GetScreenAxes(sceneCamera.viewMatrix, sceneCamera.projMatrix);
 	AmbientOcclusionParams params{};
-	params.PrevViewProjection = frame.PrevViewProjection;
+	// 정지 카메라에서 지터 차이(PrevJitter - CurrJitter)로 이력이 매 프레임 쌍선형 희석되지 않도록 현재 지터 투영을 그대로 쓴다.
+	params.PrevViewProjection = frame.CameraMoved ? frame.PrevViewProjection : sceneCamera.viewProjMatrix;
 	params.CameraPosition = sceneCamera.cameraPosition;
 	params.Radius = raytraced ? RaytracedAORadius : ScreenSpaceAORadius;
 	params.ScreenRight = axes.Right;
@@ -756,13 +757,19 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::DispatchAmbientOcclusion(Engi
 	params.MaxRadiusPixels = glm::max(ScreenSpaceAOMaxRadiusFraction * static_cast<f32>(height), 8.0f);
 	params.PrevCameraPosition = frame.PrevCameraPosition;
 	params.Power = raytraced ? 1.0f : ScreenSpaceAOPower;
-	params.PrevJitterUV = NDCOffsetToUV(previousJitterNDC);
+	params.PrevJitterUV = frame.CameraMoved ? NDCOffsetToUV(previousJitterNDC) : vec2(0.0f);
 	params.FrameIndex = frame.FrameIndex;
 	params.HistoryValid = frame.Valid ? 1u : 0u;
 	params.RayCount = RaytracedAORayCount;
 	params.MaxHistory = raytraced ? RaytracedAOMaxHistory : ScreenSpaceAOMaxHistory;
 	if (raytraced && rhi.GetCapabilities().SupportsBindlessResources)
 		params.InstanceTable = Engine::RaytracingSceneManager::Get().GetInstanceTableIndex(scene, viewID);
+	Engine::RHITexture* motionTexture = nullptr;
+	if (m_TemporalAAActive && !m_TemporalTargetNames[TemporalMotion].empty())
+	{
+		if (const Engine::RenderTarget* motion = Engine::RenderTargetManager::Get().GetRenderTarget(m_TemporalTargetNames[TemporalMotion]))
+			motionTexture = motion->GetTexture();
+	}
 
 	// 1. 이번 프레임 값
 	rhi.BeginPassMetrics(positionTargetName + (raytraced ? L"_RaytracedAOPass" : L"_ScreenSpaceAOPass"));
@@ -775,9 +782,11 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::DispatchAmbientOcclusion(Engi
 	if (!succeeded)
 		return nullptr;
 
-	// 2. 공간 필터와 시간 누적. 입력은 t14·t15로 읽고 다음 Compute 전에 비운다.
+	// 2. 공간 필터와 시간 누적. 입력은 t14·t15(모션이 있으면 t19)로 읽고 다음 Compute 전에 비운다.
 	Engine::RHITexture* history = textures[AmbientOcclusionHistory0 + frame.ReadIndex];
 	Engine::RHITexture* accumulated = textures[AmbientOcclusionHistory0 + frame.WriteIndex];
+	if (motionTexture && Engine::IsSuccess(rhi.BindTexture(motionTexture, AmbientOcclusionMotionSlot)))
+		params.HasMotionVector = 1u;
 	rhi.BeginPassMetrics(positionTargetName + L"_AmbientOcclusionTemporalPass");
 	succeeded = Engine::IsSuccess(rhi.BindPipeline(temporalPipeline)) && Engine::IsSuccess(rhi.BindConstantBuffer(&params, sizeof(params), 3)) &&
 		Engine::IsSuccess(rhi.BindTexture(textures[AmbientOcclusionRaw], AmbientOcclusionRawSlot)) &&
@@ -787,6 +796,8 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::DispatchAmbientOcclusion(Engi
 	rhi.EndPassMetrics();
 	(void)rhi.BindTexture(nullptr, AmbientOcclusionRawSlot);
 	(void)rhi.BindTexture(nullptr, AmbientOcclusionHistorySlot);
+	if (params.HasMotionVector != 0u)
+		(void)rhi.BindTexture(nullptr, AmbientOcclusionMotionSlot);
 	if (!succeeded)
 		return nullptr;
 

@@ -30,9 +30,10 @@ namespace Engine::DeferredSceneInputs
 	inline constexpr const wchar_t* RaytracedAOShaderFile = L"raytracedAmbientOcclusionRTCS.cso";
 	inline constexpr const wchar_t* AmbientOcclusionTemporalShaderKey = L"Resources/Shader/AmbientOcclusionTemporalCS";
 	inline constexpr const wchar_t* AmbientOcclusionTemporalShaderFile = L"ambientOcclusionTemporalCS.cso";
-	// 시간 누적 Compute의 입력(t14 이번 프레임 값, t15 이전 결과). 이후 그림자 마스크·반사가 같은 번호를 다시 묶는다.
+	// 시간 누적 Compute의 입력(t14 이번 프레임 값, t15 이전 결과, t19 표면 모션 벡터). 이후 그림자 마스크·반사가 t14·t15를 다시 묶는다.
 	inline constexpr Engine::uint32 AmbientOcclusionRawSlot = MAX_MATERIAL_TEXTURE_SLOTS + 14;
 	inline constexpr Engine::uint32 AmbientOcclusionHistorySlot = MAX_MATERIAL_TEXTURE_SLOTS + 15;
+	inline constexpr Engine::uint32 AmbientOcclusionMotionSlot = MAX_MATERIAL_TEXTURE_SLOTS + 19;
 
 	struct AerialPerspectiveData
 	{

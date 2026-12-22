@@ -109,7 +109,7 @@ float4 main(PS_INPUT input) : SV_TARGET
         gTranslucentAtmosphere.Aerial, g_SceneColorSampler, glassColor, saturate(fresnel));
 
     float outAlpha = (gMaterial.baseColor.a > 0.001f) ? saturate(gMaterial.baseColor.a) : 1.0f;
-    if (gMaterial.materialFlags & FLAG_HAS_DIFFUSE_MAP)
+    if ((gMaterial.materialFlags & FLAG_HAS_DIFFUSE_MAP) != 0u)
         outAlpha *= g_DiffuseMap.Sample(g_MaterialSampler, input.TexCoord).a;
     return float4(finalColor, outAlpha);
 }

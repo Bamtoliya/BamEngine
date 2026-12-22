@@ -583,6 +583,8 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 		{
 			// 실패로 일찍 끝난 프레임에 대기 패스가 지난 프레임의 텍스처 포인터를 쓰지 않도록 먼저 비운다.
 			m_WaterView = {};
+			const bool hadSsrView = m_SsrPrevViewProjValid;
+			m_SsrPrevViewProjValid = false;
 			auto* rhi = Engine::Renderer::Get().GetRHI();
 			auto& rtMgr = Engine::RenderTargetManager::Get();
 			auto* sampler = Engine::SamplerManager::Get().GetDefaultSampler();
@@ -771,7 +773,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			}
 			// 7-0. 앰비언트 오클루전 (G-Buffer·광원 버퍼 바인딩을 그대로 사용하는 Compute).
 			// 지난 프레임에 t13·t14·t15에 묶은 결과가 남아 있으면 TLAS나 쓰기 텍스처와 겹치므로 먼저 비운다.
-			for (const uint32 slot : { AmbientOcclusionSlot, AmbientOcclusionRawSlot, AmbientOcclusionHistorySlot })
+			for (const uint32 slot : { AmbientOcclusionSlot, AmbientOcclusionRawSlot, AmbientOcclusionHistorySlot, AmbientOcclusionMotionSlot })
 				(void)rhi->BindTexture(nullptr, slot);
 			Engine::RHITexture* ambientOcclusionTexture = nullptr;
 			if (ambientOcclusion != EAmbientOcclusionMode::Off)
@@ -899,17 +901,17 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			}
 			// 8-2b. 하이브리드 Hi-Z SSR + 3단 반사 폴백 (P5-2: RT → SSR → Probe 감쇠 IBL)
 			// DXR 반사가 없거나 미스(지형·비TLAS)인 픽셀을 직전 프레임 HDR 컬러 + 8x8 Hi-Z로 보완한다.
-			bool ranSsr = false;
+			Engine::RenderTarget* ssrCopy = nullptr;
 			if (acceptSceneMeshes && rhi->GetCapabilities().SupportsCompute && rhi->GetCapabilities().SupportsBindlessResources)
 			{
-				Engine::RHITexture* prevSceneColor = nullptr;
 				if (const auto* transparentPass = RenderPassManager::Get().GetRenderPassByID(waterPassID);
-					transparentPass && transparentPass->HasPrePassCopy())
-				{
-					if (auto* copyRT = rtMgr.GetRenderTarget(transparentPass->GetPrePassCopyDest()))
-						prevSceneColor = copyRT->GetTexture();
-				}
-				if (prevSceneColor && m_SsrPrevViewProjValid)
+					transparentPass && transparentPass->IsEnabled() && transparentPass->HasPrePassCopy())
+					ssrCopy = rtMgr.GetRenderTarget(transparentPass->GetPrePassCopyDest());
+
+				// ForwardTransparent and OIT can both skip the copy. Never pair an older image with the last view.
+				auto* prevSceneColor = ssrCopy ? ssrCopy->GetTexture() : nullptr;
+				if (prevSceneColor && hadSsrView && ssrCopy->GetPrePassCopyRevision() != 0 &&
+					ssrCopy->GetPrePassCopyRevision() != m_SsrCopyRevision)
 				{
 					(void)rhi->BindTexture(nullptr, RaytracedReflectionSlot);
 					rhi->BeginPassMetrics(sourceNames[4] + L"_SSR");
@@ -917,17 +919,13 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 					if (Engine::IsSuccess(rhi->BindConstantBuffer(&sceneCamBuf, sizeof(CameraBuffer), 0)))
 					{
 						if (Engine::RHITexture* ssrTex = DispatchScreenSpaceReflection(*rhi, sourceNames[4], prevSceneColor, reflectionTexture, currentHiZTexture))
-						{
 							reflectionTexture = ssrTex;
-							ranSsr = true;
-						}
 					}
 					rhi->EndPassMetrics();
 				}
-				m_SsrPrevViewProj = sceneCamBuf.viewProjMatrix;
-				m_SsrPrevViewProjValid = true;
 			}
-			if ((useProbeGI || useRaytracedReflection || ranSsr) && Engine::IsFailure(rhi->BindPipeline(m_LightingPipeline)))
+			// A compute dispatch can fail after binding its pipeline.
+			if (Engine::IsFailure(rhi->BindPipeline(m_LightingPipeline)))
 				return Engine::EResult::Fail;
 			if (reflectionTexture)
 			{
@@ -1035,6 +1033,12 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			// 11. 풀스크린 쿼드 조명 합성 실행
 			if (Engine::IsFailure(rhi->Draw(3)))
 				return Engine::EResult::Fail;
+			if (ssrCopy)
+			{
+				m_SsrCopyRevision = ssrCopy->GetPrePassCopyRevision();
+				m_SsrPrevViewProj = sceneCamBuf.viewProjMatrix;
+				m_SsrPrevViewProjValid = true;
+			}
 			if (lightingData.Aerial.Enabled)
 				(void)rhi->BindTexture(nullptr, AerialPerspectiveSlot);
 			// t13에 남은 AO가 다른 뷰포트의 TLAS 바인딩과 겹치지 않게 비운다(이미 기록한 Draw에는 영향이 없다).

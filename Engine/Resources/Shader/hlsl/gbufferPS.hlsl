@@ -109,7 +109,7 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 	float4 vertexColor = GrassCardMaterialColor(input.Color, input.GrassRoot.w);
 	float4 diffuse = gMaterial.baseColor * vertexColor;
 	[branch]
-	if (gMaterial.materialFlags & FLAG_HAS_DIFFUSE_MAP)
+	if ((gMaterial.materialFlags & FLAG_HAS_DIFFUSE_MAP) != 0u)
 	{
 		diffuse *= SAMPLE_SURFACE(diffuseMap);
 	}
@@ -119,7 +119,7 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 	// 2. 법선 계산 (Normal)
 	float3 worldNormal = N;
 	[branch]
-	if (gMaterial.materialFlags & FLAG_HAS_NORMAL_MAP)
+	if ((gMaterial.materialFlags & FLAG_HAS_NORMAL_MAP) != 0u)
 	{
 		float3 T = normalize(input.Tangent - dot(input.Tangent, N) * N);
 		float3 B = cross(N, T);
@@ -137,7 +137,7 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 	float cavity = clamp(gMaterial.cavity, 0.0f, 1.0f);
 	float ao = clamp(gMaterial.ao, 0.0f, 1.0f);
 	[branch]
-	if (gMaterial.materialFlags & FLAG_HAS_PBR_MAP)
+	if ((gMaterial.materialFlags & FLAG_HAS_PBR_MAP) != 0u)
 	{
 		float4 pbrSample = SAMPLE_SURFACE(pbrMap);
 		roughness = clamp(pbrSample.r, 0.04f, 1.0f);
@@ -146,28 +146,30 @@ PS_OUTPUT main(PS_INPUT input, bool isFrontFace : SV_IsFrontFace)
 		ao = (pbrSample.a > 0.01f) ? pbrSample.a : ao;
 	}
 	// 분리 데이터 맵은 t2 묶음보다 우선한다. 묶음의 "0.01 이하는 없음" 규칙은 적용하지 않고 값을 그대로 쓴다.
-	[branch] if (gMaterial.materialFlags & FLAG_HAS_ROUGHNESS_MAP)
+	[branch] if ((gMaterial.materialFlags & FLAG_HAS_ROUGHNESS_MAP) != 0u)
 		roughness = clamp(SAMPLE_SURFACE(roughnessMap).r, 0.04f, 1.0f);
-	[branch] if (gMaterial.materialFlags & FLAG_HAS_METALLIC_MAP)
+	[branch] if ((gMaterial.materialFlags & FLAG_HAS_METALLIC_MAP) != 0u)
 		metallic = saturate(SAMPLE_SURFACE(metallicMap).r);
-	[branch] if (gMaterial.materialFlags & FLAG_HAS_AO_MAP)
+	[branch] if ((gMaterial.materialFlags & FLAG_HAS_AO_MAP) != 0u)
 		ao = saturate(SAMPLE_SURFACE(aoMap).r);
-	[branch] if (gMaterial.materialFlags & FLAG_HAS_CAVITY_MAP)
+	[branch] if ((gMaterial.materialFlags & FLAG_HAS_CAVITY_MAP) != 0u)
 		cavity = saturate(SAMPLE_SURFACE(cavityMap).r);
 
 	// 4. 발광 (Emission)
 	float3 emission = gMaterial.emissiveColor;
 	[branch]
-	if (gMaterial.materialFlags & FLAG_HAS_EMISSIVE_MAP)
+	if ((gMaterial.materialFlags & FLAG_HAS_EMISSIVE_MAP) != 0u)
 	{
 		float4 emissionSample = SAMPLE_SURFACE(emissiveMap);
 		emission = emissionSample.rgb * (any(gMaterial.emissiveColor > 0.0f) ? gMaterial.emissiveColor : 1.0f);
 	}
 
 	const bool isGrass = (input.GrassRoot.w > 0.0f);
+	const bool isTreeFoliage = !isGrass && dot(input.GrassRoot.xyz, input.GrassRoot.xyz) > 0.5f;
 	const bool isFoliageCard = isGrass || ((gMaterial.materialFlags >> MATERIAL_ALPHA_CUTOFF_SHIFT) != 0u);
 	uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | (isFoliageCard ? 0u : FLAG_APPLY_SSAO) | (input.NoDecals > 0.5f ? 0u : FLAG_RECEIVE_DECALS);
 	if (isGrass) defaultMeshFlags |= FLAG_FOLIAGE_TRANSMISSION;
+	if (isGrass || isTreeFoliage) defaultMeshFlags |= FLAG_FOLIAGE_WIND;
 
 	ApplyGrassClumpVariation(input.GrassRoot, input.GrassVariation, diffuse.rgb);
 	if (isGrass && (gMaterial.materialFlags & (FLAG_HAS_DIFFUSE_MAP | FLAG_HAS_NORMAL_MAP)) == 0u)

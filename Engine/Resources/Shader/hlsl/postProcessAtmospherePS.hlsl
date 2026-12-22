@@ -1217,12 +1217,15 @@ float4 main(PSInput input) : SV_TARGET
     if (fog || fluid || liquid || ssfr || underwater)
     {
         const float ndcDepth = gDepth.SampleLevel(g_PassSampler, input.TexCoord, 0);
+        // Forward opaque draws can write depth without writing deferred diffuse alpha.
+        // The scene depth clear value is 1. Keep the existing material mask for liquid and smoke.
+        const bool hasDepth = ndcDepth >= 0.0f && ndcDepth < 1.0f;
         bool hasSurface = gDiffuse.SampleLevel(g_PassSampler, input.TexCoord, 0).a >= 0.01f && ndcDepth < 0.99999f;
-        float3 surface = hasSurface ? ReconstructWorldPosition(input.TexCoord, ndcDepth) : float3(0.0f, 0.0f, 0.0f);
+        float3 surface = hasDepth ? ReconstructWorldPosition(input.TexCoord, ndcDepth) : float3(0.0f, 0.0f, 0.0f);
         // 배경·원경에 ResolveVolume 안개를 먼저 온전히 적용한 뒤 액체(SDF/SSFR)를 합성해
         // 투명한 폭포 너머의 배경이 안개 없이 쨍한 초록 유리창처럼 튀는 현상을 방지한다.
         if (fog)
-            source.rgb = ResolveVolume(source.rgb, input.TexCoord, hasSurface, surface);
+            source.rgb = ResolveVolume(source.rgb, input.TexCoord, hasDepth, surface);
         if (liquid)
             source.rgb = ResolveLiquidSdf(source.rgb, input.TexCoord, hasSurface, surface);
         if (ssfr)

@@ -31,7 +31,7 @@ float4 main(PS_INPUT input) : SV_TARGET
 {
 	float alpha = gMaterial.baseColor.a * input.Color.a;
 	[branch]
-	if (gMaterial.materialFlags & FLAG_HAS_DIFFUSE_MAP)
+	if ((gMaterial.materialFlags & FLAG_HAS_DIFFUSE_MAP) != 0u)
 	{
 		alpha *= diffuseMap.Sample(materialSampler, input.TexCoord).a;
 	}

@@ -57,6 +57,7 @@ EResult RenderTarget::Resize(uint32 width, uint32 height)
 
     RHITexture* oldTexture = m_Texture;
     m_Texture = newTexture;
+    m_PrePassCopyRevision = 0;
     Safe_Release(oldTexture);
 
     return EResult::Success;

@@ -146,7 +146,7 @@ PS_OUTPUT main(PS_INPUT input)
 
 	float3 worldNormal = normalize(input.Normal);
 	[branch]
-	if (gMaterial.materialFlags & FLAG_HAS_NORMAL_MAP)
+	if ((gMaterial.materialFlags & FLAG_HAS_NORMAL_MAP) != 0u)
 	{
 		const float4 n0 = normalAtlas.SampleGrad(materialSampler, uv0, gradX, gradY);
 		const float4 n1 = normalAtlas.SampleGrad(materialSampler, uv1, gradX, gradY);

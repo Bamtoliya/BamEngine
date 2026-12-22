@@ -185,7 +185,7 @@ rootParams[13].InitAsDescriptorTable(1, &bindlessBufferRange, D3D12_SHADER_VISIB
 | `b1, space3` | 세 Compute | `AmbientOcclusionParams` 176바이트 (이후 조명 패스가 같은 슬롯에 `LightingPassData`를 다시 묶음) |
 | `u2, space3` | `screenSpaceAmbientOcclusionCS`, `raytracedAmbientOcclusionRTCS` | R32F 이번 프레임 가시성 |
 | `t13, space3` | `raytracedAmbientOcclusionRTCS` | TLAS. 그림자 광선 마스크(`RAYTRACING_MASK_SHADOW`)만 추적 |
-| `t14`·`t15, space3` | `ambientOcclusionTemporalCS` | 이번 프레임 가시성, 이전 누적 결과. 디스패치 뒤 비우며 이후 그림자 마스크·반사가 다시 묶음 |
+| `t14`·`t15`·`t19, space3` | `ambientOcclusionTemporalCS` | 이번 프레임 가시성(`t14`), 이전 누적 결과(`t15`), 선택적 표면 모션 벡터(`t19`, `AmbientOcclusionParams.HasMotionVector`가 1일 때). 디스패치 뒤 비우며 이후 그림자 마스크·반사가 `t14`·`t15`를 다시 묶음 |
 | `u2, space3` | `ambientOcclusionTemporalCS` | RGBA16F 누적 결과(가시성, 카메라 거리, 누적 횟수). 두 장을 번갈아 씀 |
 | `t13, space3` | `lightingPS` | 누적 결과. `LightingPassData.UseAmbientOcclusion`이 1이고 G-Buffer에 `FLAG_APPLY_SSAO`가 있을 때만 환경광에 곱함 |
 

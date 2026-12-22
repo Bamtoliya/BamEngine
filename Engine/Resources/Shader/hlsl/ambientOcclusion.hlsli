@@ -26,7 +26,7 @@ struct AmbientOcclusionParams
 	float NormalBias;
 	float DistanceBiasScale;
 	uint InstanceTable;          // Bindless 레이트레이싱 인스턴스 표(RTAO 알파 테스트용)
-	float Pad;
+	uint HasMotionVector;        // 1이면 t19에 이번 프레임 표면 모션 벡터(_MotionVectors)가 묶여 있음
 };
 
 ConstantBuffer<AmbientOcclusionParams> gAOParams : register(b1, space3);
@@ -61,12 +61,12 @@ bool ReceivesAmbientOcclusion(int3 pixel, out float3 normal, out float3 position
 	return true;
 }
 
-// 바람에 흔들리는 얇은 식생(잎·잔디) 픽셀 여부. 정적 TLAS BLAS와의 자기 교차 및 템포럴 탈락 방지에 쓴다.
+// 바람에 흔들리는 식생(잎·잔디·나뭇가지) 픽셀 여부. 정적 TLAS BLAS와의 자기 교차 및 템포럴 탈락 방지에 쓴다.
 bool IsFoliageAmbientOcclusionPixel(int3 pixel)
 {
 	const uint packedData = UnpackShadingData(gNormal.Load(pixel).a);
 	return (packedData & SHADING_MODEL_MASK) == SHADING_MODEL_SUBSURFACE ||
-		(packedData & FLAG_FOLIAGE_TRANSMISSION) != 0u;
+		(packedData & (FLAG_FOLIAGE_TRANSMISSION | FLAG_FOLIAGE_WIND)) != 0u;
 }
 
 // G-Buffer에 표면이 있는 픽셀(차폐하는 쪽은 플래그와 무관하다)

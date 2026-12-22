@@ -31,7 +31,7 @@ PS_OUTPUT main(PS_INPUT input)
 	// 기본 색 텍스처의 알파가 데칼의 모양이며 모든 채널에 함께 곱한다.
 	float4 baseColor = gDecal.BaseColor;
 	float shape = 1.0f;
-	if (gDecal.TextureFlags & DECAL_HAS_BASE_COLOR_TEXTURE)
+	if ((gDecal.TextureFlags & DECAL_HAS_BASE_COLOR_TEXTURE) != 0u)
 	{
 		const float4 texel = gBaseColorMap.SampleGrad(gDecalSampler, decal.UV, decal.UVDx, decal.UVDy);
 		baseColor.rgb *= texel.rgb;
@@ -43,7 +43,7 @@ PS_OUTPUT main(PS_INPUT input)
 
 	float3 decalNormal = decal.SurfaceNormal;
 	float normalAlpha = 0.0f;
-	if (gDecal.TextureFlags & DECAL_HAS_NORMAL_TEXTURE)
+	if ((gDecal.TextureFlags & DECAL_HAS_NORMAL_TEXTURE) != 0u)
 	{
 		const float3 tangentNormal = DecodeTangentNormal(gNormalMap.SampleGrad(gDecalSampler, decal.UV, decal.UVDx, decal.UVDy).xyz,
 			(gDecal.TextureFlags & DECAL_NORMAL_TEXTURE_BC5) != 0u);
@@ -55,7 +55,7 @@ PS_OUTPUT main(PS_INPUT input)
 	output.Normal = float4(decalNormal * 0.5f + 0.5f, normalAlpha);
 
 	float3 surface = float3(gDecal.Roughness, gDecal.Metallic, 1.0f);
-	if (gDecal.TextureFlags & DECAL_HAS_PBR_TEXTURE)
+	if ((gDecal.TextureFlags & DECAL_HAS_PBR_TEXTURE) != 0u)
 		surface = gPBRMap.SampleGrad(gDecalSampler, decal.UV, decal.UVDx, decal.UVDy).rgb;
 	output.PBR = float4(clamp(surface, float3(0.04f, 0.0f, 0.0f), float3(1.0f, 1.0f, 1.0f)), saturate(gDecal.PBROpacity * shape * fade));
 	return output;

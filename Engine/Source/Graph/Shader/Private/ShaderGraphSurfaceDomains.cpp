@@ -46,7 +46,7 @@ float3 worldNormal = normalize(normalWorld * determinantSign);
 // [World Position Offset (WPO) 그래프 표현식 주입]
 float3 worldPosOffset = )" + wpoExpression + R"(;
 worldPosition.xyz += worldPosOffset;
-worldPosition.xyz += ComputeFoliageWindOffset(input.Position, worldPosition.xyz, g_Instances[instanceId]);
+worldPosition.xyz += ComputeFoliageWindOffset(input.Position, worldPosition.xyz, g_Instances[instanceId], input.Color);
 
 return mul(commonData.ViewProjection, worldPosition);
 }
@@ -213,7 +213,7 @@ float3 worldNormal = normalize(normalWorld * determinantSign);
 // [World Position Offset (WPO) 그래프 표현식 주입]
 float3 worldPosOffset = )" + wpoExpression + R"(;
 worldPosition.xyz += worldPosOffset;
-worldPosition.xyz += ComputeFoliageWindOffset(input.Position, worldPosition.xyz, g_Instances[instanceId]);
+worldPosition.xyz += ComputeFoliageWindOffset(input.Position, worldPosition.xyz, g_Instances[instanceId], input.Color);
 
 output.Position = mul(commonData.ViewProjection, worldPosition);
 output.WorldPos = worldPosition.xyz;
@@ -551,8 +551,12 @@ float cavity = clamp()" + cavity + R"(, 0.0f, 1.0f);
 float ao = clamp()" + ao + R"(, 0.0f, 1.0f);
 float3 emission = )" + emissive + R"(;
 
-uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | FLAG_APPLY_SSAO | (input.NoDecals > 0.5f ? 0u : FLAG_RECEIVE_DECALS);
-if (input.GrassRoot.w > 0.0f) defaultMeshFlags |= FLAG_FOLIAGE_TRANSMISSION;
+const bool isGrass = input.GrassRoot.w > 0.0f;
+const bool isTreeFoliage = !isGrass && dot(input.GrassRoot.xyz, input.GrassRoot.xyz) > 0.5f;
+const bool isFoliageCard = isGrass || ((gMaterial.materialFlags >> MATERIAL_ALPHA_CUTOFF_SHIFT) != 0u);
+uint defaultMeshFlags = FLAG_RECEIVE_SHADOWS | (isFoliageCard ? 0u : FLAG_APPLY_SSAO) | (input.NoDecals > 0.5f ? 0u : FLAG_RECEIVE_DECALS);
+if (isGrass) defaultMeshFlags |= FLAG_FOLIAGE_TRANSMISSION;
+if (isGrass || isTreeFoliage) defaultMeshFlags |= FLAG_FOLIAGE_WIND;
 
 ApplyGrassClumpVariation(input.GrassRoot, input.GrassVariation, diffuse.rgb);
 BlendGrassCardRoot(input.GrassRoot, input.CardHeight, diffuse.rgb, N, ao);
@@ -565,8 +569,6 @@ if (shadingModel != SHADING_MODEL_UNLIT)
     else
         ApplySurfaceWetness(diffuse.rgb, roughness, metallic, input.WorldPos, normalize(input.Normal));
 
-    const bool isGrass = input.GrassRoot.w > 0.0f;
-    const bool isFoliageCard = isGrass || ((gMaterial.materialFlags >> MATERIAL_ALPHA_CUTOFF_SHIFT) != 0u);
     const float foliageHeight = isGrass ? input.CardHeight : 1.0f;
     ApplySurfaceAccumulation(input.WorldPos, N, diffuse.rgb, roughness, metallic,
         emission, shadingModel, output.ShadingData.rgb, 1.0f, 0.0f, isFoliageCard, foliageHeight);

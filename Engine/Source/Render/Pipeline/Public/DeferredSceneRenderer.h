@@ -502,6 +502,7 @@ private:
 	std::wstring m_SsrTargetName;
 	bool m_SsrShaderMissing = false;
 	mat4 m_SsrPrevViewProj{ 1.0f };
+	uint64 m_SsrCopyRevision = 0;
 	bool m_SsrPrevViewProjValid = false;
 	RenderPassID m_WeatherOcclusionPassID = INVALID_PASS_ID;
 	std::wstring m_WeatherOcclusionDepthName;

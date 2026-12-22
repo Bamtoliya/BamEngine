@@ -21,6 +21,7 @@ static const uint FLAG_RECEIVE_DECALS       = 1u << 5u; // 0x20 (데칼 투영 �
 static const uint FLAG_APPLY_SSAO           = 1u << 6u; // 0x40 (SSAO 적용)
 static const uint FLAG_OUTLINE              = 1u << 7u; // 0x80 (외곽선 마스크)
 static const uint FLAG_FOLIAGE_TRANSMISSION = 1u << 8u; // 0x100 (얇은 잎 역광 투과, 잔디 카드가 자동으로 켠다. _Normal이 16F라 정수로 보존된다)
+static const uint FLAG_FOLIAGE_WIND         = 1u << 9u; // 0x200 (바람 변위 식생 — 잔디·나무 잎·가지. RT/AO 정적 TLAS 자기 교차 방지에 쓴다)
 
 // ── 머티리얼 텍스처 유효성 플래그 (MaterialFeatureFlags) ──
 static const uint FLAG_MATERIAL_NONE        = 0u;
