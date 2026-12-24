@@ -8,6 +8,7 @@
 #endif
 
 #include "EditorUI.h"
+#include "ImGui/InspectorPanel/Private/InspectorListRegion.h"
 #include "ImGui/Private/EditorStyleArchive.h"
 #include <archive/JsonArchive.h>
 #include "ImGuiSplitter.h"
@@ -533,6 +534,61 @@ namespace
 
         std::cout << "[PASS] EllipsizeText, TextButton clamping, and IconButton explicit size contracts verified." << std::endl;
     }
+    bool TestInspectorListRegion()
+    {
+        HeadlessImGuiContext context;
+        bool passed = true;
+        for (int frame = 0; frame < 4; ++frame)
+        {
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos(ImVec2(20.f, 20.f), ImGuiCond_Always);
+            ImGui::SetNextWindowSize(ImVec2(800.f, 680.f), ImGuiCond_Always);
+            ImGui::Begin("Inspector list contract");
+            auto* parent = ImGui::GetCurrentWindow();
+            {
+                Editor::ScopedInspectorListRegion list("Inline", false);
+                passed &= !list.IsActive() && ImGui::GetCurrentWindow() == parent;
+                ImGui::TextUnformatted("Inline property");
+            }
+            {
+                Editor::ScopedInspectorListRegion list("Long", true);
+                passed &= list.IsActive();
+                if (list)
+                {
+                    auto* child = ImGui::GetCurrentWindow();
+                    passed &= child != parent;
+                    {
+                        Editor::ScopedInspectorListRegion nested("Nested", true);
+                        passed &= !nested.IsActive() && ImGui::GetCurrentWindow() == child;
+                    }
+                    for (int i = 0; i < 50; ++i) ImGui::Text("Row %d", i);
+                    if (frame >= 2)
+                        passed &= ImGui::GetWindowHeight() <= Editor::ScopedInspectorListRegion::MaxHeight() + 1.f &&
+                            ImGui::GetScrollMaxY() > 0.f;
+                }
+            }
+            passed &= ImGui::GetCurrentWindow() == parent;
+            {
+                Editor::ScopedInspectorListRegion list("Short", true);
+                passed &= list.IsActive();
+                if (list)
+                {
+                    ImGui::TextUnformatted("First");
+                    ImGui::TextUnformatted("Second");
+                    if (frame >= 2)
+                        passed &= ImGui::GetWindowHeight() < Editor::ScopedInspectorListRegion::MaxHeight() &&
+                            ImGui::GetScrollMaxY() <= 1.f;
+                }
+            }
+            passed &= ImGui::GetCurrentWindow() == parent;
+            ImGui::End();
+            ImGui::Render();
+        }
+        if (!passed) std::cerr << "[FAIL] Inspector list height, scroll, or nesting contract." << std::endl;
+        else std::cout << "[PASS] Inspector list height, scroll, and nesting contracts verified." << std::endl;
+        return passed;
+    }
+
 }
 
 int main()
@@ -578,6 +634,7 @@ int main()
     TestIconButtonScaling();
     TestToolbarLayoutBounds();
     TestEllipsizeAndButtonContracts();
+    if (!TestInspectorListRegion()) return 1;
 
     std::cout << "==================================================" << std::endl;
     std::cout << "    All EditorUI checks passed successfully!      " << std::endl;

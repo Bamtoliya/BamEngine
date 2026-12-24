@@ -1,4 +1,5 @@
 #include "ReflectionPropertyDrawerInternal.h"
+#include "InspectorListRegion.h"
 
 namespace Editor::ReflectionDrawerDetail
 {
@@ -450,206 +451,142 @@ namespace Editor::ReflectionDrawerDetail
 				const float indentW = fullWidthDisplayName != nullptr ? fontSize * 0.75f : 0.0f;
 				if (indentW > 0.0f) ImGui::Indent(indentW);
 
-				if (count == 0)
+				// Terrain/spline/animation entries may each expand into many controls even
+				// in a short list. A bounded auto-height region caps real height, not just count.
+				const auto* owner = registry ? registry->FindType(object.GetCppType()) : nullptr;
+				const auto ownerName = owner ? std::string_view(owner->QualifiedName) : std::string_view{};
+				const bool richList =
+					((ownerName == "Engine::TerrainComponent" || ownerName == "Engine::LandscapeComponent") &&
+					 (property.Name == "Layers" || property.Name == "FoliageLayers")) ||
+					((ownerName == "Engine::TerrainFoliageLayer" || ownerName == "Engine::FoliageTypeSettings") && property.Name == "ModelVariants") ||
+					(ownerName == "Engine::AnimatorComponent" && property.Name == "layers") ||
+					(ownerName == "Engine::SplineComponent" && property.Name == "Points");
+				const bool scroll = fullWidthDisplayName != nullptr && (count > 8 || (richList && count > 0));
+				if (Editor::ScopedInspectorListRegion list("ContainerList", scroll); list)
 				{
-					ImGui::TextDisabled("%s", LOCAL_CSTR("EditorCommon.None"));
-				}
-				else
-				{
-					constexpr ImGuiTableFlags tableFlags = ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg |
-						ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp;
-					const float deleteWidth = EditorUI::GetIconButtonSize(ICON_FA_TRASH, true).x + fontSize * 0.4f;
-					const std::string tableId = fmt::format("##ContainerTable_{}", property.Name);
-
-					if (isSet)
+					if (count == 0)
 					{
-						const bool canErase = canEdit && property.CanEraseSetElement();
-						const int columns = canErase ? 3 : 2;
-						ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(fontSize * 0.3f, fontSize * 0.15f));
-						if (ImGui::BeginTable(tableId.c_str(), columns, tableFlags))
-						{
-							ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, fontSize * 2.4f);
-							ImGui::TableSetupColumn(LOCAL_CSTR("EditorCommon.Value"), ImGuiTableColumnFlags_WidthStretch);
-							if (canErase)
-								ImGui::TableSetupColumn("##Actions", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, deleteWidth);
-							ImGui::TableHeadersRow();
-
-							std::size_t toRemoveIndex = std::numeric_limits<std::size_t>::max();
-							(void)property.TryForEachElement(object, [&](std::size_t index, const reflection::ValueView& elem) -> bool
-							{
-								ImGui::TableNextRow();
-								ImGui::PushID(static_cast<int>(index));
-
-								ImGui::TableSetColumnIndex(0);
-								ImGui::AlignTextToFramePadding();
-								ImGui::Text("[%zu]", index);
-
-								ImGui::TableSetColumnIndex(1);
-								DrawReadOnlyCellValue(elem, registry);
-
-								if (canErase)
-								{
-									ImGui::TableSetColumnIndex(2);
-									if (EditorUI::SmallIconButton("DelElem", ICON_FA_TRASH, "EditorCommon.Delete"))
-										toRemoveIndex = index;
-								}
-
-								ImGui::PopID();
-								return true;
-							});
-
-							ImGui::EndTable();
-
-							if (canErase && toRemoveIndex < count)
-							{
-								(void)property.TryForEachElement(object, [&](std::size_t index, const reflection::ValueView& elem) -> bool
-								{
-									if (index != toRemoveIndex) return true;
-									if (property.TryEraseSetElement(object, elem) == reflection::PropertyAccessError::None)
-										changed = true;
-									return false;
-								});
-							}
-						}
-						ImGui::PopStyleVar();
+						ImGui::TextDisabled("%s", LOCAL_CSTR("EditorCommon.None"));
 					}
-					else if (isMap)
+					else
 					{
-						const bool canErase = canEdit && property.CanEraseMapEntry();
-						const auto* valueType = registry ? registry->FindType(property.GetMapValueType()) : nullptr;
-						const reflection::PropertyInfo* singleValueProp = valueType != nullptr
-							? GetSingleInlinableProperty(*valueType, editSettings) : nullptr;
-						const bool isMultiFieldObjectMap = (valueType != nullptr) && (singleValueProp == nullptr);
+						constexpr ImGuiTableFlags tableFlags = ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_RowBg |
+							ImGuiTableFlags_Resizable | ImGuiTableFlags_SizingStretchProp;
+						const float deleteWidth = EditorUI::GetIconButtonSize(ICON_FA_TRASH, true).x + fontSize * 0.4f;
+						const std::string tableId = fmt::format("##ContainerTable_{}", property.Name);
 
-						if (isMultiFieldObjectMap)
+						if (isSet)
 						{
-							const std::string shortName = ShortTypeName(valueType->QualifiedName);
-							const float delBtnW = EditorUI::GetIconButtonSize(ICON_FA_TRASH, true).x;
-							std::size_t toRemoveIndex = std::numeric_limits<std::size_t>::max();
-
-							for (std::size_t i = 0; i < count; ++i)
-							{
-								const auto keyRead = property.TryReadMapKey(object, i);
-								if (!keyRead) continue;
-
-								ImGui::PushID(static_cast<int>(i));
-								auto valueObj = (canEdit && property.CanEditMapValueObject())
-									? property.TryEditMapValueObject(object, keyRead.Value).Object
-									: [&]()
-									{
-										const auto valRead = property.TryReadMapValue(object, i);
-										return valRead ? valueType->AsObject(valRead.Value) : reflection::ObjectView{};
-									}();
-
-								const std::string keyText = FormatReflectionDrawerValue(keyRead.Value, registry);
-								const std::string summary = valueObj.IsValid() ? BuildObjectSummary(*valueType, valueObj, registry) : std::string{};
-								const std::string entryLabel = summary.empty()
-									? fmt::format("[{}] {}###MapObj_{}", keyText, shortName, i)
-									: fmt::format("[{}] {} — {}###MapObj_{}", keyText, shortName, summary, i);
-
-								const float entryX = ImGui::GetCursorPosX();
-								const float entryAvailW = ImGui::GetContentRegionAvail().x;
-								const bool entryOpen = ImGui::TreeNodeEx(entryLabel.c_str(),
-									ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_AllowOverlap);
-
-								if (canErase)
-								{
-									if (entryAvailW > delBtnW + 8.0f)
-										ImGui::SameLine(entryX + entryAvailW - delBtnW);
-									else
-										ImGui::SameLine();
-									if (EditorUI::IconButton("DelElem", ICON_FA_TRASH, "EditorCommon.Delete",
-										{ .Compact = true, .NoWrap = true }))
-									{
-										toRemoveIndex = i;
-									}
-								}
-
-								if (entryOpen)
-								{
-									if (valueObj.IsValid())
-										changed |= ReflectionPropertyDrawer::DrawPropertyTable(*valueType, valueObj, registry, editSettings);
-									ImGui::TreePop();
-								}
-								ImGui::PopID();
-							}
-
-							if (canErase && toRemoveIndex < count)
-							{
-								if (const auto keyRead = property.TryReadMapKey(object, toRemoveIndex))
-								{
-									if (property.TryEraseMapEntry(object, keyRead.Value) == reflection::PropertyAccessError::None)
-										changed = true;
-								}
-							}
-						}
-						else
-						{
+							const bool canErase = canEdit && property.CanEraseSetElement();
 							const int columns = canErase ? 3 : 2;
-							const std::string valueHeader = singleValueProp != nullptr
-								? Editor::InspectorPropertyLabel(*singleValueProp)
-								: LOCAL("EditorCommon.Value");
 							ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(fontSize * 0.3f, fontSize * 0.15f));
 							if (ImGui::BeginTable(tableId.c_str(), columns, tableFlags))
 							{
-								ImGui::TableSetupColumn(LOCAL_CSTR("Inspector.MapKey"), ImGuiTableColumnFlags_WidthStretch, 0.35f);
-								ImGui::TableSetupColumn(valueHeader.c_str(), ImGuiTableColumnFlags_WidthStretch, 0.65f);
+								ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, fontSize * 2.4f);
+								ImGui::TableSetupColumn(LOCAL_CSTR("EditorCommon.Value"), ImGuiTableColumnFlags_WidthStretch);
 								if (canErase)
 									ImGui::TableSetupColumn("##Actions", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, deleteWidth);
 								ImGui::TableHeadersRow();
 
 								std::size_t toRemoveIndex = std::numeric_limits<std::size_t>::max();
-								for (std::size_t i = 0; i < count; ++i)
+								(void)property.TryForEachElement(object, [&](std::size_t index, const reflection::ValueView& elem) -> bool
 								{
-									const auto keyRead = property.TryReadMapKey(object, i);
-									if (!keyRead) continue;
-
 									ImGui::TableNextRow();
-									ImGui::PushID(static_cast<int>(i));
+									ImGui::PushID(static_cast<int>(index));
 
 									ImGui::TableSetColumnIndex(0);
-									ImGui::PushID("MapKey");
-									DrawReadOnlyCellValue(keyRead.Value, registry);
-									ImGui::PopID();
+									ImGui::AlignTextToFramePadding();
+									ImGui::Text("[%zu]", index);
 
 									ImGui::TableSetColumnIndex(1);
-									ImGui::PushID("MapValue");
-									if (valueType != nullptr && singleValueProp != nullptr)
-									{
-										auto valueObj = (canEdit && property.CanEditMapValueObject())
-											? property.TryEditMapValueObject(object, keyRead.Value).Object
-											: [&]()
-											{
-												const auto valRead = property.TryReadMapValue(object, i);
-												return valRead ? valueType->AsObject(valRead.Value) : reflection::ObjectView{};
-											}();
-										if (valueObj.IsValid())
-											changed |= ReflectionPropertyDrawer::DrawValue(*singleValueProp, valueObj, registry, editSettings);
-									}
-									else if (const auto valRead = property.TryReadMapValue(object, i))
-									{
-										const bool canEditVal = canEdit && property.CanWriteMapValue();
-										changed |= DrawInlineValueView(valRead.Value, registry, canEditVal,
-											[&](const reflection::ValueView& newVal)
-											{
-												return property.TryWriteMapValue(object, keyRead.Value, newVal) ==
-													reflection::PropertyAccessError::None;
-											},
-											[](const reflection::EnumValue&) { return false; });
-									}
-									ImGui::PopID();
+									DrawReadOnlyCellValue(elem, registry);
 
 									if (canErase)
 									{
 										ImGui::TableSetColumnIndex(2);
 										if (EditorUI::SmallIconButton("DelElem", ICON_FA_TRASH, "EditorCommon.Delete"))
-											toRemoveIndex = i;
+											toRemoveIndex = index;
 									}
 
 									ImGui::PopID();
-								}
+									return true;
+								});
 
 								ImGui::EndTable();
+
+								if (canErase && toRemoveIndex < count)
+								{
+									(void)property.TryForEachElement(object, [&](std::size_t index, const reflection::ValueView& elem) -> bool
+									{
+										if (index != toRemoveIndex) return true;
+										if (property.TryEraseSetElement(object, elem) == reflection::PropertyAccessError::None)
+											changed = true;
+										return false;
+									});
+								}
+							}
+							ImGui::PopStyleVar();
+						}
+						else if (isMap)
+						{
+							const bool canErase = canEdit && property.CanEraseMapEntry();
+							const auto* valueType = registry ? registry->FindType(property.GetMapValueType()) : nullptr;
+							const reflection::PropertyInfo* singleValueProp = valueType != nullptr
+								? GetSingleInlinableProperty(*valueType, editSettings) : nullptr;
+							const bool isMultiFieldObjectMap = (valueType != nullptr) && (singleValueProp == nullptr);
+
+							if (isMultiFieldObjectMap)
+							{
+								const std::string shortName = ShortTypeName(valueType->QualifiedName);
+								const float delBtnW = EditorUI::GetIconButtonSize(ICON_FA_TRASH, true).x;
+								std::size_t toRemoveIndex = std::numeric_limits<std::size_t>::max();
+
+								for (std::size_t i = 0; i < count; ++i)
+								{
+									const auto keyRead = property.TryReadMapKey(object, i);
+									if (!keyRead) continue;
+
+									ImGui::PushID(static_cast<int>(i));
+									auto valueObj = (canEdit && property.CanEditMapValueObject())
+										? property.TryEditMapValueObject(object, keyRead.Value).Object
+										: [&]()
+										{
+											const auto valRead = property.TryReadMapValue(object, i);
+											return valRead ? valueType->AsObject(valRead.Value) : reflection::ObjectView{};
+										}();
+
+									const std::string keyText = FormatReflectionDrawerValue(keyRead.Value, registry);
+									const std::string summary = valueObj.IsValid() ? BuildObjectSummary(*valueType, valueObj, registry) : std::string{};
+									const std::string entryLabel = summary.empty()
+										? fmt::format("[{}] {}###MapObj_{}", keyText, shortName, i)
+										: fmt::format("[{}] {} — {}###MapObj_{}", keyText, shortName, summary, i);
+
+									const float entryX = ImGui::GetCursorPosX();
+									const float entryAvailW = ImGui::GetContentRegionAvail().x;
+									const bool entryOpen = ImGui::TreeNodeEx(entryLabel.c_str(),
+										ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_AllowOverlap);
+
+									if (canErase)
+									{
+										if (entryAvailW > delBtnW + 8.0f)
+											ImGui::SameLine(entryX + entryAvailW - delBtnW);
+										else
+											ImGui::SameLine();
+										if (EditorUI::IconButton("DelElem", ICON_FA_TRASH, "EditorCommon.Delete",
+											{ .Compact = true, .NoWrap = true }))
+										{
+											toRemoveIndex = i;
+										}
+									}
+
+									if (entryOpen)
+									{
+										if (valueObj.IsValid())
+											changed |= ReflectionPropertyDrawer::DrawPropertyTable(*valueType, valueObj, registry, editSettings);
+										ImGui::TreePop();
+									}
+									ImGui::PopID();
+								}
 
 								if (canErase && toRemoveIndex < count)
 								{
@@ -660,139 +597,143 @@ namespace Editor::ReflectionDrawerDetail
 									}
 								}
 							}
-							ImGui::PopStyleVar();
-						}
-					}
-					else
-					{
-						const auto* elementType = registry ? registry->FindType(property.GetElementCppType()) : nullptr;
-						const bool isObjectSequence = (elementType != nullptr) && property.CanEditElementObject();
-						const reflection::PropertyInfo* singleElemProp = elementType != nullptr
-							? GetSingleInlinableProperty(*elementType, editSettings) : nullptr;
-						const bool isMultiFieldObjectSeq = (elementType != nullptr) && (singleElemProp == nullptr);
-						const bool canErase = canEdit && property.CanErase();
-
-						if (isMultiFieldObjectSeq)
-						{
-							const std::string shortName = ShortTypeName(elementType->QualifiedName);
-							const float delBtnW = EditorUI::GetIconButtonSize(ICON_FA_TRASH, true).x;
-							std::size_t toRemoveIndex = std::numeric_limits<std::size_t>::max();
-
-							for (std::size_t i = 0; i < count; ++i)
+							else
 							{
-								ImGui::PushID(static_cast<int>(i));
-								auto elemObj = (canEdit && isObjectSequence)
-									? property.TryEditElementObject(object, i).Object
-									: [&]()
-									{
-										const auto elemRead = property.TryReadElement(object, i);
-										return elemRead ? elementType->AsObject(elemRead.Value) : reflection::ObjectView{};
-									}();
-
-								const std::string summary = elemObj.IsValid() ? BuildObjectSummary(*elementType, elemObj, registry) : std::string{};
-								const std::string elementLabel = summary.empty()
-									? fmt::format("[{}] {}###Element_{}", i, shortName, i)
-									: fmt::format("[{}] {} — {}###Element_{}", i, shortName, summary, i);
-
-								const float elemX = ImGui::GetCursorPosX();
-								const float elemAvailW = ImGui::GetContentRegionAvail().x;
-								const bool elemOpen = ImGui::TreeNodeEx(elementLabel.c_str(),
-									ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_AllowOverlap);
-
-								if (canErase)
+								const int columns = canErase ? 3 : 2;
+								const std::string valueHeader = singleValueProp != nullptr
+									? Editor::InspectorPropertyLabel(*singleValueProp)
+									: LOCAL("EditorCommon.Value");
+								ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(fontSize * 0.3f, fontSize * 0.15f));
+								if (ImGui::BeginTable(tableId.c_str(), columns, tableFlags))
 								{
-									if (elemAvailW > delBtnW + 8.0f)
-										ImGui::SameLine(elemX + elemAvailW - delBtnW);
-									else
-										ImGui::SameLine();
-									if (EditorUI::IconButton("DelElem", ICON_FA_TRASH, "EditorCommon.Delete",
-										{ .Compact = true, .NoWrap = true }))
+									ImGui::TableSetupColumn(LOCAL_CSTR("Inspector.MapKey"), ImGuiTableColumnFlags_WidthStretch, 0.35f);
+									ImGui::TableSetupColumn(valueHeader.c_str(), ImGuiTableColumnFlags_WidthStretch, 0.65f);
+									if (canErase)
+										ImGui::TableSetupColumn("##Actions", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, deleteWidth);
+									ImGui::TableHeadersRow();
+
+									std::size_t toRemoveIndex = std::numeric_limits<std::size_t>::max();
+									for (std::size_t i = 0; i < count; ++i)
 									{
-										toRemoveIndex = i;
+										const auto keyRead = property.TryReadMapKey(object, i);
+										if (!keyRead) continue;
+
+										ImGui::TableNextRow();
+										ImGui::PushID(static_cast<int>(i));
+
+										ImGui::TableSetColumnIndex(0);
+										ImGui::PushID("MapKey");
+										DrawReadOnlyCellValue(keyRead.Value, registry);
+										ImGui::PopID();
+
+										ImGui::TableSetColumnIndex(1);
+										ImGui::PushID("MapValue");
+										if (valueType != nullptr && singleValueProp != nullptr)
+										{
+											auto valueObj = (canEdit && property.CanEditMapValueObject())
+												? property.TryEditMapValueObject(object, keyRead.Value).Object
+												: [&]()
+												{
+													const auto valRead = property.TryReadMapValue(object, i);
+													return valRead ? valueType->AsObject(valRead.Value) : reflection::ObjectView{};
+												}();
+											if (valueObj.IsValid())
+												changed |= ReflectionPropertyDrawer::DrawValue(*singleValueProp, valueObj, registry, editSettings);
+										}
+										else if (const auto valRead = property.TryReadMapValue(object, i))
+										{
+											const bool canEditVal = canEdit && property.CanWriteMapValue();
+											changed |= DrawInlineValueView(valRead.Value, registry, canEditVal,
+												[&](const reflection::ValueView& newVal)
+												{
+													return property.TryWriteMapValue(object, keyRead.Value, newVal) ==
+														reflection::PropertyAccessError::None;
+												},
+												[](const reflection::EnumValue&) { return false; });
+										}
+										ImGui::PopID();
+
+										if (canErase)
+										{
+											ImGui::TableSetColumnIndex(2);
+											if (EditorUI::SmallIconButton("DelElem", ICON_FA_TRASH, "EditorCommon.Delete"))
+												toRemoveIndex = i;
+										}
+
+										ImGui::PopID();
+									}
+
+									ImGui::EndTable();
+
+									if (canErase && toRemoveIndex < count)
+									{
+										if (const auto keyRead = property.TryReadMapKey(object, toRemoveIndex))
+										{
+											if (property.TryEraseMapEntry(object, keyRead.Value) == reflection::PropertyAccessError::None)
+												changed = true;
+										}
 									}
 								}
-
-								if (elemOpen)
-								{
-									if (elemObj.IsValid())
-										changed |= ReflectionPropertyDrawer::DrawPropertyTable(*elementType, elemObj, registry, editSettings);
-									ImGui::TreePop();
-								}
-								ImGui::PopID();
-							}
-
-							if (canErase && toRemoveIndex < count)
-							{
-								if (property.TryErase(object, toRemoveIndex) == reflection::PropertyAccessError::None)
-									changed = true;
+								ImGui::PopStyleVar();
 							}
 						}
 						else
 						{
-							const int columns = canErase ? 3 : 2;
-							const std::string valueHeader = singleElemProp != nullptr
-								? Editor::InspectorPropertyLabel(*singleElemProp)
-								: LOCAL("EditorCommon.Value");
-							ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(fontSize * 0.3f, fontSize * 0.15f));
-							if (ImGui::BeginTable(tableId.c_str(), columns, tableFlags))
-							{
-								ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, fontSize * 2.4f);
-								ImGui::TableSetupColumn(valueHeader.c_str(), ImGuiTableColumnFlags_WidthStretch);
-								if (canErase)
-									ImGui::TableSetupColumn("##Actions", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, deleteWidth);
-								ImGui::TableHeadersRow();
+							const auto* elementType = registry ? registry->FindType(property.GetElementCppType()) : nullptr;
+							const bool isObjectSequence = (elementType != nullptr) && property.CanEditElementObject();
+							const reflection::PropertyInfo* singleElemProp = elementType != nullptr
+								? GetSingleInlinableProperty(*elementType, editSettings) : nullptr;
+							const bool isMultiFieldObjectSeq = (elementType != nullptr) && (singleElemProp == nullptr);
+							const bool canErase = canEdit && property.CanErase();
 
+							if (isMultiFieldObjectSeq)
+							{
+								const std::string shortName = ShortTypeName(elementType->QualifiedName);
+								const float delBtnW = EditorUI::GetIconButtonSize(ICON_FA_TRASH, true).x;
 								std::size_t toRemoveIndex = std::numeric_limits<std::size_t>::max();
+
 								for (std::size_t i = 0; i < count; ++i)
 								{
-									ImGui::TableNextRow();
 									ImGui::PushID(static_cast<int>(i));
+									auto elemObj = (canEdit && isObjectSequence)
+										? property.TryEditElementObject(object, i).Object
+										: [&]()
+										{
+											const auto elemRead = property.TryReadElement(object, i);
+											return elemRead ? elementType->AsObject(elemRead.Value) : reflection::ObjectView{};
+										}();
 
-									ImGui::TableSetColumnIndex(0);
-									ImGui::AlignTextToFramePadding();
-									ImGui::Text("[%zu]", i);
+									const std::string summary = elemObj.IsValid() ? BuildObjectSummary(*elementType, elemObj, registry) : std::string{};
+									const std::string elementLabel = summary.empty()
+										? fmt::format("[{}] {}###Element_{}", i, shortName, i)
+										: fmt::format("[{}] {} — {}###Element_{}", i, shortName, summary, i);
 
-									ImGui::TableSetColumnIndex(1);
-									if (elementType != nullptr && singleElemProp != nullptr)
-									{
-										auto elemObj = (canEdit && isObjectSequence)
-											? property.TryEditElementObject(object, i).Object
-											: [&]()
-											{
-												const auto elemRead = property.TryReadElement(object, i);
-												return elemRead ? elementType->AsObject(elemRead.Value) : reflection::ObjectView{};
-											}();
-										if (elemObj.IsValid())
-											changed |= ReflectionPropertyDrawer::DrawValue(*singleElemProp, elemObj, registry, editSettings);
-									}
-									else if (const auto elemRead = property.TryReadElement(object, i))
-									{
-										const bool canEditElem = canEdit && (property.CanWriteElement() ||
-											(registry && registry->FindEnum(elemRead.Value) != nullptr));
-										changed |= DrawInlineValueView(elemRead.Value, registry, canEditElem,
-											[&](const reflection::ValueView& newVal)
-											{
-												return property.TryWriteElement(object, i, newVal) ==
-													reflection::PropertyAccessError::None;
-											},
-											[&](const reflection::EnumValue& newEnum)
-											{
-												return property.TryWriteEnumElement(object, i, newEnum) ==
-													reflection::PropertyAccessError::None;
-											});
-									}
+									const float elemX = ImGui::GetCursorPosX();
+									const float elemAvailW = ImGui::GetContentRegionAvail().x;
+									const bool elemOpen = ImGui::TreeNodeEx(elementLabel.c_str(),
+										ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_AllowOverlap);
 
 									if (canErase)
 									{
-										ImGui::TableSetColumnIndex(2);
-										if (EditorUI::SmallIconButton("DelElem", ICON_FA_TRASH, "EditorCommon.Delete"))
+										if (elemAvailW > delBtnW + 8.0f)
+											ImGui::SameLine(elemX + elemAvailW - delBtnW);
+										else
+											ImGui::SameLine();
+										if (EditorUI::IconButton("DelElem", ICON_FA_TRASH, "EditorCommon.Delete",
+											{ .Compact = true, .NoWrap = true }))
+										{
 											toRemoveIndex = i;
+										}
 									}
 
+									if (elemOpen)
+									{
+										if (elemObj.IsValid())
+											changed |= ReflectionPropertyDrawer::DrawPropertyTable(*elementType, elemObj, registry, editSettings);
+										ImGui::TreePop();
+									}
 									ImGui::PopID();
 								}
-
-								ImGui::EndTable();
 
 								if (canErase && toRemoveIndex < count)
 								{
@@ -800,11 +741,85 @@ namespace Editor::ReflectionDrawerDetail
 										changed = true;
 								}
 							}
-							ImGui::PopStyleVar();
+							else
+							{
+								const int columns = canErase ? 3 : 2;
+								const std::string valueHeader = singleElemProp != nullptr
+									? Editor::InspectorPropertyLabel(*singleElemProp)
+									: LOCAL("EditorCommon.Value");
+								ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(fontSize * 0.3f, fontSize * 0.15f));
+								if (ImGui::BeginTable(tableId.c_str(), columns, tableFlags))
+								{
+									ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, fontSize * 2.4f);
+									ImGui::TableSetupColumn(valueHeader.c_str(), ImGuiTableColumnFlags_WidthStretch);
+									if (canErase)
+										ImGui::TableSetupColumn("##Actions", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, deleteWidth);
+									ImGui::TableHeadersRow();
+
+									std::size_t toRemoveIndex = std::numeric_limits<std::size_t>::max();
+									for (std::size_t i = 0; i < count; ++i)
+									{
+										ImGui::TableNextRow();
+										ImGui::PushID(static_cast<int>(i));
+
+										ImGui::TableSetColumnIndex(0);
+										ImGui::AlignTextToFramePadding();
+										ImGui::Text("[%zu]", i);
+
+										ImGui::TableSetColumnIndex(1);
+										if (elementType != nullptr && singleElemProp != nullptr)
+										{
+											auto elemObj = (canEdit && isObjectSequence)
+												? property.TryEditElementObject(object, i).Object
+												: [&]()
+												{
+													const auto elemRead = property.TryReadElement(object, i);
+													return elemRead ? elementType->AsObject(elemRead.Value) : reflection::ObjectView{};
+												}();
+											if (elemObj.IsValid())
+												changed |= ReflectionPropertyDrawer::DrawValue(*singleElemProp, elemObj, registry, editSettings);
+										}
+										else if (const auto elemRead = property.TryReadElement(object, i))
+										{
+											const bool canEditElem = canEdit && (property.CanWriteElement() ||
+												(registry && registry->FindEnum(elemRead.Value) != nullptr));
+											changed |= DrawInlineValueView(elemRead.Value, registry, canEditElem,
+												[&](const reflection::ValueView& newVal)
+												{
+													return property.TryWriteElement(object, i, newVal) ==
+														reflection::PropertyAccessError::None;
+												},
+												[&](const reflection::EnumValue& newEnum)
+												{
+													return property.TryWriteEnumElement(object, i, newEnum) ==
+														reflection::PropertyAccessError::None;
+												});
+										}
+
+										if (canErase)
+										{
+											ImGui::TableSetColumnIndex(2);
+											if (EditorUI::SmallIconButton("DelElem", ICON_FA_TRASH, "EditorCommon.Delete"))
+												toRemoveIndex = i;
+										}
+
+										ImGui::PopID();
+									}
+
+									ImGui::EndTable();
+
+									if (canErase && toRemoveIndex < count)
+									{
+										if (property.TryErase(object, toRemoveIndex) == reflection::PropertyAccessError::None)
+											changed = true;
+									}
+								}
+								ImGui::PopStyleVar();
+							}
 						}
 					}
-				}
 
+				}
 				if (indentW > 0.0f) ImGui::Unindent(indentW);
 				ImGui::TreePop();
 			}
