@@ -34,6 +34,7 @@ namespace Editor
         [[nodiscard]] std::uint16_t GetPort() const noexcept { return m_Server.GetPort(); }
 
     private:
+        EditorBridgeServer::AsyncRpcResult DispatchRpcAsync(const std::string& method, const BridgeJsonObject& params);
         BridgeRpcResponse DispatchRpc(const std::string& method, const BridgeJsonObject& params);
 
         BridgeRpcResponse HandleBridgePing();
@@ -64,6 +65,7 @@ namespace Editor
         BridgeRpcResponse HandleEditorSelectEntities(const BridgeJsonObject& params);
         BridgeRpcResponse HandleEditorUndoRedo(const BridgeJsonObject& params);
 
+        EditorBridgeServer::AsyncRpcResult HandleViewportCaptureAsync(const BridgeJsonObject& params);
         BridgeRpcResponse HandleViewportCapture(const BridgeJsonObject& params);
         BridgeRpcResponse HandleViewportGetCamera();
         BridgeRpcResponse HandleViewportSetCamera(const BridgeJsonObject& params);

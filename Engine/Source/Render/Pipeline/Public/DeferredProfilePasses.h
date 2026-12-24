@@ -51,6 +51,7 @@ namespace Engine
         [[nodiscard]] static const RGDebugSnapshot* GetLatestCompiledGraphSnapshot() noexcept;
         [[nodiscard]] static std::vector<std::string> GetActiveViewNames();
         [[nodiscard]] static const RGDebugSnapshot* GetCompiledGraphSnapshotForView(std::string_view viewName) noexcept;
+        [[nodiscard]] static const std::vector<std::wstring>* GetLogicalTextureTargetsForView(std::string_view viewName) noexcept;
         [[nodiscard]] static std::size_t GetGpuTransientCachedCountForView(std::string_view viewName) noexcept;
         [[nodiscard]] static bool HasTransientAllocationFailure(std::string_view viewName) noexcept;
 

@@ -59,6 +59,50 @@ public:
 	// 마지막 UpdateLightBuffer가 버퍼에 넣은 그림자 광원
 	const ShadowLightSet& GetShadowLights() const { return m_ShadowLights; }
 	uint32 GetAtmosphereSunIndex(const class Scene* scene) const;
+
+	struct LightBufferSlotDiagnostic
+	{
+		uint32 SlotIndex = 0;
+		bool BufferAllocated = false;
+		bool MappedReadable = false;
+		bool Dirty = false;
+		uint32 NumLights = 0;
+		uint32 Padding[3]{ 0, 0, 0 };
+		bool HeaderValid = false;
+		bool AllLightsFinite = true;
+	};
+
+	struct LightBufferEntryDiagnostic
+	{
+		uint32 Index = 0;
+		uint32 TypeCode = 0;
+		f32 Intensity = 0.0f;
+		f32 Range = 0.0f;
+		vec3 Position{ 0.0f };
+		vec3 Direction{ 0.0f };
+		vec3 Color{ 0.0f };
+		bool CastShadow = false;
+		bool UseInDeferred = false;
+	};
+
+	struct LightBufferDiagnosticSnapshot
+	{
+		uint32 ActiveSlotIndex = 0;
+		uint32 FrameResourceCount = 0;
+		uint32 ActiveLightCount = 0;
+		bool ActiveHeaderValid = false;
+		bool ActivePaddingZero = true;
+		uint32 DirectionalShadowOwner = INVALID_SHADOW_LIGHT;
+		uint32 SpotShadowOwner = INVALID_SHADOW_LIGHT;
+		uint32 PointShadowOwner = INVALID_SHADOW_LIGHT;
+		uint32 AtmosphereSunIndex = INVALID_SHADOW_LIGHT;
+		bool HasSkyLight = false;
+		std::vector<uint32> RaytracedShadowCandidates;
+		std::vector<LightBufferSlotDiagnostic> Slots;
+		std::vector<LightBufferEntryDiagnostic> ActiveLights;
+	};
+
+	[[nodiscard]] LightBufferDiagnosticSnapshot InspectLightingBuffer(const class Scene* activeScene = nullptr, uint32 maxLights = 16) const;
 private:
 	EResult EnsureBuffer();
 #pragma endregion

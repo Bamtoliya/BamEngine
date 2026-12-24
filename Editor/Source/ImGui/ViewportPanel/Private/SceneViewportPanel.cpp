@@ -286,8 +286,11 @@ void SceneViewportPanel::SubmitFrame(f32 dt)
 	// 1. 창이 닫혔거나 다른 탭 뒤에 숨겨진 경우 렌더링 100% 차단 (0 FPS)
 	if (!m_Open || !m_IsVisibleOnScreen)
 		return;
-	// 2. 적응형 프레임 쓰로틀링 판정 (HDR 캡처 진행 중에는 6면 연속 수집을 위해 쓰로틀링 우회)
-	const bool isHighPriority = m_Focused || m_Hovered || PIEManager::Get().IsPlaying() || m_HDRCapture.Active;
+	// 2. 적응형 프레임 쓰로틀링 판정 (HDR 캡처 또는 MCP 다중 프레임 진단 샘플링 진행 중에는 쓰로틀링 우회)
+	const bool forceUnthrottled = m_ForcedUnthrottledFrames > 0;
+	if (forceUnthrottled)
+		--m_ForcedUnthrottledFrames;
+	const bool isHighPriority = m_Focused || m_Hovered || PIEManager::Get().IsPlaying() || m_HDRCapture.Active || forceUnthrottled;
 	const float targetInterval = isHighPriority ? 0.0f : (1.0f / 15.0f); // 비포커스 시 15 FPS
 	m_TimeSinceLastRender += dt;
 	if (m_TimeSinceLastRender < targetInterval)

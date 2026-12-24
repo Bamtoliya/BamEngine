@@ -7,6 +7,7 @@
 #include "TimeManager.h"
 #include "LocalizationManager.h"
 #include "ConfigManager.h"
+#include "ConsoleRegistry.h"
 #include "Logger.h"
 #include "RuntimeSettingsManager.h"
 #include "BamEditorSettings.gen.h"
@@ -825,6 +826,8 @@ bool EditorSettingsService::ApplyPreferences(const EditorPreferences& preference
 
     if (Engine::Renderer::IsCreated())
         Engine::Renderer::Get().SetGpuDrivenGeometryEnabled(preferences.GpuDrivenGeometry);
+    if (auto& console = Engine::ConsoleRegistry::Get(); console.HasVariable("r.gpudriven") && console.GetBool("r.gpudriven") != preferences.GpuDrivenGeometry)
+        console.SetValue("r.gpudriven", preferences.GpuDrivenGeometry);
 
     m_EditorPreferences = preferences;
     return true;

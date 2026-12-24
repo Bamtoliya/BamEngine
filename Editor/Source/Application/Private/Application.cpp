@@ -1128,7 +1128,7 @@ void Application::Run(int argc, char* argv[])
             bool shouldSimulate = false;
             if (auto* viewport = SceneViewportPanel::GetActiveSceneViewport())
             {
-                shouldSimulate = viewport->IsRealtime();
+                shouldSimulate = viewport->IsRealtime() || viewport->HasForcedUnthrottledFrames();
             }
 
             if (shouldSimulate)

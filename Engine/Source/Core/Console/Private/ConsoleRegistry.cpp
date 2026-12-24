@@ -118,6 +118,15 @@ namespace Engine
         }
     }
 
+    const char* GetCVarValueTypeName(const CVarValue& value) noexcept
+    {
+        if (std::holds_alternative<bool>(value)) return "bool";
+        if (std::holds_alternative<std::int32_t>(value)) return "int";
+        if (std::holds_alternative<float>(value)) return "float";
+        if (std::holds_alternative<std::string>(value)) return "string";
+        return "unknown";
+    }
+
     std::string FormatCVarValue(const CVarValue& value)
     {
         if (const auto* b = std::get_if<bool>(&value))
@@ -982,6 +991,51 @@ namespace Engine
     {
         std::lock_guard lock(m_Mutex);
         m_ShippingMode = shipping;
+    }
+
+    std::vector<ConsoleVariableSnapshot> ConsoleRegistry::ListVariables(std::string_view prefix,
+        std::string_view contains, std::size_t maxResults, std::size_t* outTotalMatched) const
+    {
+        const std::string prefixLower = ToLowerAscii(TrimAscii(prefix));
+        const std::string containsLower = ToLowerAscii(TrimAscii(contains));
+
+        std::vector<ConsoleVariableSnapshot> matched;
+        {
+            std::lock_guard lock(m_Mutex);
+            matched.reserve(m_Variables.size());
+            for (const auto& [key, var] : m_Variables)
+            {
+                if (!prefixLower.empty() && !key.starts_with(prefixLower))
+                    continue;
+                if (!containsLower.empty() && key.find(containsLower) == std::string::npos &&
+                    ToLowerAscii(var.Description).find(containsLower) == std::string::npos)
+                {
+                    continue;
+                }
+
+                ConsoleVariableSnapshot snap;
+                snap.Name = var.CanonicalName;
+                snap.Type = GetCVarValueTypeName(var.CurrentValue);
+                snap.Value = FormatCVarValue(var.CurrentValue);
+                snap.DefaultValue = FormatCVarValue(var.DefaultValue);
+                snap.Description = var.Description;
+                snap.Flags = var.Flags;
+                snap.MinValue = var.MinValue;
+                snap.MaxValue = var.MaxValue;
+                matched.push_back(std::move(snap));
+            }
+        }
+
+        std::sort(matched.begin(), matched.end(), [](const ConsoleVariableSnapshot& a, const ConsoleVariableSnapshot& b)
+        {
+            return a.Name < b.Name;
+        });
+
+        if (outTotalMatched != nullptr)
+            *outTotalMatched = matched.size();
+        if (matched.size() > maxResults)
+            matched.resize(maxResults);
+        return matched;
     }
 
     bool ConsoleRegistry::IsShippingMode() const noexcept

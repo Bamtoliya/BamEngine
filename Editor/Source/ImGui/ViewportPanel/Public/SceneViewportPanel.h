@@ -92,6 +92,8 @@ public:
 	bool IsRealtime() const { return m_IsRealtime; }
 	void SetRealtime(bool realtime) { m_IsRealtime = realtime; }
 	void ToggleRealtime() { m_IsRealtime = !m_IsRealtime; }
+	void RequestUnthrottledFrames(uint32 count) { m_ForcedUnthrottledFrames = std::max(m_ForcedUnthrottledFrames, count); }
+	[[nodiscard]] bool HasForcedUnthrottledFrames() const noexcept { return m_ForcedUnthrottledFrames > 0; }
 	void ToggleSnap() { ToggleGizmoSnap(); } // 기존 호출부 하위 호환
 	void ToggleGrid() { m_Grid.Toggle(); }
 	EViewportLayoutMode GetLayoutMode() const { return m_LayoutMode; }
@@ -337,6 +339,7 @@ private:
 	Grid m_Grid;
 	bool m_ShowGrid = { true };
 	bool m_IsRealtime = false;
+	uint32 m_ForcedUnthrottledFrames = 0;
 private:
 	EScenePickingMode m_PickingMode = EScenePickingMode::GPUId;
 	struct PickingRequest

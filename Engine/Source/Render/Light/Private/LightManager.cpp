@@ -97,6 +97,107 @@ uint32 LightManager::GetAtmosphereSunIndex(const Scene* scene) const
 	return found != indices.end() ? found->second : INVALID_SHADOW_LIGHT;
 }
 
+LightManager::LightBufferDiagnosticSnapshot LightManager::InspectLightingBuffer(const Scene* activeScene, uint32 maxLights) const
+{
+	LightBufferDiagnosticSnapshot snap{};
+	if (!m_RHI)
+		return snap;
+
+	const uint32 slotCount = std::clamp<uint32>(m_RHI->GetFrameResourceCount(), 1u, MAX_SWAPCHAIN_BUFFERS);
+	const uint32 activeSlot = std::min<uint32>(m_RHI->GetFrameResourceIndex(), slotCount - 1u);
+	snap.ActiveSlotIndex = activeSlot;
+	snap.FrameResourceCount = slotCount;
+	snap.DirectionalShadowOwner = m_ShadowLights.CascadeLight;
+	snap.SpotShadowOwner = m_ShadowLights.SpotLight;
+	snap.PointShadowOwner = m_ShadowLights.PointLight;
+	snap.AtmosphereSunIndex = activeScene ? GetAtmosphereSunIndex(activeScene) : INVALID_SHADOW_LIGHT;
+	snap.HasSkyLight = m_HasSkyLight;
+	for (const auto& sl : m_ShadowLights.Lights)
+	{
+		if (sl.RaytracedRequested)
+			snap.RaytracedShadowCandidates.push_back(sl.LightIndex);
+	}
+
+	const auto isVec3Finite = [](const vec3& v) noexcept
+	{
+		return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+	};
+
+	snap.Slots.reserve(slotCount);
+	for (uint32 s = 0; s < slotCount; ++s)
+	{
+		LightBufferSlotDiagnostic slotDiag{};
+		slotDiag.SlotIndex = s;
+		slotDiag.Dirty = m_BufferDirty[s];
+		RHIBuffer* buf = m_LightBuffers[s];
+		slotDiag.BufferAllocated = (buf != nullptr);
+		const void* mapped = buf ? buf->GetMappedPointer() : nullptr;
+		slotDiag.MappedReadable = (mapped != nullptr && buf->GetSize() >= sizeof(LightBufferHeader));
+		if (slotDiag.MappedReadable)
+		{
+			LightBufferHeader hdr{};
+			std::memcpy(&hdr, mapped, sizeof(hdr));
+			slotDiag.NumLights = hdr.NumLights;
+			slotDiag.Padding[0] = hdr.Padding[0];
+			slotDiag.Padding[1] = hdr.Padding[1];
+			slotDiag.Padding[2] = hdr.Padding[2];
+			const bool countValid = hdr.NumLights <= MAX_LIGHTS &&
+				buf->GetSize() >= sizeof(LightBufferHeader) + static_cast<uint32>(sizeof(GPULight)) * hdr.NumLights;
+			const bool padZero = (hdr.Padding[0] == 0u && hdr.Padding[1] == 0u && hdr.Padding[2] == 0u);
+
+			bool finiteOk = true;
+			if (countValid)
+			{
+				const auto* lightsPtr = reinterpret_cast<const GPULight*>(static_cast<const uint8*>(mapped) + sizeof(LightBufferHeader));
+				for (uint32 i = 0; i < hdr.NumLights; ++i)
+				{
+					const GPULight& gl = lightsPtr[i];
+					if (!isVec3Finite(gl.Position) || !std::isfinite(gl.Intensity) ||
+						!isVec3Finite(gl.Direction) || !std::isfinite(gl.Range) ||
+						!isVec3Finite(gl.Color) || !std::isfinite(gl.ShadowStrength) ||
+						!std::isfinite(gl.SourceSize))
+					{
+						finiteOk = false;
+						break;
+					}
+				}
+
+				if (s == activeSlot)
+				{
+					const uint32 inspectCount = std::min<uint32>(hdr.NumLights, maxLights);
+					snap.ActiveLights.reserve(inspectCount);
+					for (uint32 i = 0; i < inspectCount; ++i)
+					{
+						const GPULight& gl = lightsPtr[i];
+						LightBufferEntryDiagnostic entry{};
+						entry.Index = i;
+						entry.TypeCode = (gl.PackedFlags >> 24u) & 0x3u;
+						entry.Intensity = gl.Intensity;
+						entry.Range = gl.Range;
+						entry.Position = gl.Position;
+						entry.Direction = gl.Direction;
+						entry.Color = gl.Color;
+						entry.CastShadow = (gl.PackedFlags & 0x1u) != 0u;
+						entry.UseInDeferred = (gl.PackedFlags & 0x4u) != 0u;
+						snap.ActiveLights.push_back(entry);
+					}
+				}
+			}
+
+			slotDiag.AllLightsFinite = finiteOk;
+			slotDiag.HeaderValid = countValid && padZero && finiteOk;
+			if (s == activeSlot)
+			{
+				snap.ActiveLightCount = hdr.NumLights;
+				snap.ActiveHeaderValid = slotDiag.HeaderValid;
+				snap.ActivePaddingZero = padZero;
+			}
+		}
+		snap.Slots.push_back(slotDiag);
+	}
+	return snap;
+}
+
 EResult LightManager::UpdateLightBuffer(Scene* targetScene)
 {
 	if (IsFailure(EnsureBuffer())) return EResult::Fail;

@@ -268,6 +268,30 @@ namespace
 
         std::filesystem::remove_all(tempDir, ec);
     }
+
+    void TestListVariablesSnapshot()
+    {
+        Engine::ConsoleRegistry reg;
+        reg.RegisterVariable({ .Name = "r.dx12serializeframe", .Description = "Serialize DX12 frame fence", .DefaultValue = false, .Flags = Engine::ECVarFlags::Cheat });
+        reg.RegisterVariable({ .Name = "r.fps.limit", .Description = "Target FPS cap", .DefaultValue = std::int32_t{ 0 }, .Flags = Engine::ECVarFlags::Archive, .MinValue = 0.0, .MaxValue = 1000.0 });
+        reg.RegisterVariable({ .Name = "r.lightingdebug", .Description = "Deferred lighting isolation mode", .DefaultValue = std::int32_t{ 0 }, .Flags = Engine::ECVarFlags::Cheat });
+        reg.RegisterVariable({ .Name = "time.scale", .Description = "Global time multiplier", .DefaultValue = 1.0f });
+        reg.ExecuteLine("r.fps.limit 42");
+
+        std::size_t totalMatched = 0;
+        const auto renderVars = reg.ListVariables("R.", "", 2, &totalMatched);
+        Check(totalMatched == 3 && renderVars.size() == 2, "ListVariables must report totalMatched before limit truncation");
+        if (renderVars.size() == 2)
+        {
+            Check(renderVars[0].Name == "r.dx12serializeframe" && renderVars[0].Type == "bool", "First sorted CVar must be r.dx12serializeframe (bool)");
+            Check(renderVars[1].Name == "r.fps.limit" && renderVars[1].Type == "int" && renderVars[1].Value == "42" && renderVars[1].DefaultValue == "0",
+                "Modified CVar snapshot must preserve both current Value and DefaultValue");
+        }
+
+        const auto descMatch = reg.ListVariables("r.", "isolation", 10, &totalMatched);
+        Check(totalMatched == 1 && descMatch.size() == 1 && descMatch[0].Name == "r.lightingdebug",
+            "ListVariables 'contains' must match description case-insensitively");
+    }
 }
 
 int main()
@@ -278,6 +302,7 @@ int main()
     TestOwnerUnregisterHotReloadSafety();
     TestAutocompleteAndHistory();
     TestAutoExecFileAndRecursionGuard();
+    TestListVariablesSnapshot();
 
     if (g_Failures != 0)
     {

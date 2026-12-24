@@ -57,6 +57,10 @@ namespace Engine
         [[nodiscard]] ENGINE_API std::vector<ConsoleCompletionItem> GetCompletions(
             std::string_view query, std::size_t maxResults = 16) const;
 
+        // 등록된 CVar 스냅샷 열거 (대소문자 무시 prefix/contains 필터 및 사전순 정렬)
+        [[nodiscard]] ENGINE_API std::vector<ConsoleVariableSnapshot> ListVariables(std::string_view prefix = {},
+            std::string_view contains = {}, std::size_t maxResults = 200, std::size_t* outTotalMatched = nullptr) const;
+
         // 히스토리 (최대 200건, 직전 동일 명령 연속 중복 억제)
         [[nodiscard]] ENGINE_API std::vector<std::string> GetHistory() const;
         ENGINE_API void ClearHistory();

@@ -113,7 +113,7 @@ OAuth 모드에서는 아래 표준 엔드포인트가 함께 노출되며, `401
 | 편집 | `add_component` | 컴포넌트 부착 및 초기 프로퍼티 적용 |
 | 편집 | `patch_component` | 컴포넌트 부분 패치 (오타 키 Fail-Loud + `validProperties` 반환) |
 | 편집 | `instantiate_prefab` | `.bamprefab.json` 인스턴스화 |
-| 편집 | `instantiate_model` | 임포트된 `.bammodel`을 전체 메시·머티리얼·스켈레톤 계층으로 씬에 배치 (온라인 전용) |
+| 편집 | `instantiate_model` | 임포트된 `.bammodel`을 씬에 배치. `placement: "compact"`는 단일 ModelRenderer, `"expanded"` 또는 생략은 기존 연결 계층 (온라인 전용) |
 | 저장 | `save_scene` | 에디터 씬 문서 저장 |
 | 검증 | `validate_scene` | 씬 아카이브/누락 리소스 검증 |
 | 관찰 | `capture_viewport` | Scene/Game 뷰포트 PNG 캡처 + MCP 이미지 블록 반환 |

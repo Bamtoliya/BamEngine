@@ -107,7 +107,20 @@ namespace Engine
         const void* Owner = nullptr;
     };
 
+    struct ConsoleVariableSnapshot
+    {
+        std::string Name;
+        std::string Type;
+        std::string Value;
+        std::string DefaultValue;
+        std::string Description;
+        ECVarFlags Flags = ECVarFlags::None;
+        std::optional<double> MinValue;
+        std::optional<double> MaxValue;
+    };
+
     // 명령줄 파싱·포맷 공용 유틸리티
+    ENGINE_API const char* GetCVarValueTypeName(const CVarValue& value) noexcept;
     ENGINE_API std::string FormatCVarValue(const CVarValue& value);
     ENGINE_API std::vector<std::vector<std::string>> ParseConsoleCommandSegments(std::string_view line);
 }

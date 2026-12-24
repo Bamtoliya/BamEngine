@@ -729,6 +729,9 @@ namespace Editor
             result["allocatedDescriptors"] = BridgeJson::Uint(0);
         }
 
+        if (m_Telemetry)
+            m_Telemetry->PopulateEditorSceneFrameStats(result);
+
         return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
     }
 

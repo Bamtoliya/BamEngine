@@ -137,6 +137,7 @@ public:
 	void RequestScreenshot() { m_ScreenshotRequested = true; }
 	// 프레임 기록 밖(ImGuiManager::Update)에서 호출한다. 직전 프레임에 표시한 이미지를 PNG로 저장한다.
 	void ProcessScreenshotRequest();
+	[[nodiscard]] const std::wstring& GetDisplayRenderTargetName() const { return m_DisplayRTName; }
 	[[nodiscard]] Engine::TexturePngCaptureResult CaptureToPath(const std::filesystem::path& outputPath, bool allowFloatConversion = true) const;
 private:
 	inline static BaseViewportPanel* s_ActiveViewport = nullptr;

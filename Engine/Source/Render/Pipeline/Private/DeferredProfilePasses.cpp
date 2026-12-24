@@ -90,6 +90,16 @@ namespace Engine
         return GetLatestCompiledGraphSnapshot();
     }
 
+    const std::vector<std::wstring>* DeferredProfilePasses::GetLogicalTextureTargetsForView(std::string_view viewName) noexcept
+    {
+        for (const auto* inst : g_ActiveDeferredProfiles)
+        {
+            if (inst->GetViewName() == viewName)
+                return &inst->m_LogicalTextureTargets;
+        }
+        return !g_ActiveDeferredProfiles.empty() ? &g_ActiveDeferredProfiles.back()->m_LogicalTextureTargets : nullptr;
+    }
+
     std::size_t DeferredProfilePasses::GetGpuTransientCachedCountForView(std::string_view viewName) noexcept
     {
         for (const auto* inst : g_ActiveDeferredProfiles)

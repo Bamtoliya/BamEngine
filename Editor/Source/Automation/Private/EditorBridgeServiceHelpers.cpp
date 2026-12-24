@@ -881,6 +881,19 @@ namespace Editor::EditorBridgeDetail
                     return res;
                 }
 
+                bool expandHierarchy = true; // preserve the existing bridge contract
+                if (BridgeJson::Find(opObj, "placement") != nullptr)
+                {
+                    const auto placement = BridgeJson::GetString(opObj, "placement");
+                    if (!placement || (*placement != "compact" && *placement != "expanded"))
+                    {
+                        res.ErrorCode = "INVALID_VALUE";
+                        res.ErrorMessage = "instantiate_model 'placement' must be 'compact' or 'expanded'.";
+                        return res;
+                    }
+                    expandHierarchy = *placement == "expanded";
+                }
+
                 Engine::Entity parent{};
                 std::uint64_t parentId = 0;
                 if (BridgeJson::Find(opObj, "parentId") != nullptr || BridgeJson::Find(opObj, "parentRef") != nullptr)
@@ -899,7 +912,7 @@ namespace Editor::EditorBridgeDetail
                     return res;
                 }
 
-                Engine::Entity instantiatedRoot = EntityFactory::InstantiateModelEntity(&scene, modelHandle);
+                Engine::Entity instantiatedRoot = EntityFactory::InstantiateModelEntity(&scene, modelHandle, expandHierarchy);
                 if (!instantiatedRoot)
                 {
                     res.ErrorCode = "MODEL_INSTANTIATE_FAILED";

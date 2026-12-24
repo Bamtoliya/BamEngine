@@ -83,10 +83,10 @@ namespace Editor
         if (!m_Server.IsRunning())
             return;
 
-        m_Server.ProcessMainThreadQueue(
+        m_Server.ProcessMainThreadQueueAsync(
             [this](const std::string& method, const BridgeJsonObject& params)
             {
-                return DispatchRpc(method, params);
+                return DispatchRpcAsync(method, params);
             },
             maxPerFrame
         );
@@ -150,6 +150,31 @@ namespace Editor
             default: return "core";
             }
         }
+    }
+
+    EditorBridgeServer::AsyncRpcResult EditorBridgeService::DispatchRpcAsync(const std::string& method, const BridgeJsonObject& params)
+    {
+        if (method == "viewport.capture")
+            return HandleViewportCaptureAsync(params);
+        if (m_Telemetry && method == "telemetry.readback_render_target")
+            return m_Telemetry->HandleReadbackRenderTargetAsync(params);
+        if (method == "bridge.invoke")
+        {
+            const auto innerMethod = BridgeJson::GetString(params, "method");
+            if (!innerMethod || innerMethod->empty())
+                return BridgeRpcResponse::Fail("MISSING_FIELD", "bridge.invoke requires non-empty string field 'method'.");
+            if (*innerMethod == "bridge.invoke")
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "bridge.invoke cannot recursively invoke 'bridge.invoke'.");
+            BridgeJsonObject invokeParams;
+            if (const auto* rawParams = BridgeJson::Find(params, "params"))
+            {
+                if (!rawParams->is_object())
+                    return BridgeRpcResponse::Fail("INVALID_VALUE", "bridge.invoke 'params' must be a JSON object when provided.");
+                invokeParams = rawParams->get_object();
+            }
+            return DispatchRpcAsync(*innerMethod, invokeParams);
+        }
+        return DispatchRpc(method, params);
     }
 
     BridgeRpcResponse EditorBridgeService::DispatchRpc(const std::string& method, const BridgeJsonObject& params)
@@ -219,6 +244,8 @@ namespace Editor
             if (method == "telemetry.get_runtime_info") return m_Telemetry->HandleGetRuntimeInfo();
             if (method == "telemetry.get_render_graph_stats") return m_Telemetry->HandleGetRenderGraphStats(params);
             if (method == "telemetry.exec_console") return m_Telemetry->HandleExecConsole(params);
+            if (method == "telemetry.list_cvars") return m_Telemetry->HandleListCVars(params);
+            if (method == "telemetry.inspect_lighting_buffer") return m_Telemetry->HandleInspectLightingBuffer(params);
         }
 
         BridgeRpcResponse dynamicResponse;

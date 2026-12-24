@@ -753,6 +753,7 @@ export class BamToolRouter {
     position?: number[];
     eulerRotation?: number[];
     scale?: number[];
+    placement?: "compact" | "expanded";
   }): Promise<ToolResponsePayload> {
     const payload: Record<string, unknown> = { uri: params.uri };
     if (params.name !== undefined) payload.name = params.name;
@@ -760,6 +761,7 @@ export class BamToolRouter {
     if (params.position !== undefined) payload.position = params.position;
     if (params.eulerRotation !== undefined) payload.eulerRotation = params.eulerRotation;
     if (params.scale !== undefined) payload.scale = params.scale;
+    if (params.placement !== undefined) payload.placement = params.placement;
     return this.callLiveOnly("scene.instantiate_model", payload, "instantiate_model");
   }
 
@@ -805,6 +807,9 @@ export class BamToolRouter {
   async captureViewport(params: {
     view?: "scene" | "game";
     path?: string;
+    renderTarget?: string;
+    waitForFrames?: number;
+    thumbnailWidth?: number;
     scenePath?: string;
     frames?: number;
     width?: number;
@@ -815,14 +820,31 @@ export class BamToolRouter {
 
     if (await this.isEditorLive()) {
       try {
-        const result = await this.bridge.callRpc<Record<string, unknown>>("viewport.capture", {
+        const rpcPayload: Record<string, unknown> = {
           view: params.view ?? "scene",
-          ...(params.path ? { path: params.path } : {}),
-        });
-        const imageBase64 =
-          includeImage && typeof result.path === "string"
-            ? (await fs.readFile(result.path)).toString("base64")
+          includeImage,
+        };
+        if (params.path) rpcPayload.path = params.path;
+        if (params.renderTarget) rpcPayload.renderTarget = params.renderTarget;
+        if (params.waitForFrames !== undefined) rpcPayload.waitForFrames = params.waitForFrames;
+        if (params.thumbnailWidth !== undefined) rpcPayload.thumbnailWidth = params.thumbnailWidth;
+
+        const result = await this.bridge.callRpc<Record<string, unknown>>("viewport.capture", rpcPayload);
+        let imageBase64 =
+          includeImage && typeof result.inlineBase64 === "string" && result.inlineBase64.length > 0
+            ? result.inlineBase64
             : undefined;
+
+        if (includeImage && !imageBase64 && typeof result.path === "string" && result.truncated !== true) {
+          const stat = await fs.stat(result.path);
+          if (stat.size <= 3 * 1024 * 1024) {
+            imageBase64 = (await fs.readFile(result.path)).toString("base64");
+            result.inlineBase64 = imageBase64;
+            if (!result.mimeType) result.mimeType = "image/png";
+          } else {
+            result.truncated = true;
+          }
+        }
         return makeOk("editor-live", result, imageBase64 ? { imageBase64, imageMimeType: "image/png" } : undefined);
       } catch (err) {
         return fromException("editor-live", err);
@@ -837,10 +859,17 @@ export class BamToolRouter {
         width: params.width,
         height: params.height,
       });
-      const imageBase64 =
-        includeImage && typeof result.path === "string"
-          ? (await fs.readFile(result.path)).toString("base64")
-          : undefined;
+      let imageBase64: string | undefined;
+      if (includeImage && typeof result.path === "string") {
+        const stat = await fs.stat(result.path);
+        if (stat.size <= 3 * 1024 * 1024) {
+          imageBase64 = (await fs.readFile(result.path)).toString("base64");
+          result.inlineBase64 = imageBase64;
+          result.mimeType = "image/png";
+        } else {
+          result.truncated = true;
+        }
+      }
       return makeOk("offline-cli", result, imageBase64 ? { imageBase64, imageMimeType: "image/png" } : undefined);
     } catch (err) {
       return fromException("offline-cli", err);
@@ -1129,9 +1158,11 @@ export class BamToolRouter {
     return this.callLiveOnly("telemetry.get_runtime_info", {}, "get_runtime_info");
   }
 
-  async getRenderGraphStats(params: { view?: string }): Promise<ToolResponsePayload> {
+  async getRenderGraphStats(params: { view?: string; detailed?: boolean; maxBarriers?: number }): Promise<ToolResponsePayload> {
     const payload: Record<string, unknown> = {};
     if (params.view !== undefined) payload.view = params.view;
+    if (params.detailed !== undefined) payload.detailed = params.detailed;
+    if (params.maxBarriers !== undefined) payload.maxBarriers = params.maxBarriers;
     return this.callLiveOnly("telemetry.get_render_graph_stats", payload, "get_render_graph_stats");
   }
 
@@ -1139,6 +1170,32 @@ export class BamToolRouter {
     const payload: Record<string, unknown> = { command: params.command };
     if (params.recordHistory !== undefined) payload.recordHistory = params.recordHistory;
     return this.callLiveOnly("telemetry.exec_console", payload, "exec_console");
+  }
+
+  async listCvars(params: { prefix?: string; contains?: string; limit?: number } = {}): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = {};
+    if (params.prefix !== undefined) payload.prefix = params.prefix;
+    if (params.contains !== undefined) payload.contains = params.contains;
+    if (params.limit !== undefined) payload.limit = params.limit;
+    return this.callLiveOnly("telemetry.list_cvars", payload, "list_cvars");
+  }
+
+  async readbackRenderTarget(params: {
+    renderTarget?: string;
+    roi?: { x?: number; y?: number; w?: number; h?: number };
+    frames?: number;
+  } = {}): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = {};
+    if (params.renderTarget !== undefined) payload.renderTarget = params.renderTarget;
+    if (params.roi !== undefined) payload.roi = params.roi;
+    if (params.frames !== undefined) payload.frames = params.frames;
+    return this.callLiveOnly("telemetry.readback_render_target", payload, "readback_render_target");
+  }
+
+  async inspectLightingBuffer(params: { maxLights?: number } = {}): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = {};
+    if (params.maxLights !== undefined) payload.maxLights = params.maxLights;
+    return this.callLiveOnly("telemetry.inspect_lighting_buffer", payload, "inspect_lighting_buffer");
   }
 
   private async readProjectEnabledPlugins(): Promise<Set<string> | null> {

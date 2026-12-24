@@ -11,8 +11,10 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
+#include <variant>
 #include <vector>
 
 namespace Editor
@@ -22,6 +24,9 @@ namespace Editor
     {
     public:
         using RpcHandler = std::function<BridgeRpcResponse(const std::string& method, const BridgeJsonObject& params)>;
+        using DeferredRpcStep = std::function<std::optional<BridgeRpcResponse>()>;
+        using AsyncRpcResult = std::variant<BridgeRpcResponse, DeferredRpcStep>;
+        using AsyncRpcHandler = std::function<AsyncRpcResult(const std::string& method, const BridgeJsonObject& params)>;
 
         EditorBridgeServer() = default;
         ~EditorBridgeServer();
@@ -34,6 +39,7 @@ namespace Editor
 
         // 메인 스레드(Application::Run)에서 프레임당 호출해 대기 요청을 실행합니다.
         std::size_t ProcessMainThreadQueue(const RpcHandler& handler, std::size_t maxPerFrame = 8);
+        std::size_t ProcessMainThreadQueueAsync(const AsyncRpcHandler& handler, std::size_t maxPerFrame = 8);
 
         [[nodiscard]] bool IsRunning() const noexcept { return m_Running.load(std::memory_order_acquire); }
         [[nodiscard]] std::uint16_t GetPort() const noexcept { return m_Port; }
@@ -50,6 +56,12 @@ namespace Editor
             BridgeJsonObject Params;
             std::promise<BridgeRpcResponse> Promise;
             std::atomic<bool> Cancelled{ false };
+        };
+
+        struct DeferredTask
+        {
+            std::shared_ptr<PendingRequest> Request;
+            DeferredRpcStep Step;
         };
 
         struct ClientConnection
@@ -78,5 +90,6 @@ namespace Editor
         std::vector<std::shared_ptr<ClientConnection>> m_ActiveClients;
         std::mutex m_QueueMutex;
         std::deque<std::shared_ptr<PendingRequest>> m_Queue;
+        std::vector<DeferredTask> m_DeferredTasks;
     };
 }

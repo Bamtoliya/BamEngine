@@ -74,6 +74,7 @@ test("routes to live Editor bridge when discovery file and ping succeed", async 
   await fs.writeFile(shotPath, TINY_PNG);
 
   const receivedMethods: string[] = [];
+  const receivedModelPlacements: unknown[] = [];
 
   const server = http.createServer((req, res) => {
     if (req.headers.authorization !== `Bearer ${token}`) {
@@ -98,6 +99,9 @@ test("routes to live Editor bridge when discovery file and ping succeed", async 
         result = { sceneName: "LiveScene", scenePath: "C:\\P\\Assets\\Live.bamscene.json", sceneLoading: false, dirty: false, playState: "Edit", canUndo: false };
       } else if (rpc.method === "scene.create_entity") {
         result = { ok: true, entityId: 99, canUndo: true };
+      } else if (rpc.method === "scene.instantiate_model") {
+        receivedModelPlacements.push(rpc.params?.placement);
+        result = { ok: true, entityId: 100, canUndo: true };
       } else if (rpc.method === "scene.remove_component") {
         result = { ok: true, entityId: rpc.params?.entityId, type: rpc.params?.type, canUndo: true };
       } else if (rpc.method === "scene.batch") {
@@ -320,6 +324,15 @@ test("routes to live Editor bridge when discovery file and ping succeed", async 
     assert.equal(created.data.mode, "editor-live");
     assert.equal(created.data.entityId, 99);
     assert.equal(created.data.canUndo, true);
+    const modelUri = "Project://Models/Test.bammodel";
+    const expandedModel = await router.instantiateModel({ uri: modelUri });
+    const compactModel = await router.instantiateModel({ uri: modelUri, placement: "compact" });
+    const explicitExpandedModel = await router.instantiateModel({ uri: modelUri, placement: "expanded" });
+    for (const model of [expandedModel, compactModel, explicitExpandedModel]) {
+      assert.equal(model.data.mode, "editor-live");
+      assert.equal(model.data.entityId, 100);
+    }
+    assert.deepEqual(receivedModelPlacements, [undefined, "compact", "expanded"]);
 
     const removed = await router.removeComponent({ entityId: 99, type: "Engine::LightComponent" });
     assert.equal(removed.isError, undefined);
@@ -871,11 +884,69 @@ test("routes telemetry RPC tools to live Editor bridge", async () => {
       } else if (rpc.method === "telemetry.get_perf_capture") {
         result = { ok: true, recording: false, recordedFrames: 300, targetFrames: 300, vramPeakMB: 1420, summary: [{ name: "DeltaMs", mean: 8.2, p50: 8.1, p95: 9.4, max: 11.0 }] };
       } else if (rpc.method === "telemetry.get_runtime_info") {
-        result = { ok: true, rhi: "DirectX12", buildConfig: "Release", adapter: "RTX" };
+        result = { ok: true, rhi: "DirectX12", buildConfig: "Release", adapter: "RTX", gpuDrivenEnabled: false, gpuDrivenSupported: true, gpuDrivenCvar: false, gpuDrivenActive: false };
       } else if (rpc.method === "telemetry.get_render_graph_stats") {
-        result = { ok: true, snapshotAvailable: true, passCount: 12, executedPassCount: 10, culledPassCount: 2 };
+        result = {
+          ok: true,
+          detailed: Boolean(rpc.params?.detailed),
+          snapshotAvailable: true,
+          passCount: 12,
+          executedPassCount: 10,
+          culledPassCount: 2,
+          aliasedGroups: rpc.params?.detailed ? [{ heapIndex: 0, offsetBytes: 0, sizeBytes: 15073280, resources: [{ name: "Lighting.HdrColor", firstPass: 3, lastPass: 5 }] }] : undefined,
+          barriersTruncated: false,
+        };
       } else if (rpc.method === "telemetry.exec_console") {
         result = { ok: true, resultCode: "Ok", outputLines: ["r.GpuDriven = 1"], suggestions: [] };
+      } else if (rpc.method === "telemetry.list_cvars") {
+        result = {
+          ok: true,
+          prefix: rpc.params?.prefix ?? "",
+          totalMatched: 2,
+          truncated: false,
+          cvars: [
+            { name: "r.dx12serializeframe", value: "false", defaultValue: "false", type: "bool", flags: ["Cheat"], help: "Serialize DX12 frame fence" },
+            { name: "r.gpudriven", value: "false", defaultValue: "false", type: "bool", flags: [], help: "Enable GPU-driven culling" },
+          ],
+        };
+      } else if (rpc.method === "telemetry.readback_render_target") {
+        result = {
+          ok: true,
+          renderTarget: rpc.params?.renderTarget ?? "Scene View_Lighting_HdrColor",
+          frames: rpc.params?.frames ?? 1,
+          samples: [{ sampleIndex: 0, frameIndex: 101, minRgb: [0.1, 0.1, 0.1], maxRgb: [0.8, 0.8, 0.9], meanRgb: [0.2, 0.22, 0.25], meanLuma: 0.218, blueRatio: 0.373, deltaFromPrevLuma: 0, nanInfCount: 0 }],
+          maxLumaSpike: 0.0,
+          maxBlueRatioDelta: 0.0,
+          totalNanInfCount: 0,
+        };
+      } else if (rpc.method === "telemetry.inspect_lighting_buffer") {
+        result = {
+          ok: true,
+          frameIndex: 101,
+          slotIndex: 0,
+          frameResourceCount: 3,
+          lightCount: 2,
+          directionalLightIndex: 0,
+          shadowOwnerIndices: [0],
+          headerValid: true,
+          paddingZero: true,
+        };
+      } else if (rpc.method === "viewport.capture") {
+        result = {
+          ok: true,
+          view: rpc.params?.view ?? "scene",
+          renderTarget: rpc.params?.renderTarget ?? "Scene View_PostProcess",
+          path: path.join(projectRoot, "Saved", "Screenshots", "nonexistent_on_client.png"),
+          width: 1920,
+          height: 1080,
+          bytes: 4522692,
+          waitedFrames: rpc.params?.waitForFrames ?? 0,
+          mimeType: "image/png",
+          thumbnailWidth: rpc.params?.thumbnailWidth ?? 640,
+          thumbnailHeight: 360,
+          truncated: false,
+          inlineBase64: TINY_PNG.toString("base64"),
+        };
       }
 
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -913,14 +984,45 @@ test("routes telemetry RPC tools to live Editor bridge", async () => {
     const rtRes = await router.getRuntimeInfo();
     assert.equal(rtRes.isError, undefined);
     assert.equal(rtRes.data.rhi, "DirectX12");
+    assert.equal(rtRes.data.gpuDrivenSupported, true);
+    assert.equal(rtRes.data.gpuDrivenCvar, false);
+    assert.equal(rtRes.data.gpuDrivenActive, false);
 
-    const rgRes = await router.getRenderGraphStats({ view: "Scene View" });
+    const rgRes = await router.getRenderGraphStats({ view: "Scene View", detailed: true, maxBarriers: 128 });
     assert.equal(rgRes.isError, undefined);
     assert.equal(rgRes.data.executedPassCount, 10);
+    assert.equal(rgRes.data.detailed, true);
+    assert.ok(Array.isArray(rgRes.data.aliasedGroups) && rgRes.data.aliasedGroups.length === 1);
 
     const conRes = await router.execConsole({ command: "r.GpuDriven", recordHistory: false });
     assert.equal(conRes.isError, undefined);
     assert.equal(conRes.data.resultCode, "Ok");
+
+    const cvarRes = await router.listCvars({ prefix: "r.", limit: 50 });
+    assert.equal(cvarRes.isError, undefined);
+    assert.equal(cvarRes.data.totalMatched, 2);
+
+    const roiRes = await router.readbackRenderTarget({ renderTarget: "Scene View_Lighting_HdrColor", roi: { x: 800, y: 400, w: 32, h: 32 }, frames: 4 });
+    assert.equal(roiRes.isError, undefined);
+    assert.equal(roiRes.data.frames, 4);
+    assert.equal(roiRes.data.maxLumaSpike, 0.0);
+
+    const lbRes = await router.inspectLightingBuffer({ maxLights: 8 });
+    assert.equal(lbRes.isError, undefined);
+    assert.equal(lbRes.data.headerValid, true);
+    assert.deepEqual(lbRes.data.shadowOwnerIndices, [0]);
+
+    const capRes = await router.captureViewport({
+      view: "scene",
+      renderTarget: "Scene View_Lighting_HdrColor",
+      waitForFrames: 2,
+      thumbnailWidth: 640,
+      includeImage: true,
+    });
+    assert.equal(capRes.isError, undefined);
+    assert.equal(capRes.imageBase64, TINY_PNG.toString("base64"));
+    assert.equal(capRes.data.inlineBase64, TINY_PNG.toString("base64"));
+    assert.equal(capRes.data.waitedFrames, 2);
 
     const methods = received.map((r) => r.method);
     assert.ok(methods.includes("telemetry.start_perf_capture"));
@@ -928,6 +1030,10 @@ test("routes telemetry RPC tools to live Editor bridge", async () => {
     assert.ok(methods.includes("telemetry.get_runtime_info"));
     assert.ok(methods.includes("telemetry.get_render_graph_stats"));
     assert.ok(methods.includes("telemetry.exec_console"));
+    assert.ok(methods.includes("telemetry.list_cvars"));
+    assert.ok(methods.includes("telemetry.readback_render_target"));
+    assert.ok(methods.includes("telemetry.inspect_lighting_buffer"));
+    assert.ok(methods.includes("viewport.capture"));
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await fs.rm(projectRoot, { recursive: true, force: true });

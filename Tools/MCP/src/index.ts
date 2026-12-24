@@ -95,6 +95,9 @@ const STATIC_CORE_TOOL_NAMES: readonly string[] = [
   "get_runtime_info",
   "get_render_graph_stats",
   "exec_console",
+  "list_cvars",
+  "readback_render_target",
+  "inspect_lighting_buffer",
   "list_editor_commands",
   "invoke_editor_command",
 ];
@@ -412,7 +415,7 @@ export function createBamMcpServerWithSync(
 
   server.tool(
     "instantiate_model",
-    "Instantiate an imported .bammodel asset into the live Editor scene (spawns full mesh/material/skeleton hierarchy with Undo support).",
+    "Instantiate an imported .bammodel in the live Editor scene with Undo. Use compact for one ModelRenderer entity, or expanded for the legacy linked hierarchy (default for compatibility).",
     {
       uri: z.string().describe("Model virtual URI (e.g. Project://Models/IntelSponza/NewSponza_Main_glTF_003/NewSponza_Main_glTF_003.bammodel)."),
       name: z.string().optional().describe("Optional root entity name override."),
@@ -420,6 +423,7 @@ export function createBamMcpServerWithSync(
       position: z.array(z.number()).length(3).optional().describe("Optional root world/local position [x, y, z]."),
       eulerRotation: z.array(z.number()).length(3).optional().describe("Optional root Euler rotation [x, y, z] in degrees."),
       scale: z.array(z.number()).length(3).optional().describe("Optional root scale [x, y, z]."),
+      placement: z.enum(["compact", "expanded"]).optional().describe("compact = single ModelRenderer root; expanded = linked entity hierarchy (default)."),
     },
     async (args) => toMcpToolResult(await router.instantiateModel(args))
   );
@@ -454,15 +458,18 @@ export function createBamMcpServerWithSync(
 
   server.tool(
     "capture_viewport",
-    "Capture a PNG screenshot from the live Editor viewport or via offline Client CLI, returning metadata and PNG image.",
+    "Capture a PNG screenshot from the live Editor viewport (or specific renderTarget) or via offline Client CLI, returning metadata and a size-guarded inline PNG thumbnail.",
     {
       view: z.enum(["scene", "game"]).optional().describe("Live Editor viewport target (default: scene)."),
       path: z.string().optional().describe("Optional project-relative output PNG path."),
+      renderTarget: z.string().optional().describe("Live Editor only: optional named RenderTarget (e.g. 'Scene View_Lighting_HdrColor') to capture instead of the viewport's displayed target."),
+      waitForFrames: z.number().int().min(0).max(16).optional().describe("Live Editor only: render N unthrottled frames [0..16] before capturing."),
+      thumbnailWidth: z.number().int().min(64).max(960).optional().describe("Live Editor only: resized inline PNG thumbnail max width in pixels [64..960] (default: 640, max base64 4 MB)."),
       scenePath: z.string().optional().describe("Offline Client fallback: scene URI/path to load."),
       frames: z.number().int().min(1).max(300).optional().describe("Offline Client fallback: frames to render before capture."),
       width: z.number().int().min(64).max(3840).optional().describe("Offline Client fallback: capture width."),
       height: z.number().int().min(64).max(2160).optional().describe("Offline Client fallback: capture height."),
-      includeImage: z.boolean().optional().describe("Include base64 PNG image block in MCP response (default: true)."),
+      includeImage: z.boolean().optional().describe("Include base64 PNG image/thumbnail payload in MCP response (default: true)."),
     },
     async (args) => toMcpToolResult(await router.captureViewport(args))
   );
@@ -750,16 +757,18 @@ export function createBamMcpServerWithSync(
 
   server.tool(
     "get_runtime_info",
-    "Query active RHI backend (DX12/Vulkan), GPU adapter, capabilities, build config (Debug/Release), VRAM & process RAM MB, resource/undo counts, and last scene load timing.",
+    "Query active RHI backend (DX12/Vulkan), GPU adapter, capabilities, gpuDrivenSupported/gpuDrivenCvar/gpuDrivenActive state, build config (Debug/Release), VRAM & process RAM MB, resource/undo counts, and last scene load timing.",
     {},
     async () => toMcpToolResult(await router.getRuntimeInfo())
   );
 
   server.tool(
     "get_render_graph_stats",
-    "Inspect compiled RenderGraph passes, culling, barrier counts, transient texture/buffer pooling savings, and per-pass CPU/GPU timings.",
+    "Inspect compiled RenderGraph passes, culling, barrier counts, transient texture/buffer pooling savings, per-pass CPU/GPU timings, and optional detailed aliasedGroups + DX12 before->after barriers.",
     {
       view: z.string().optional().describe("Optional active viewport view name (defaults to the first active deferred view)."),
+      detailed: z.boolean().optional().describe("If true, include aliasedGroups (exact texture names, sizes, [firstPass, lastPass]) and per-pass DX12 barriers (before -> after)."),
+      maxBarriers: z.number().int().min(1).max(4096).optional().describe("Maximum detailed barrier entries to return before truncation (default: 256)."),
     },
     async (args) => toMcpToolResult(await router.getRenderGraphStats(args))
   );
@@ -772,6 +781,42 @@ export function createBamMcpServerWithSync(
       recordHistory: z.boolean().optional().describe("Whether to record the command in the editor console history (default false)."),
     },
     async (args) => toMcpToolResult(await router.execConsole(args))
+  );
+
+  server.tool(
+    "list_cvars",
+    "List registered ConsoleRegistry CVars filtered by prefix and/or substring (name or description), returning name, current value, defaultValue, type, flags, and help text (live Editor only).",
+    {
+      prefix: z.string().optional().describe("Case-insensitive CVar name prefix filter (e.g. 'r.')."),
+      contains: z.string().optional().describe("Case-insensitive substring filter matched against CVar name and help description."),
+      limit: z.number().int().min(1).max(500).optional().describe("Maximum CVars to return (default: 200, max: 500)."),
+    },
+    async (args) => toMcpToolResult(await router.listCvars(args))
+  );
+
+  server.tool(
+    "readback_render_target",
+    "Read back a bounded pixel ROI (max 64x64) from a live Editor render target across 1..16 unthrottled frames, returning per-frame RGB/luminance/blue-ratio stats and frame-to-frame spike deltas (live Editor only).",
+    {
+      renderTarget: z.string().optional().describe("Target RenderTarget name (e.g. 'Scene View_Lighting_HdrColor'); defaults to active Scene Viewport display target."),
+      roi: z.object({
+        x: z.number().int().nonnegative().optional().describe("ROI top-left X in pixels."),
+        y: z.number().int().nonnegative().optional().describe("ROI top-left Y in pixels."),
+        w: z.number().int().min(1).max(64).optional().describe("ROI width in pixels [1..64] (default: 32)."),
+        h: z.number().int().min(1).max(64).optional().describe("ROI height in pixels [1..64] (default: 32)."),
+      }).optional().describe("Bounded pixel ROI (max 64x64; defaults to centered 32x32)."),
+      frames: z.number().int().min(1).max(16).optional().describe("Number of consecutive unthrottled frames to sample [1..16] (default: 1, max 1 MB total ROI budget)."),
+    },
+    async (args) => toMcpToolResult(await router.readbackRenderTarget(args))
+  );
+
+  server.tool(
+    "inspect_lighting_buffer",
+    "Inspect live LightManager GPU LightBuffer upload-heap slots, LightBufferHeader validity/padding, active light entries, and shadowOwnerIndices (live Editor only).",
+    {
+      maxLights: z.number().int().min(1).max(128).optional().describe("Maximum active GPULight entries to decode from the active slot (default: 16, max: 128)."),
+    },
+    async (args) => toMcpToolResult(await router.inspectLightingBuffer(args))
   );
 
   server.tool(

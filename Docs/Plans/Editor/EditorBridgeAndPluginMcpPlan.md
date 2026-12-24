@@ -367,3 +367,16 @@ namespace Editor
 - **Custom 플러그인 신뢰 경계**: 사용자 승인(`PluginApprovals.json` SHA-256 검증)을 통과해 실제로 로드된 DLL만 `EditorBridgeCommandRegistry`에 명령을 등록할 수 있다. 미승인 패키지는 `plugin.json`의 `provides.mcpCommands` 텍스트 메타데이터만 관리자 UI에 표시할 뿐 코드는 절대 실행하지 않는다.
 - **파일 경로 샌드박스**: 패널·플러그인 명령이 에셋 경로를 인자로 받을 때는 반드시 `ResolveProjectSafePath(projectRoot, requestedPath, outResolved)`(또는 마운트된 플러그인 `ContentRoot` 안전 경로 해석기)를 거치도록 강제해 프로젝트 외부 파일 접근을 차단한다.
 - **아키텍처 감사 스크립트 연동**: `Tools/Audit/ArchitectureAuditor/audit_layer_boundaries.py`에서 `Engine/` 타깃이 `EditorBridge*` 헤더를 참조하지 않는지(`LAY-07`), 코어 `EditorBridgeService.cpp`가 개별 플러그인/도메인 패널 헤더(`Avatar*`, `AnimationTimelinePanel.h` 등)를 직접 `#include`하지 않고 레지스트리 역제어(IoC)만 사용하는지 함께 검증한다.
+
+## 6. 렌더링 진단용 MCP 확장 계약 (`2026-12-23` · `RF-01A` / `RF-01B` 진단 대응)
+
+- **상태**: C++(`Engine`·`Editor`·CTest) 및 `Tools/MCP` 스키마·라우터·단위 테스트 코드 반영 완료 — Debug 빌드 CTest 전체 통과(`ClientPackageHygieneCheck` 한글 UTF-8 경로 리터럴 수정 포함) 및 `Tools/MCP` 테스트 통과 확인 (라이브 `Editor.exe` 실환경 6종 진단 호출·Release 확인 대기)
+- **확장 항목 및 안전 가드**:
+  1. **`capture_viewport` (`viewport.capture`)**: 단일 GPU 리드백으로 디스크 PNG 저장과 리사이즈 인라인 PNG(`includeImage`, `thumbnailWidth` 기본 `640` / 범위 `64..960`, `inlineBase64` 최대 `4 MB`)를 동시 반환하고, `renderTarget` 지정(`R16G16B16A16_FLOAT`, `R11G11B10_UFLOAT`, `R32_FLOAT`, `D32_FLOAT` 포함) 및 메인 스레드 논블로킹 `waitForFrames`(`0..16`, 비포커스 15 FPS 쓰로틀링 자동 우회)를 지원한다.
+  2. **`get_editor_stats` (`editor.get_stats`)**: `EditorBridgeTelemetry::TickFrame`에서 씬 패스가 제출된 마지막 유효 프레임을 캐시하여 `realtime: false` 및 비포커스 유휴 프레임에서도 `hasSceneFrame`, `editorUiOnly`, `frameSource`(`"liveSceneFrame"` / `"lastCachedSceneFrame"`), `lastSceneFrame`, `editorUiFrame`을 분리 반환한다.
+  3. **`list_cvars` (`telemetry.list_cvars`)**: `ConsoleRegistry::ListVariables`를 통해 `prefix`·`contains`(이름 및 설명 대소문자 무시)·`limit`(기본 `200`, 최대 `500`) 필터로 `name`, `value`, `defaultValue`, `type`, `flags`, `help`, `totalMatched`, `truncated`를 반환한다.
+  4. **`get_render_graph_stats` 상세 모드 (`telemetry.get_render_graph_stats`)**: `detailed: true` 및 `maxBarriers`(기본 `256`) 지정 시 `RGTransientHeapAllocator::BuildPlan`과 `DeferredProfilePasses::GetLogicalTextureTargetsForView`를 결합해 `aliasedGroups`(힙 오프셋·바이트 구간·`boundRenderTarget`·포맷·해상도·`[firstPass, lastPass]`), `aliasingBarriers`, 패스별·에필로그 DX12 배리어 전이(`before` -> `after`, `barriersTruncated`)를 노출한다.
+  5. **`readback_render_target` & `inspect_lighting_buffer` (`telemetry.readback_render_target`, `telemetry.inspect_lighting_buffer`)**:
+     - `readback_render_target`: 최대 `64x64` ROI를 `frames` `1..16`(총 `1 MB` 상한) 연속 프레임에서 클램프 없이 선형 부동소수점으로 샘플링해 `minRgb`/`maxRgb`/`meanRgb`, `meanLuma`, `blueRatio`, `maxLumaSpike`, `maxBlueRatioDelta`, `totalNanInfCount`를 반환한다.
+     - `inspect_lighting_buffer`: `LightManager::InspectLightingBuffer`로 활성 슬롯 및 전체 스왑체인 슬롯의 Upload Heap 영구 매핑 `LightBufferHeader`(`NumLights`, `Padding == 0`), `GPULight` 유한성, `shadowOwnerIndices`를 검증한다.
+  6. **`get_runtime_info` 정합화 (`telemetry.get_runtime_info`)**: `EditorSettingsService::ApplyPreferences`의 `GpuDrivenGeometry` 변경 시 `r.gpudriven` CVar를 동기화하고, 기존 `gpuDrivenEnabled`와 함께 `gpuDrivenSupported`, `gpuDrivenCvar`, `gpuDrivenActive`를 분리 반환한다.

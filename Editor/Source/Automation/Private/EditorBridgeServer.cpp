@@ -299,9 +299,11 @@ namespace Editor
 
         // 메인 스레드 대기 중인 요청들이 즉시 깨어나도록 종료 오류를 전달합니다.
         std::deque<std::shared_ptr<PendingRequest>> pendingToCancel;
+        std::vector<DeferredTask> deferredToCancel;
         {
             std::lock_guard<std::mutex> lock(m_QueueMutex);
             pendingToCancel.swap(m_Queue);
+            deferredToCancel.swap(m_DeferredTasks);
         }
         for (const auto& item : pendingToCancel)
         {
@@ -309,6 +311,17 @@ namespace Editor
             try
             {
                 item->Promise.set_value(BridgeRpcResponse::Fail(
+                    "BRIDGE_SHUTTING_DOWN", "Editor AI bridge is shutting down.", -32000));
+            }
+            catch (...) {}
+        }
+        for (const auto& task : deferredToCancel)
+        {
+            if (!task.Request) continue;
+            task.Request->Cancelled.store(true, std::memory_order_release);
+            try
+            {
+                task.Request->Promise.set_value(BridgeRpcResponse::Fail(
                     "BRIDGE_SHUTTING_DOWN", "Editor AI bridge is shutting down.", -32000));
             }
             catch (...) {}
@@ -364,9 +377,86 @@ namespace Editor
 
     std::size_t EditorBridgeServer::ProcessMainThreadQueue(const RpcHandler& handler, std::size_t maxPerFrame)
     {
+        return ProcessMainThreadQueueAsync(
+            [&handler](const std::string& method, const BridgeJsonObject& params) -> AsyncRpcResult
+            {
+                if (!handler)
+                    return BridgeRpcResponse::Fail("HANDLER_UNAVAILABLE", "No RPC handler bound.", -32603);
+                return handler(method, params);
+            },
+            maxPerFrame);
+    }
+
+    std::size_t EditorBridgeServer::ProcessMainThreadQueueAsync(const AsyncRpcHandler& handler, std::size_t maxPerFrame)
+    {
         if (!m_Running.load(std::memory_order_acquire))
             return 0;
 
+        // 1. 이전 프레임에서 대기 중인 다중 프레임 요청을 한 프레임씩 전진시킨다.
+        std::vector<DeferredTask> activeDeferred;
+        {
+            std::lock_guard<std::mutex> lock(m_QueueMutex);
+            activeDeferred.swap(m_DeferredTasks);
+        }
+
+        std::vector<DeferredTask> stillPending;
+        stillPending.reserve(activeDeferred.size());
+        for (auto& task : activeDeferred)
+        {
+            if (!task.Request || task.Request->Cancelled.load(std::memory_order_acquire))
+                continue;
+
+            std::optional<BridgeRpcResponse> completed;
+            try
+            {
+                completed = task.Step ? task.Step() : BridgeRpcResponse::Fail("HANDLER_UNAVAILABLE", "Empty deferred step.", -32603);
+            }
+            catch (const std::exception& ex)
+            {
+                completed = BridgeRpcResponse::Fail("INTERNAL_EXCEPTION", ex.what(), -32603);
+            }
+            catch (...)
+            {
+                completed = BridgeRpcResponse::Fail("INTERNAL_EXCEPTION", "Unhandled exception in deferred bridge step.", -32603);
+            }
+
+            if (completed.has_value())
+            {
+                try
+                {
+                    task.Request->Promise.set_value(std::move(*completed));
+                }
+                catch (...) {}
+            }
+            else
+            {
+                stillPending.push_back(std::move(task));
+            }
+        }
+
+        if (!stillPending.empty())
+        {
+            std::lock_guard<std::mutex> lock(m_QueueMutex);
+            if (!m_Running.load(std::memory_order_acquire))
+            {
+                for (auto& task : stillPending)
+                {
+                    try
+                    {
+                        task.Request->Promise.set_value(BridgeRpcResponse::Fail(
+                            "BRIDGE_SHUTTING_DOWN", "Editor AI bridge is shutting down.", -32000));
+                    }
+                    catch (...) {}
+                }
+            }
+            else
+            {
+                for (auto& task : stillPending)
+                    m_DeferredTasks.push_back(std::move(task));
+            }
+        }
+
+        // 2. 신규 수신 요청 처리
         std::size_t processed = 0;
         while (processed < maxPerFrame)
         {
@@ -381,27 +471,46 @@ namespace Editor
             if (req->Cancelled.load(std::memory_order_acquire))
                 continue;
 
-            BridgeRpcResponse response;
+            AsyncRpcResult result = BridgeRpcResponse::Fail("HANDLER_UNAVAILABLE", "No RPC handler bound.", -32603);
             try
             {
-                response = handler
-                    ? handler(req->Method, req->Params)
-                    : BridgeRpcResponse::Fail("HANDLER_UNAVAILABLE", "No RPC handler bound.", -32603);
+                if (handler)
+                    result = handler(req->Method, req->Params);
             }
             catch (const std::exception& ex)
             {
-                response = BridgeRpcResponse::Fail("INTERNAL_EXCEPTION", ex.what(), -32603);
+                result = BridgeRpcResponse::Fail("INTERNAL_EXCEPTION", ex.what(), -32603);
             }
             catch (...)
             {
-                response = BridgeRpcResponse::Fail("INTERNAL_EXCEPTION", "Unhandled exception in bridge handler.", -32603);
+                result = BridgeRpcResponse::Fail("INTERNAL_EXCEPTION", "Unhandled exception in bridge handler.", -32603);
             }
 
-            try
+            if (auto* immediate = std::get_if<BridgeRpcResponse>(&result))
             {
-                req->Promise.set_value(std::move(response));
+                try
+                {
+                    req->Promise.set_value(std::move(*immediate));
+                }
+                catch (...) {}
             }
-            catch (...) {}
+            else if (auto* deferred = std::get_if<DeferredRpcStep>(&result))
+            {
+                std::lock_guard<std::mutex> lock(m_QueueMutex);
+                if (!m_Running.load(std::memory_order_acquire))
+                {
+                    try
+                    {
+                        req->Promise.set_value(BridgeRpcResponse::Fail(
+                            "BRIDGE_SHUTTING_DOWN", "Editor AI bridge is shutting down.", -32000));
+                    }
+                    catch (...) {}
+                }
+                else
+                {
+                    m_DeferredTasks.push_back(DeferredTask{ std::move(req), std::move(*deferred) });
+                }
+            }
 
             ++processed;
         }

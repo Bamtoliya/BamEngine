@@ -3,30 +3,78 @@
 namespace Editor
 {
 
-    BridgeRpcResponse EditorBridgeService::HandleViewportCapture(const BridgeJsonObject& params)
+    namespace
+    {
+        Engine::RenderTarget* ResolveBridgeRenderTarget(std::string_view requestedUtf8, std::wstring& outResolvedWide,
+            BridgeJsonArray& outAvailableList)
+        {
+            outResolvedWide.clear();
+            outAvailableList.clear();
+            if (!Engine::RenderTargetManager::IsCreated())
+                return nullptr;
+
+            auto& rtMgr = Engine::RenderTargetManager::Get();
+            const std::wstring requestedWide = Engine::Utf8ToPath(requestedUtf8).wstring();
+            if (auto* exact = rtMgr.GetRenderTarget(requestedWide))
+            {
+                outResolvedWide = requestedWide;
+                return exact;
+            }
+
+            const std::string lowerReq = Engine::ToLowerAscii(requestedUtf8);
+            Engine::RenderTarget* ciMatch = nullptr;
+            for (const auto& name : rtMgr.GetAllRenderTargetNames())
+            {
+                const std::string utf8Name = Engine::Unicode::WideToUtf8(name);
+                if (outAvailableList.size() < 64)
+                    outAvailableList.push_back(BridgeJson::String(utf8Name));
+                if (!ciMatch && Engine::ToLowerAscii(utf8Name) == lowerReq)
+                {
+                    ciMatch = rtMgr.GetRenderTarget(name);
+                    outResolvedWide = name;
+                }
+            }
+            return ciMatch;
+        }
+    }
+
+    EditorBridgeServer::AsyncRpcResult EditorBridgeService::HandleViewportCaptureAsync(const BridgeJsonObject& params)
     {
         if (!ImGuiManager::IsCreated())
             return BridgeRpcResponse::Fail("EDITOR_UI_UNAVAILABLE", "ImGuiManager is not initialized.");
 
         const std::string view = Engine::ToLowerAscii(BridgeJson::GetString(params, "view").value_or("scene"));
-        BaseViewportPanel* viewport = nullptr;
-        if (view == "scene")
-        {
-            viewport = SceneViewportPanel::GetActiveSceneViewport();
-            if (!viewport)
-                viewport = dynamic_cast<BaseViewportPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Scene Viewport"));
-        }
-        else if (view == "game")
-        {
-            viewport = dynamic_cast<BaseViewportPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Game View"));
-        }
-        else
-        {
+        if (view != "scene" && view != "game")
             return BridgeRpcResponse::Fail("INVALID_VALUE", "viewport.capture 'view' must be 'scene' or 'game'.");
+
+        bool includeImage = false;
+        if (BridgeJson::Find(params, "includeImage") != nullptr)
+        {
+            const auto incOpt = BridgeJson::GetBool(params, "includeImage");
+            if (!incOpt)
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "viewport.capture 'includeImage' must be a boolean.");
+            includeImage = *incOpt;
         }
 
-        if (!viewport)
-            return BridgeRpcResponse::Fail("VIEWPORT_NOT_FOUND", "Requested viewport panel '" + view + "' is not available.");
+        Engine::uint32 thumbnailWidth = 640;
+        if (BridgeJson::Find(params, "thumbnailWidth") != nullptr)
+        {
+            const auto twOpt = BridgeJson::GetUint64(params, "thumbnailWidth");
+            if (!twOpt || *twOpt < 64 || *twOpt > 960)
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "viewport.capture 'thumbnailWidth' must be an integer in [64, 960].");
+            thumbnailWidth = static_cast<Engine::uint32>(*twOpt);
+        }
+
+        Engine::uint32 waitForFrames = 0;
+        if (BridgeJson::Find(params, "waitForFrames") != nullptr)
+        {
+            const auto wfOpt = BridgeJson::GetUint64(params, "waitForFrames");
+            if (!wfOpt || *wfOpt > 16)
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "viewport.capture 'waitForFrames' must be an integer in [0, 16].");
+            waitForFrames = static_cast<Engine::uint32>(*wfOpt);
+        }
+
+        const std::string requestedRt = BridgeJson::GetString(params, "renderTarget").value_or("");
 
         std::filesystem::path outputPath;
         if (const auto requestedPath = BridgeJson::GetString(params, "path"); requestedPath && !requestedPath->empty())
@@ -40,24 +88,117 @@ namespace Editor
             outputPath = m_ActiveProjectRoot / L"Saved" / L"Screenshots" / filename;
         }
 
-        const Engine::TexturePngCaptureResult capture = viewport->CaptureToPath(outputPath, true);
-        if (!capture.Succeeded())
+        const auto executeCaptureNow = [this, view, outputPath, requestedRt, includeImage, thumbnailWidth, waitForFrames]() -> BridgeRpcResponse
         {
-            return BridgeRpcResponse::Fail("CAPTURE_FAILED",
-                capture.Error.empty() ? "Viewport PNG capture failed." : capture.Error);
-        }
+            if (!ImGuiManager::IsCreated())
+                return BridgeRpcResponse::Fail("EDITOR_UI_UNAVAILABLE", "ImGuiManager is not initialized.");
 
-        std::error_code ec;
-        const std::uint64_t fileBytes = std::filesystem::file_size(outputPath, ec);
+            BaseViewportPanel* viewport = nullptr;
+            if (view == "scene")
+            {
+                viewport = SceneViewportPanel::GetActiveSceneViewport();
+                if (!viewport)
+                    viewport = dynamic_cast<BaseViewportPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Scene Viewport"));
+            }
+            else
+            {
+                viewport = dynamic_cast<BaseViewportPanel*>(ImGuiManager::Get().GetImGuiPanel(L"Game View"));
+            }
 
-        BridgeJsonObject result;
-        result["ok"] = BridgeJson::Bool(true);
-        result["view"] = BridgeJson::String(view);
-        result["path"] = BridgeJson::String(Engine::Unicode::WideToUtf8(outputPath.wstring()));
-        result["width"] = BridgeJson::Uint(capture.Width);
-        result["height"] = BridgeJson::Uint(capture.Height);
-        result["bytes"] = BridgeJson::Uint(ec ? 0ULL : fileBytes);
-        return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+            if (!viewport)
+                return BridgeRpcResponse::Fail("VIEWPORT_NOT_FOUND", "Requested viewport panel '" + view + "' is not available.");
+
+            Engine::RHI* rhi = Engine::Renderer::IsCreated() ? Engine::Renderer::Get().GetRHI() : nullptr;
+            if (!rhi || !Engine::RenderTargetManager::IsCreated())
+                return BridgeRpcResponse::Fail("RENDERER_UNAVAILABLE", "Renderer/RenderTargetManager is not initialized.");
+
+            std::wstring targetRtWide;
+            Engine::RenderTarget* rt = nullptr;
+            if (!requestedRt.empty())
+            {
+                BridgeJsonArray availableList;
+                rt = ResolveBridgeRenderTarget(requestedRt, targetRtWide, availableList);
+                if (!rt || !rt->GetTexture())
+                {
+                    BridgeJsonObject extra;
+                    extra["availableRenderTargets"] = BridgeJson::Array(std::move(availableList));
+                    return BridgeRpcResponse::Fail("RENDER_TARGET_NOT_FOUND",
+                        "Render target '" + requestedRt + "' was not found.", -32000, std::move(extra));
+                }
+            }
+            else
+            {
+                targetRtWide = viewport->GetDisplayRenderTargetName();
+                rt = Engine::RenderTargetManager::Get().GetRenderTarget(targetRtWide);
+                if (!rt || !rt->GetTexture())
+                    return BridgeRpcResponse::Fail("CAPTURE_FAILED", "Viewport display render target is not ready.");
+            }
+
+            constexpr std::size_t kMaxInlineBase64Bytes = 4u * 1024u * 1024u;
+            const Engine::TexturePngCaptureResult capture = Engine::CaptureTextureToPngAndThumbnail(
+                rhi, rt->GetTexture(), outputPath, includeImage, thumbnailWidth, kMaxInlineBase64Bytes, true, true);
+            if (!capture.Succeeded())
+            {
+                return BridgeRpcResponse::Fail("CAPTURE_FAILED",
+                    capture.Error.empty() ? "Viewport PNG capture failed." : capture.Error);
+            }
+
+            std::error_code ec;
+            const std::uint64_t fileBytes = std::filesystem::file_size(outputPath, ec);
+            const std::uint64_t frameIdx = m_Telemetry ? m_Telemetry->GetObservedFrameIndex() : 0ULL;
+
+            BridgeJsonObject result;
+            result["ok"] = BridgeJson::Bool(true);
+            result["view"] = BridgeJson::String(view);
+            result["renderTarget"] = BridgeJson::String(Engine::Unicode::WideToUtf8(targetRtWide));
+            result["path"] = BridgeJson::String(Engine::Unicode::WideToUtf8(outputPath.wstring()));
+            result["width"] = BridgeJson::Uint(capture.Width);
+            result["height"] = BridgeJson::Uint(capture.Height);
+            result["bytes"] = BridgeJson::Uint(ec ? 0ULL : fileBytes);
+            result["capturedFrameIndex"] = BridgeJson::Uint(frameIdx);
+            result["waitedFrames"] = BridgeJson::Uint(waitForFrames);
+            if (includeImage)
+            {
+                result["mimeType"] = BridgeJson::String("image/png");
+                result["thumbnailWidth"] = BridgeJson::Uint(capture.ThumbnailWidth);
+                result["thumbnailHeight"] = BridgeJson::Uint(capture.ThumbnailHeight);
+                result["truncated"] = BridgeJson::Bool(capture.ThumbnailTruncated);
+                if (!capture.InlineBase64Png.empty())
+                    result["inlineBase64"] = BridgeJson::String(capture.InlineBase64Png);
+            }
+            return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
+        };
+
+        if (waitForFrames == 0)
+            return executeCaptureNow();
+
+        if (auto* sceneVp = SceneViewportPanel::GetActiveSceneViewport())
+            sceneVp->RequestUnthrottledFrames(waitForFrames + 1u);
+
+        auto remaining = std::make_shared<Engine::uint32>(waitForFrames);
+        return EditorBridgeServer::DeferredRpcStep(
+            [remaining, executeCaptureNow]() mutable -> std::optional<BridgeRpcResponse>
+            {
+                if (auto* sceneVp = SceneViewportPanel::GetActiveSceneViewport())
+                    sceneVp->RequestUnthrottledFrames(*remaining);
+                if (*remaining > 1u)
+                {
+                    --(*remaining);
+                    return std::nullopt;
+                }
+                *remaining = 0u;
+                return executeCaptureNow();
+            });
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleViewportCapture(const BridgeJsonObject& params)
+    {
+        BridgeJsonObject syncParams = params;
+        syncParams["waitForFrames"] = BridgeJson::Uint(0);
+        auto res = HandleViewportCaptureAsync(syncParams);
+        if (auto* imm = std::get_if<BridgeRpcResponse>(&res))
+            return std::move(*imm);
+        return BridgeRpcResponse::Fail("CAPTURE_FAILED", "Unexpected deferred capture state.");
     }
 
     BridgeRpcResponse EditorBridgeService::HandlePieControl(const BridgeJsonObject& params)

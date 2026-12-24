@@ -52,6 +52,8 @@
 #include "Renderer.h"
 #include "ResourceManager.h"
 #include "RenderPassManager.h"
+#include "RenderTarget.h"
+#include "RenderTargetManager.h"
 #include "PostProcessPipeline.h"
 #include "RHI.h"
 #include "Scene.h"

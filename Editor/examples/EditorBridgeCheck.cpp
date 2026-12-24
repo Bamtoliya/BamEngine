@@ -372,6 +372,63 @@ namespace
         Check(EditorBridgeCommandRegistry::Unregister(genB), "Final Unregister(genB) must succeed");
         Check(EditorBridgeCommandRegistry::Unregister(coreHandle), "Unregister(coreHandle) must succeed");
     }
+
+    void TestDeferredMultiFrameRpc(const std::filesystem::path& projectRoot)
+    {
+        Editor::EditorBridgeServer server;
+        std::string startError;
+        Check(server.Start(projectRoot, &startError), "Deferred test EditorBridgeServer::Start must succeed");
+
+        std::atomic<bool> clientDone{ false };
+        std::string clientResp;
+        const std::uint16_t port = server.GetPort();
+        const std::string token = server.GetToken();
+
+        std::thread clientThread([&]()
+        {
+            const std::string body = R"({"jsonrpc":"2.0","id":77,"method":"viewport.capture","params":{"waitForFrames":3}})";
+            const std::string req =
+                "POST /rpc HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer " + token +
+                "\r\nContent-Type: application/json\r\nContent-Length: " +
+                std::to_string(body.size()) + "\r\n\r\n" + body;
+            clientResp = SendLoopbackHttpRequest(port, req);
+            clientDone.store(true, std::memory_order_release);
+        });
+
+        int ticksObserved = 0;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!clientDone.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline)
+        {
+            ++ticksObserved;
+            server.ProcessMainThreadQueueAsync([](const std::string& method, const Editor::BridgeJsonObject& params)
+                -> Editor::EditorBridgeServer::AsyncRpcResult
+            {
+                const auto waitCount = Editor::BridgeJson::GetUint64(params, "waitForFrames").value_or(0);
+                auto remaining = std::make_shared<std::uint64_t>(waitCount);
+                return Editor::EditorBridgeServer::DeferredRpcStep(
+                    [method, remaining]() -> std::optional<Editor::BridgeRpcResponse>
+                    {
+                        if (*remaining > 1)
+                        {
+                            --(*remaining);
+                            return std::nullopt;
+                        }
+                        Editor::BridgeJsonObject out;
+                        out["ok"] = Editor::BridgeJson::Bool(true);
+                        out["method"] = Editor::BridgeJson::String(method);
+                        out["deferredCompleted"] = Editor::BridgeJson::Bool(true);
+                        return Editor::BridgeRpcResponse::Ok(Editor::BridgeJson::Object(std::move(out)));
+                    });
+            });
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+
+        clientThread.join();
+        server.Stop();
+        Check(ticksObserved >= 4, "Deferred multi-frame RPC must span 1 enqueue frame + 3 deferred frames");
+        Check(clientResp.find("\"deferredCompleted\":true") != std::string::npos,
+            "Deferred multi-frame RPC must resolve HTTP 200 JSON-RPC response on final frame");
+    }
 }
 
 int main()
@@ -387,6 +444,7 @@ int main()
     TestHttpJsonRpcParser();
     TestLiveLoopbackServer(tempRoot);
     TestCommandRegistry(tempRoot);
+    TestDeferredMultiFrameRpc(tempRoot);
 
     std::filesystem::remove_all(tempRoot, ec);
 
