@@ -1,5 +1,19 @@
 # 통합 개발 우선순위와 완료 기준
 
+## 2026-12-25 현재 상태 및 우선순위 동기화 (기준 SHA: `9f38b8b0`)
+
+- **2026-12-24~25 누적 반영 요약 (`337d86b7` ~ `9f38b8b0`)**:
+  - **모델·에디터·물리·MCP 보강 (`337d86b7` ~ `f95a8640`)**: 인스펙터 컨테이너 스크롤 경계, Compact Model 저작·애니메이트 소켓·모프 타깃, 계층 역할 아이콘, `r.LightingDebug` 점멸 진단 계측(`a28c3adb`), MCP CVar/렌더 텔레메트리/다중 프레임 캡처(`3c66acb7`), 게임 모듈 빌드·핫리로드 및 Windows 런타임 의존성 패키징(`c2e5ff47`, `3f38a1d3`), Jolt SoftBody 생성·제어 노출(`3e447966`), PBF Cohesive Blob 모드(`cafca5d5`).
+  - **온톨로지·VFX·링메뉴 (`23691503` ~ `eb61625a`)**: 2계층 도메인 온톨로지·SQLite 코드 구조 인덱스 CLI(`23691503`), Screen-Space/Camera-Space VFX 기초(`762f008e`), MCP 브리지 스키마 검증·적응형 툴 노출·서버 모듈화(`159909fc`), 에디터 문맥 인식 링메뉴 1·2차(`71b2c795`, `eb61625a`).
+  - **2026-12-25 분리 로컬 커밋 3건 (정적 확인 완료 / 빌드·실행 검증 대기)**:
+    - `df94f509`: 엔진 내장 MLS-MPM 제거 → 범용 `PostProcessPipeline` 외부 효과 확장 지점(모듈별 deleter·`FlushRenderThread()` 동기화·이름 계약 검증·톤매핑 앞 배치 보장·에디터 UI 안전 필터링) 및 `ModuleManager`/`ModuleHotReloadManager` 동반 DLL 검색 경로·에러 코드 보존 개선.
+    - `1bd716c7`: `CompositeVFXSystem`·`ParticleSystem` 비활성 타임라인 차단 및 비허용 뷰포트의 카메라 부착 VFX 스킵 교정.
+    - `9f38b8b0`: 수면 동적 포인트 라이트(최대 8개 `WATER_MAX_POINT_LIGHTS`, `WaterLightingData` 1,056B) 반사·수중 산란 추가.
+- **현행 엔진 우선순위 큐 (2026-12-25 기준)**:
+  - **P0 (즉시 빌드·검증 & 근본 결함 해소)**: ① `df94f509`·`1bd716c7`·`9f38b8b0` 재빌드(`CompileShaders`·`Engine`·`Editor`·`Client`) 및 회귀 확인(외부 후처리 훅 핫리로드·수면 포인트 라이트·VFX), ② `RF-01A/RF-01B` Nature/Sponza 간헐 밝기·그림자 점멸 근본 원인 확정 및 수정([RenderingFlickerDiagnostics.md](../../Testing/RenderingFlickerDiagnostics.md)), ③ `67745743` KCC 30° 경사 진입 스냅 실행 회귀 확인.
+  - **P1 (`v0.1.0-alpha` → `v0.5 Beta` 릴리즈·실환경 마감 게이트)**: ① Phase 2~4 미완료 실환경 게이트(DPI 100/150/200%·한글 IME Tier 3 수동 QA, `NatureValley` Vulkan/DX12 Release FPS·RG 2.0 VRAM·Async Compute PIX 캡처, 60분 에디터 / 30분 Client Soak 테스트, `ClientPackageHygiene` 클린 머신 3분 OOBE 검증), ② Phase P0~P4 플러그인 수동 검증 13항목 및 조건부 모듈 OFF 빌드 매트릭스, ③ FMOD 미설치 환경용 오픈소스/Null 오디오 폴백 및 샘플 에셋 저작권 전수 감사(`ArchitectureQualityOverhaulPlan.md` §7.2).
+  - **P2 (차기 엔진 기능 고도화)**: ① `UnifiedWaterLiquidPipelinePlan` 후속(`AtmosphereEffect` 내 레거시 3D 액체 적출, 공용 `WaterSplashManager`·`U2-4.4~4.6` 국소 물막/건조·`OceanClipmapMesh`·이방성 SSFR·`3D FLIP`·`128³` SDF), ② `ScreenEffect` 라이브 GPU/커브 검증 및 `PostProcessPipeline` 외부 효과 단위 테스트 추가, ③ 선택적 `-DBAMENGINE_ENABLE_ONNX=ON` C++ 실링크·`SpoutDX` 및 `W7-3/W7-4` WebGPU 공용 파이프라인(필요 시 재개).
+
 ## 2026-12-23 현재 우선순위 동기화
 
 - P0: Nature/Sponza 간헐 밝기·그림자 점멸 근본 원인 추적. SerializeFrame의 진단 효과는 관찰되지만 최종 해결 아님. [검증 절차](../../Testing/RenderingFlickerDiagnostics.md).

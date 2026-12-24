@@ -2,6 +2,24 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-25] MLS-MPM 외부 후처리 훅 이관(`df94f509`) · VFX 타임라인/카메라 부착 필터(`1bd716c7`) · 수면 동적 포인트 라이트(`9f38b8b0`) (`Engine`, `Editor`)
+
+- **배경 및 목적**: 실험적 MLS-MPM 점탄성 시뮬레이션·SSFR 코드를 엔진 코어에서 제거하고 프로젝트/플러그인 모듈이 범용 `PostProcessPipeline` 확장 지점으로 연결할 수 있도록 경계를 분리했으며, 동반 런타임 DLL 로딩 안정성을 보강했다. 아울러 비활성 VFX 타임라인·카메라 부착 제출 경계 수정과 수면 동적 포인트 라이트 반사·산란을 논리 단위별 로컬 커밋으로 정리했다.
+- **주요 변경 사항**:
+  1. **MLS-MPM 엔진 적출·범용 외부 후처리 훅 및 동반 DLL 검색 경로 개선 (`df94f509`)**:
+     - `Engine/Source/Render/Fluid/{Public,Private}/MpmViscoelastic*` 3파일 및 `Engine/Resources/Shader/hlsl/mpm*.hlsl(i)` 10파일 삭제, `AtmosphereEffect.{h,cpp}`의 MPM 분기 제거(`ProjectSlime/Plugins/SlimeMpm`으로 이관).
+     - `PostProcessPipeline.{h,cpp}`에 범용 외부 효과 확장 API(`RegisterExternalEffectFactory`/`UnregisterExternalEffectFactory`/`IsExternalEffect`)를 추가하고, 코드 검수에서 확인된 결함을 일괄 보강했다: 호출자 모듈의 `operator delete`를 자동 바인딩하는 템플릿 오버로드 + 인스턴스별 `ExternalEffectDeleter` 저장(크로스-DLL `new`/`delete` 불일치 해소), 교체·해제 직전 `Renderer::Get().FlushRenderThread()` 동기화, `L"External:" + key` 이름 계약 강제 검증, `ToneMappingKey` 상한 클램핑, 레지스트리 스냅샷 분리로 락 홀드 중 외부 콜백 호출 제거.
+     - `PostProcessPanel.cpp` 및 `ViewportPanel/Private/PostProcess.cpp`에서 `IsExternalEffect` 항목을 목록·인스펙터·전체 리셋·메뉴에서 안전 제외하고, 숨겨진 항목과 스왑되지 않도록 `FindAdjacentVisibleEffect` 기반 위/아래 이동·선택 보정을 적용했다.
+     - `ModuleHotReloadManager.cpp` 및 `ModuleManager.cpp`에서 `AddDllDirectory` + `LoadLibraryExW(LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)` 경로 정규화(`.lexically_normal()`), `RemoveDllDirectory` 전 `GetLastError()` 보존, `UnloadModule()`의 `FlushRenderThread()` 동기화를 적용했다.
+  2. **VFX 타임라인 활성 조건 및 카메라 부착 필터 교정 (`1bd716c7`)**:
+     - `CompositeVFXSystem.cpp`의 `CollectDecals`/`CollectFlashLights`/`SubmitSceneVFX`에서 `isPlaying || previewSeeking || timelinePaused` 활성 타임라인 판정을 통일하고, `CompositeVFXSystem.cpp`·`ParticleSystem.cpp`에서 `allowCameraAttached == false`(자유 씬 뷰 등)일 때 카메라 부착 트랙이 월드 좌표로 잘못 폴백되지 않고 건너뛰도록 수정했다.
+  3. **수면 동적 포인트 라이트 반사·산란 (`9f38b8b0`)**:
+     - `DeferredSceneInputs.h`·`waterLighting.hlsli`의 `WaterLightingData`를 `784B → 1,056B`로 확장(`WATER_MAX_POINT_LIGHTS = 8`, 오프셋 `784` `PointLightCount`, `800` `PointLightPosRange[8]`, `928` `PointLightColorIntensity[8]`, `static_assert` 정합화).
+     - `DeferredSceneLighting.cpp`에서 카메라 거리·세기 기준 상위 8개 활성 `Point` 라이트를 수집하고, `waterLighting.hlsli`(`EvaluateWaterPointLights`)·`waterSurfacePS.hlsl`에서 수면 정반사 글린트와 수중 산란 글로우를 합성하도록 연결했다.
+- **검증 현황**:
+  - **통과 (정적 확인 완료)**: 3개 논리 단위 분리 커밋, `MpmViscoelastic*`/`mpm*.hlsl` 엔진 내 잔여 참조 0건 확인, `WaterLightingData` 1,056B C++/HLSL 레이아웃 대조, `PostProcessPipeline` 외부 효과 수명/소유권·에디터 UI 인덱스 보정 정적 검토.
+  - **미검증 항목 (사용자 실행 대기)**: `CompileShaders`·`Engine`·`Editor`·`Client` 재빌드, 관련 CTest 실행, `ProjectSlime` 외부 MPM 훅 핫리로드 반복(3회+)·`Post Process` 패널 이동 버튼·카메라 부착 VFX·수면 포인트 라이트 GPU 실화면 확인.
+
 ### [2026-12-25] 에디터 링메뉴 2차 확장 — 다중 패널 프리셋·서브링·커스터마이징 (`Editor`)
 
 - **배경 및 목적**: 1차 `Scene View` 링메뉴(`71b2c795`)를 주요 에디터 패널 5종(`Scene View`, `Hierarchy`, `NodeGraph` 계열, `Animation Timeline`, `Content Browser`)으로 확장하고, 1단계 서브링 네비게이션과 `UnifiedSettingsPanel` 커스터마이징 UI·`EditorRingMenus.json` 영속화를 구축했다(상세 계약: [EditorWorkflowAndInteractionPlan.md 7절](../Plans/Editor/EditorWorkflowAndInteractionPlan.md#7-2026-12-25-링메뉴-2차-확장--다중-패널-프리셋서브링커스터마이징-및-json-영속화)).
