@@ -2,6 +2,18 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-25] 대규모 코드베이스 탐색용 2계층 도메인 온톨로지 및 SQLite 코드 인덱스 도입 (`Docs/Ontology`, `Tools/Ontology`)
+
+- **배경 및 목적**: 핵심 소스 1,430+ 파일과 문서 234+ 개 규모에서 `graphify` 단일 코퍼스 제한(500파일/50만 단어)과 LLM 추출 비용 한계를 우회하고, 코드·문서 탐색 시간 단축과 정확도 향상을 위해 2계층 로컬 온톨로지를 도입했다.
+- **주요 변경 사항**:
+  1. **1층 도메인 온톨로지 명세 (`Docs/Ontology/domain_ontology.json`)**: 5개 계층(`independent`, `engine`, `plugins`, `client`, `editor`)과 25개 도메인 개념에 대해 한글/영문 `aliases`, `code_roots`, `entry_files`, 계약 `docs`, `relations`, `invariants`를 정의했다.
+  2. **2층 SQLite 코드 구조 인덱스 CLI (`Tools/Ontology/bam_ontology.py`)**: Python 표준 라이브러리(`sqlite3`, `re`, `json`, `pathlib`)만으로 `.bam/ontology.db`를 구축·증분 갱신(`build`/`update`/`validate`/`query`/`concept`/`deps`/`path`/`stats`)하도록 구현했다. 1글자 토큰 오탐 방지, 한글 질의 시 1순위 개념 `entry_files` 핵심 심볼 자동 노출, 조회 시 자동 증분 갱신(Lazy Auto-Update, 3초 TTL·잠금 폴백·`--no-auto-update` 지원)을 포함한다.
+  3. **탐색 진입점·운영 가이드 연결 (`Docs/Ontology/README.md`, `Docs/INDEX.md`, `AGENTS.md`)**: `Docs/INDEX.md`와 `AGENTS.md` 10절에 온톨로지 우선 탐색 규칙을 연결하고, 기존 `out/build/x64-ninja-debug/compile_commands.json`과 Visual Studio 18 내장 `clangd 22.1.3`(`/std:c++20`) 연동 가이드를 정리했다.
+- **검증 현황**:
+  - **통과 (정적 확인)**: `python -B` 구문 검사(`SYNTAX_OK`) 및 `validate` 통과 (`Concepts: 25, Layers: 5`, 오류·경고 0건).
+  - **통과 (사용자 실행 확인)**: `build` 3.185초(`files=1994`, `symbols=2960`, `reflected=354`, `includes=7431/7524`), `update` 0.27초(`Unmapped code files: 0`), 대표 질의(`렌더 패스`, `Scene 직렬화`, `단축키 ShortcutManager`, `로캘 키`) 및 `deps TransformComponent --direction in` 정상 확인.
+  - **미검증 항목**: Lazy Auto-Update(`--no-auto-update` 포함) 추가 이후 실행 확인 및 VS 18 `clangd 22.1.3` + `.clangd` 단건 파싱 점검.
+
 ### [2026-12-23] 렌더링 깜빡임(`RF-01A` / `RF-01B`) 정밀 진단용 MCP 브리지 6대 확장 구현 (`Engine`, `Editor`, `Tools/MCP`)
 
 - **배경 및 목적**: 라이브 에디터 원격·로컬 MCP 진단 중 확인된 5대 관측 공백(① 4 MB 초과 원본 PNG로 인한 인라인 이미지 누락, ② `ConsoleRegistry` CVar 열거 부재, ③ `RenderGraph` 에일리어싱 텍스처·DX12 배리어 상세 전이 미노출, ④ `realtime: false`/비포커스 유휴 프레임의 `editor.get_stats` 0 드로우 반환, ⑤ 렌더 타깃 ROI 휘도·청색비 스파이크 및 `LightBuffer` 헤더 리드백 부재)과 `get_runtime_info`의 `gpuDrivenEnabled` ↔ `r.gpudriven` 불일치를 해소했다(상세 계약: [EditorBridgeAndPluginMcpPlan.md 6절](../Plans/Editor/EditorBridgeAndPluginMcpPlan.md#6-렌더링-진단용-mcp-확장-계약-2026-12-23--rf-01a--rf-01b-진단-대응)).

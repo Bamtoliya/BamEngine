@@ -168,6 +168,7 @@ AGENTS.md는 학습 중심 작업 방식과 공통 평가 기준을 정의한다
 ### 문서 탐색 및 컨텍스트 절약
 
 - 구현·수정·리뷰는 로컬 [문서 색인](Docs/INDEX.md)에서 시작한다. 작업 분야의 색인과 필요한 문서의 관련 절만 읽고, 전체 Docs를 일괄 로드하지 않는다.
+- 넓은 아키텍처·모듈 관계·기능 진입점 탐색은 로컬 2계층 온톨로지([Docs/Ontology/README.md](Docs/Ontology/README.md), [domain_ontology.json](Docs/Ontology/domain_ontology.json))를 우선 활용한다. `.bam/ontology.db`가 있을 때는 `python -B Tools/Ontology/bam_ontology.py --no-auto-update query "<키워드>"` 등 읽기 전용 조회로 탐색 범위를 먼저 압축하고, DB가 없으면 `domain_ontology.json`을 직접 읽어 진입 파일과 문서를 좁힌다. 단일 파일 수정이나 정확한 문자열 검색은 `rg`를 직접 사용한다.
 - `rg --files Docs` 및 `rg -n` 등 읽기 전용 검색으로 필요한 파일·줄을 찾는다. 구현 기록도 관련 기능·날짜·커밋으로 검색하고 필요한 구간만 읽는다.
 - Notion은 설계 결정, 장기 로드맵, 기술 연구, 게임 기획 또는 Git에 없는 요구사항 확인이 필요한 경우에만 조회한다. 접근이 없어도 일반 구현은 로컬 문서와 코드로 진행할 수 있어야 한다.
 - Notion에서는 설계의 이유·대안·채택 여부를 확인한다. API·ABI·저장 형식·빌드·실행 및 검증 계약과 구현·검증 기록은 Git에서 확인한다. 채택된 설계를 구현할 때 필요한 계약·완료 조건·검증 절차도 Git의 관련 문서에 남긴다.
@@ -179,6 +180,7 @@ AGENTS.md는 학습 중심 작업 방식과 공통 평가 기준을 정의한다
 
 | 작업 범위 | 참조 문서 |
 | --- | --- |
+| 도메인 온톨로지·모듈 진입점·코드 의존성 탐색 | [온톨로지 가이드](Docs/Ontology/README.md) · [도메인 명세](Docs/Ontology/domain_ontology.json) |
 | 엔진·에디터·클라이언트 기능, 구조, 확장 및 배포 | [엔진·에디터·클라이언트 지침](Docs/Guidelines/EngineEditorClientGuidelines.md) |
 | 소스 분류, 의존성, Public·Private 배치, PCH와 파일 조직 | [소스 구성 지침](Docs/Guidelines/SourceOrganizationGuidelines.md) |
 | Reflection, Archive, ReflectionArchive, ReflectionEnTT와 직렬화 | [Reflection·Archive 지침](Docs/Guidelines/ReflectionArchiveGuidelines.md) |

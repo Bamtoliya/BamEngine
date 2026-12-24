@@ -4,6 +4,7 @@ AI 에이전트와 개발자를 위한 로컬 우선 탐색 경로. 먼저 작�
 
 | 작업 영역 | 진입점 |
 | --- | --- |
+| 도메인 온톨로지·코드 인덱스 | [Ontology](./Ontology/README.md) · [domain_ontology.json](./Ontology/domain_ontology.json) |
 | 개발 규칙·모듈 경계·리플렉션 | [Guidelines](./Guidelines/INDEX.md) |
 | 현행 구조·기술 계약 | [Technical](./Technical/INDEX.md) |
 | 개발 계획·요구사항·우선순위 | [Plans](./Plans/INDEX.md) |
@@ -23,6 +24,7 @@ AI 에이전트와 개발자를 위한 로컬 우선 탐색 경로. 먼저 작�
 
 ## 탐색 규칙
 
+- 넓은 구조 파악·기능 위치 탐색: `python Tools/Ontology/bam_ontology.py query "<키워드>"` 또는 [Ontology](./Ontology/README.md)로 도메인·문서·진입 파일을 먼저 압축한다.
 - 구현·버그·리뷰: 관련 지침 → 기술 명세/활성 계획 → API/코드 → 검증 기준.
 - 구현 이력은 기능명·날짜·커밋으로 검색하고 관련 구간만 읽는다. 예: `rg -n "RenderGraph" Docs/History/ImplementationLog.md`.
 - Notion은 설계·연구·우선순위·게임 기획이 필요한 경우에만 조회한다. Git의 구현 계약과 검증 기록을 우선 확인하고 불일치는 명시한다.

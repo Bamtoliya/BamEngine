@@ -1,0 +1,1355 @@
+{
+  "$schema_version": 1,
+  "project": "BamEngine",
+  "description": "BamEngine 경량 1층 도메인 온톨로지. 서브시스템·개념·진입 파일·계약 문서·허용 의존 경계를 정의해 코드 탐색 범위를 압축한다.",
+  "updated_at": "2026-12-25",
+  "layers": {
+    "independent": {
+      "name": "Independent Foundation Modules",
+      "description": "엔진 싱글턴·경로·PCH에 의존하지 않는 독립 리플렉션/아카이브 기반 모듈",
+      "roots": [
+        "Projects/Reflection",
+        "Projects/Archive",
+        "Projects/ReflectionArchive",
+        "Projects/ReflectionEnTT"
+      ],
+      "allowed_dependencies": []
+    },
+    "engine": {
+      "name": "Engine Core (Engine.dll)",
+      "description": "PIE·Client·학습 실행이 공유하는 런타임·ECS·렌더링·물리·리소스 인프라",
+      "roots": [
+        "Engine/Source"
+      ],
+      "allowed_dependencies": [
+        "independent"
+      ],
+      "forbidden_dependencies": [
+        "editor",
+        "client"
+      ]
+    },
+    "plugins": {
+      "name": "Optional Runtime & Editor Plugins",
+      "description": "프로젝트별로 선택 활성화하는 확장 플러그인 모듈",
+      "roots": [
+        "Plugins",
+        "Projects/Plugins"
+      ],
+      "allowed_dependencies": [
+        "independent",
+        "engine"
+      ]
+    },
+    "client": {
+      "name": "Client & GameModule Host",
+      "description": "독립 실행 호스트·창·실행 루프·프로젝트별 게임 규칙",
+      "roots": [
+        "Client/Source",
+        "Projects/GameModule"
+      ],
+      "allowed_dependencies": [
+        "independent",
+        "engine",
+        "plugins"
+      ],
+      "forbidden_dependencies": [
+        "editor"
+      ]
+    },
+    "editor": {
+      "name": "Editor & AssetTools",
+      "description": "편집 문서·Undo/Redo·ImGui 패널·에셋 임포트/베이킹·핫 리로드·자동화 브릿지",
+      "roots": [
+        "Editor/Source",
+        "Tools"
+      ],
+      "allowed_dependencies": [
+        "independent",
+        "engine",
+        "plugins"
+      ]
+    }
+  },
+  "concepts": [
+    {
+      "id": "runtime_lifecycle",
+      "name": "Runtime Lifecycle & System Assembly",
+      "layer": "engine",
+      "summary": "엔진 초기화, 프레임 실행 순서, 시스템 매니페스트 조합 및 종료 순서를 소유한다.",
+      "aliases": [
+        "런타임",
+        "초기화",
+        "프레임 루프",
+        "엔진 수명",
+        "Runtime",
+        "EngineContext",
+        "RuntimeSystemManifest",
+        "Systems"
+      ],
+      "code_roots": [
+        "Engine/Source/Runtime"
+      ],
+      "entry_files": [
+        "Engine/Source/Runtime/Public/Runtime.h",
+        "Engine/Source/Runtime/Public/EngineContext.h",
+        "Engine/Source/Runtime/Public/RuntimeSystemManifest.h",
+        "Engine/Source/Runtime/Public/RuntimeLifecycleHooks.h",
+        "Engine/Source/Runtime/Public/Systems.h"
+      ],
+      "docs": [
+        "Docs/Technical/Core/RuntimeCodeMap.md",
+        "Docs/Technical/Core/RuntimeHeaderDependencies.md",
+        "Docs/Technical/Core/Architecture.md",
+        "Docs/Technical/Core/LayerResponsibilityMatrix.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "core_foundation",
+          "world_ecs_scene",
+          "resource_streaming",
+          "render_core_pipeline"
+        ],
+        "used_by": [
+          "editor_core_document",
+          "client_host"
+        ]
+      },
+      "invariants": [
+        "Runtime은 기능 조합과 초기화·종료 순서만 소유하며 물리·임포트 같은 구체 알고리즘을 넣지 않는다.",
+        "편집 중 게임플레이 차단과 PIE 실행 상태는 RuntimeLifecycleHooks 및 SystemPhase 경계를 따른다."
+      ]
+    },
+    {
+      "id": "core_foundation",
+      "name": "Core Foundation",
+      "layer": "engine",
+      "summary": "기본 타입, Handle/Result/EnumBit, 수학·기하, 이벤트·델리게이트, 로깅, 콘솔, 잡 시스템, 경로·설정을 제공한다.",
+      "aliases": [
+        "코어",
+        "기본 타입",
+        "이벤트",
+        "델리게이트",
+        "잡 시스템",
+        "콘솔",
+        "CVar",
+        "로거",
+        "Core",
+        "EventBus",
+        "Delegate",
+        "JobSystem",
+        "ConsoleRegistry",
+        "ComponentEnable"
+      ],
+      "code_roots": [
+        "Engine/Source/Core"
+      ],
+      "entry_files": [
+        "Engine/Source/Core/Public/Engine_Includes.h",
+        "Engine/Source/Core/Public/ComponentEnable.h",
+        "Engine/Source/Core/Interface/Public/Base.h",
+        "Engine/Source/Core/Interface/Public/Handle.h",
+        "Engine/Source/Core/Interface/Public/Result.h",
+        "Engine/Source/Core/Event/Public/EventBus.h",
+        "Engine/Source/Core/Threading/Public/JobSystem.h",
+        "Engine/Source/Core/Console/Public/ConsoleRegistry.h"
+      ],
+      "docs": [
+        "Docs/Guidelines/SourceOrganizationGuidelines.md",
+        "Docs/Guidelines/EngineEditorClientGuidelines.md"
+      ],
+      "relations": {
+        "depends_on": [],
+        "used_by": [
+          "runtime_lifecycle",
+          "world_ecs_scene",
+          "render_core_pipeline",
+          "resource_streaming"
+        ]
+      },
+      "invariants": [
+        "특정 게임·렌더 기능에 종속된 구조체를 단순 공용이라는 이유로 Core에 올리지 않는다.",
+        "컴포넌트 활성화/시스템 실행 조건은 ComponentEnable 공통 규약을 따른다."
+      ]
+    },
+    {
+      "id": "reflection_archive",
+      "name": "Reflection & Archive Serialization",
+      "layer": "independent",
+      "summary": "CLASS/STRUCT/ENUM/PROPERTY 리플렉션 코드 생성, 엔진 ReflectionRegistry, JSON/BEVE Archive 직렬화·역직렬화를 담당한다.",
+      "aliases": [
+        "리플렉션",
+        "직렬화",
+        "역직렬화",
+        "아카이브",
+        "코드젠",
+        "Reflection",
+        "Archive",
+        "ReflectionRegistry",
+        "REFLECT_CLASS",
+        "REFLECT_BODY",
+        "PROPERTY",
+        "BEVE"
+      ],
+      "code_roots": [
+        "Engine/Source/Core/Reflection",
+        "Engine/Source/Core/Archive",
+        "Projects/Reflection",
+        "Projects/Archive",
+        "Projects/ReflectionArchive",
+        "Projects/ReflectionEnTT",
+        "Tools/Codegen/ReflectionTool"
+      ],
+      "entry_files": [
+        "Engine/Source/Core/Reflection/Public/ReflectionRegistry.h",
+        "Engine/Source/Core/Reflection/Public/ReflectionMacro.h",
+        "Engine/Source/Core/Reflection/Public/ComponentAnnotations.h",
+        "Engine/Source/Core/Reflection/Public/EntityIdRemapContext.h",
+        "Projects/Reflection/include/reflection/Annotations.h"
+      ],
+      "docs": [
+        "Docs/Guidelines/ReflectionArchiveGuidelines.md",
+        "Docs/Technical/Core/EngineReflectionIntegration.md",
+        "Docs/Technical/Core/ScenePersistence.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "core_foundation"
+        ],
+        "used_by": [
+          "world_ecs_scene",
+          "editor_imgui_panels",
+          "graph_system"
+        ]
+      },
+      "invariants": [
+        "Projects/Reflection·Archive·ReflectionArchive는 엔진 Base·싱글턴·PCH에 의존하지 않는다.",
+        "Engine/Generated/ 산출물은 수동 편집하지 않고 원본 헤더와 ReflectionTool 설정을 수정한다."
+      ]
+    },
+    {
+      "id": "localization",
+      "name": "Localization & Locale Keys",
+      "layer": "engine",
+      "summary": "엔진·에디터 다국어 문자열 키 조회, CSV 원본 관리 및 JSON 변환·감사 파이프라인을 담당한다.",
+      "aliases": [
+        "로캘",
+        "번역",
+        "다국어",
+        "한국어",
+        "문자열 키",
+        "Localization",
+        "LocalizationManager",
+        "CSV",
+        "LOC"
+      ],
+      "code_roots": [
+        "Engine/Source/Core/Localization",
+        "Tools/Codegen/CSVToJsonConverter",
+        "Tools/Codegen/ReflectionLocalization",
+        "Tools/Audit/LocalizationAuditor"
+      ],
+      "entry_files": [
+        "Engine/Source/Core/Localization/Public/LocalizationManager.h",
+        "Engine/Source/Core/Localization/Public/LocalizationCatalogRegistry.h",
+        "Tools/Codegen/CSVToJsonConverter/localizationcsvtojson.py",
+        "Tools/Audit/LocalizationAuditor/audit_localization.py"
+      ],
+      "docs": [
+        "Docs/Guidelines/EngineEditorClientGuidelines.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "core_foundation"
+        ],
+        "used_by": [
+          "editor_imgui_panels",
+          "editor_shortcut_settings",
+          "runtime_ui"
+        ]
+      },
+      "invariants": [
+        "생성 파일인 Korean.json·English.json을 직접 수정하지 않고 항상 원본 CSV만 수정한다."
+      ]
+    },
+    {
+      "id": "world_ecs_scene",
+      "name": "World, Scene, ECS & Transform",
+      "layer": "engine",
+      "summary": "entt 기반 Entity·Scene·계층·Transform·SystemScheduler·Prefab·씬 저장/복원 및 WorldPartition을 소유한다.",
+      "aliases": [
+        "월드",
+        "씬",
+        "엔티티",
+        "컴포넌트",
+        "시스템",
+        "트랜스폼",
+        "프리팹",
+        "계층",
+        "ECS",
+        "World",
+        "Scene",
+        "Entity",
+        "SystemManager",
+        "SystemScheduler",
+        "TransformComponent",
+        "PrefabFile"
+      ],
+      "code_roots": [
+        "Engine/Source/World"
+      ],
+      "entry_files": [
+        "Engine/Source/World/Public/World.h",
+        "Engine/Source/World/Public/WorldComponents.h",
+        "Engine/Source/World/Scene/Public/Scene.h",
+        "Engine/Source/World/Scene/Public/SceneManager.h",
+        "Engine/Source/World/Entity/Public/Entity.h",
+        "Engine/Source/World/System/Public/SystemManager.h",
+        "Engine/Source/World/System/Public/SystemScheduler.h",
+        "Engine/Source/World/Transform/Public/TransformComponent.h"
+      ],
+      "docs": [
+        "Docs/Technical/Core/SceneEntityCodeMap.md",
+        "Docs/Technical/Core/ScenePersistence.md",
+        "Docs/Technical/Core/SceneResourceReferenceCodeMap.md",
+        "Docs/Technical/Core/GameApiCodeMap.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "core_foundation",
+          "reflection_archive",
+          "resource_streaming"
+        ],
+        "used_by": [
+          "runtime_lifecycle",
+          "render_core_pipeline",
+          "physics",
+          "animation",
+          "editor_core_document"
+        ]
+      },
+      "invariants": [
+        "World는 공통 장면 데이터와 스케줄러를 소유하며 개별 Physics/Audio 시스템은 각 도메인이 소유한다.",
+        "씬·프리팹 저장/복원 시 EntityIdRemapScope와 ReflectionRegistry 코덱 계약을 유지한다."
+      ]
+    },
+    {
+      "id": "resource_streaming",
+      "name": "Resource Management & Streaming",
+      "layer": "engine",
+      "summary": "AssetId 해석, ResourceHandle 참조 수명, ResourceManager 캐시, 비동기 로더, BinaryDDC, Pak 아카이브 및 스트리밍을 담당한다.",
+      "aliases": [
+        "리소스",
+        "에셋 핸들",
+        "스트리밍",
+        "캐시",
+        "비동기 로딩",
+        "DDC",
+        "Pak",
+        "Resource",
+        "ResourceManager",
+        "ResourceHandle",
+        "AssetId",
+        "AsyncResourceLoader"
+      ],
+      "code_roots": [
+        "Engine/Source/Resource",
+        "Engine/Source/Model"
+      ],
+      "entry_files": [
+        "Engine/Source/Resource/Public/Resource.h",
+        "Engine/Source/Resource/Public/ResourceManager.h",
+        "Engine/Source/Resource/Public/ResourceHandle.h",
+        "Engine/Source/Resource/Public/AssetId.h",
+        "Engine/Source/Resource/Public/AsyncResourceLoader.h",
+        "Engine/Source/Resource/Public/ResourceStreamer.h",
+        "Engine/Source/Model/Public/Model.h"
+      ],
+      "docs": [
+        "Docs/Technical/Core/ResourceLifetimeCodeMap.md",
+        "Docs/Technical/Core/SceneResourceReferenceCodeMap.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "core_foundation",
+          "reflection_archive"
+        ],
+        "used_by": [
+          "world_ecs_scene",
+          "render_core_pipeline",
+          "material_shader",
+          "editor_asset_hotreload"
+        ]
+      },
+      "invariants": [
+        "공유 에셋 정의와 실행 인스턴스·GPU 상태의 수명을 혼동하지 않는다.",
+        "확장자·리소스 타입 판정과 경로 해석은 공통 계약을 재사용한다."
+      ]
+    },
+    {
+      "id": "render_core_pipeline",
+      "name": "Renderer, Deferred Pipeline & PostProcess",
+      "layer": "engine",
+      "summary": "Renderer, RenderThread, DeferredSceneRenderer, 포스트프로세스, 업스케일러(FSR/TAA), 조명/그림자/대기/GI/구름/GpuDriven 및 피킹을 담당한다.",
+      "aliases": [
+        "렌더러",
+        "렌더링",
+        "디퍼드",
+        "포스트프로세스",
+        "그림자",
+        "조명",
+        "라이팅",
+        "업스케일러",
+        "피킹",
+        "Renderer",
+        "DeferredSceneRenderer",
+        "PostProcessPipeline",
+        "PickingManager",
+        "GpuDriven",
+        "FSR"
+      ],
+      "code_roots": [
+        "Engine/Source/Render"
+      ],
+      "entry_files": [
+        "Engine/Source/Render/Public/Renderer.h",
+        "Engine/Source/Render/Public/RenderThread.h",
+        "Engine/Source/Render/Public/RenderSceneSnapshot.h",
+        "Engine/Source/Render/Pipeline/Public/DeferredSceneRenderer.h",
+        "Engine/Source/Render/Pipeline/Public/PipelineManager.h",
+        "Engine/Source/Render/PostProcess/Public/PostProcessPipeline.h",
+        "Engine/Source/Render/Picking/Public/PickingManager.h"
+      ],
+      "docs": [
+        "Docs/Technical/Core/RenderCodeMap.md",
+        "Docs/Technical/Render/GpuDrivenM1Stage1.md",
+        "Docs/Technical/Editor/ScenePicking.md",
+        "Docs/Testing/RenderingBaselineScenes.md",
+        "Docs/Testing/RenderingFlickerDiagnostics.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "core_foundation",
+          "resource_streaming",
+          "render_graph",
+          "rhi_backends",
+          "material_shader"
+        ],
+        "used_by": [
+          "runtime_lifecycle",
+          "editor_imgui_panels"
+        ]
+      },
+      "invariants": [
+        "에디터 피킹 경로는 !BAM_EDITOR 빌드에서 스트립되도록 가드 계약을 유지한다.",
+        "특정 샘플·장르 전용 분기나 셰이더 플래그를 공용 렌더 파이프라인에 하드코딩하지 않는다."
+      ]
+    },
+    {
+      "id": "render_graph",
+      "name": "RenderGraph & Transient Resources",
+      "layer": "engine",
+      "summary": "렌더 패스 의존성 그래프 구성, 패스 순서 컴파일, Transient 힙·리소스 풀 및 디버그 스냅샷을 제공한다.",
+      "aliases": [
+        "렌더 그래프",
+        "렌더 패스",
+        "트랜지언트",
+        "패스 순서",
+        "RenderGraph",
+        "RenderGraphBuilder",
+        "RGTransientResourcePool",
+        "RenderPipelineGraphAdapter"
+      ],
+      "code_roots": [
+        "Engine/Source/Render/RenderGraph"
+      ],
+      "entry_files": [
+        "Engine/Source/Render/RenderGraph/Public/RenderGraph.h",
+        "Engine/Source/Render/RenderGraph/Public/RenderGraphBuilder.h",
+        "Engine/Source/Render/RenderGraph/Public/RenderGraphTypes.h",
+        "Engine/Source/Render/RenderGraph/Public/RGTransientResourcePool.h",
+        "Engine/Source/Render/RenderGraph/Public/RenderGraphDebugSnapshot.h"
+      ],
+      "docs": [
+        "Docs/Technical/Core/RenderCodeMap.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "core_foundation",
+          "rhi_backends"
+        ],
+        "used_by": [
+          "render_core_pipeline",
+          "editor_imgui_panels"
+        ]
+      },
+      "invariants": [
+        "패스 간 리소스 상태 전이와 Transient 수명은 RenderGraph 빌더 선언을 단일 진실 원천으로 유지한다."
+      ]
+    },
+    {
+      "id": "rhi_backends",
+      "name": "RHI Abstraction & GPU Backends",
+      "layer": "engine",
+      "summary": "그래픽스 API 추상 계층(RHI)과 DirectX12, Vulkan, SDLGPU, WebGPU, Metal 플랫폼 구현을 소유한다.",
+      "aliases": [
+        "RHI",
+        "DX12",
+        "DirectX12",
+        "Vulkan",
+        "SDLGPU",
+        "WebGPU",
+        "Metal",
+        "GPU 버퍼",
+        "커맨드 리스트",
+        "디스크립터",
+        "RHICommandList",
+        "RHIPipeline"
+      ],
+      "code_roots": [
+        "Engine/Source/Render/RHI"
+      ],
+      "entry_files": [
+        "Engine/Source/Render/RHI/Public/RHI.h",
+        "Engine/Source/Render/RHI/Public/RHICommandList.h",
+        "Engine/Source/Render/RHI/Public/RHIPipeline.h",
+        "Engine/Source/Render/RHI/Public/RHITypes.h",
+        "Engine/Source/Render/RHI/Platform/DirectX12/Public/DirectX12RHI.h",
+        "Engine/Source/Render/RHI/Platform/Vulkan/Public/VulkanRHI.h",
+        "Engine/Source/Render/RHI/Platform/SDLGPU/Public/SDLGPURHI.h"
+      ],
+      "docs": [
+        "Docs/Shader/BINDING_LAYOUT.md",
+        "Docs/Technical/Core/RenderCodeMap.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "core_foundation"
+        ],
+        "used_by": [
+          "render_graph",
+          "render_core_pipeline",
+          "material_shader"
+        ]
+      },
+      "invariants": [
+        "GPU 리소스 해제는 프레임 동기화·지연 해제 큐를 거쳐 GPU 사용 완료 후 수행한다.",
+        "셰이더 바인딩 슬롯 변경 시 BINDING_LAYOUT.md와 모든 활성 RHI 백엔드를 함께 대조한다."
+      ]
+    },
+    {
+      "id": "material_shader",
+      "name": "Material, Shader & Binding Layout",
+      "layer": "engine",
+      "summary": "Material/MaterialInstance 파라미터 스키마, 셰이더 컴파일·SPIR-V 반사, 공용 HLSL 바인딩 레이아웃을 관리한다.",
+      "aliases": [
+        "머티리얼",
+        "재질",
+        "셰이더",
+        "HLSL",
+        "SPIR-V",
+        "바인딩 레이아웃",
+        "슬롯",
+        "Material",
+        "MaterialInstance",
+        "Shader",
+        "ShaderCompiler",
+        "ShaderReflection",
+        "BINDING_LAYOUT"
+      ],
+      "code_roots": [
+        "Engine/Source/Render/Material",
+        "Engine/Source/Render/Shader",
+        "Engine/Resources/Shader"
+      ],
+      "entry_files": [
+        "Engine/Source/Render/Material/Public/Material.h",
+        "Engine/Source/Render/Material/Public/MaterialInstance.h",
+        "Engine/Source/Render/Material/Public/MaterialInterface.h",
+        "Engine/Source/Render/Shader/Public/Shader.h",
+        "Engine/Source/Render/Shader/Public/ShaderCompiler.h",
+        "Engine/Source/Render/Shader/Public/ShaderReflection.h",
+        "Tools/BuildShaders.py"
+      ],
+      "docs": [
+        "Docs/Shader/BINDING_LAYOUT.md",
+        "Docs/Technical/Render/BuiltInResourcesAndShaders.md",
+        "Docs/Technical/Render/MaterialParameterSchemaDesign.md",
+        "Docs/Technical/Render/MaterialPrimaryPassTypeDesign.md",
+        "Docs/Technical/Render/MaterialGraphSynchronizationAndStageDesign.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "resource_streaming",
+          "rhi_backends"
+        ],
+        "used_by": [
+          "render_core_pipeline",
+          "graph_system",
+          "editor_imgui_panels"
+        ]
+      },
+      "invariants": [
+        "셰이더 리소스 슬롯·상수 버퍼 ABI는 Docs/Shader/BINDING_LAYOUT.md 계약을 준수한다.",
+        "공용 MaterialInterface·gbuffer 셰이더에 특정 샘플 전용 비트나 분기를 추가하지 않는다."
+      ]
+    },
+    {
+      "id": "physics",
+      "name": "Physics, Collision & Character Simulation",
+      "layer": "engine",
+      "summary": "2D/3D 물리 시뮬레이션, Collider/Joint, Kinematic CharacterController, Ragdoll, 부력 및 파동 물리 처리를 담당한다.",
+      "aliases": [
+        "물리",
+        "충돌",
+        "콜라이더",
+        "리지드바디",
+        "캐릭터 컨트롤러",
+        "래그돌",
+        "부력",
+        "Physics",
+        "PhysicsSystem",
+        "ColliderComponent",
+        "Collision",
+        "RagdollSystem",
+        "BuoyancySystem"
+      ],
+      "code_roots": [
+        "Engine/Source/Physics",
+        "Engine/Source/Simulation"
+      ],
+      "entry_files": [
+        "Engine/Source/Physics/Public/PhysicsSystem.h",
+        "Engine/Source/Physics/Public/Collision.h",
+        "Engine/Source/Physics/Public/ColliderComponent.h",
+        "Engine/Source/Physics/Public/PhysicsComponent.h",
+        "Engine/Source/Physics/Public/CharacterControllerComponent.h",
+        "Engine/Source/Physics/Public/RagdollSystem.h"
+      ],
+      "docs": [
+        "Docs/Technical/Core/EngineReflectionIntegration.md",
+        "Docs/Guidelines/SourceOrganizationGuidelines.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "core_foundation",
+          "world_ecs_scene",
+          "reflection_archive"
+        ],
+        "used_by": [
+          "runtime_lifecycle",
+          "ai_navigation_gameplay"
+        ]
+      },
+      "invariants": [
+        "고정 갱신(FixedUpdate) 단계 경계와 2D/3D 충돌체 도형 코덱 등록 계약을 유지한다."
+      ]
+    },
+    {
+      "id": "animation",
+      "name": "Animation, Skeleton & Action Timeline",
+      "layer": "engine",
+      "summary": "스켈레톤, 애니메이션 클립 평가, 상태 머신, 1D/2D 블렌드 트리, IK, 리타겟팅, 루트 모션 및 액션 타임라인을 소유한다.",
+      "aliases": [
+        "애니메이션",
+        "스켈레톤",
+        "본",
+        "블렌드 트리",
+        "타임라인",
+        "리타겟",
+        "IK",
+        "Animation",
+        "AnimatorComponent",
+        "AnimationSystem",
+        "Skeleton",
+        "ActionTimelineSystem"
+      ],
+      "code_roots": [
+        "Engine/Source/Animation",
+        "Engine/Source/Timeline"
+      ],
+      "entry_files": [
+        "Engine/Source/Animation/Public/AnimationSystem.h",
+        "Engine/Source/Animation/Public/AnimatorComponent.h",
+        "Engine/Source/Animation/Public/AnimatorStateMachine.h",
+        "Engine/Source/Animation/Public/AnimationEvaluator.h",
+        "Engine/Source/Animation/Skeleton/Public/Skeleton.h",
+        "Engine/Source/Animation/Timeline/Public/ActionTimelineSystem.h"
+      ],
+      "docs": [
+        "Docs/Technical/Animation/AnimationLayerGuide.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "core_foundation",
+          "world_ecs_scene",
+          "resource_streaming"
+        ],
+        "used_by": [
+          "render_core_pipeline",
+          "editor_imgui_panels"
+        ]
+      },
+      "invariants": [
+        "공유 Animation/Skeleton 에셋과 개체별 Animator 재생/포즈 실행 상태를 분리 유지한다."
+      ]
+    },
+    {
+      "id": "graph_system",
+      "name": "Node Graph Runtime & Shader Graph Compiler",
+      "layer": "engine",
+      "summary": "범용 노드 그래프 데이터·실행기·노드 라이브러리, 리플렉션 연동 및 ShaderGraph HLSL 컴파일러를 담당한다.",
+      "aliases": [
+        "그래프",
+        "노드 그래프",
+        "비주얼 스크립팅",
+        "셰이더 그래프",
+        "Graph",
+        "GraphExecutor",
+        "GraphSystem",
+        "GraphRegistry",
+        "ShaderGraphCompiler"
+      ],
+      "code_roots": [
+        "Engine/Source/Graph",
+        "Tools/Codegen/GraphCompiler"
+      ],
+      "entry_files": [
+        "Engine/Source/Graph/Public/Graph.h",
+        "Engine/Source/Graph/Public/GraphSystem.h",
+        "Engine/Source/Graph/Public/GraphExecutor.h",
+        "Engine/Source/Graph/Public/GraphRegistry.h",
+        "Engine/Source/Graph/Public/GraphReflection.h",
+        "Engine/Source/Graph/Shader/Public/ShaderGraphCompiler.h"
+      ],
+      "docs": [
+        "Docs/Technical/Graph/GraphFoundation.md",
+        "Docs/Technical/Graph/GraphExecution.md",
+        "Docs/Technical/Graph/GraphReflection.md",
+        "Docs/Technical/Graph/GraphPanel.md",
+        "Docs/Technical/Render/MaterialGraphSynchronizationAndStageDesign.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "core_foundation",
+          "reflection_archive",
+          "world_ecs_scene",
+          "material_shader"
+        ],
+        "used_by": [
+          "editor_imgui_panels",
+          "ai_navigation_gameplay"
+        ]
+      },
+      "invariants": [
+        "그래프 정의 에셋과 엔티티별 실행 변수/스택 상태를 분리하고 GraphValueArchiveAdapter 직렬화 호환을 유지한다."
+      ]
+    },
+    {
+      "id": "runtime_ui",
+      "name": "Runtime In-Game UI",
+      "layer": "engine",
+      "summary": "Canvas, RectTransform, 레이아웃, 위젯(Button/Image/Text/Scroll/Dropdown), 입력 이벤트, 데이터 바인딩 및 렌더 순서를 담당한다.",
+      "aliases": [
+        "인게임 UI",
+        "캔버스",
+        "위젯",
+        "레이아웃",
+        "UI 렌더 순서",
+        "CanvasComponent",
+        "RectTransformComponent",
+        "UIEventSystem",
+        "UIRenderSystem"
+      ],
+      "code_roots": [
+        "Engine/Source/UI"
+      ],
+      "entry_files": [
+        "Engine/Source/UI/Public/CanvasComponent.h",
+        "Engine/Source/UI/Public/RectTransformComponent.h",
+        "Engine/Source/UI/Public/UIEventSystem.h",
+        "Engine/Source/UI/Public/UIRenderSystem.h",
+        "Engine/Source/UI/Public/UILayout.h",
+        "Engine/Source/UI/Public/UIDataBinding.h"
+      ],
+      "docs": [
+        "Docs/Technical/UI/UIEditorFoundation.md",
+        "Docs/Technical/UI/UIInteraction.md",
+        "Docs/Technical/UI/UIRenderOrder.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "core_foundation",
+          "world_ecs_scene",
+          "input_and_camera",
+          "render_core_pipeline"
+        ],
+        "used_by": [
+          "runtime_lifecycle",
+          "editor_imgui_panels"
+        ]
+      },
+      "invariants": [
+        "인게임 UI(Engine/Source/UI)와 에디터 ImGui UI(Editor/Source/ImGui)의 책임을 섞지 않는다."
+      ]
+    },
+    {
+      "id": "input_and_camera",
+      "name": "Input, Time & Camera",
+      "layer": "engine",
+      "summary": "입력 수집·InputMap·KeyChord, 프레임 시간(TimeManager), 2D/3D 카메라·블렌딩·SpringArm을 담당한다.",
+      "aliases": [
+        "입력",
+        "인풋",
+        "카메라",
+        "타임",
+        "스프링암",
+        "Input",
+        "InputManager",
+        "InputMap",
+        "KeyChord",
+        "CameraComponent",
+        "CameraSystem",
+        "TimeManager"
+      ],
+      "code_roots": [
+        "Engine/Source/Input",
+        "Engine/Source/Camera",
+        "Engine/Source/Time"
+      ],
+      "entry_files": [
+        "Engine/Source/Input/Public/InputManager.h",
+        "Engine/Source/Input/Public/InputMap.h",
+        "Engine/Source/Input/Public/KeyChord.h",
+        "Engine/Source/Camera/Public/CameraComponent.h",
+        "Engine/Source/Camera/Public/CameraSystem.h",
+        "Engine/Source/Time/Public/TimeManager.h"
+      ],
+      "docs": [
+        "Docs/Guidelines/EngineEditorClientGuidelines.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "core_foundation",
+          "world_ecs_scene"
+        ],
+        "used_by": [
+          "runtime_ui",
+          "render_core_pipeline",
+          "editor_shortcut_settings"
+        ]
+      },
+      "invariants": [
+        "엔진/클라이언트 입력 처리는 InputManager 경계를 통해 수집하고 UI 입력 문맥과 충돌하지 않게 처리한다."
+      ]
+    },
+    {
+      "id": "audio",
+      "name": "Audio & Spatial Sound",
+      "layer": "engine",
+      "summary": "오디오 클립/이벤트, 믹서, 공간 오디오, 오클루전, 동시 재생 제한 및 발소리 표면 매핑을 담당한다.",
+      "aliases": [
+        "오디오",
+        "사운드",
+        "믹서",
+        "효과음",
+        "Audio",
+        "AudioManager",
+        "AudioSystem",
+        "AudioMixer",
+        "AudioSourceComponent"
+      ],
+      "code_roots": [
+        "Engine/Source/Audio"
+      ],
+      "entry_files": [
+        "Engine/Source/Audio/Public/AudioManager.h",
+        "Engine/Source/Audio/Public/AudioSystem.h",
+        "Engine/Source/Audio/Public/AudioMixer.h",
+        "Engine/Source/Audio/Public/AudioSourceComponent.h",
+        "Engine/Source/Audio/Public/AudioClip.h"
+      ],
+      "docs": [
+        "Docs/Guidelines/SourceOrganizationGuidelines.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "core_foundation",
+          "world_ecs_scene",
+          "resource_streaming"
+        ],
+        "used_by": [
+          "runtime_lifecycle"
+        ]
+      },
+      "invariants": [
+        "헤드리스/오디오 장치 없는 환경에서도 초기화 실패나 크래시 없이 안전하게 동작해야 한다."
+      ]
+    },
+    {
+      "id": "terrain_water_world",
+      "name": "Terrain, Landscape, Foliage & Water",
+      "layer": "engine",
+      "summary": "지형(Terrain/Landscape), 지형 레이어, 식생(Foliage), 수체(WaterBody) 및 천수(ShallowWater) 솔버를 담당한다.",
+      "aliases": [
+        "터레인",
+        "지형",
+        "랜드스케이프",
+        "물",
+        "수면",
+        "식생",
+        "폴리지",
+        "Terrain",
+        "TerrainSystem",
+        "LandscapeComponent",
+        "WaterBodyComponent",
+        "FoliageTypeAsset"
+      ],
+      "code_roots": [
+        "Engine/Source/Terrain"
+      ],
+      "entry_files": [
+        "Engine/Source/Terrain/Public/TerrainSystem.h",
+        "Engine/Source/Terrain/Public/TerrainComponent.h",
+        "Engine/Source/Terrain/Public/LandscapeComponent.h",
+        "Engine/Source/Terrain/Public/TerrainUtility.h",
+        "Engine/Source/Terrain/Public/WaterBodyComponent.h"
+      ],
+      "docs": [
+        "Docs/Testing/WorldEditorVerification.md",
+        "Docs/Guidelines/SourceOrganizationGuidelines.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "core_foundation",
+          "world_ecs_scene",
+          "render_core_pipeline",
+          "resource_streaming"
+        ],
+        "used_by": [
+          "editor_imgui_panels"
+        ]
+      },
+      "invariants": [
+        "공용 지형 수학·높이 샘플링(TerrainUtility)과 에디터 브러시 UI를 분리 유지한다."
+      ]
+    },
+    {
+      "id": "vfx_sprite_tilemap",
+      "name": "VFX, Particles, 2D Sprite, Tilemap & Spline",
+      "layer": "engine",
+      "summary": "파티클/트레일/복합 이펙트/화면 이펙트(VFX), 2D 스프라이트·월드 텍스트, 타일맵 및 스플라인을 소유한다.",
+      "aliases": [
+        "파티클",
+        "이펙트",
+        "스프라이트",
+        "타일맵",
+        "스플라인",
+        "트레일",
+        "VFX",
+        "ParticleSystem",
+        "CompositeVFXSystem",
+        "SpriteRenderSystem",
+        "TilemapRenderSystem"
+      ],
+      "code_roots": [
+        "Engine/Source/VFX",
+        "Engine/Source/Sprite",
+        "Engine/Source/Tilemap",
+        "Engine/Source/Spline"
+      ],
+      "entry_files": [
+        "Engine/Source/VFX/Public/ParticleSystem.h",
+        "Engine/Source/VFX/Public/CompositeVFXSystem.h",
+        "Engine/Source/VFX/Public/ScreenEffectSystem.h",
+        "Engine/Source/Sprite/Public/SpriteRenderSystem.h",
+        "Engine/Source/Tilemap/Public/TilemapRenderSystem.h"
+      ],
+      "docs": [
+        "Docs/Technical/Core/LayerResponsibilityMatrix.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "core_foundation",
+          "world_ecs_scene",
+          "render_core_pipeline",
+          "resource_streaming"
+        ],
+        "used_by": [
+          "runtime_lifecycle",
+          "editor_imgui_panels"
+        ]
+      },
+      "invariants": [
+        "VFX 런타임 코드는 에디터 PlayState에 직접 결합하지 않는다."
+      ]
+    },
+    {
+      "id": "ai_navigation_gameplay",
+      "name": "AI, Navigation & Gameplay Infrastructure",
+      "layer": "engine",
+      "summary": "AI BehaviorTree/StateMachine/Blackboard, NavMesh/NavGrid 길찾기·인지, 공용 DataTable·SaveGame·피드백 인프라를 소유한다.",
+      "aliases": [
+        "AI",
+        "비헤이비어 트리",
+        "길찾기",
+        "네비메시",
+        "세이브 게임",
+        "데이터 테이블",
+        "게임플레이",
+        "AIBehaviorTree",
+        "NavigationSystem",
+        "NavMesh",
+        "SaveGameManager",
+        "DataTable",
+        "GameplayFeedbackService"
+      ],
+      "code_roots": [
+        "Engine/Source/AI",
+        "Engine/Source/Navigation",
+        "Engine/Source/Gameplay"
+      ],
+      "entry_files": [
+        "Engine/Source/AI/Public/AIBehaviorTree.h",
+        "Engine/Source/AI/Public/AIDecisionSystem.h",
+        "Engine/Source/Navigation/Public/NavigationSystem.h",
+        "Engine/Source/Navigation/Public/NavMesh.h",
+        "Engine/Source/Gameplay/Public/SaveGameManager.h",
+        "Engine/Source/Gameplay/Public/DataTable.h",
+        "Engine/Source/Gameplay/Public/GameplayFeedbackService.h"
+      ],
+      "docs": [
+        "Docs/Technical/Core/LayerResponsibilityMatrix.md",
+        "Docs/Technical/Core/GameApiCodeMap.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "core_foundation",
+          "world_ecs_scene",
+          "physics",
+          "reflection_archive"
+        ],
+        "used_by": [
+          "network_and_plugins",
+          "client_host"
+        ]
+      },
+      "invariants": [
+        "특정 장르 전용 전투/컨트롤러 규칙은 엔진 코어가 아닌 Plugins/ 또는 Projects/Plugins/BamGameplay에 격리한다."
+      ]
+    },
+    {
+      "id": "network_and_plugins",
+      "name": "Networking & Modular Runtime Plugins",
+      "layer": "plugins",
+      "summary": "엔티티 복제·RPC·예측/보간 네트워크 계층과 선택적 런타임 플러그인(BamAI, BamAvatar, BamNetwork, BamTerrain 등) 로더를 담당한다.",
+      "aliases": [
+        "네트워크",
+        "멀티플레이",
+        "복제",
+        "RPC",
+        "플러그인",
+        "모듈",
+        "Network",
+        "NetworkSystem",
+        "NetworkRpc",
+        "RuntimePluginManager",
+        "Plugins"
+      ],
+      "code_roots": [
+        "Engine/Source/Network",
+        "Engine/Source/Plugin",
+        "Plugins",
+        "Projects/Plugins"
+      ],
+      "entry_files": [
+        "Engine/Source/Network/Public/NetworkSystem.h",
+        "Engine/Source/Network/Public/NetworkRpc.h",
+        "Engine/Source/Network/Public/NetworkComponentReplication.h",
+        "Engine/Source/Plugin/Public/RuntimePluginManager.h",
+        "Engine/Source/Plugin/Public/RuntimePluginInterface.h"
+      ],
+      "docs": [
+        "Docs/Technical/Core/LayerResponsibilityMatrix.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "core_foundation",
+          "world_ecs_scene"
+        ],
+        "used_by": [
+          "editor_asset_hotreload",
+          "client_host"
+        ]
+      },
+      "invariants": [
+        "Engine 코어에서 개별 플러그인 구현으로의 역참조(LAY-07)를 허용하지 않는다."
+      ]
+    },
+    {
+      "id": "editor_core_document",
+      "name": "Editor Application, Document, Undo/Redo & PIE",
+      "layer": "editor",
+      "summary": "에디터 애플리케이션 루프, 씬/리소스 문서 수명, CommandHistory/Undo-Redo, 선택 상태, PIE 실행, 복구 및 클라이언트 패키징을 소유한다.",
+      "aliases": [
+        "에디터 앱",
+        "문서",
+        "언두",
+        "리두",
+        "트랜잭션",
+        "선택",
+        "PIE",
+        "복구",
+        "빌드 패키징",
+        "Application",
+        "EditorDocumentManager",
+        "CommandHistory",
+        "EditorTransactionManager",
+        "SelectionManager",
+        "PIEManager",
+        "RecoveryManager"
+      ],
+      "code_roots": [
+        "Editor/Source/Editor_Includes.h",
+        "Editor/Source/Editor_Macros.h",
+        "Editor/Source/Application",
+        "Editor/Source/Document",
+        "Editor/Source/Command",
+        "Editor/Source/Selection",
+        "Editor/Source/PIE",
+        "Editor/Source/Recovery",
+        "Editor/Source/Project",
+        "Editor/Source/Build",
+        "Editor/Source/Clipboard",
+        "Editor/Source/FileDialog",
+        "Editor/Source/Notification",
+        "Editor/Source/Qt",
+        "Editor/Source/Terminal"
+      ],
+      "entry_files": [
+        "Editor/Source/Application/Public/Application.h",
+        "Editor/Source/Document/Public/EditorDocumentManager.h",
+        "Editor/Source/Document/Public/SceneDocument.h",
+        "Editor/Source/Command/Public/EditorTransactionManager.h",
+        "Editor/Source/Command/Public/CommandHistory.h",
+        "Editor/Source/Selection/Public/SelectionManager.h",
+        "Editor/Source/PIE/Public/PIEManager.h",
+        "Editor/Source/Recovery/Public/RecoveryManager.h"
+      ],
+      "docs": [
+        "Docs/Technical/Editor/EditorUndoRedo.md",
+        "Docs/Guidelines/EngineEditorClientGuidelines.md",
+        "Docs/Testing/CrashHandlingAndRecoveryPlan.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "runtime_lifecycle",
+          "world_ecs_scene",
+          "reflection_archive"
+        ],
+        "used_by": [
+          "editor_imgui_panels",
+          "editor_shortcut_settings",
+          "editor_asset_hotreload"
+        ]
+      },
+      "invariants": [
+        "편집 상태(선택·Undo·미저장 문서)는 실행 데이터와 분리하고, PIE 진입/종료 시 안전하게 격리·복원한다."
+      ]
+    },
+    {
+      "id": "editor_imgui_panels",
+      "name": "Editor ImGui Panels, UI System & ViewModels",
+      "layer": "editor",
+      "summary": "Viewport, Inspector, Hierarchy, ContentBrowser, PrefabEditor, GraphPanel, ResourceEditor 등 모든 에디터 ImGui 패널과 공용 EditorUI/ViewModel을 담당한다.",
+      "aliases": [
+        "에디터 UI",
+        "패널",
+        "인스펙터",
+        "하이어라키",
+        "뷰포트",
+        "콘텐츠 브라우저",
+        "프리팹 에디터",
+        "ImGui",
+        "EditorUI",
+        "ImGuiManager",
+        "InspectorPanel",
+        "HierarchyPanel",
+        "SceneViewportPanel",
+        "ContentBrowserPanel",
+        "ViewModel"
+      ],
+      "code_roots": [
+        "Editor/Source/ImGui",
+        "Editor/Source/ViewModel",
+        "Editor/Source/Rendering"
+      ],
+      "entry_files": [
+        "Editor/Source/ImGui/Public/ImGuiManager.h",
+        "Editor/Source/ImGui/Public/EditorUI.h",
+        "Editor/Source/ImGui/Public/EditorPanelRegistry.h",
+        "Editor/Source/ImGui/ViewportPanel/Public/SceneViewportPanel.h",
+        "Editor/Source/ImGui/InspectorPanel/Public/InspectorPanel.h",
+        "Editor/Source/ImGui/InspectorPanel/Public/ReflectionPropertyDrawer.h",
+        "Editor/Source/ImGui/HierarchyPanel/Public/HierarchyPanel.h",
+        "Editor/Source/ImGui/ContentBrowserPanel/Public/ContentBrowserPanel.h"
+      ],
+      "docs": [
+        "Docs/Guidelines/EngineEditorClientGuidelines.md",
+        "Docs/Testing/EditorUXTestGuidelines.md",
+        "Docs/Technical/Graph/GraphPanel.md",
+        "Docs/Technical/Editor/ScenePicking.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "editor_core_document",
+          "editor_shortcut_settings",
+          "localization",
+          "reflection_archive",
+          "render_core_pipeline"
+        ],
+        "used_by": []
+      },
+      "invariants": [
+        "유사 UI(검색창·모달 버튼 순서·빈 상태·말줄임/아이콘 버튼)는 EditorUI 공통 규격을 따른다.",
+        "패널 Draw() 내부에 단축키 KEY_PRESSED/KEY_DOWN 하드코딩을 넣지 않는다."
+      ]
+    },
+    {
+      "id": "editor_shortcut_settings",
+      "name": "Editor Shortcuts, Command Palette & Settings",
+      "layer": "editor",
+      "summary": "EditorActionRegistry/ShortcutManager 중앙 단축키 평가, CommandPalette 인덱스 및 에디터 설정 영속화를 담당한다.",
+      "aliases": [
+        "단축키",
+        "키바인딩",
+        "커맨드 팔레트",
+        "에디터 설정",
+        "Shortcut",
+        "ShortcutManager",
+        "EditorActionRegistry",
+        "CommandPaletteIndex",
+        "EditorSettings"
+      ],
+      "code_roots": [
+        "Editor/Source/Shortcut",
+        "Editor/Source/Settings"
+      ],
+      "entry_files": [
+        "Editor/Source/Shortcut/Public/ShortcutManager.h",
+        "Editor/Source/Shortcut/Public/EditorActionRegistry.h",
+        "Editor/Source/Shortcut/Public/CommandPaletteIndex.h",
+        "Editor/Source/Settings/Public/EditorSettings.h",
+        "Editor/Source/Settings/Public/EditorSettingsService.h"
+      ],
+      "docs": [
+        "Docs/Guidelines/EngineEditorClientGuidelines.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "input_and_camera",
+          "localization",
+          "editor_core_document"
+        ],
+        "used_by": [
+          "editor_imgui_panels"
+        ]
+      },
+      "invariants": [
+        "모든 에디터 단축키는 ShortcutManager(EditorActionRegistry)에 중앙 등록하여 충돌 감지·재바인딩·힌트 표시를 일원화한다."
+      ]
+    },
+    {
+      "id": "editor_asset_hotreload",
+      "name": "Asset Pipeline, HotReload & Editor Automation/MCP",
+      "layer": "editor",
+      "summary": "에셋 임포터/캐시/참조 검증/베이커(BamAssetTools), AssetWorker, 셰이더·모듈·에셋 핫 리로드, 에디터 플러그인 호스트 및 MCP 자동화 브릿지를 담당한다.",
+      "aliases": [
+        "에셋 매니저",
+        "임포터",
+        "베이킹",
+        "참조 검증",
+        "핫 리로드",
+        "에디터 브릿지",
+        "MCP",
+        "AssetManager",
+        "AssetWorkerHost",
+        "BamAssetTools",
+        "HotReloadManager",
+        "EditorBridgeServer",
+        "PluginHost"
+      ],
+      "code_roots": [
+        "Editor/Source/AssetManager",
+        "Editor/Source/HotReload",
+        "Editor/Source/Automation",
+        "Editor/Source/Plugin",
+        "Tools/AssetWorker",
+        "Tools/MCP"
+      ],
+      "entry_files": [
+        "Editor/Source/AssetManager/Public/AssetManager.h",
+        "Editor/Source/AssetManager/Public/AssetReferenceValidator.h",
+        "Editor/Source/AssetManager/Worker/Public/AssetWorkerHost.h",
+        "Editor/Source/HotReload/Public/HotReloadManager.h",
+        "Editor/Source/Automation/Public/EditorBridgeServer.h",
+        "Editor/Source/Plugin/Public/PluginHost.h"
+      ],
+      "docs": [
+        "Docs/Technical/Core/LayerResponsibilityMatrix.md",
+        "Docs/Guidelines/SourceOrganizationGuidelines.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "resource_streaming",
+          "editor_core_document",
+          "network_and_plugins"
+        ],
+        "used_by": [
+          "editor_imgui_panels"
+        ]
+      },
+      "invariants": [
+        "BamAssetTools로 분리된 헤드리스 에셋 임포터/검증/베이킹 코드는 ImGui나 Editor_Includes.h에 의존하지 않는다."
+      ]
+    },
+    {
+      "id": "client_host",
+      "name": "Standalone Client Host",
+      "layer": "client",
+      "summary": "에디터 없이 독립 실행되는 클라이언트 호스트와 시작 스테이지 구성을 담당한다.",
+      "aliases": [
+        "클라이언트",
+        "독립 실행",
+        "런처",
+        "패키지 실행",
+        "Client",
+        "ClientGameRuntime",
+        "ClientStartupStage"
+      ],
+      "code_roots": [
+        "Client/Source",
+        "Projects/GameModule"
+      ],
+      "entry_files": [
+        "Client/Source/Execution/Public/ClientGameRuntime.h",
+        "Client/Source/Execution/Public/ClientStartupStage.h"
+      ],
+      "docs": [
+        "Docs/Guidelines/EngineEditorClientGuidelines.md",
+        "Docs/Technical/Core/LayerResponsibilityMatrix.md"
+      ],
+      "relations": {
+        "depends_on": [
+          "runtime_lifecycle",
+          "world_ecs_scene",
+          "network_and_plugins"
+        ],
+        "used_by": []
+      },
+      "invariants": [
+        "Client는 Editor 헤더·패널·개인 설정에 절대 의존하지 않는다(LAY-05 == 0)."
+      ]
+    }
+  ]
+}
