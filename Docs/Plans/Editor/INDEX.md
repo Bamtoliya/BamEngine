@@ -12,3 +12,5 @@
 - [PrefabSceneWorkflowPlan.md](PrefabSceneWorkflowPlan.md)
 - [QtEditorMigrationPlan.md](QtEditorMigrationPlan.md)
 - [ResourceEditorAsyncOpenPlan.md](ResourceEditorAsyncOpenPlan.md)
+- [KoreanLocalizationConsistencyPlan.md](KoreanLocalizationConsistencyPlan.md)
+- [EntityCreationPresetExpansionPlan.md](EntityCreationPresetExpansionPlan.md)

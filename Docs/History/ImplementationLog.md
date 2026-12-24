@@ -2,6 +2,24 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-23] 렌더링 깜빡임(`RF-01A` / `RF-01B`) 정밀 진단용 MCP 브리지 6대 확장 구현 (`Engine`, `Editor`, `Tools/MCP`)
+
+- **배경 및 목적**: 라이브 에디터 원격·로컬 MCP 진단 중 확인된 5대 관측 공백(① 4 MB 초과 원본 PNG로 인한 인라인 이미지 누락, ② `ConsoleRegistry` CVar 열거 부재, ③ `RenderGraph` 에일리어싱 텍스처·DX12 배리어 상세 전이 미노출, ④ `realtime: false`/비포커스 유휴 프레임의 `editor.get_stats` 0 드로우 반환, ⑤ 렌더 타깃 ROI 휘도·청색비 스파이크 및 `LightBuffer` 헤더 리드백 부재)과 `get_runtime_info`의 `gpuDrivenEnabled` ↔ `r.gpudriven` 불일치를 해소했다(상세 계약: [EditorBridgeAndPluginMcpPlan.md 6절](../Plans/Editor/EditorBridgeAndPluginMcpPlan.md#6-렌더링-진단용-mcp-확장-계약-2026-12-23--rf-01a--rf-01b-진단-대응)).
+- **주요 변경 사항**:
+  1. **콘솔 CVar 스냅샷 열거 (`ConsoleTypes.h`, `ConsoleRegistry.{h,cpp}`, `ConsoleRegistryCheck.cpp`, `EditorBridgeTelemetry.{h,cpp}`)**: `Core` Fan-Out 0을 유지한 `ConsoleRegistry::ListVariables`(`prefix`·`contains`·`limit` 최대 500, 절단 전 `totalMatched` 집계) 및 `telemetry.list_cvars` / MCP `list_cvars` 도구를 추가했다.
+  2. **`gpuDriven*` 정합화 (`EditorSettingsService.cpp`, `EditorBridgeTelemetry.cpp`)**: `EditorSettingsService::ApplyPreferences`에서 `GpuDrivenGeometry` 변경 시 `r.gpudriven` CVar를 동기화하고, `telemetry.get_runtime_info`에 `gpuDrivenSupported`, `gpuDrivenCvar`, `gpuDrivenActive`를 분리 추가했다.
+  3. **`editor.get_stats` 씬 프레임 캐시 분리 (`EditorBridgeTelemetry.{h,cpp}`, `EditorBridgeViewportCommands.cpp`)**: `TickFrame`에서 씬 패스가 실행된 마지막 유효 프레임을 캐시해 `realtime: false` 유휴 프레임에서도 `hasSceneFrame`, `editorUiOnly`, `frameSource`, `lastSceneFrame`, `editorUiFrame`을 분리 반환하도록 수정했다.
+  4. **`telemetry.get_render_graph_stats` 상세 모드 (`DeferredProfilePasses.{h,cpp}`, `EditorBridgeTelemetry.cpp`)**: `detailed: true` 및 `maxBarriers`(기본 256) 지정 시 `RGTransientHeapAllocator::BuildPlan`과 논리 타깃 매핑을 결합해 `aliasedGroups`, `aliasingBarriers`, 패스별·에필로그 DX12 배리어 전이(`before` -> `after`, `barriersTruncated`)를 반환하도록 확장했다.
+  5. **논블로킹 다중 프레임 RPC 큐 · `capture_viewport` 인라인 썸네일 · `readback_render_target` · `inspect_lighting_buffer` (`DirectX12RHI.cpp`, `TextureReadbackPng.{h,cpp}`, `LightManager.{h,cpp}`, `BaseViewportPanel.h`, `SceneViewportPanel.{h,cpp}`, `Application.cpp`, `EditorBridgeServer.{h,cpp}`, `EditorBridgeService.{h,cpp}`, `EditorBridgeRuntimeCommands.cpp`, `EditorBridgeTelemetry.{h,cpp}`, `EditorBridgeCheck.cpp`)**:
+     - `DirectX12RHI::ReadTexturePixels`에 `R11G11B10_UFLOAT`, `R32_FLOAT`, `D32_FLOAT` 리드백을 추가하고, 단일 GPU 리드백으로 원본 PNG 저장 + 박스 다운샘플링 인라인 base64 PNG(`thumbnailWidth` 기본 640 / 최대 960, `4 MB` 상한)를 생성하도록 구현했다.
+     - `EditorBridgeServer::ProcessMainThreadQueueAsync`와 `SceneViewportPanel::RequestUnthrottledFrames`를 도입해 메인 스레드 블로킹 없이 비포커스 15 FPS 쓰로틀링을 우회하며 `waitForFrames`(`0..16`) 캡처 및 다중 프레임(`1..16`, `64x64`, `1 MB` 상한) HDR/깊이 ROI 스파이크 통계(`telemetry.readback_render_target`)를 수집하도록 구현했다.
+     - `LightManager::InspectLightingBuffer`(`telemetry.inspect_lighting_buffer`)로 스왑체인 슬롯별 Upload Heap 매핑 `LightBufferHeader`(`NumLights`, `Padding == 0`), `GPULight` 유한성, `shadowOwnerIndices`를 직접 검증하도록 구현했다.
+  6. **`Tools/MCP` 스키마·라우터·테스트 동기화 (`Tools/MCP/src/{index,router}.ts`, `Tools/MCP/test/router.test.ts`)**: 신규 정적 도구 3종(`list_cvars`, `readback_render_target`, `inspect_lighting_buffer`) 등록 및 `capture_viewport`·`get_render_graph_stats` 스키마·단위 테스트를 추가했다.
+  7. **`ClientPackageHygieneCheck` UTF-8 경로 리터럴 수정 (`Editor/examples/ClientPackageHygieneCheck.cpp`)**: MSVC `/utf-8` + Windows CP949 환경에서 `std::filesystem::path`에 일반 `const char*` 한글 리터럴(`"Staging_한글 경로 01"`)을 넘겨 `0xC0000409`(`abort()`)로 종료되던 문제를 `fs::path(u8"Staging_한글 경로 01")`로 수정했다.
+- **검증 현황**:
+  - **통과 (사용자 실행 확인)**: Debug 빌드 CTest 전체 통과(`ClientPackageHygieneCheck` 포함) 및 `Tools/MCP` 테스트(`npm --prefix Tools/MCP test`) 통과.
+  - **미검증 항목**: 라이브 `Editor.exe` 재기동 후 6종 진단 체크리스트 실환경 호출 및 `x64-ninja-release` 재빌드 확인.
+
 ### [2026-12-23] 문서·Notion 원본 정합화
 
 - [문서 최신화 기록](DocumentationSync-2026-12-23.md): 사용자 가이드 최신 구현 대조, Docs 상대 링크 수리 및 Notion 기술 연구 DB 연결. 과거 원본/검증 기록은 유지. 신규 빌드·CTest·실행 검증은 수행하지 않았다.
@@ -14657,3 +14675,21 @@ DXIL 두 파일과 시작 설정의 키가 존재함을 확인했다. 로컬 Edi
 
 - `ContentBrowserGridItem.cpp`에서 접힌 시퀀스 대표 카드(`IsCollapsedSequence`)의 우상단에 레이어 아이콘 배지를 그린다. 배지는 썸네일 폭에 맞춰 위치하며 강조색을 쓴다.
 - 검증 상태: 빌드와 화면 확인은 미검증이다. 썸네일 크기를 바꿨을 때 배지 위치와 다른 우상단 표시와의 겹침을 확인해야 한다.
+
+## 2026-12-23 — ModelRenderer material slots and animator integration
+
+- Implemented sparse per-instance material overrides, reimport identity validation, slot Inspector/unique MaterialInstance assignment and model clip preview; integrated rigid-node and compact skinned raster submission.
+- Fixed reported C1083 by moving model/transform-dependent evaluation out of the isolated AnimationCore compilation unit. Registered ModelRenderer as a spatial component and synchronized localization source tables.
+- Static source checks only; Release build, ResourceHandleCheck and live editor/serialization checks pending. See [Model rendering and animation plan](../Plans/Rendering/ModelRenderingAndAnimationArchitecturePlan.md).
+
+## 2026-12-23 15:12 KST — Model-wide LOD and compact model placement
+
+- User verified material slot and model rigid/skinned animation workflows. Implemented shared model-view LOD selection using aggregate bounds, authored fallback and complete-stage residency, including compatible skinned LOD meshes. Existing independent mesh renderers remain.
+- Normal model drag/drop now creates a compact model entity, automatically assigns Animator/first clip where applicable; Shift-drag and an expanded model menu preserve the old linked hierarchy. Existing MCP linked creation preserved.
+- Renewed flicker diagnostics: initial mode34 HDR anomaly matched normal lighting RGB, not yet proof of an SRV fault. Added GPU alpha branch/slot tag and CPU CBV provenance to distinguish paths. See [RenderingFlickerDiagnostics.md](../Testing/RenderingFlickerDiagnostics.md).
+- Source checks only; no C++ build/test execution. User to rebuild and verify.
+
+## 2026-12-23 21:08 KST - Build output word wrap
+
+- Enabled native ImGui multiline word wrapping in `BuildProfilePanel::DrawBuildLogCategory`; existing raw clipboard copy, selection and auto-scroll remain unchanged.
+- Confirmed the flag in installed ImGui 1.92.5 and diff inspection. Editor rebuild and narrow-panel visual verification pending.

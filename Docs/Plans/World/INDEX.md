@@ -16,3 +16,4 @@
 - [UnifiedWaterLiquidPipelinePlan.md](../Rendering/UnifiedWaterLiquidPipelinePlan.md) — 물·파도·거품·3D 액체 파이프라인 통합 재설계 계획 (`Phase U0~U4`, `WaterRenderingRebuildPlan`·`ParticleFluidSdfPlan`·`TerrainWaterPlan` 후속 통합)
 - [WeatherAndSurfaceAccumulationPlan.md](WeatherAndSurfaceAccumulationPlan.md) — WeatherMap 기반 동적 날씨 및 눈·재 표면 퇴적(Accumulation)·발자국 변형 계획(Phase W1~W5)
 - [WorldEnvironmentQualityPlan.md](WorldEnvironmentQualityPlan.md) — 지형·식생·물 품질 방향과 ColorBake 설계 (현행 진입점)
+- [FoliagePaintAndPlacementPlan.md](FoliagePaintAndPlacementPlan.md)

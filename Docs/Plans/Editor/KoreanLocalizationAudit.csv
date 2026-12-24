@@ -1,0 +1,831 @@
+﻿Status,SourceCSV,Line,Group,Key,English,CurrentKorean,ProposedKorean,ReviewReason
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,21,,CATEGORY_BONES,Bones,본,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,34,,CATEGORY_COMBAT_DAMAGE,Damage,피해,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,45,,CATEGORY_DECAL_NORMAL,Normal,법선,,동일 영문 번역 차이
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,65,,CATEGORY_IK_CHAINS,IK Chains and Targets,IK 체인과 타깃,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,71,,CATEGORY_LIGHTING,Lighting,조명,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,73,,CATEGORY_LIGHT_PARAMETERS,Light Settings,광원 설정,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,75,,CATEGORY_LOGIC,Logic,논리,로직,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,86,,CATEGORY_MATH_FLOAT,Float,실수,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,101,,CATEGORY_NORMAL,Normal,법선,,동일 영문 번역 차이
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,105,,CATEGORY_NOTIFY_MESH_TO_PARTICLES,Mesh To Particles,메시→파티클 변환,,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,106,,CATEGORY_NOTIFY_PARTICLE,Particle,파티클,,파티클 시스템/효과와 물리·유체 입자를 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,109,,CATEGORY_NOTIFY_VFX,Composite VFX,복합 VFX,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,121,,CATEGORY_PBF_RENDERING,Liquid Surface,액체 표면,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,141,,CATEGORY_REFLECTION_PROPERTIES,Properties,속성,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,153,,CATEGORY_SKY,Sky,하늘,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,155,,CATEGORY_SPLINE,Spline,스플라인,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,156,,CATEGORY_SPRING_ARM_FOLLOW,Target and Arm,추적 대상과 암,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,162,,CATEGORY_TERRAIN,Terrain,지형,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,171,,CATEGORY_TRANSFORM,Transform,트랜스폼,,"동일 영문 번역 차이; 컴포넌트 이름 트랜스폼, 수학 연산/동작 변환"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,172,,CATEGORY_TRANSFORMATION,Transform,트랜스폼,,"동일 영문 번역 차이; 컴포넌트 이름 트랜스폼, 수학 연산/동작 변환"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,173,,CATEGORY_UI,UI,UI,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보(문맥 확인),Engine/Resources/Data/Localization/Engine.csv,189,,CATEGORY_VFX_TRANSFORM,Transform,변환,트랜스폼,"동일 영문 번역 차이; 컴포넌트 이름 트랜스폼, 수학 연산/동작 변환"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,203,,ENUM_ATMOSPHERE_LIGHT_ROLE,Atmosphere Light Role,대기 광원 역할,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,212,,ENUM_FLUID_GRID_RESOLUTION,Grid Resolution,격자 해상도,그리드 해상도,Grid 표기
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,214,,ENUM_LIGHT_FLAGS,Light Flags,조명 플래그,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+수정 후보(문맥 확인),Engine/Resources/Data/Localization/Engine.csv,215,,ENUM_LIGHT_TYPE,Light Type,조명 타입,조명 종류,"동일 영문 번역 차이; 컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+수정 후보(문맥 확인),Engine/Resources/Data/Localization/Engine.csv,216,,ENUM_PARTICLE_FLUID_BUDGET,Particle Budget,입자 예산,파티클 예산,동일 영문 번역 차이; 파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,220,,ENUM_TIMELINE_CURVE_TARGET,Timeline Curve Target,타임라인 커브 타깃,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,223,,ENUM_WEATHER_ACCUMULATION_TYPE,Accumulation Type,표면 퇴적 종류,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,229,,Engine::EAnimNotifyType.MeshToParticles,Mesh To Particles,메시→파티클 변환,,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,230,,Engine::EAnimNotifyType.Particle,Particle,파티클,,파티클 시스템/효과와 물리·유체 입자를 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,232,,Engine::EAnimNotifyType.SpawnCompositeVFX,Spawn Composite VFX,복합 VFX 생성,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 게임플레이 스폰과 리소스 생성 구분
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,238,,Engine::EAttenuationMode.Disabled,Disabled,사용 안 함,비활성화됨,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,243,,Engine::EAudioBus.UI,UI,UI,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,245,,Engine::EAvatarLipSyncBlend.Additive,Additive,가산 합성,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,247,,Engine::EAvatarLipSyncBlend.Override,Override,음성으로 덮어쓰기,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 오버라이드 설정은 재정의, 실제 값 덮어쓰기는 덮어쓰기"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,252,,Engine::ECanvasScaleMode.ScaleWithScreenSize,Scale With Screen Size,화면 크기에 맞춤,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,253,,Engine::ECurveInterpMode.Constant,Constant,상수,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,256,,Engine::EDepthOfFieldMode.FocusRange,Focus Range,초점 범위,,Focus — 초점 / 포커스
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,289,,Engine::EEntityFlag.Active,Active,활성,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,290,,Engine::EEntityFlag.Dead,Dead,사망,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,311,,Engine::ELightType.Point,Point,점광원,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,312,,Engine::ELightType.Sky,Sky,하늘광,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,315,,Engine::EMaterialDomain.Particle,Particle,파티클,,파티클 시스템/효과와 물리·유체 입자를 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,316,,Engine::EMaterialDomain.PostProcess,Post Process,후처리,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,318,,Engine::EMaterialDomain.Terrain,Terrain,지형,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,328,,Engine::EParticleCollisionResponse.Stop,Stop,정지,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,341,,Engine::EParticleFluidSurfaceMode.SdfVolume3D,3D SDF Volume,3D SDF 볼륨,,렌더 볼륨·오디오 음량·물리 부피 구분
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,344,,Engine::EParticlePlayState.Stopped,Stopped,정지,정지됨,동일 영문 번역 차이
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,347,,Engine::EParticleSpawnShape.Box,Box (Volume),상자 (부피),,렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,350,,Engine::EParticleSpawnShape.Sphere,Sphere (Volume),구 (부피),,렌더 볼륨·오디오 음량·물리 부피 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,351,,Engine::EParticleSpawnShape.Spline,Spline,스플라인,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,353,,Engine::EPhysicsCombineMode.Maximum,Maximum,최댓값,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,354,,Engine::EPhysicsCombineMode.Minimum,Minimum,최솟값,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,359,,Engine::ESceneWeather.Clear,Clear,맑음,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,375,,Engine::ESpriteAnimationPlayMode.Loop,Loop,반복,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,391,,Engine::ETangentMode.Free,Free,자유(수동),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,398,,Engine::ETimelineCurveTarget.CameraShakeScale,Camera Shake Scale,카메라 셰이크 배율,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,400,,Engine::ETimelineCurveTarget.MorphTargetWeight,Morph Target Weight,모프 타깃 가중치,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,410,,Engine::ETransformAbsolute.Position,Absolute Position,위치 독립,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,412,,Engine::ETransformAbsolute.Scale,Absolute Scale,크기 독립,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,413,,Engine::EUILayoutGroupMode.Column,Column,세로 컬럼,열,Column 표기; 동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,414,,Engine::EUILayoutGroupMode.Grid,Grid,그리드,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,416,,Engine::EUITextAlignment.Center,Center,가운데,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,417,,Engine::EUITextAlignment.Left,Left,왼쪽,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,418,,Engine::EUITextAlignment.Right,Right,오른쪽,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,419,,Engine::EUITextVerticalAlignment.Bottom,Bottom,아래쪽,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,421,,Engine::EUITextVerticalAlignment.Top,Top,위쪽,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,468,,GRAPH_ERROR_INVALID_INPUT_OVERRIDE,Invalid input override.,입력 재정의가 올바르지 않습니다.,,"오버라이드 설정은 재정의, 실제 값 덮어쓰기는 덮어쓰기"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,501,,GRAPH_ERROR_OBJECT_INSTANCE_NOT_FOUND,Target object instance could not be resolved.,대상 객체 인스턴스를 찾을 수 없습니다.,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,502,,GRAPH_ERROR_OBJECT_IS_READ_ONLY,Target object is read-only and cannot be modified.,대상 객체가 읽기 전용이라 수정할 수 없습니다.,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,543,,GRAPH_ERROR_SHADER_OUTPUT_TARGET,The output target pass is out of range.,출력 대상 패스 값이 범위를 벗어났습니다.,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+수정 후보(문맥 확인),Engine/Resources/Data/Localization/Engine.csv,615,,NODE_AI_GET_DETECTED_TARGET,Get Detected Target,감지된 타겟 가져오기,감지된 타깃 가져오기,"Target 표기; 고유 렌더 타깃은 타깃, 일반 대상은 대상"
+수정 후보(문맥 확인),Engine/Resources/Data/Localization/Engine.csv,623,,NODE_ANIMATION_IK_SET_LOOK_AT_IK_TARGET,Set Look-At IK Target,주시(Look-At) IK 타겟 설정,주시(Look-At) IK 타깃 설정,"Target 표기; 고유 렌더 타깃은 타깃, 일반 대상은 대상"
+수정 후보(문맥 확인),Engine/Resources/Data/Localization/Engine.csv,624,,NODE_ANIMATION_IK_SET_TWO_BONE_IK_TARGET,Set Two-Bone IK Target,2본(Two-Bone) IK 타겟 설정,2본(Two-Bone) IK 타깃 설정,"Target 표기; 고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,642,,NODE_AUDIO_CROSSFADE_BGM,Crossfade BGM,배경 음악 크로스페이드,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,643,,NODE_AUDIO_FADE_BUS_VOLUME,Fade Bus Volume,버스 볼륨 페이드,,렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,644,,NODE_AUDIO_GET_BUS_VOLUME,Get Bus Volume,버스 볼륨 가져오기,,렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,649,,NODE_AUDIO_SET_BUS_VOLUME,Set Bus Volume,버스 볼륨 설정,,렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,650,,NODE_AUDIO_SET_MASTER_VOLUME,Set Master Volume,마스터 볼륨 설정,,렌더 볼륨·오디오 음량·물리 부피 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,653,,NODE_AUDIO_STOP_BGM,Stop BGM,배경 음악 정지,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,660,,NODE_CHARACTER_CONTROLLER_IS_GROUNDED,Is Grounded,지면 착지 여부,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,669,,NODE_CORE_BOOL,Bool,불리언,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,670,,NODE_CORE_COMMENT,Comment,주석,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,671,,NODE_CORE_FLOAT,Float,실수,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,675,,NODE_CORE_INT,Int,정수,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,689,,NODE_ENTITY_SPAWN_PREFAB,Spawn Prefab,프리팹 스폰,,게임플레이 스폰과 리소스 생성 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,730,,NODE_LIGHT_SET_COLOR,Set Light Color,조명 색상 설정,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,731,,NODE_LIGHT_SET_ENABLED,Set Light Enabled,조명 활성화 설정,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,732,,NODE_LIGHT_SET_INTENSITY,Set Light Intensity,조명 강도 설정,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,826,,NODE_MATH_SCALE_FLOAT2,Scale Float2,2차원 벡터 배율 적용,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,827,,NODE_MATH_SCALE_FLOAT3,Scale Float3,3차원 벡터 배율 적용,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,828,,NODE_MATH_SCALE_FLOAT4,Scale Float4,4차원 벡터 배율 적용,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,903,,NODE_SHADER_HEIGHT_BLEND,Height Blend,높이 블렌드,,고유 Blend Mode/Tree와 일반 혼합 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,905,,NODE_SHADER_LIQUID_SURFACE,Liquid Surface,액체 표면 (입자 유체),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,907,,NODE_SHADER_NORMAL_BLEND,Normal Blend,법선 블렌드,,고유 Blend Mode/Tree와 일반 혼합 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,912,,NODE_SHADER_PARTICLE_AGE,Particle Age,파티클 경과 시간,,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,913,,NODE_SHADER_PARTICLE_COLOR,Particle Color,파티클 색상,,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,914,,NODE_SHADER_PARTICLE_RANDOM,Particle Random,파티클 난수,,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,931,,NODE_SHADER_TRANSFORM_VECTOR,Transform Vector,벡터 변환,,"컴포넌트 이름 트랜스폼, 수학 연산/동작 변환"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,939,,NODE_SHADER_WEATHER_OCCLUSION,Weather Occlusion,날씨 차폐,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,967,,NODE_THIRD_PERSON_GET_LOCK_ON_TARGET,Get Third Person Lock-On Target,3인칭 락온 대상 가져오기,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,981,,NODE_UI_PUNCH_SCALE,UI Punch Scale,UI 크기 튕김,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,989,,NODE_VFX_SPAWN_COMPOSITE_VFX,Spawn Composite VFX,복합 VFX 스폰,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 게임플레이 스폰과 리소스 생성 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,990,,NODE_VFX_SPAWN_PARTICLE_EFFECT,Spawn Particle Effect,파티클 이펙트 스폰,,파티클 시스템/효과와 물리·유체 입자를 구분; 게임플레이 스폰과 리소스 생성 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,995,,PIN_ACCUMULATION_TYPE,Accumulation Type,퇴적 종류,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,996,,PIN_ACTION_TIMELINE_COMPLETED,Completed,끝까지 재생,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,999,,PIN_ACTIVE,Active,활성화,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1000,,PIN_ACTIVE_OUTPUT,Active,활성,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1012,,PIN_BLEND,Blend,블렌드,,고유 Blend Mode/Tree와 일반 혼합 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1016,,PIN_CAVITY,Cavity,캐비티,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1017,,PIN_CENTER,Center,중심,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1024,,PIN_COLOR,Color,색상,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1025,,PIN_COLUMN,Column,열,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1026,,PIN_COMPLETED,Completed,완료,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1040,,PIN_DIRECTION,Direction,방향,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1046,,PIN_DURATION,Duration,지속 시간,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1052,,PIN_EMISSION_SCALE,Emission Scale,방출 배율,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1054,,PIN_ENABLED,Enabled,활성화,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1059,,PIN_EXIT,Exit,나가기,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1062,,PIN_EXPOSURE,Exposure,노출도,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,1111,,PIN_MAX,Max,최댓값,최대,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1112,,PIN_MAXIMUM,Maximum,최댓값,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1115,,PIN_MAX_DISTANCE,Max Distance,최대 거리,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1117,,PIN_METALLIC,Metallic,금속성,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1119,,PIN_MINIMUM,Minimum,최솟값,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1125,,PIN_NORMAL,Normal,법선,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1135,,PIN_OTHER,Other,상대 엔티티,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1137,,PIN_OUTPUT_TARGET,Target Pass,대상 패스,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1143,,PIN_PEAK_SCALE,Peak Scale,최대 배율,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,1145,,PIN_PLAY_RATE,Play Rate,재생 배속,재생 속도,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1148,,PIN_PREFAB_PATH,Prefab Path,프리팹 경로,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1152,,PIN_RADIUS,Radius,반지름,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1155,,PIN_RESET,Reset,초기화,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1163,,PIN_ROUGHNESS,Roughness,거칠기,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1165,,PIN_RUN,Run,달리기,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1171,,PIN_SCALE,Scale,배율,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; Transform 스케일, 수치 배율, 물리 크기 구분"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1174,,PIN_SHARPNESS,Sharpness,선명도,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1176,,PIN_SIZE,Size,크기,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1177,,PIN_SIZE_SCALE,Size Scale,크기 배율,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1181,,PIN_SPEED,Speed,속도,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1193,,PIN_TARGET,Target,대상,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1195,,PIN_TARGET_ENTITY_ID,Target Entity Id,대상 엔티티 ID,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1196,,PIN_TARGET_INDEX,Target Index,대상 인덱스,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1197,,PIN_TARGET_VOLUME,Target Volume,목표 음량,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1198,,PIN_TARGET_X,Target X,대상 X,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1199,,PIN_TARGET_Y,Target Y,대상 Y,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1200,,PIN_TARGET_Z,Target Z,대상 Z,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1215,,PIN_TILING,Tiling,타일링,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1217,,PIN_TIME_SCALE,Time Scale,시간 배율,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1218,,PIN_TOGGLE,Toggle,전환,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1235,,PIN_VOLUME,Volume,음량,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 렌더 볼륨·오디오 음량·물리 부피 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1244,,PIN_X,X,X,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1246,,PIN_YAW,Yaw,요,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1248,,PROP_ABSOLUTEPOSITION,Absolute Position,절대 위치,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,1255,,PROP_ALBEDO,Albedo,알베도 (반사색),알베도,동일 영문 번역 차이
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,1273,,PROP_ASPECT_RATIO,Aspect Ratio,비율,종횡비,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1279,,PROP_ATTACK_TIME,Attack Time,도달 시간,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1287,,PROP_AUTO_DESTROY_ON_TARGET_DEATH,Destroy When Target Dies,대상이 사망하면 제거,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1290,,PROP_AUTO_SYNC_DIRECTIONAL_LIGHT,Auto Sync Directional Light,디렉셔널 라이트 자동 동기화,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1292,,PROP_AVATAR_2D_PARAMS,2D Avatar Parameter Overrides,2D 아바타 파라미터 오버라이드,,"오버라이드 설정은 재정의, 실제 값 덮어쓰기는 덮어쓰기"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1293,,PROP_AVATAR_2D_SCALE,2D Avatar Scale,2D 아바타 스케일,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1313,,PROP_AVATAR_SPRING_DRAG,SpringBone Drag Scale,SpringBone 감쇠 배율,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1314,,PROP_AVATAR_SPRING_GRAVITY,SpringBone Gravity Scale,SpringBone 중력 배율,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1315,,PROP_AVATAR_SPRING_STIFFNESS,SpringBone Stiffness Scale,SpringBone 강성 배율,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1322,,PROP_BLEND_MODE,Blend Mode,블렌드 모드,,고유 Blend Mode/Tree와 일반 혼합 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1323,,PROP_BODY_TYPE,Body Type,강체 종류,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1324,,PROP_BODY_VOLUME,Body Volume (m³),물체 부피(m³),,렌더 볼륨·오디오 음량·물리 부피 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1329,,PROP_BUOYANCY,Buoyancy,부력 (상승 가속도),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1341,,PROP_CANVAS_SCALE_FACTOR,Scale Factor,배율,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1342,,PROP_CANVAS_SCALE_MODE,Scale Mode,배율 모드,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1348,,PROP_CENTER,Center,중심,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1354,,PROP_CLOUD_DEBUG_LIGHT_STEP,Diagnostic Light Step (m),진단 광원 간격 (m),,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1360,,PROP_CLOUD_SHADOW_SCALE,Cloud Shadow Optical Depth Scale,구름 그림자 광학 깊이 배율,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1367,,PROP_CLOUD_USE_SCENE_WIND,Use Scene Wind,씬 바람 사용,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,1378,,PROP_COLOR,Color,색,색상,동일 영문 번역 차이
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,1386,,PROP_CONTROLLER_PATH,Controller Path,애니메이터 컨트롤러 경로,컨트롤러 경로,동일 영문 번역 차이
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1401,,PROP_CURVE_TARGET,Curve Target,커브 타깃,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1404,,PROP_DAMAGE,Damage,피해량,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1410,,PROP_DECAL_METALLIC,Metallic,금속성,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1412,,PROP_DECAL_NORMAL_TEXTURE,Normal Texture,법선 텍스처,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1417,,PROP_DECAL_ROUGHNESS,Roughness,거칠기,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1420,,PROP_DECAY_TIME,Decay Time,감쇠 시간,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1427,,PROP_DIRECTION,Direction,방향,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1433,,PROP_DURATION,Duration,지속 시간,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1446,,PROP_EMIT_DIRECTION,Direction,방출 방향,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1447,,PROP_ENABLED,Enabled,활성화,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1454,,PROP_EVENT_BINDINGS,Bindings,바인딩 목록,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1455,,PROP_EVENT_CONSTANT,Constant,상수 인자,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1456,,PROP_EVENT_KIND,Target Kind,대상 종류,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1459,,PROP_EVENT_TARGET,Target,대상,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1465,,PROP_FAR_PLANE,Far Plane,원거리 평면,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1476,,PROP_FLUID_BUOYANCY,Buoyancy,부력,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1478,,PROP_FLUID_DENSITY_SCALE,Density Scale,밀도 배율,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,1481,,PROP_FLUID_GRID_PRESET,Grid Resolution,격자 해상도,그리드 해상도,Grid 표기
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1485,,PROP_FLUID_USE_SCENE_WIND,Use Scene Wind,씬 바람 연동,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1488,,PROP_FOCUS_DISTANCE,Focus Distance (m),초점 거리 (m),,Focus — 초점 / 포커스
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1489,,PROP_FOCUS_RANGE,Focus Range (m),초점 범위 (m),,Focus — 초점 / 포커스
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1490,,PROP_FOCUS_TRANSITION_RANGE,Focus Transition Range (m),초점 전환 거리 (m),,Focus — 초점 / 포커스
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1491,,PROP_FOG_BLEND_COLOR,Fog Blend Color,안개 혼합 색상,,고유 Blend Mode/Tree와 일반 혼합 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1495,,PROP_FOG_HEIGHT,Fog Height,안개 높이,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1505,,PROP_FRAMES,Frames,프레임 목록,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1520,,PROP_GRAVITY_SCALE,Gravity Scale,중력 배율,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1527,,PROP_HITSTOP_TIME_SCALE,Hitstop Time Scale,히트스톱 시간 배율,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1528,,PROP_HORIZON_BLEND,Horizon Blend,지평선 블렌드,,고유 Blend Mode/Tree와 일반 혼합 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1537,,PROP_IK_FOOT_LIFT_BLEND_HEIGHT,Foot Lift Blend Height,발 들림 블렌드 높이,,고유 Blend Mode/Tree와 일반 혼합 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1539,,PROP_IK_GROUND_BLEND,Foot Ground Blend,발 지면 블렌드,,고유 Blend Mode/Tree와 일반 혼합 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1543,,PROP_IK_LOOK_AT_TARGETS,Look-At Targets,주시 타깃,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1555,,PROP_IK_TARGET_WORLD_SPACE,World-Space Target,월드 공간 타깃,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1568,,PROP_INTERACTABLE,Interactable,상호작용,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1581,,PROP_IS_ACTIVE,Is Active,활성 상태,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1582,,PROP_IS_DEAD,Dead,사망 상태,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1583,,PROP_IS_LOOPING,Looping,반복 재생,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1592,,PROP_KCC_CENTER,Center,중심점,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1595,,PROP_KCC_IS_GROUNDED,Is Grounded,지면 접촉 여부,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1600,,PROP_KCC_RADIUS,Radius,반경,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1623,,PROP_LEFT,Left,좌측,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1628,,PROP_LIGHTING_LAYER_MASK,Lighting Layer Mask,조명 레이어 마스크,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1629,,PROP_LIGHT_COLOR,Light Color,조명 색상,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1630,,PROP_LIGHT_RADIUS,Light Radius,조명 반경,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1631,,PROP_LIGHT_TRACKS,Light Tracks,라이트 트랙,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+수정 후보(문맥 확인),Engine/Resources/Data/Localization/Engine.csv,1632,,PROP_LIGHT_TYPE,Light Type,빛 타입,조명 종류,"동일 영문 번역 차이; 컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1638,,PROP_LOCAL_FOG_NOISE_SCALE,Noise Scale,노이즈 스케일,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1644,,PROP_LOCAL_SCALE,Local Scale,로컬 크기,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1654,,PROP_LOOP,Loop,반복,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1655,,PROP_LOOP_BLEND_DURATION,Loop Blend Duration (s),루프 블렌드 시간 (초),,고유 Blend Mode/Tree와 일반 혼합 구분
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,1660,,PROP_MATERIAL_HANDLE,Material Handle,마테리얼 핸들,머티리얼 핸들,Material 표기
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,1663,,PROP_MAX,Max,최댓값,최대,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1667,,PROP_MAX_DISTANCE,Max Distance,최대 감쇠 거리,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1671,,PROP_MAX_PARTICLES,Max Particles,최대 파티클 수,,파티클 시스템/효과와 물리·유체 입자를 구분
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,1674,,PROP_MESH_HANDLE,Mesh Handle,메쉬 핸들,메시 핸들,Mesh 표기
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1675,,PROP_MESH_TO_PARTICLES_AUTO_SIZE,Particle Auto Size (0 = off),입자 자동 크기(0 = 끔),,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1677,,PROP_MESH_TO_PARTICLES_EFFECT,Particle Effect,파티클 이펙트,,파티클 시스템/효과와 물리·유체 입자를 구분
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,1680,,PROP_MESH_TRACKS,Mesh Tracks,메쉬 트랙,메시 트랙,Mesh 표기
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1709,,PROP_NEAR_PLANE,Near Plane,근거리 평면,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1711,,PROP_NORMAL,Normal,법선,,동일 영문 번역 차이
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1730,,PROP_OVERRIDE_DEPTH_OF_FIELD,Override Depth of Field,피사계 심도 덮어쓰기,,"오버라이드 설정은 재정의, 실제 값 덮어쓰기는 덮어쓰기"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1734,,PROP_PARTICLE_CAMERA_WRAP_BOX,Camera Wrap Volume,카메라 랩어라운드 볼륨,,렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1735,,PROP_PARTICLE_SPEED,Particle Speed,파티클 속도,,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1736,,PROP_PARTICLE_TRACKS,Particle Tracks,파티클 트랙,,파티클 시스템/효과와 물리·유체 입자를 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1738,,PROP_PARTICLE_USE_SCENE_WIND,Use Scene Wind,씬 바람 사용,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1739,,PROP_PARTICLE_WEATHER_OCCLUSION,Weather Occlusion,날씨 차폐(지붕 아래 숨김),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1748,,PROP_PBF_ENABLE_COLLIDER_COLLISION,Collider Obstacle Collision,콜라이더 장애물 충돌 사용,,컴포넌트 Collider와 일반 충돌체 구분
+수정 후보(문맥 확인),Engine/Resources/Data/Localization/Engine.csv,1754,,PROP_PBF_PARTICLE_BUDGET,Particle Budget,입자 예산,파티클 예산,동일 영문 번역 차이; 파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1755,,PROP_PBF_PARTICLE_RADIUS,Particle Radius (m),입자 반경 (m),,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1763,,PROP_PHYSICS_MATERIAL,Physics Material,물리 재질,,Material — 재질 / 머티리얼
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1774,,PROP_POINT,Point,점,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1784,,PROP_POST_PROCESS_ATMOSPHERE_FOG_HEIGHT,Fog Height,안개 기준 높이,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1804,,PROP_POST_PROCESS_DEPTH_OF_FIELD_FOCUS_DISTANCE,Focus Distance (m),초점 거리 (m),,Focus — 초점 / 포커스
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1805,,PROP_POST_PROCESS_DEPTH_OF_FIELD_FOCUS_RANGE,Focus Range (m),초점 범위 (m),,Focus — 초점 / 포커스
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1808,,PROP_POST_PROCESS_DEPTH_OF_FIELD_MODE,"Mode (0: Focus Range, 1: Physical Lens)","모드 (0: 초점 범위, 1: 물리 렌즈)",,Focus — 초점 / 포커스
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1813,,PROP_POST_PROCESS_FILM_GRAIN_SCALE,Scale,입자 크기,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; Transform 스케일, 수치 배율, 물리 크기 구분"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1815,,PROP_POST_PROCESS_LENS_DISTORTION_INTENSITY,Distortion,왜곡,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1816,,PROP_POST_PROCESS_LENS_DISTORTION_SCALE,Scale,스케일,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; Transform 스케일, 수치 배율, 물리 크기 구분"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1822,,PROP_POST_PROCESS_SHARPEN_SHARPNESS,Sharpness,선명도,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1823,,PROP_POST_PROCESS_TONE_MAPPING_EXPOSURE,Exposure,노출,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1836,,PROP_PREFAB_PATH,Prefab Path,프리팹 파일 경로,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1844,,PROP_PROBE_BLEND_DISTANCE,Edge Blend Distance,경계 혼합 거리,,고유 Blend Mode/Tree와 일반 혼합 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1853,,PROP_RADIUS,Radius,반지름,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1861,,PROP_RAYCAST_TARGET,Raycast Target,레이캐스트 타깃,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1874,,PROP_RL_ACTION_SCALE,Action Angle Scale (rad),행동 각도 스케일 (rad),,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1881,,PROP_RL_RIG_OVERRIDE_PATH,Rig Override Path (.bamrigopt.json),리깅 오버라이드 경로 (.bamrigopt.json),,"오버라이드 설정은 재정의, 실제 값 덮어쓰기는 덮어쓰기; 리그는 구조, 리깅은 제작 동작"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1890,,PROP_SCALE,Scale,크기,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1891,,PROP_SCALE_CURVE,Scale Curve,스케일 커브,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1892,,PROP_SCALE_END,End Scale,종료 크기,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1894,,PROP_SCALE_START,Start Scale,시작 크기,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1922,,PROP_SIZE,Size,크기,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1928,,PROP_SKY_RADIANCE_SCALE,Sky Radiance Scale,하늘 복사 배율,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1942,,PROP_SPAWN_SHAPE,Spawn Shape,생성 형상,,게임플레이 스폰과 리소스 생성 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1943,,PROP_SPAWN_SHAPE_EXTENTS,Spawn Half Extents,생성 상자 반변 길이,,게임플레이 스폰과 리소스 생성 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1944,,PROP_SPAWN_SHAPE_RADIUS,Spawn Radius,생성 반지름,,게임플레이 스폰과 리소스 생성 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1945,,PROP_SPAWN_SPLINE_CLOSED,Spawn Spline Closed,생성 스플라인 닫힘,,게임플레이 스폰과 리소스 생성 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1946,,PROP_SPAWN_SPLINE_POINTS,Spawn Spline Points,생성 스플라인 제어점,,게임플레이 스폰과 리소스 생성 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1947,,PROP_SPAWN_SURFACE_MESH,Spawn Surface Mesh,생성 표면 메시,,게임플레이 스폰과 리소스 생성 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1975,,PROP_SPRITE_LIGHT_LAYER_MASK,Light Layer Mask,조명 레이어 마스크,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,1976,,PROP_SPRITE_NORMAL_TEXTURE,Normal Texture,노멀 텍스처,법선 텍스처,Normal 표기; 동일 영문 번역 차이
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1990,,PROP_SYNC_FROM_LOCAL_TRANSFORM,Sync From Local Transform,로컬 트랜스폼에서 동기화,,"컴포넌트 이름 트랜스폼, 수학 연산/동작 변환"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,1994,,PROP_SYNC_SCALE,Sync Scale,스케일 동기화,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,1999,,PROP_TARGET_ENTITY,Target Entity,타깃 엔티티,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2001,,PROP_TARGET_MEMORY_DURATION,Target Memory Duration,대상 기억 시간,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2002,,PROP_TARGET_NAME,Target Name,타깃 이름,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2003,,PROP_TARGET_OFFSET,Target Offset,타깃 오프셋,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+수정 후보(문맥 확인),Engine/Resources/Data/Localization/Engine.csv,2004,,PROP_TARGET_POSITION,Target Position,타겟 위치,타깃 위치,"Target 표기; 고유 렌더 타깃은 타깃, 일반 대상은 대상"
+수정 후보(문맥 확인),Engine/Resources/Data/Localization/Engine.csv,2005,,PROP_TARGET_TAG,Target Tag,타겟 태그,타깃 태그,"Target 표기; 고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2033,,PROP_TERRAIN_FOLIAGE_MAX_SCALE,Max Scale,최대 크기,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2037,,PROP_TERRAIN_FOLIAGE_MIN_SCALE,Min Scale,최소 크기,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2045,,PROP_TERRAIN_FOLIAGE_TERRAIN_LAYER,Target Terrain Layer,대상 지형 레이어,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2052,,PROP_TERRAIN_HEIGHT_BLEND_CONTRAST,Height Blend Contrast,높이 블렌드 대비,,고유 Blend Mode/Tree와 일반 혼합 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2056,,PROP_TERRAIN_LAYER_METALLIC,Metallic,금속성,,동일 영문 번역 차이
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,2058,,PROP_TERRAIN_LAYER_NORMAL,Normal Texture,노멀 텍스처,법선 텍스처,Normal 표기; 동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2060,,PROP_TERRAIN_LAYER_ROUGHNESS,Roughness,거칠기,,동일 영문 번역 차이
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2070,,PROP_TERRAIN_MACRO_BLEND_END,Macro Blend End (m),매크로 혼합 끝 (m),,고유 Blend Mode/Tree와 일반 혼합 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2071,,PROP_TERRAIN_MACRO_BLEND_START,Macro Blend Start (m),매크로 혼합 시작 (m),,고유 Blend Mode/Tree와 일반 혼합 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2072,,PROP_TERRAIN_MACRO_BLEND_STRENGTH,Macro Blend Strength,매크로 혼합 강도,,고유 Blend Mode/Tree와 일반 혼합 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2073,,PROP_TERRAIN_MACRO_TILING_SCALE,Macro Tiling Scale,매크로 타일링 배율,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2083,,PROP_TILING,Tiling,반복,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2090,,PROP_TOP,Top,상단,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2114,,PROP_UI_LAYOUT_COLUMNS,Columns,열 수,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2125,,PROP_UI_RECT_SCALE,Scale,배율,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2131,,PROP_UI_SETTINGS_BGM_SLIDER,BGM Volume Slider,배경음 볼륨 슬라이더,,렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2141,,PROP_UI_SETTINGS_MASTER_SLIDER,Master Volume Slider,마스터 볼륨 슬라이더,,렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2146,,PROP_UI_SETTINGS_SFX_SLIDER,SFX Volume Slider,효과음 볼륨 슬라이더,,렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2147,,PROP_UI_SETTINGS_UI_SLIDER,UI Volume Slider,UI 볼륨 슬라이더,,렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2148,,PROP_UI_SETTINGS_VOICE_SLIDER,Voice Volume Slider,음성 볼륨 슬라이더,,렌더 볼륨·오디오 음량·물리 부피 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2159,,PROP_UI_VALUE_MAX,Maximum,최댓값,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2160,,PROP_UI_VALUE_MIN,Minimum,최솟값,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2161,,PROP_UI_VALUE_STEP,Step,값 간격,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2164,,PROP_UI_WORLD_ANCHOR_TARGET,Target Entity (empty = offset is absolute),대상 엔티티 (비우면 오프셋이 절대 위치),,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2165,,PROP_UNBOUND,Unbound,전역 적용,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2183,,PROP_USE_SCALE_CURVE,Use Scale Curve,스케일 커브 사용,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2185,,PROP_UV_SCALE,UV Scale,UV 배율,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,2190,,PROP_VERTEX_SHADER,Vertex Shader,버텍스 셰이더,정점 셰이더,Vertex 표기; 동일 영문 번역 차이
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,2191,,PROP_VERTEX_SHADER_HANDLE,Vertex Shader Handle,버텍스 셰이더 핸들,정점 셰이더 핸들,Vertex 표기
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2193,,PROP_VOLUME,Volume,볼륨,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 렌더 볼륨·오디오 음량·물리 부피 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2197,,PROP_WATER_BODY_TYPE,Body Type,수체 유형,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2210,,PROP_WATER_VOLUME_DEPTH,Volume Depth,볼륨 깊이,,렌더 볼륨·오디오 음량·물리 부피 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2213,,PROP_WEATHER_ACCUMULATION_TYPE,Accumulation Type,표면 퇴적 종류,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2216,,PROP_WEATHER_MAP_SCALE,Weather Map Scale (m),웨더 맵 타일 크기 (m),,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2236,,PROP_WORLD_TRANSFORM,World Transform,월드 트랜스폼,,"컴포넌트 이름 트랜스폼, 수학 연산/동작 변환"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2237,,PROP_YAW,Yaw,요 각도,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2273,,STRUCT_BUOYANCY,Buoyancy,부력,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2284,,STRUCT_COLLIDER,Collider,충돌체,,Collider — 충돌체 / 콜라이더; 컴포넌트 Collider와 일반 충돌체 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2285,,STRUCT_COLLIDER_2D,Collider 2D,2D 충돌체,,Collider — 충돌체 / 콜라이더; 컴포넌트 Collider와 일반 충돌체 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2286,,STRUCT_COLLIDER_SETTINGS,Collider Settings,충돌체 설정,,Collider — 충돌체 / 콜라이더; 컴포넌트 Collider와 일반 충돌체 구분
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,2288,,STRUCT_COMPOSITE_VFX,Composite VFX,복합 비주얼 이펙트,복합 VFX,Composite VFX 표기; 동일 영문 번역 차이
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2294,,STRUCT_FLUID_SMOKE_VOLUME,Fluid Smoke Volume,유체 연기 볼륨,,렌더 볼륨·오디오 음량·물리 부피 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2304,,STRUCT_INTERACTABLE,Interactable,상호작용 대상,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2307,,STRUCT_LANDSCAPE,Landscape,랜드스케이프,,Landscape와 Terrain 별도 타입 이름 유지
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2309,,STRUCT_LIGHT,Light,빛,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2310,,STRUCT_LOCAL_FOG_VOLUME,Local Fog Volume,국소 안개 볼륨,,렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2319,,STRUCT_NETWORK_TRANSFORM,Network Transform,네트워크 트랜스폼,,"컴포넌트 이름 트랜스폼, 수학 연산/동작 변환"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2321,,STRUCT_PARTICLE_EFFECT,Particle Effect,파티클 이펙트,,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2322,,STRUCT_PARTICLE_EMITTER,Particle Emitter,파티클 이미터,,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2323,,STRUCT_PARTICLE_FLUID_VOLUME,Particle Fluid Volume,입자 유체 볼륨,,파티클 시스템/효과와 물리·유체 입자를 구분; 렌더 볼륨·오디오 음량·물리 부피 구분
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,2326,,STRUCT_POST_PROCESS,Post Process,포스트 프로세스,후처리,Post Process 표기; 동일 영문 번역 차이
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2328,,STRUCT_PROBE_GI_VOLUME,Probe GI Volume,프로브 GI 볼륨,,렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2330,,STRUCT_RAIN_VOLUME,Rain Volume,강우 볼륨,,렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2333,,STRUCT_RECT_TRANSFORM,Rect Transform,Rect 트랜스폼,,"컴포넌트 이름 트랜스폼, 수학 연산/동작 변환"
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2343,,STRUCT_SPLINE,Spline,스플라인,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Engine/Resources/Data/Localization/Engine.csv,2351,,STRUCT_STATIC_MESH_RENDERER,Static Mesh Renderer,정적 메쉬 렌더러,정적 메시 렌더러,Mesh 표기
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2355,,STRUCT_TERRAIN,Terrain,지형,,동일 영문 번역 차이
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2357,,STRUCT_TILEMAP,Tilemap,타일맵,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2362,,STRUCT_TRANSFORM,Transform,트랜스폼,,"동일 영문 번역 차이; 컴포넌트 이름 트랜스폼, 수학 연산/동작 변환"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2380,,STRUCT_UNDERWATER_VOLUME,Underwater Volume,수중 볼륨,,렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2384,,STRUCT_WORLD_TRANSFORM,World Transform,월드 트랜스폼,,"컴포넌트 이름 트랜스폼, 수학 연산/동작 변환"
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2393,,TOOLTIP_FOLIAGE_AUTHORED_LOD2,Use the linked LOD2 mesh and its masked material at the billboard distance. Keeps the original orientation.,빌보드 거리에서 연결된 LOD2 메시와 원본 마스크 재질을 사용합니다. 원본 방향을 유지합니다.,,Material — 재질 / 머티리얼
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2398,,TOOLTIP_SHADER_LIQUID_SURFACE,"Samples the GPU particle fluid (SSFR) surface mask, world normal, thickness, foam, and surface gap.","GPU 입자 유체(SSFR) 표면 마스크, 월드 법선, 두께, 거품, 표면 간격을 샘플링합니다.",,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2415,,TOOLTIP_TERRAIN_FOLIAGE_VARIANT_BILLBOARD,Use a masked material with a texture containing this variant only. Leave empty to keep the mesh LOD.,이 변형 하나의 텍스처를 사용하는 마스크 재질을 지정합니다. 비어 있으면 메시 LOD를 유지합니다.,,Material — 재질 / 머티리얼
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2418,,UI_SETTINGS_BACK,Back,뒤로,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2419,,UI_SETTINGS_BGM_VOLUME,BGM Volume,배경 음악 음량,,렌더 볼륨·오디오 음량·물리 부피 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2424,,UI_SETTINGS_FULLSCREEN,Fullscreen,전체 화면,,동일 영문 번역 차이
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2425,,UI_SETTINGS_MASTER_VOLUME,Master Volume,전체 음량,,렌더 볼륨·오디오 음량·물리 부피 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2426,,UI_SETTINGS_PRESS_ANY_KEY,Press any key...,키를 누르세요...,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2434,,UI_SETTINGS_SFX_VOLUME,SFX Volume,효과음 음량,,렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2436,,UI_SETTINGS_UI_VOLUME,UI Volume,UI 음량,,렌더 볼륨·오디오 음량·물리 부피 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2437,,UI_SETTINGS_UNBOUND,Unbound,지정 안 됨,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Engine/Resources/Data/Localization/Engine.csv,2438,,UI_SETTINGS_VOICE_VOLUME,Voice Volume,음성 음량,,렌더 볼륨·오디오 음량·물리 부피 구분
+문맥 검토,Engine/Resources/Data/Localization/Engine.csv,2439,,UI_SETTINGS_VSYNC,VSync,수직 동기화,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Action.csv,17,Action,File.Exit,Exit,에디터 종료,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Action.csv,20,Action,File.NewScene,New Scene,새 씬,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.Action.csv,29,Action,Graph.CreateComment,Create Comment Box,코멘트 박스 생성,주석 박스 생성,Comment 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.Action.csv,45,Action,PIE.Stop,Stop,정지,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Action.csv,54,Action,Viewport.Focus,Focus Target,대상 포커스,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Editor/Resources/Data/Localization/Editor.Action.csv,56,Action,Viewport.GizmoScale,Scale,스케일 기즈모,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; Transform 스케일, 수치 배율, 물리 크기 구분"
+문맥 검토,Editor/Resources/Data/Localization/Editor.Action.csv,60,Action,Viewport.ToggleGrid,Toggle Grid,그리드 표시 토글,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Animator.csv,2,Animator,ControllerPath,Controller Path,컨트롤러 경로,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.Animator.csv,10,Animator,Preview,Preview,미리보기,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.Animator.csv,12,Animator,Reset,Reset,초기화,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Animator.csv,15,Animator,Stop,Stop,정지,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Animator.csv,16,Animator,Stopped,Stopped,정지됨,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.Animator.csv,17,Animator,Timeline,Timeline,타임라인,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,2,AnimatorGraph,BlendTree1D,Blend Tree 1D,1D 블렌드 트리,,고유 Blend Mode/Tree와 일반 혼합 구분
+수정 후보,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,6,AnimatorGraph,CondGreater,Greater (>),보다 큼 (>),큼 (>),동일 영문 번역 차이
+수정 후보,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,9,AnimatorGraph,CondLess,Less (<),보다 작음 (<),작음 (<),동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,13,AnimatorGraph,Duration,Duration,전이 지속 시간,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,20,AnimatorGraph,SelectTransitionTarget,Select Transition Target,전이 대상 선택,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,29,AnimatorGraph,ParamBool,Bool,불리언 (Bool),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,30,AnimatorGraph,ParamFloat,Float,실수 (Float),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,31,AnimatorGraph,ParamInt,Int,정수 (Int),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,35,AnimatorGraph,SelectTargetToConnect,Click target node to connect transition,연결할 대상 노드를 클릭하세요,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+수정 후보,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,38,AnimatorGraph,TogglePreview,Toggle 3D Preview Viewport,3D 프리뷰 표시 전환,3D 미리보기 표시 전환,Preview 표기
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,41,AnimatorGraph,UseBlendTree,Use 1D Blend Tree,1D 블렌드 트리 사용,,고유 Blend Mode/Tree와 일반 혼합 구분
+수정 후보,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,43,AnimatorGraph,PreviewParameters,Preview Parameters,프리뷰 파라미터,미리보기 파라미터,Preview 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,44,AnimatorGraph,PreviewUnavailable,Preview controls are unavailable.,프리뷰를 제어할 수 없습니다.,미리보기를 제어할 수 없습니다.,Preview 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,45,AnimatorGraph,PreviewModel,Preview Model,프리뷰 모델,미리보기 모델,Preview 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,46,AnimatorGraph,PreviewModelChangeFailed,Could not change the preview model. Check the log.,프리뷰 모델을 변경하지 못했습니다. 로그를 확인하세요.,미리보기 모델을 변경하지 못했습니다. 로그를 확인하세요.,Preview 표기
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,49,AnimatorGraph,BlendTree2D,2D Blend Tree,2D 블렌드 트리,,고유 Blend Mode/Tree와 일반 혼합 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,65,AnimatorGraph,Blend2DPreviewTitle,2D Blend Preview,2D 블렌드 미리보기,,고유 Blend Mode/Tree와 일반 혼합 구분
+수정 후보,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,69,AnimatorGraph,Blend2DDragHint,Drag the plot to adjust the preview input.,그래프를 드래그해 프리뷰 입력을 조절하세요.,그래프를 드래그해 미리보기 입력을 조절하세요.,Preview 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,71,AnimatorGraph,PreviewRestart,Restart Preview,프리뷰 다시 시작,미리보기 다시 시작,Preview 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,72,AnimatorGraph,PreviewRestartNeedsEntry,Set a default entry state to restart the preview.,프리뷰를 다시 시작하려면 기본 진입 상태를 지정하세요.,미리보기를 다시 시작하려면 기본 진입 상태를 지정하세요.,Preview 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,75,AnimatorGraph,PreviewPlaybackPaused,Preview paused (bind pose),프리뷰 일시정지 (바인드 포즈),미리보기 일시정지 (바인드 포즈),Preview 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,76,AnimatorGraph,PreviewStateMissing,No active preview state.,활성 프리뷰 상태가 없습니다.,활성 미리보기 상태가 없습니다.,Preview 표기
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,86,AnimatorGraph,TargetState,Target State,대상 상태,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,91,AnimatorGraph,TransitionDirection,Direction,전이 방향,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,92,AnimatorGraph,LiveActiveState,Active,실행 중,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,99,AnimatorGraph,PlayRate,Play Rate,재생 속도,,동일 영문 번역 차이
+수정 후보,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,100,AnimatorGraph,Looping,Looping,반복,반복 재생,동일 영문 번역 차이
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,103,AnimatorGraph,Blend2DFreeformTitle,2D Freeform Blend Tree,2D 자유형 블렌드 트리,,고유 Blend Mode/Tree와 일반 혼합 구분
+수정 후보(문맥 확인),Editor/Resources/Data/Localization/Editor.AnimatorGraph.csv,109,AnimatorGraph,Blend2DFreeformEmptyHint,Add samples below to switch from 2x2 grid to 2D Freeform blending.,아래에서 샘플을 추가하면 2x2 격자에서 2D 자유형 블렌딩으로 전환됩니다.,아래에서 샘플을 추가하면 2x2 그리드에서 2D 자유형 블렌딩으로 전환됩니다.,Grid 표기; 고유 Blend Mode/Tree와 일반 혼합 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.AssetRef.csv,3,AssetRef,AssetIdIndexNotReadyStatus,%s Asset ID index not ready,%s 에셋 ID 색인이 준비되지 않음,,Index — 색인 / 인덱스
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.AssetRef.csv,11,AssetRef,FilterAssetIdIndexNotReady,ID index unavailable,ID 색인 준비 안 됨,,Index — 색인 / 인덱스
+문맥 검토,Editor/Resources/Data/Localization/Editor.AssetRef.csv,16,AssetRef,FilterMissing,Missing,누락,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.AssetRef.csv,32,AssetRef,ReferenceTargetMissing,Target file not found.,대상 파일을 찾을 수 없습니다.,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.AssetRef.csv,48,AssetRef,TargetReference,Target Reference,참조 대상,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.AssetRefMigration.csv,11,AssetRefMigration,Target,Current target,현재 대상,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.AssetRefMigration.csv,14,AssetRefMigration,Ready,Target ID verified,대상 ID 확인됨,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.AssetRefMigration.csv,15,AssetRefMigration,MissingTarget,Target file is missing,대상 파일 없음,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.AssetRefMigration.csv,17,AssetRefMigration,OutsideProjectRoot,Target is outside the project asset root,프로젝트 에셋 루트 외부 대상,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.AssetRefMigration.csv,18,AssetRefMigration,MissingAssetId,Target has no asset ID metadata,대상 에셋 ID 메타데이터 없음,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.AssetRefMigration.csv,19,AssetRefMigration,AssetIdNotFound,Asset ID is not in the index,에셋 ID가 색인에 없음,,Index — 색인 / 인덱스
+문맥 검토,Editor/Resources/Data/Localization/Editor.AssetRefMigration.csv,21,AssetRefMigration,AssetIdIndexNotReady,Asset ID index is not ready,에셋 ID 색인 준비 안 됨,,동일 영문 번역 차이; Index — 색인 / 인덱스; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.AudioPreview.csv,3,AudioPreview,Stopped,Stopped,정지됨,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.AudioPreview.csv,9,AudioPreview,ColumnVolume,Volume,볼륨,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 렌더 볼륨·오디오 음량·물리 부피 구분
+문맥 검토,Editor/Resources/Data/Localization/Editor.AudioPreview.csv,13,AudioPreview,ResetToDefault,Reset to Default,기본값으로 초기화,,동일 영문 번역 차이
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.BuildProfile.csv,4,BuildProfile,Target,Build Target,빌드 대상,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+수정 후보,Editor/Resources/Data/Localization/Editor.BuildProfile.csv,7,BuildProfile,TargetWebPreview,Web (WebGPU Preview),Web (WebGPU 프리뷰),Web (WebGPU 미리보기),Preview 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.BuildProfile.csv,36,BuildProfile,ReferenceAssetIdIndexNotReady,Asset ID index is not ready,에셋 ID 색인이 준비되지 않았습니다,,동일 영문 번역 차이; Index — 색인 / 인덱스; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.BuildProfile.csv,69,BuildProfile,IntegrityFailed,Failed,실패,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.BuildProfile.csv,80,BuildProfile,SceneOrder,Order,순서,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Console.csv,2,Console,AllSources,All sources,모든 발생 주체,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Console.csv,6,Console,ColCategory,Category,카테고리,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.Console.csv,8,Console,ColSource,Source,소스,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Console.csv,17,Console,Run,Run,실행,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.ContentBrowser.csv,12,ContentBrowser,ClearSearch,Clear,지우기,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.ContentBrowser.csv,14,ContentBrowser,CreateEffect,Create Particle Effect,파티클 이펙트 생성,,파티클 시스템/효과와 물리·유체 입자를 구분
+문맥 검토,Editor/Resources/Data/Localization/Editor.ContentBrowser.csv,38,ContentBrowser,OpenBaseMaterial,Open Base Material,기본 머티리얼 열기,,동일 영문 번역 차이
+수정 후보,Editor/Resources/Data/Localization/Editor.ContentBrowser.csv,40,ContentBrowser,RecompileAllShaders,Recompile All Shaders,모든 셰이더 다시 컴파일,모든 셰이더 재컴파일,동일 영문 번역 차이
+수정 후보,Editor/Resources/Data/Localization/Editor.ContentBrowser.csv,41,ContentBrowser,RecompileShader,Recompile Shader,셰이더 다시 컴파일,셰이더 재컴파일,동일 영문 번역 차이
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.ContentBrowser.csv,89,ContentBrowser,MoveBundleReferenceBlocked,This file operation would break a bundle reference. Keep documents and targets in the same relative positions; check the log for details.,이 파일 작업은 묶음 참조를 손상시킵니다. 문서와 대상의 상대 위치를 유지하고 자세한 내용은 로그를 확인하세요.,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+수정 후보,Editor/Resources/Data/Localization/Editor.ContentBrowser.csv,100,ContentBrowser,MoveBlockedEditorRetainsPath,An open editor uses the moved path: {}. Close the editor or its asset before retrying.,열린 편집기가 이동할 경로를 사용 중입니다: {}. 편집기나 해당 에셋을 닫은 뒤 다시 시도하세요.,열린 에디터가 이동할 경로를 사용 중입니다: {}. 에디터나 해당 에셋을 닫은 뒤 다시 시도하세요.,Editor 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.ContentBrowser.csv,135,ContentBrowser,BakeSpriteSheetColumns,Columns,컬럼 수,열 수,Column 표기; 동일 영문 번역 차이
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.ContentBrowser.csv,144,ContentBrowser,CreatePhysicsMaterial,Physics Material,물리 재질,,Material — 재질 / 머티리얼
+수정 후보,Editor/Resources/Data/Localization/Editor.ContentBrowser.csv,146,ContentBrowser,CreateCompositeEffect,Composite VFX,합성 비주얼 이펙트,복합 VFX,Composite VFX 표기; 동일 영문 번역 차이
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.ContentBrowser.csv,163,ContentBrowser,TextureMaterialUseParallax,Use the parallax material when a height map is present,높이 맵이 있으면 시차(POM) 재질 사용,,Material — 재질 / 머티리얼
+문맥 검토,Editor/Resources/Data/Localization/Editor.ContentBrowser.csv,168,ContentBrowser,TextureMaterialConfirm,Create,만들기,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorCommon.csv,5,EditorCommon,Clear,Clear,지우기,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.EditorCommon.csv,7,EditorCommon,Comment,Comment,코멘트,주석,Comment 표기; 동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorCommon.csv,11,EditorCommon,Create,Create,생성,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorCommon.csv,22,EditorCommon,Off,OFF,꺼짐,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorCommon.csv,28,EditorCommon,Other,Other,기타,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.EditorCommon.csv,35,EditorCommon,Refresh,Refresh,새로고침,새로 고침,Refresh 표기; 동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorCommon.csv,37,EditorCommon,Reset,Reset,초기화,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorCommon.csv,39,EditorCommon,Save,Save,저장,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorCommon.csv,43,EditorCommon,Stop,Stop,정지,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.EditorCommon.csv,44,EditorCommon,Type,Type,타입,종류,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorCommon.csv,52,EditorCommon,DimensionSeparator,x,×,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorCommon.csv,56,EditorCommon,TypeBool,Bool,불리언,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorCommon.csv,57,EditorCommon,TypeInt,Int,정수,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorCommon.csv,58,EditorCommon,TypeFloat,Float,실수,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.EditorDocument.csv,2,EditorDocument,ConfirmTitle,Unsaved Changes,미저장 변경,저장하지 않은 변경,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorDocument.csv,4,EditorDocument,NewSceneDialogTitle,New Scene,새 씬 만들기,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.EditorDocument.csv,7,EditorDocument,TemplateBasicDesc,"Includes Main Camera, Directional Light, Post-Process Volume, and Ground Plane.","메인 카메라, 방향성 라이트, 후처리 볼륨, 바닥 평면이 기본 배치됩니다.",,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분; 렌더 볼륨·오디오 음량·물리 부피 구분"
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorDocument.csv,10,EditorDocument,Discard,Discard,버리기,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.EditorDocument.csv,11,EditorDocument,Modified,Unsaved changes,미저장 변경 있음,저장하지 않은 변경,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorDocument.csv,16,EditorDocument,Save,Save,저장,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorDocument.csv,20,EditorDocument,Saved,Saved: {},저장했습니다: {},,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorDocument.csv,28,EditorDocument,Create,Create,만들기,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.EditorDocument.csv,46,EditorDocument,LandscapeConverted,Grouped {} terrain(s) into {} landscape(s). Save the scene to keep the new layout.,지형 {}개를 랜드스케이프 {}개로 묶었습니다. 씬을 저장하면 새 구성이 유지됩니다.,,Landscape와 Terrain 별도 타입 이름 유지
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorDocument.csv,53,EditorDocument,MissingPluginsEnableAction,Enable,활성화,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorDocument.csv,56,EditorDocument,MissingPluginsContinue,Continue,계속 진행,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.EditorMenu.csv,11,EditorMenu,PanelDiagnostics,Diagnostics,진단,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.EffectTimeline.csv,2,EffectTimeline,Preview,Preview,미리보기,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.EffectTimeline.csv,3,EffectTimeline,Properties,Properties,속성,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.EffectTimeline.csv,12,EffectTimeline,LifetimeRange,Particle lifetime setting: {:.2f}–{:.2f} s,입자 수명 설정: {:.2f}–{:.2f}초,,파티클 시스템/효과와 물리·유체 입자를 구분
+수정 후보,Editor/Resources/Data/Localization/Editor.EffectTimeline.csv,14,EffectTimeline,PreviewTruncated,Hatched tail is beyond preview end and will not be simulated.,빗금 친 꼬리는 프리뷰 종료 이후이므로 시뮬레이션되지 않습니다.,빗금 친 꼬리는 미리보기 종료 이후이므로 시뮬레이션되지 않습니다.,Preview 표기
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.EffectTimeline.csv,15,EffectTimeline,EmissionOutsideLimit,The effect emission limit is before this window; no particles can spawn.,이펙트 방출 제한이 이 구간보다 앞서 입자가 생성되지 않습니다.,,파티클 시스템/효과와 물리·유체 입자를 구분; 게임플레이 스폰과 리소스 생성 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.EffectTimeline.csv,17,EffectTimeline,EmitterDisabled,Emitter is disabled; no particles can spawn.,이미터가 비활성화되어 입자가 생성되지 않습니다.,,파티클 시스템/효과와 물리·유체 입자를 구분; 게임플레이 스폰과 리소스 생성 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.EffectTimeline.csv,18,EffectTimeline,TriggerUnsupported,This trigger is not implemented for particle spawning.,이 트리거는 파티클 생성에 구현되어 있지 않습니다.,,파티클 시스템/효과와 물리·유체 입자를 구분
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,8,GraphicsSettings,AmbientOcclusionOff,Off,끄기,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,11,GraphicsSettings,ApplyUIScale,Apply UI Scale,UI 배율 적용,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,18,GraphicsSettings,OrderIndependentTransparencyHint,Blends alpha translucent meshes without sorting using a weighted average. Particles and additive materials are unchanged. Not saved.,알파 반투명 메시를 정렬 없이 가중 평균으로 합성합니다. 파티클과 Additive 재질은 그대로입니다. 저장하지 않습니다.,,Material — 재질 / 머티리얼; 파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,23,GraphicsSettings,ProbeGIDebugViewHint,Shows only indirect diffuse light while probe GI is in use. Outside the volume it shows the previous ambient light. Not saved.,프로브 GI를 쓰는 동안 간접 확산광만 보여 줍니다. 볼륨 밖은 기존 환경광입니다. 저장하지 않습니다.,,렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,24,GraphicsSettings,ProbeGIHint,Order: project -> graphics -> viewport. Off by default. Needs an active Probe GI Volume in the scene. Replaces diffuse ambient light inside the volume.,적용 순서: 프로젝트 → 그래픽 → 뷰포트. 기본은 꺼짐이며 씬에 활성 프로브 GI 볼륨이 있어야 합니다. 볼륨 안의 확산 환경광을 프로브 조도로 바꿉니다.,,렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,33,GraphicsSettings,RaytracedShadowHint,Order: light -> project -> graphics -> viewport. Later settings override earlier ones.,적용 순서: 조명 → 프로젝트 → 그래픽 → 뷰포트. 뒤의 설정이 앞의 설정을 덮어씁니다.,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,42,GraphicsSettings,SectionLighting,Lighting,조명,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,46,GraphicsSettings,SectionMeshToParticles,Mesh To Particles,메시→파티클 변환,,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,47,GraphicsSettings,MeshToParticlesMaxParticles,Particles per Conversion,변환당 입자 수,,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,49,GraphicsSettings,MeshToParticlesBudgetHint,"Caps the surface particles of one conversion (one character) and how many conversions run at once. When the limit is reached, a new conversion is skipped and its mesh stays visible. 0 = no limit.",변환 하나(캐릭터 한 명)의 표면 입자 수와 동시에 진행하는 변환 수의 상한입니다. 동시 수가 차면 새 변환은 건너뛰고 메시가 그대로 보입니다. 0 = 제한 없음.,,파티클 시스템/효과와 물리·유체 입자를 구분
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,50,GraphicsSettings,SectionParticleBudget,Particle Budget,파티클 예산,,동일 영문 번역 차이; 파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,51,GraphicsSettings,ParticleMaxCpuParticles,Max CPU Particles,CPU 입자 최대 수,,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,53,GraphicsSettings,ParticleBudgetHint,"When the live CPU particles of all scenes reach the maximum, new emission pauses until some particles die (GPU particles and mesh-to-particles surfaces are not counted). Looping effects and emitters farther than the simulation distance from every camera stop updating. 0 = no limit.",모든 씬의 살아 있는 CPU 입자가 최대 수에 도달하면 입자가 줄어들 때까지 새 방출을 멈춥니다(GPU 입자와 메시→파티클 표면 입자는 세지 않음). 모든 카메라에서 시뮬레이션 거리보다 먼 반복 이펙트와 이미터는 갱신을 멈춥니다. 0 = 제한 없음.,,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,55,GraphicsSettings,TargetViewport,Target Viewport,대상 뷰포트,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,59,GraphicsSettings,AntiAliasingOff,Off,끄기,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,65,GraphicsSettings,VSync,VSync,VSync,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,74,GraphicsSettings,ViewportCustom,Custom,사용자 지정,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,82,GraphicsSettings,ViewportRestoreFailed,Viewport render targets could not be restored.,뷰포트 렌더 타깃을 복구하지 못했습니다.,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,92,GraphicsSettings,UpscalingSharpness,Sharpness,샤프닝,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,100,GraphicsSettings,SubsurfaceScatteringEnable,Enabled,사용,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,102,GraphicsSettings,SubsurfaceScatteringHint,Blurs only the diffuse light of Subsurface materials in screen space. Width is a world length in meters. Not saved.,Subsurface 재질의 확산광만 화면 공간에서 번지게 합니다. 폭은 월드 길이(m)입니다. 저장하지 않습니다.,,Material — 재질 / 머티리얼
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphicsSettings.csv,108,GraphicsSettings,AmbientSourceSkyLight,Sky Light,Sky Light,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,14,GraphPanel,BuildTarget,Target: {},대상: {},,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,20,GraphPanel,Completed,Completed,실행 완료,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,32,GraphPanel,CreateCommentBox,Create Comment Box (Group),코멘트 상자 생성 (그룹),주석 상자 생성 (그룹),Comment 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,45,GraphPanel,Failed,Failed,실행 실패,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,58,GraphPanel,GeneratedHlsl,Generated HLSL,HLSL 생성 결과,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,60,GraphPanel,IdExhausted,Node editor ID space is exhausted.,노드 편집기의 ID 공간이 소진되었습니다.,노드 에디터의 ID 공간이 소진되었습니다.,Editor 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,63,GraphPanel,Logic,Logic,로직,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,89,GraphPanel,PieTargetEntity,Target Entity,관찰 대상 엔티티,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 고유 렌더 타깃은 타깃, 일반 대상은 대상"
+수정 후보,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,91,GraphPanel,PreviewHeader,Preview,실행 미리보기,미리보기,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,96,GraphPanel,Properties,Properties,속성,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,100,GraphPanel,ReplaceCurrent,Continue,계속,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,105,GraphPanel,ResetView,Reset view,화면 초기화,뷰 초기화,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,120,GraphPanel,Save,Save,저장,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,123,GraphPanel,SearchNodes,Search nodes or categories...,노드 이름·분류 검색...,,Category — 분류 / 카테고리
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,146,GraphPanel,ShaderPreviewTargetFailed,Could not create a unique preview render target.,미리보기 전용 렌더 타깃을 생성하지 못했습니다.,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,153,GraphPanel,Step,Step,한 단계,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,155,GraphPanel,Stop,Stop,중지,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,156,GraphPanel,Stopped,Stopped,중지됨,정지됨,동일 영문 번역 차이
+수정 후보,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,169,GraphPanel,Validate,Validate,검사,유효성 검사,동일 영문 번역 차이
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,185,GraphPanel,TargetMaterial,Target Material,대상 머티리얼,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+수정 후보,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,197,GraphPanel,CompileHotReloadTooltip,Compile shader graph and immediately apply to preview,셰이더 그래프를 컴파일하고 프리뷰 머티리얼에 즉시 적용합니다.,셰이더 그래프를 컴파일하고 미리보기 머티리얼에 즉시 적용합니다.,Preview 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.GraphPanel.csv,200,GraphPanel,DockToMaterial,Dock into Material Editor,머티리얼 에디터로 도킹,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.Help.csv,5,Help,AboutSummary,C++ 2D/3D Game Engine & Editor (v0.1.0-alpha Developer Preview),C++ 기반 2D/3D 게임 엔진 및 에디터 (v0.1.0-alpha 개발자 프리뷰),C++ 기반 2D/3D 게임 엔진 및 에디터 (v0.1.0-alpha 개발자 미리보기),Preview 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.Hierarchy.csv,3,Hierarchy,Active,Is Active,활성화,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Hierarchy.csv,5,Hierarchy,Cube,Cube,큐브,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Hierarchy.csv,6,Hierarchy,Sphere,Sphere,스피어,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Hierarchy.csv,9,Hierarchy,Quad,Quad,평면 (Quad),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Hierarchy.csv,10,Hierarchy,Plane,Plane,평면 (Plane),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Hierarchy.csv,12,Hierarchy,Lights,Light,라이트,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+문맥 검토,Editor/Resources/Data/Localization/Editor.Hierarchy.csv,15,Hierarchy,UI,UI,UI,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Hierarchy.csv,18,Hierarchy,AddDirectionalLight,Directional Light,디렉셔널 라이트,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Hierarchy.csv,21,Hierarchy,AddLight,Add Light Entity,라이트 엔티티 추가,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Hierarchy.csv,22,Hierarchy,AddPointLight,Point Light,포인트 라이트,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+문맥 검토,Editor/Resources/Data/Localization/Editor.Hierarchy.csv,24,Hierarchy,AddSkyLight,Sky Light,스카이 라이트,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Hierarchy.csv,25,Hierarchy,AddSpotLight,Spot Light,스포트 라이트,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+수정 후보,Editor/Resources/Data/Localization/Editor.Hierarchy.csv,27,Hierarchy,AddTerrain,Terrain,터레인,지형,Terrain 표기; 동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.Hierarchy.csv,44,Hierarchy,Light,Light,라이트,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Hierarchy.csv,52,Hierarchy,PreserveTransformFailed,Cannot preserve the world transform under this parent.,이 부모에서는 현재 월드 변환을 유지할 수 없습니다.,,"컴포넌트 이름 트랜스폼, 수학 연산/동작 변환"
+문맥 검토,Editor/Resources/Data/Localization/Editor.History.csv,12,History,Command.EditProperties,Properties,속성 편집,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보(문맥 확인),Editor/Resources/Data/Localization/Editor.History.csv,20,History,Command.Transform,Transform,변환,트랜스폼,"동일 영문 번역 차이; 컴포넌트 이름 트랜스폼, 수학 연산/동작 변환"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.History.csv,23,History,Command.UITransform,UI transform,UI 변환,,"컴포넌트 이름 트랜스폼, 수학 연산/동작 변환"
+문맥 검토,Editor/Resources/Data/Localization/Editor.History.csv,24,History,Command.UnpackPrefab,Unpack Prefab,프리팹 연결 해제,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.InputActions.csv,14,InputActions,Bindings,Bindings,바인딩,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Inspector.csv,19,Inspector,EventBindingUnavailable,Saved target is unavailable: {},저장된 대상을 사용할 수 없습니다: {},,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Inspector.csv,44,Inspector,MultiScaleHint,Press Enter to set only this scale axis. Zero and negative values are allowed when the hierarchy remains valid.,Enter로 편집한 크기 축만 적용합니다. 계층이 유효하면 0과 음수도 사용할 수 있습니다.,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Inspector.csv,46,Inspector,MultiTransformRejected,Transform edit rejected. Previous values were preserved.,변환을 적용할 수 없어 이전 값을 유지합니다.,,"컴포넌트 이름 트랜스폼, 수학 연산/동작 변환"
+수정 후보,Editor/Resources/Data/Localization/Editor.Inspector.csv,56,Inspector,ResetToDefault,Reset to Default,기본값으로 재설정,기본값으로 초기화,동일 영문 번역 차이
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Inspector.csv,68,Inspector,TransformLockScale,Lock Scale,크기 잠금,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+문맥 검토,Editor/Resources/Data/Localization/Editor.Inspector.csv,75,Inspector,UnsupportedType,Unsupported type,지원하지 않는 자료형,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Inspector.csv,81,Inspector,ModelMaterialRefreshConflict,The model parts or rig no longer match the instance. Nothing was changed.,원본 모델의 부품 또는 리그가 인스턴스와 일치하지 않아 변경하지 않았습니다.,,"리그는 구조, 리깅은 제작 동작"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Inspector.csv,85,Inspector,SkinnedPartMeshRejected,The mesh could not be applied to this part. Select a mesh bound to the current rig.,이 부품에 메시를 적용하지 못했습니다. 현재 리그에 바인딩된 메시를 선택하세요.,,"리그는 구조, 리깅은 제작 동작"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Inspector.csv,96,Inspector,MorphTargetsHeader,Morph Targets ({}),모프 타깃 ({}개),,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Inspector.csv,98,Inspector,MorphTargetsSearchHint,Search morph targets...,모프 타깃 검색...,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Inspector.csv,107,Inspector,AvatarSpringBones,SpringBone: {} joints / {} colliders ({}),SpringBone: 관절 {}개 / 충돌체 {}개 ({}),,Collider — 충돌체 / 콜라이더; 컴포넌트 Collider와 일반 충돌체 구분
+문맥 검토,Editor/Resources/Data/Localization/Editor.Inspector.csv,109,Inspector,AvatarSpringSourceAuto,Auto,스켈레톤 자동 검출,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.Inspector.csv,129,Inspector,ModelMaterialSlots,Material Slots,매터리얼 슬롯,머티리얼 슬롯,Material 표기; 동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.Inspector.csv,130,Inspector,ModelMaterialOverride,Override,재정의,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 오버라이드 설정은 재정의, 실제 값 덮어쓰기는 덮어쓰기"
+문맥 검토,Editor/Resources/Data/Localization/Editor.Inspector.csv,131,Inspector,ModelMaterialInherited,Inherited,원본 상속,,동일 영문 번역 차이
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Inspector.csv,135,Inspector,ModelMaterialUnresolved,Unresolved material overrides,확인할 수 없는 재정의,,"오버라이드 설정은 재정의, 실제 값 덮어쓰기는 덮어쓰기"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Inspector.csv,136,Inspector,ModelMaterialClearUnresolved,Clear unresolved overrides,확인 불가 재정의 제거,,"오버라이드 설정은 재정의, 실제 값 덮어쓰기는 덮어쓰기"
+수정 후보,Editor/Resources/Data/Localization/Editor.Inspector.csv,137,Inspector,ModelMaterialOpen,Open Material Editor,머티리얼 편집기 열기,머티리얼 에디터 열기,Editor 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,8,MaterialEditor,OpenBaseMaterial,Open Base Material,원본 머티리얼 열기,기본 머티리얼 열기,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,14,MaterialEditor,SamplerFilterPoint,Point,포인트,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,21,MaterialEditor,GraphPassRole,Graph target,그래프 대상,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+수정 후보,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,30,MaterialEditor,BindingInherited,Inherited,원본에서 상속,원본 상속,동일 영문 번역 차이
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,53,MaterialEditor,BlendMode,Blend Mode,블렌드 모드,,고유 Blend Mode/Tree와 일반 혼합 구분
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,55,MaterialEditor,ShadingUnlit,Unlit,조명 없음,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,82,MaterialEditor,Preview,Preview,미리보기,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,85,MaterialEditor,Save,Save,저장,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,92,MaterialEditor,UnsupportedType,Unsupported Type,지원되지 않는 타입,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,94,MaterialEditor,VertexShader,Vertex Shader,정점 셰이더,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,95,MaterialEditor,Cube,Cube,큐브 (Cube),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,96,MaterialEditor,MaterialBall,Material Ball,머티리얼 볼 (Material Ball),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,97,MaterialEditor,Plane,Plane,평면 (Plane),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,98,MaterialEditor,PreviewMesh,Preview Mesh,프리뷰 메시,미리보기 메시,Preview 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,100,MaterialEditor,Sphere,Sphere,구체 (Sphere),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,101,MaterialEditor,ToggleGrid,Toggle Grid,그리드 표시 전환,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,109,MaterialEditor,BrowseGraph,Browse...,찾아보기...,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,112,MaterialEditor,TabProperties,Properties,속성,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,118,MaterialEditor,DockGraphToEditor,Dock into Material Editor,머티리얼 에디터 안으로 도킹,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,128,MaterialEditor,GeneratedHlsl,Generated HLSL,생성된 HLSL,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,135,MaterialEditor,ResetView,Reset View,화면 초기화,뷰 초기화,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,148,MaterialEditor,Quad,Quad,사각형 (Quad),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,190,MaterialEditor,RefreshSubgraph,Refresh,새로 고침,,동일 영문 번역 차이
+수정 후보,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,214,MaterialEditor,RestoreDefaultBinding,Reset to Default,기본값으로 복원,기본값으로 초기화,동일 영문 번역 차이
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,217,MaterialEditor,ParamGroupBlend,Blend,블렌드,,고유 Blend Mode/Tree와 일반 혼합 구분
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialEditor.csv,218,MaterialEditor,ParamGroupCustom,Custom,커스텀,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialOption.csv,2,MaterialOption,Additive,Additive,가산 (Additive),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialOption.csv,6,MaterialOption,Custom,Custom,사용자 정의,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialOption.csv,8,MaterialOption,Distortion,Distortion,왜곡 (Distortion),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialOption.csv,14,MaterialOption,Greater,Greater (>),큼 (>),,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialOption.csv,16,MaterialOption,Less,Less (<),작음 (<),,동일 영문 번역 차이
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.MaterialOption.csv,18,MaterialOption,Lighting,Lighting,조명,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.MaterialOption.csv,30,MaterialOption,Translucent,Translucent (Alpha Blend),반투명 (알파 블렌드),,고유 Blend Mode/Tree와 일반 혼합 구분
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialOption.csv,31,MaterialOption,UI,UI,사용자 인터페이스,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialPreview.csv,2,MaterialPreview,Cube,Cube,큐브,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialPreview.csv,3,MaterialPreview,MaterialBall,Material Ball,머티리얼 볼,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialPreview.csv,5,MaterialPreview,Plane,Plane,평면,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.MaterialPreview.csv,6,MaterialPreview,Sphere,Sphere,구체,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.Metrics.csv,54,Metrics,Maximum,Maximum,최대,최댓값,동일 영문 번역 차이
+수정 후보,Editor/Resources/Data/Localization/Editor.Metrics.csv,57,Metrics,Minimum,Minimum,최소,최솟값,동일 영문 번역 차이
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Metrics.csv,112,Metrics,ParticleStats,Particles (last frame):,파티클(지난 프레임):,,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Metrics.csv,113,Metrics,ParticleCount,Live particles: {},살아 있는 입자: {},,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Metrics.csv,116,Metrics,GpuParticles,GPU particles: {} slots · {} instances · {} draws,GPU 입자: 칸 {}개 · 인스턴스 {}개 · 그리기 {}회,,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Metrics.csv,118,Metrics,ParticleBudgetLimited,CPU particle budget reached: new emission is paused.,CPU 입자 예산에 도달해 새 방출을 멈췄습니다.,,파티클 시스템/효과와 물리·유체 입자를 구분
+문맥 검토,Editor/Resources/Data/Localization/Editor.Metrics.csv,136,Metrics,Type,Type,종류,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.Metrics.csv,141,Metrics,CaptureFrames,Frames,기록 프레임 수,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Metrics.csv,156,Metrics,CaptureColMax,Max,최대,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.ModelEditor.csv,11,ModelEditor,BoneCount,Bones,본 수,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.ModelEditor.csv,13,ModelEditor,HasSkeleton,Yes,있음,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.ModelEditor.csv,14,ModelEditor,MaterialSlots,Material Slots,머티리얼 슬롯,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.ModelEditor.csv,30,ModelEditor,Duration,Duration,재생 시간,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.ModelEditor.csv,32,ModelEditor,LoopAnimation,Loop,반복 재생,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.ModelEditor.csv,35,ModelEditor,PlayRate,Speed,배속,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.ModelEditor.csv,44,ModelEditor,SelectLOD,Select Preview LOD,프리뷰 LOD 선택,미리보기 LOD 선택,Preview 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.ModelEditor.csv,50,ModelEditor,Action,Action,동작,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.ModelImport.csv,15,ModelImport,PreviewFailed,Preview unavailable. Check the console for details.,프리뷰를 표시할 수 없습니다. 콘솔에서 원인을 확인하세요.,미리보기를 표시할 수 없습니다. 콘솔에서 원인을 확인하세요.,Preview 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.ModelImport.csv,16,ModelImport,PreviewPending,Preparing preview...,프리뷰 준비 중...,미리보기 준비 중...,Preview 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.ModelImport.csv,25,ModelImport,Reset,Reset,초기화,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.ModelImport.csv,27,ModelImport,Scale,Uniform Scale,스케일 배율,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.ModelImport.csv,44,ModelImport,Transform,Transform & Coordinates,변환 및 좌표계,,"컴포넌트 이름 트랜스폼, 수학 연산/동작 변환"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.ModelImport.csv,65,ModelImport,DestinationPath,Target Model Path,대상 모델 경로,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Editor/Resources/Data/Localization/Editor.ModelImportModal.csv,4,ModelImportModal,PresetCustom,Custom,사용자 지정,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Notification.csv,34,Notification,OpenBaseMaterial,Open Base Material,기본 머티리얼 열기,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.Notification.csv,53,Notification,Saved,Saved: {},저장됨: {},,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Notification.csv,67,Notification,PhysicsMaterialHotReloaded,Physics Material Hot-Swapped,물리 재질 핫 리로드 완료,,Material — 재질 / 머티리얼
+문맥 검토,Editor/Resources/Data/Localization/Editor.PanelLifecycleProbe.csv,2,PanelLifecycleProbe,Title,Panel lifecycle probe,패널 수명 진단,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Particle.csv,2,Particle,ActiveCount,Active Particles,활성 파티클 수,,파티클 시스템/효과와 물리·유체 입자를 구분
+문맥 검토,Editor/Resources/Data/Localization/Editor.Particle.csv,6,Particle,Reset,Reset,초기화,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Particle.csv,7,Particle,Stop,Stop,정지,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.ParticleEditor.csv,19,ParticleEditor,FileDialogFilter,Particle Effect (*.bameffect.json),파티클 이펙트 (*.bameffect.json),,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.ParticleEditor.csv,22,ParticleEditor,MeshToParticlesPreview,Mesh To Particles Preview,메시→파티클 미리보기,,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.ParticleEditor.csv,23,ParticleEditor,MeshToParticlesHint,"Preview only (not saved). At the swap time the source mesh disappears and MeshSurface emitters place Max Particles on its surface, held in place. After the hold time they are released in noise order over the release spread. Skinned meshes freeze the pose at the swap time. Emission rate and bursts are ignored; particle color is multiplied by the material base color.","미리보기 전용(저장하지 않음). 교체 시점에 소스 메시가 사라지고 MeshSurface 이미터가 그 표면에 최대 입자 수만큼 입자를 멈춘 채 놓습니다. 유지 시간이 지나면 흩어지는 시간 동안 노이즈 순서로 날아갑니다. 스킨드 메시는 교체 시점의 포즈로 굳힙니다. 방출률과 버스트는 쓰지 않고, 입자 색에는 머티리얼 기본 색이 곱해집니다.",,파티클 시스템/효과와 물리·유체 입자를 구분
+문맥 검토,Editor/Resources/Data/Localization/Editor.ParticleEditor.csv,24,ParticleEditor,MeshToParticlesEnable,Enable,사용,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.ParticleEditor.csv,34,ParticleEditor,MeshToParticlesCount,Surface particles: {} / budget {},표면 입자: {} / 예산 {},,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.ParticleEditor.csv,35,ParticleEditor,MeshToParticlesCountUnlimited,Surface particles: {} (no budget),표면 입자: {} (예산 없음),,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.ParticleEditor.csv,37,ParticleEditor,MeshToParticlesNeedMeshSurface,No enabled emitter uses the MeshSurface spawn shape.,MeshSurface 생성 형상을 쓰는 활성 이미터가 없습니다.,,게임플레이 스폰과 리소스 생성 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.PhysicsMaterialEditor.csv,2,PhysicsMaterialEditor,Hint,Changes apply to every collider that uses this material after saving.,저장하면 이 재질을 쓰는 모든 콜라이더에 반영됩니다.,,Material — 재질 / 머티리얼; 컴포넌트 Collider와 일반 충돌체 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.PhysicsMaterialEditor.csv,3,PhysicsMaterialEditor,LoadFailed,Could not open {} as a physics material.,{} 파일을 물리 재질로 열지 못했습니다.,,Material — 재질 / 머티리얼
+수정 후보,Editor/Resources/Data/Localization/Editor.PhysicsMaterialEditor.csv,11,PhysicsMaterialEditor,CombineMinimum,Minimum,최소,최솟값,동일 영문 번역 차이
+수정 후보,Editor/Resources/Data/Localization/Editor.PhysicsMaterialEditor.csv,13,PhysicsMaterialEditor,CombineMaximum,Maximum,최대,최댓값,동일 영문 번역 차이
+수정 후보,Editor/Resources/Data/Localization/Editor.PluginManager.csv,4,PluginManager,RefreshPackages,Refresh Packages,패키지 새로고침,패키지 새로 고침,Refresh 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.PluginManager.csv,6,PluginManager,AddPackageHelp,Place each plugin.json and its DLL in a separate folder under {} then refresh.,{} 아래에 플러그인별 폴더를 만들고 plugin.json과 DLL을 넣은 뒤 새로고침하세요.,{} 아래에 플러그인별 폴더를 만들고 plugin.json과 DLL을 넣은 뒤 새로 고침하세요.,Refresh 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.PluginManager.csv,19,PluginManager,CreatePanelAction,Create,만들기,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.PluginManager.csv,36,PluginManager,StatusFailed,Failed,실패,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.PluginManager.csv,47,PluginManager,RecompileAllShaders,Recompile All Shaders,셰이더 전체 재컴파일,모든 셰이더 재컴파일,동일 영문 번역 차이
+수정 후보,Editor/Resources/Data/Localization/Editor.PluginManager.csv,57,PluginManager,PropShadowDll,Shadow DLL Path,섀도우 DLL 경로,그림자 DLL 경로,Shadow 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.PluginManager.csv,69,PluginManager,RetryCompile,Retry Compile,컴파일 다시 시도,다시 컴파일,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.PluginManager.csv,80,PluginManager,PropOrigin,Source,출처,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.PluginManager.csv,83,PluginManager,OriginCustom,Custom,사용자 추가,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.PluginManager.csv,91,PluginManager,PackageMissing,The package is no longer available. Unload it or restore it and refresh.,패키지를 찾을 수 없습니다. 언로드하거나 복원한 뒤 새로고침하세요.,패키지를 찾을 수 없습니다. 언로드하거나 복원한 뒤 새로 고침하세요.,Refresh 표기
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.PluginManager.csv,100,PluginManager,ComponentWithCategory,- {} (Category: {}),- {} (분류: {}),,Category — 분류 / 카테고리
+문맥 검토,Editor/Resources/Data/Localization/Editor.PluginManager.csv,107,PluginManager,ExternalFolders,External plugin folders,외부 플러그인 폴더,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.PluginManager.csv,108,PluginManager,ExternalFoldersTitle,External Plugin Folders,외부 플러그인 폴더 등록,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.PluginManager.csv,117,PluginManager,StatusEnabled,Enabled,활성화됨,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.PluginManager.csv,118,PluginManager,StatusDisabled,Disabled,비활성화됨,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.PluginManager.csv,134,PluginManager,ValueYes,Yes,예,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.PluginManager.csv,141,PluginManager,Name.Tilemap,Tilemap,타일맵 (Tilemap),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.PluginManager.csv,143,PluginManager,Name.Timeline,Timeline,타임라인 (Timeline),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.PluginManager.csv,151,PluginManager,Name.Spline,Spline,스플라인 (Spline),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.PluginManager.csv,153,PluginManager,Name.Terrain,Terrain & Landscape,지형 및 랜드스케이프 (Terrain),,Landscape와 Terrain 별도 타입 이름 유지
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.PluginManager.csv,154,PluginManager,Desc.Terrain,"Landscape sculpting, terrain physics collision, layers, and foliage editors.","랜드스케이프 스컬프팅, 지형 물리 충돌, 지형 레이어 및 폴리지 에디터를 제공합니다.",,Landscape와 Terrain 별도 타입 이름 유지
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.PluginManager.csv,156,PluginManager,Desc.Simulation,Reinforcement learning policy inference and rig parameter optimization.,강화학습 정책 추론 및 리그 파라미터 최적화 기능을 제공합니다.,,"리그는 구조, 리깅은 제작 동작"
+문맥 검토,Editor/Resources/Data/Localization/Editor.PluginManager.csv,167,PluginManager,Name.PanelLifecycleProbe,Panel Lifecycle Probe,패널 수명주기 진단,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.PluginManager.csv,173,PluginManager,OriginFilterAll,All Sources,모든 출처,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.PostProcess.csv,2,PostProcess,Active,Active,활성,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.PostProcess.csv,6,PostProcess,ApplyToSceneHint,In Edit mode changes apply to the active volume as you edit. Save the scene to keep them.,편집 모드에서는 변경값이 활성 볼륨에 즉시 반영됩니다. 씬을 저장하면 변경값이 유지됩니다.,,렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.PostProcess.csv,22,PostProcess,CreateVolume,Create Post-Process Volume,후처리 볼륨 생성,,렌더 볼륨·오디오 음량·물리 부피 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.PostProcess.csv,23,PostProcess,VolumeCreated,Post-process volume created in the scene.,씬에 후처리 볼륨을 생성했습니다.,,렌더 볼륨·오디오 음량·물리 부피 구분
+수정 후보,Editor/Resources/Data/Localization/Editor.PostProcess.csv,30,PostProcess,PresetListFailed,Could not refresh the preset list. Previous entries were kept.,프리셋 목록을 새로고침하지 못했습니다. 이전 목록을 유지합니다.,프리셋 목록을 새로 고침하지 못했습니다. 이전 목록을 유지합니다.,Refresh 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.PostProcess.csv,35,PostProcess,Reset,Reset,초기화,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.PostProcess.csv,36,PostProcess,ResetPipeline,Reset All to Default,기본값으로 전체 초기화,모두 기본값으로 초기화,동일 영문 번역 차이
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.PostProcess.csv,39,PostProcess,RestoreUnavailable,The scene or active post-processing target changed or is unavailable.,씬이나 활성 후처리 대상이 변경됐거나 존재하지 않아 복원하지 못했습니다.,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Prefab.csv,6,Prefab,Overrides,Overrides,오버라이드,,"오버라이드 설정은 재정의, 실제 값 덮어쓰기는 덮어쓰기"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Prefab.csv,7,Prefab,OverridesHeader,Prefab Overrides Management,프리팹 오버라이드 관리,,"오버라이드 설정은 재정의, 실제 값 덮어쓰기는 덮어쓰기"
+문맥 검토,Editor/Resources/Data/Localization/Editor.Prefab.csv,11,Prefab,Unpack,Unpack Prefab,프리팹 연결 해제 (Unpack),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Prefab.csv,12,Prefab,OverrideCount,{} Overrides,오버라이드 {}개,,"오버라이드 설정은 재정의, 실제 값 덮어쓰기는 덮어쓰기"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Prefab.csv,13,Prefab,NoOverrides,No property overrides.,오버라이드된 속성이 없습니다.,,"오버라이드 설정은 재정의, 실제 값 덮어쓰기는 덮어쓰기"
+문맥 검토,Editor/Resources/Data/Localization/Editor.PrefabEditor.csv,9,PrefabEditor,Save,Save,저장,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.PreviewViewport.csv,2,PreviewViewport,Focus,Focus Target,타깃 포커스,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Editor/Resources/Data/Localization/Editor.PreviewViewport.csv,3,PreviewViewport,GridToggle,Toggle Grid,그리드 표시 전환,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.PreviewViewport.csv,20,PreviewViewport,BackdropDarkRoomHint,"Sky, studio lights and ambient light are off. Only effect lights remain.",하늘·스튜디오 조명·환경광을 모두 끕니다. 이펙트 자체의 빛만 남습니다.,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.ProjectHub.csv,9,ProjectHub,TargetFolder,Target Location,대상 폴더,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Editor/Resources/Data/Localization/Editor.ProjectHub.csv,10,ProjectHub,Browse,Browse...,찾아보기...,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.ProjectHub.csv,37,ProjectHub,MissingProject,Missing,경로 없음,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.ProjectHub.csv,41,ProjectHub,Exit,Exit,종료,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.ProjectHub.csv,45,ProjectHub,Template3DDesc,"3D third-person starter with perspective camera, directional sun, sky atmosphere, ground collider, KCC player, light preset, and WASD input bindings.",원근 카메라·태양광·대기·바닥 콜라이더·KCC 플레이어·조명 프리셋·WASD 입력이 구성된 3인칭 3D 시작 프로젝트입니다.,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분; 컴포넌트 Collider와 일반 충돌체 구분"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.ProjectHub.csv,47,ProjectHub,TemplateFPSDesc,"First-person 3D starter with 75-degree camera, KCC player rig, directional and point lighting, arena floor, target prop, and FPS input bindings.",75도 1인칭 카메라·KCC 플레이어·태양광/포인트 라이트·아레나 바닥·타깃 프롭·FPS 입력이 구성된 1인칭 3D 시작 프로젝트입니다.,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분; 고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Editor/Resources/Data/Localization/Editor.ProjectHub.csv,63,ProjectHub,ResAutoShort,Auto,자동,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.ProjectHub.csv,64,ProjectHub,ResCustom,Custom,직접 입력,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.ProjectHub.csv,69,ProjectHub,WinModeFullscreen,Fullscreen,전체화면,전체 화면,Fullscreen 표기; 동일 영문 번역 차이
+수정 후보,Editor/Resources/Data/Localization/Editor.ProjectHub.csv,72,ProjectHub,ResetLaunchSettings,Reset to Defaults,기본값으로 복원,기본값으로 초기화,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.ProjectHub.csv,74,ProjectHub,ResolutionSeparator,x,x,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.ProjectHub.csv,79,ProjectHub,UnbuiltModuleRetry,Retry Compile,다시 컴파일,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.Recovery.csv,12,Recovery,DiscardButton,Discard,무시하고 새 작업,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.ResourceEditor.csv,3,ResourceEditor,KeyFrames,Key Frames,키 프레임 목록,키프레임 목록,Keyframe 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.ResourceEditor.csv,5,ResourceEditor,MaterialTitle,Material Editor,머티리얼 편집기,머티리얼 에디터,Editor 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.ResourceEditor.csv,6,ResourceEditor,ModelTitle,Model Editor,모델 편집기,모델 에디터,Editor 표기
+수정 후보(문맥 확인),Editor/Resources/Data/Localization/Editor.ResourceEditor.csv,7,ResourceEditor,ParticleTitle,Particle Effect Editor,파티클 이펙트 편집기,파티클 이펙트 에디터,Editor 표기; 파티클 시스템/효과와 물리·유체 입자를 구분
+수정 후보,Editor/Resources/Data/Localization/Editor.ResourceEditor.csv,17,ResourceEditor,ShaderTitle,Shader Editor,셰이더 편집기,셰이더 에디터,Editor 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.ResourceEditor.csv,19,ResourceEditor,SpriteTitle,Sprite Editor,스프라이트 편집기,스프라이트 에디터,Editor 표기
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.ResourceEditor.csv,20,ResourceEditor,Target,Target: {},대상: {},,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+수정 후보,Editor/Resources/Data/Localization/Editor.ResourceEditor.csv,21,ResourceEditor,TextureTitle,Texture Editor,텍스처 편집기,텍스처 에디터,Editor 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.ResourceEditor.csv,22,ResourceEditor,TextureSpriteTitle,Texture and Sprite Editor,텍스처 및 스프라이트 편집기,텍스처 및 스프라이트 에디터,Editor 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.ResourceEditor.csv,24,ResourceEditor,DiscardTitle,Unsaved Changes,저장하지 않은 변경,,동일 영문 번역 차이
+수정 후보,Editor/Resources/Data/Localization/Editor.ResourceEditor.csv,27,ResourceEditor,TerrainLayerTitle,Terrain Layer Editor,지형 레이어 편집기,지형 레이어 에디터,Editor 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.ResourceEditor.csv,28,ResourceEditor,FoliageTypeTitle,Foliage Type Editor,식생 타입 편집기,식생 타입 에디터,Editor 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.ResourceEditor.csv,34,ResourceEditor,DataTableTitle,DataTable Editor,데이터 테이블 편집기,데이터 테이블 에디터,Editor 표기
+수정 후보(문맥 확인),Editor/Resources/Data/Localization/Editor.ResourceEditor.csv,42,ResourceEditor,PhysicsMaterialTitle,Physics Material Editor,물리 재질 편집기,물리 재질 에디터,Editor 표기; Material — 재질 / 머티리얼
+수정 후보,Editor/Resources/Data/Localization/Editor.ResourceEditor.csv,43,ResourceEditor,AIGraphTitle,AI Graph Editor,AI 그래프 편집기,AI 그래프 에디터,Editor 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.ResourceInspector.csv,2,ResourceInspector,Auto,Auto,자동 갱신,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.ResourceInspector.csv,17,ResourceInspector,Type,Type,종류,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.ResourcePicker.csv,2,ResourcePicker,Clear,Clear,연결 해제,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.ResourcePicker.csv,9,ResourcePicker,OpenInEditor,Open in Editor,편집기에서 열기,에디터에서 열기,Editor 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.ResourceType.csv,6,ResourceType,Mesh,Mesh,메시,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.ResourceType.csv,9,ResourceType,Save,Save,저장 데이터,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Settings.csv,5,Settings,BrowseFolder,Browse...,폴더 찾아보기...,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Settings.csv,6,Settings,BrowseScene,Browse...,씬 찾아보기...,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.Settings.csv,9,Settings,Btn.ResetDefaults,Reset to Defaults,기본값으로 복원,기본값으로 초기화,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.Settings.csv,21,Settings,FontBrowse,Browse...,찾아보기...,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.Settings.csv,47,Settings,ResetDefaults,Reset to Defaults,기본값 복원,기본값으로 초기화,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.Settings.csv,71,Settings,ThemeLight,Light,라이트,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+수정 후보(문맥 확인),Editor/Resources/Data/Localization/Editor.Settings.csv,75,Settings,PreviewLighting,Preview Lighting,프리뷰 조명,미리보기 조명,"Preview 표기; 컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Settings.csv,109,Settings,AudioCrossfadeTargetClip,Target AudioClip,대상 AudioClip,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Editor/Resources/Data/Localization/Editor.Settings.csv,111,Settings,AudioCrossfadeVolume,Target Volume,목표 볼륨,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 렌더 볼륨·오디오 음량·물리 부피 구분
+문맥 검토,Editor/Resources/Data/Localization/Editor.Settings.csv,112,Settings,AudioCrossfadeStart,Crossfade BGM,BGM 크로스페이드,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Settings.csv,113,Settings,AudioCrossfadeStop,Stop BGM,BGM 정지,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Settings.csv,117,Settings,AudioCrossfadeStatusStopped,Stopped,정지됨,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.ShaderEditor.csv,2,ShaderEditor,RecompileShader,Recompile Shader,셰이더 재컴파일,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.Shortcuts.csv,5,Shortcuts,CategoryTimeline,Timeline,타임라인,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Shortcuts.csv,7,Shortcuts,ColAction,Action,명령,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보(문맥 확인),Editor/Resources/Data/Localization/Editor.Shortcuts.csv,8,Shortcuts,ColCategory,Category,분류,카테고리,동일 영문 번역 차이; Category — 분류 / 카테고리
+문맥 검토,Editor/Resources/Data/Localization/Editor.Shortcuts.csv,9,Shortcuts,ColReset,Reset,복원,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Shortcuts.csv,13,Shortcuts,PressKey,Press any key...,키 입력 대기 중...,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Shortcuts.csv,14,Shortcuts,Reset,Reset,초기화,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.Shortcuts.csv,15,Shortcuts,ResetAll,Reset All to Default,모두 기본값으로 복원,모두 기본값으로 초기화,동일 영문 번역 차이
+수정 후보,Editor/Resources/Data/Localization/Editor.Shortcuts.csv,20,Shortcuts,CategoryTerrain,Terrain Editor,지형 편집기,지형 에디터,Editor 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.SpriteAnimation.csv,6,SpriteAnimation,FrameDuration,Duration,프레임 지속 시간,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.SpriteAnimation.csv,8,SpriteAnimation,Loop,Loop,반복,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.SpriteAnimation.csv,15,SpriteAnimation,Preview,Preview,미리보기,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.SpriteAnimation.csv,17,SpriteAnimation,Reset,Reset,초기화,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.SpriteAnimation.csv,18,SpriteAnimation,ResetView,Reset View,보기 초기화,뷰 초기화,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.SpriteAnimation.csv,19,SpriteAnimation,Stop,Stop,정지,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.SpriteAnimation.csv,20,SpriteAnimation,Stopped,Stopped,정지됨,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.SpriteAnimation.csv,21,SpriteAnimation,Timeline,Timeline,타임라인,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.SpriteEditor.csv,39,SpriteEditor,SizeHeader,Size,크기,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.SpriteEditor.csv,46,SpriteEditor,PivotCenter,Center,중앙,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.SpriteEditor.csv,47,SpriteEditor,PivotBottom,Bottom,하단,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.SpriteEditor.csv,48,SpriteEditor,PivotTop,Top,상단,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.SpriteEditor.csv,49,SpriteEditor,PivotLeft,Left,좌측,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.SpriteEditor.csv,50,SpriteEditor,PivotRight,Right,우측,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.TextureEditor.csv,10,TextureEditor,OpenSpriteEditor,Open sprite editor,스프라이트 편집기 열기,스프라이트 에디터 열기,Editor 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.TextureEditor.csv,11,TextureEditor,SpriteEditorUnavailable,The sprite editor is unavailable.,스프라이트 편집기를 사용할 수 없습니다.,스프라이트 에디터를 사용할 수 없습니다.,Editor 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.TextureEditor.csv,18,TextureEditor,ConversionOutputInUse,The conversion output is open in the sprite editor. Close or change that document first.,변환 출력이 스프라이트 편집기에서 열려 있습니다. 먼저 문서를 닫거나 다른 문서로 전환해 주세요.,변환 출력이 스프라이트 에디터에서 열려 있습니다. 먼저 문서를 닫거나 다른 문서로 전환해 주세요.,Editor 표기
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.TextureEditor.csv,19,TextureEditor,ConversionRequestFailed,The conversion request is invalid or the target is read-only.,변환 요청이 잘못되었거나 대상이 읽기 전용입니다.,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+수정 후보,Editor/Resources/Data/Localization/Editor.TextureEditor.csv,31,TextureEditor,ReadOnlySourceRedirect,Read-only source. Converted files are saved under the same path in project assets.,읽기 전용 원본입니다. 변환 결과는 프로젝트 애셋의 같은 하위 경로에 저장됩니다.,읽기 전용 원본입니다. 변환 결과는 프로젝트 에셋의 같은 하위 경로에 저장됩니다.,Asset 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.TextureEditor.csv,46,TextureEditor,ChannelCustom,Custom,사용자 정의,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.TextureEditor.csv,53,TextureEditor,ChannelRoughness,Roughness,Roughness,거칠기,Roughness 표기; 동일 영문 번역 차이
+수정 후보,Editor/Resources/Data/Localization/Editor.TextureEditor.csv,54,TextureEditor,ChannelMetallic,Metallic,Metallic,금속성,Metallic 표기; 동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.TextureEditor.csv,55,TextureEditor,ChannelCavity,Cavity,Cavity,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.TextureEditor.csv,58,TextureEditor,ChannelConstant,Constant,상수,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.TextureEditor.csv,96,TextureEditor,ArrayValidate,Validate,유효성 검사,,동일 영문 번역 차이
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.TextureEditor.csv,100,TextureEditor,ArrayTargetWidth,Target width,대상 너비,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.TextureEditor.csv,101,TextureEditor,ArrayTargetHeight,Target height,대상 높이,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.TextureEditor.csv,105,TextureEditor,ArrayPolicyResize,Resize to target,대상 크기로 리사이즈,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Editor/Resources/Data/Localization/Editor.TextureEditor.csv,114,TextureEditor,ArrayDiagnosticsHeader,Diagnostics,진단 결과,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.TextureEditor.csv,118,TextureEditor,ArrayDiagInvalidTargetSize,Target width and height must be greater than zero.,대상 너비와 높이는 0보다 커야 합니다.,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.TextureEditor.csv,123,TextureEditor,ArrayDiagSizeMismatch,{}: Size {}x{} does not match target resolution.,{}: 해상도 {}x{}가 대상 해상도와 일치하지 않습니다.,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.TextureEditor.csv,124,TextureEditor,ArrayDiagWillResize,{}: Size {}x{} will be resized to target resolution.,{}: 해상도 {}x{}가 대상 크기로 리사이즈됩니다.,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+수정 후보,Editor/Resources/Data/Localization/Editor.TextureInspector.csv,4,TextureInspector,BC5,BC5 (Normal),BC5 (노멀),BC5 (법선),Normal 표기
+수정 후보,Editor/Resources/Data/Localization/Editor.TextureInspector.csv,19,TextureInspector,NormalMap,Normal Map Mode,노멀 맵 모드,법선 맵 모드,Normal 표기
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.TextureInspector.csv,25,TextureInspector,TargetFormat,Target Format,대상 포맷,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Editor/Resources/Data/Localization/Editor.TimelineProfiler.csv,5,TimelineProfiler,Clear,Clear,지우기,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.TimelineProfiler.csv,6,TimelineProfiler,ResetView,Reset View,뷰 초기화,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.TimelineProfiler.csv,13,TimelineProfiler,Max,Max,최대,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.ToolBar.csv,6,ToolBar,AutoReload,Auto,자동,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.ToolBar.csv,9,ToolBar,Fullscreen,Fullscreen,전체 화면,,동일 영문 번역 차이
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.ToolBar.csv,28,ToolBar,UIScale,UI Scale,UI 배율,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+문맥 검토,Editor/Resources/Data/Localization/Editor.Transform.csv,5,Transform,Scale,Scale,크기,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,10,VFXEditor,AddParticleTrack,Particle Track,파티클 트랙,,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,11,VFXEditor,AddLightTrack,Light Track,라이트 트랙,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+수정 후보,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,12,VFXEditor,AddMeshTrack,Mesh Track,메쉬 트랙,메시 트랙,Mesh 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,19,VFXEditor,PropEnabled,Enabled,활성화,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,22,VFXEditor,PropDuration,Duration,지속 시간,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,24,VFXEditor,PropLoop,Loop,반복 재생,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,30,VFXEditor,PropScale,Scale,크기,,"동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,33,VFXEditor,PropEffect,Particle Effect,파티클 이펙트,,파티클 시스템/효과와 물리·유체 입자를 구분
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,34,VFXEditor,PropLightColor,Light Color,조명 색상,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+문맥 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,36,VFXEditor,PropRadius,Radius,조명 반경,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,37,VFXEditor,PropAttackTime,Attack Time,어택 시간,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,38,VFXEditor,PropDecayTime,Decay Time,디케이 시간,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,39,VFXEditor,PropMesh,Mesh,메쉬,메시,Mesh 표기; 동일 영문 번역 차이
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,40,VFXEditor,PropScaleStart,Scale Start,시작 크기,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,41,VFXEditor,PropScaleEnd,Scale End,종료 크기,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+문맥 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,46,VFXEditor,PropVolume,Volume,음량,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음; 렌더 볼륨·오디오 음량·물리 부피 구분
+문맥 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,51,VFXEditor,Speed,Speed,재생 배속,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,52,VFXEditor,DurationTotal,Duration,전체 재생 시간,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,63,VFXEditor,PropSize,Size,크기,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,71,VFXEditor,PreviewMotion,Preview Motion (Orbit),프리뷰 모션 (궤도 비행),미리보기 모션 (궤도 비행),Preview 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,92,VFXEditor,HUDStepHint,Step,프레임 스텝,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,93,VFXEditor,PropUseScaleCurve,Scale Curve,스케일 커브,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,97,VFXEditor,ScaleCurvePreset,Scale Curve Preset,스케일 커브 프리셋,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+수정 후보,Editor/Resources/Data/Localization/Editor.VFXEditor.csv,108,VFXEditor,CurveModalTitle,Curve Editor - {},커브 편집기 - {},커브 에디터 - {},Editor 표기
+문맥 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,9,Viewport,AspectRatio,Aspect Ratio,종횡비,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,14,Viewport,CameraFarPlane,Far Plane,원거리 평면 (Far),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,16,Viewport,CameraNearPlane,Near Plane,근거리 평면 (Near),,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,18,Viewport,CameraOrthographicSize,Size,직교 크기,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,24,Viewport,CameraTransform,Camera Transform,카메라 트랜스폼,,"컴포넌트 이름 트랜스폼, 수학 연산/동작 변환"
+문맥 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,37,Viewport,FreeAspect,Free,자유 비율,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.Viewport.csv,42,Viewport,Grid,Grid,격자,그리드,Grid 표기; 동일 영문 번역 차이
+수정 후보,Editor/Resources/Data/Localization/Editor.Viewport.csv,43,Viewport,GridStep,Grid step (px),격자 간격 (px),그리드 간격 (px),Grid 표기
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,49,Viewport,PrefabCanvasHint,Open a UI prefab with a Canvas or Rect Transform root.,캔버스나 Rect 트랜스폼을 루트로 가진 UI 프리팹을 여세요.,,"컴포넌트 이름 트랜스폼, 수학 연산/동작 변환"
+문맥 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,54,Viewport,Order,Order,표시 순서,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.Viewport.csv,58,Viewport,AddColumn,Column,세로 컬럼,열,Column 표기; 동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,59,Viewport,AddGrid,Grid,그리드,,동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,61,Viewport,AddToggle,Toggle,토글,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,79,Viewport,PointerExit,Exit,벗어남,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+수정 후보,Editor/Resources/Data/Localization/Editor.Viewport.csv,84,Viewport,RealtimeTooltip,Toggle Realtime Preview,실시간 프리뷰 토글,실시간 미리보기 토글,Preview 표기
+수정 후보(문맥 확인),Editor/Resources/Data/Localization/Editor.Viewport.csv,87,Viewport,RenderTargetsMenu,Render Target,렌더 타겟,렌더 타깃,"Target 표기; 고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,88,Viewport,RenderTargetsUnavailable,Render targets are unavailable. Change the resolution to retry.,렌더 타깃을 준비하지 못했습니다. 해상도를 변경해 다시 시도하세요.,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,98,Viewport,Scale,Scale: {:.0f}%,배율: {:.0f}%,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,104,Viewport,ShowCollider,Show Collider,콜라이더 표시,,컴포넌트 Collider와 일반 충돌체 구분
+수정 후보,Editor/Resources/Data/Localization/Editor.Viewport.csv,105,Viewport,ShowGrid,Show Grid,격자 표시,그리드 표시,Grid 표기
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,108,Viewport,SnapScale,Snap Scale,크기 스냅 간격,,"Transform 스케일, 수치 배율, 물리 크기 구분"
+수정 후보,Editor/Resources/Data/Localization/Editor.Viewport.csv,109,Viewport,SnapToGrid,Snap to Grid,격자에 맞추기,그리드에 맞추기,Grid 표기
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,111,Viewport,TransformRejected,Transform edit rejected: the result cannot be represented by local TRS.,변환 편집을 거부했습니다. 결과를 로컬 이동·회전·크기로 표현할 수 없습니다.,,"컴포넌트 이름 트랜스폼, 수학 연산/동작 변환"
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,117,Viewport,RenderTargetPreviewUnsupported,This render target cannot be previewed as a 2D image.,이 렌더 타깃은 2D 이미지로 미리 볼 수 없습니다.,,"고유 렌더 타깃은 타깃, 일반 대상은 대상"
+문맥 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,127,Viewport,Center,Center,중심점,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,130,Viewport,BakeNavGridTooltip,Bake NavGrid from Scene Colliders & Terrain,씬 콜라이더·지형으로 NavGrid 베이크,,컴포넌트 Collider와 일반 충돌체 구분
+문맥 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,169,Viewport,PaneTop,Top,상단,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,176,Viewport,VisUnlit,Unlit,비라이팅,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,178,Viewport,VisAlbedo,Albedo,알베도,,동일 영문 번역 차이
+수정 후보,Editor/Resources/Data/Localization/Editor.Viewport.csv,179,Viewport,VisNormal,Normal,노멀,법선,Normal 표기; 동일 영문 번역 차이
+문맥 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,180,Viewport,VisRoughness,Roughness,거칠기,,동일 영문 번역 차이
+수정 후보,Editor/Resources/Data/Localization/Editor.Viewport.csv,181,Viewport,VisMetallic,Metallic,메탈릭,금속성,Metallic 표기; 동일 영문 번역 차이
+용어 범위 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,184,Viewport,VisLightingOnly,Lighting Only,라이팅 전용,,"컴포넌트 라이트, 장면 조명, 물리 광원/빛 구분"
+문맥 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,185,Viewport,PaneBack,Back,후면,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,186,Viewport,PaneLeft,Left,좌측면,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음
+문맥 검토,Editor/Resources/Data/Localization/Editor.Viewport.csv,187,Viewport,PaneBottom,Bottom,하단,,동일 영문 번역 차이; 동일 영문이 문맥에 따라 다른 뜻일 수 있음

@@ -16,3 +16,4 @@
 - [TemporalUpscalingPlan.md](TemporalUpscalingPlan.md)
 - [UnifiedWaterLiquidPipelinePlan.md](UnifiedWaterLiquidPipelinePlan.md) — 물·파도·거품·3D 액체 파이프라인 통합 재설계 계획 (`Phase U0~U4`: TAA 이전 분리, RT반사/SSR, 파도 SSS, 입체 거품·와류 이류, 통합 스플래시, GPU FFT·SWE, 이방성 SSFR·3D FLIP)
 - [VolumetricFluidSmokePlan.md](VolumetricFluidSmokePlan.md)
+- [ModelRenderingAndAnimationArchitecturePlan.md](ModelRenderingAndAnimationArchitecturePlan.md)
