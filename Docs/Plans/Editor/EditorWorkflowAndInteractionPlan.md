@@ -119,3 +119,17 @@
   - 텍스트 입력·팝업·드래그 중 단축키 충돌과 언어 전환 시 편집 상태·ImGui ID 유지를 확인한다.
   - 그래프 캔버스 밖에서 시작하거나 끝난 우클릭이 메뉴를 열지 않는지 확인한다.
   - 분리 창·DPI별 타임라인 클릭/드래그/휠과 프리뷰·그래프·UI·씬의 포커스 대상을 확인한다.
+
+
+## 6. 2026-12-25 에디터 문맥 인식 링메뉴(Ring Menu) 1차 도입
+
+- **목적 및 범위**: 3D 씬 뷰포트의 빈번한 기즈모·좌표계·스냅·포커스·그리드 전환을 마우스 이동만으로 수행하는 문맥 인식 원형 링메뉴를 1차 도입했다(추후 `Hierarchy`·`NodeGraph`·`AnimationTimeline` 등 타 패널 문맥 확장을 수용하는 구조).
+- **핵심 구현 계약**:
+  - **순수 히트 판정 (`Editor/Source/ImGui/RingMenu/Public/RingMenuTypes.h`)**: ImGui 비의존 `HitTestRingMenuSector`로 12시(0번) 기준 시계 방향 섹터 판정, 중앙 데드존 취소(`-1`), 외경 바깥 무한 플릭 선택을 처리한다.
+  - **오버레이 및 하이브리드 조작 (`RingMenuOverlay.{h,cpp}`)**: `ImGui::BeginPopup` 투명 오버레이로 렌더링해 열림 중 다른 단축키·뷰포트 입력을 차단하고, `Tab` 홀드→방향 플릭→릴리스 즉시 실행과 짧은 탭(0.22초 이내) 토글 유지(좌클릭 확정, 우클릭·`Esc`·트리거 키 재입력 취소)를 함께 지원한다. 닫는 프레임에는 `ShortcutManager::SuppressNextProcess()`로 재오픈을 방지하고, 팝업 종료 후 `ProcessPendingExecution()`으로 액션을 지연 실행한다.
+  - **렌더링 및 반응형 규격**: `PrimReserve` 삼각형 스트립(`RingMenuDrawAnnularSectorFilled`)으로 360도 도넛 섹터를 빈틈없이 채우고 균일 `1.5px` 방사형 구분선·외곽/내곽 원 테두리를 그린다. 반지름·아이콘·중앙 허브 말줄임(`EditorUI::EllipsizeText`)은 `ImGui::GetFontSize()` 기준으로 계산하며, 테마 색상은 투명 팝업 `PushStyleColor` 전에 캐시한다.
+  - **호버 패널 문맥 판정 (`ImGuiManager::FindHoveredPanel`)**: 키보드 포커스가 아닌 마우스 커서 아래 실제 열린 패널(`HoveredWindow->RootWindow->ID`)을 조회해 `SceneViewportPanel` 위일 때만 허용한다(`GameViewportPanel` 및 타 패널 위에서는 호출 차단).
+  - **단축키·로캘·테스트**: `Editor.RingMenu`(기본 `Tab`)를 `EditorActionRegistry`에 중앙 등록하고 `Editor.Action.csv`·`Editor.RingMenu.csv` 원본과 생성 JSON을 동기화했으며, `EditorUICheck.cpp`에 `TestRingMenuHitTest()`를 추가했다.
+- **검증 현황**:
+  - **실환경 확인 완료(사용자 보고)**: `Scene View` 링메뉴 360도 빈틈없는 도넛 렌더링·홀드/탭 조작 및 `Game View`·타 패널 위 호출 차단 확인.
+  - **미검증 항목**: `EditorUICheck`/`AuditLocalization` CTest 실행 결과, 멀티 모니터 분리 창 클램핑·언어 전환·UI 배율 확대 회귀 확인.

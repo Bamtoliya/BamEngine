@@ -12,6 +12,7 @@
 #include "ImGui/Private/EditorStyleArchive.h"
 #include <archive/JsonArchive.h>
 #include "ImGuiSplitter.h"
+#include "RingMenuTypes.h"
 #include "InputManager.h"
 #include "IconsFontAwesome7.h"
 #include "LocalizationManager.h"
@@ -589,6 +590,36 @@ namespace
         return passed;
     }
 
+    bool TestRingMenuHitTest()
+    {
+        const Engine::vec2 center(500.0f, 400.0f);
+        constexpr float deadzone = 40.0f;
+        bool passed = true;
+
+        // 0슬롯 및 데드존 내부는 항상 -1
+        passed &= (Editor::HitTestRingMenuSector(center, Engine::vec2(500.0f, 300.0f), 0, deadzone) == -1);
+        passed &= (Editor::HitTestRingMenuSector(center, center, 8, deadzone) == -1);
+        passed &= (Editor::HitTestRingMenuSector(center, Engine::vec2(500.0f, 400.0f - 39.0f), 8, deadzone) == -1);
+
+        // 8슬롯 기준 12시부터 시계 방향 0..7 및 무한 외경(먼 거리 플릭) 검증
+        passed &= (Editor::HitTestRingMenuSector(center, Engine::vec2(500.0f, 300.0f), 8, deadzone) == 0);   // 12시
+        passed &= (Editor::HitTestRingMenuSector(center, Engine::vec2(580.0f, 320.0f), 8, deadzone) == 1);   // 1시 30분
+        passed &= (Editor::HitTestRingMenuSector(center, Engine::vec2(650.0f, 400.0f), 8, deadzone) == 2);   // 3시
+        passed &= (Editor::HitTestRingMenuSector(center, Engine::vec2(580.0f, 480.0f), 8, deadzone) == 3);   // 4시 30분
+        passed &= (Editor::HitTestRingMenuSector(center, Engine::vec2(500.0f, 900.0f), 8, deadzone) == 4);   // 6시 (먼 플릭)
+        passed &= (Editor::HitTestRingMenuSector(center, Engine::vec2(420.0f, 480.0f), 8, deadzone) == 5);   // 7시 30분
+        passed &= (Editor::HitTestRingMenuSector(center, Engine::vec2(300.0f, 400.0f), 8, deadzone) == 6);   // 9시
+        passed &= (Editor::HitTestRingMenuSector(center, Engine::vec2(420.0f, 320.0f), 8, deadzone) == 7);   // 10시 30분
+
+        // 12시 경계 래핑(-PI/2 부근 좌우 미세 오프셋)이 모두 0번 슬롯으로 귀속되는지 검증
+        passed &= (Editor::HitTestRingMenuSector(center, Engine::vec2(500.0f - 1.0f, 300.0f), 8, deadzone) == 0);
+        passed &= (Editor::HitTestRingMenuSector(center, Engine::vec2(500.0f + 1.0f, 300.0f), 8, deadzone) == 0);
+
+        if (!passed) std::cerr << "[FAIL] Ring menu sector hit-test contract." << std::endl;
+        else std::cout << "[PASS] Ring menu sector hit-test contracts verified." << std::endl;
+        return passed;
+    }
+
 }
 
 int main()
@@ -635,6 +666,7 @@ int main()
     TestToolbarLayoutBounds();
     TestEllipsizeAndButtonContracts();
     if (!TestInspectorListRegion()) return 1;
+    if (!TestRingMenuHitTest()) return 1;
 
     std::cout << "==================================================" << std::endl;
     std::cout << "    All EditorUI checks passed successfully!      " << std::endl;

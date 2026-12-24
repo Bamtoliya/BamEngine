@@ -153,6 +153,7 @@ void ImGuiManager::Free()
 {
 	m_ProjectHubModal.Close();
 	m_CommandPaletteModal.Close();
+	m_RingMenuOverlay.Close();
 	m_ConsoleOverlay.Close();
 	m_ConsoleOverlay.UnregisterEditorConsoleBindings();
 	AsyncResourceOpenService::Get().Shutdown();
@@ -408,6 +409,8 @@ void ImGuiManager::Draw()
 		DrawUnbuiltProjectModuleModal();
 	m_CommandPaletteModal.ProcessPendingExecution();
 	m_CommandPaletteModal.Draw();
+	m_RingMenuOverlay.ProcessPendingExecution();
+	m_RingMenuOverlay.Draw();
 	if (Engine::ResourceStreamer::IsCreated() && EditorSettingsService::IsCreated())
 	{
 		const auto budget = EditorSettingsService::Get().GetProjectSettings().ResourceStreamingBudgetMB;
@@ -604,6 +607,34 @@ void ImGuiManager::DrawImeCompositionOverlay()
 void ImGuiManager::OpenCommandPalette()
 {
 	m_CommandPaletteModal.Open(m_LastShortcutContext, m_LastShortcutPanelName);
+}
+
+void ImGuiManager::OpenRingMenu()
+{
+	m_RingMenuOverlay.Open(FindHoveredPanel());
+}
+
+bool ImGuiManager::CanOpenRingMenu() const
+{
+	return !m_RingMenuOverlay.IsOpen() && RingMenuOverlay::SupportsPanel(FindHoveredPanel());
+}
+
+IImGui* ImGuiManager::FindHoveredPanel() const
+{
+	const ImGuiContext* ctx = ImGui::GetCurrentContext();
+	const ImGuiWindow* hovered = ctx ? ctx->HoveredWindow : nullptr;
+	const ImGuiWindow* hoveredRoot = hovered ? hovered->RootWindow : nullptr;
+	if (!hoveredRoot)
+		return nullptr;
+
+	for (IImGui* panel : m_ImGuiPanels)
+	{
+		if (!panel || !panel->IsOpen())
+			continue;
+		if (panel->m_PanelWindowId == hoveredRoot->ID)
+			return panel;
+	}
+	return nullptr;
 }
 
 void ImGuiManager::MainDockspace()

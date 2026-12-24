@@ -1597,6 +1597,16 @@ void EditorActionRegistry::RegisterAll()
         .CanExecute = []() { return ImGuiManager::IsCreated() && !ImGuiManager::Get().IsCommandPaletteOpen(); }
     });
 
+    sm.RegisterAction({
+        .Id = "Editor.RingMenu",
+        .DisplayNameKey = "Action.Editor.RingMenu",
+        .CategoryKey = "EditorMenu.View",
+        .Context = EShortcutContext::Global,
+        .DefaultChord = ShortcutChord(Engine::EKeyCode::Tab),
+        .ExecuteHandler = []() { ImGuiManager::Get().OpenRingMenu(); },
+        .CanExecute = []() { return ImGuiManager::IsCreated() && ImGuiManager::Get().CanOpenRingMenu(); }
+    });
+
     // ── [View / Layout Presets] ──
     sm.RegisterAction({
         .Id = "Layout.Preset.Default",

@@ -107,3 +107,4 @@ Action,Timeline.ToggleCurveView,Toggle Inline Curve View,인라인 커브 뷰 �
 Action,Timeline.AddTimingPin,Add Timing Pin / Key,타이밍 핀 / 키 추가
 Action,Timeline.BakeTimingToCurve,Bake Timing to Curve,구간 타이밍을 커브로 베이킹
 Action,Timeline.CycleTangentMode,Cycle Key Tangent Mode,키 탄젠트 모드 순환
+Action,Editor.RingMenu,Quick Ring Menu,빠른 링메뉴

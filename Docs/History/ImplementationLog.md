@@ -2,6 +2,22 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-25] 에디터 문맥 인식 링메뉴(Ring Menu) 1차 도입 (`Editor`)
+
+- **배경 및 목적**: `Scene View`에서 빈번하게 사용하는 기즈모 모드·좌표계·스냅·포커스·그리드 토글을 커서 위치의 원형 UI로 즉시 전환하고, 향후 다른 패널 문맥(`Hierarchy`, `NodeGraph` 등)으로 확장할 수 있는 기반을 마련했다(상세 계약: [EditorWorkflowAndInteractionPlan.md 6절](../Plans/Editor/EditorWorkflowAndInteractionPlan.md#6-2026-12-25-에디터-문맥-인식-링메뉴ring-menu-1차-도입)).
+- **주요 변경 사항**:
+  1. **순수 기하 히트 판정 (`Editor/Source/ImGui/RingMenu/Public/RingMenuTypes.h`)**: `RingMenuItem`과 ImGui 비의존 `HitTestRingMenuSector`(12시 기준 시계 방향 0..N-1, 데드존 취소, 무한 외경 플릭)를 분리 구현했다.
+  2. **링메뉴 오버레이 및 빈틈없는 도넛 렌더링 (`Editor/Source/ImGui/RingMenu/Public|Private/RingMenuOverlay.{h,cpp}`)**:
+     - `ImGui::BeginPopup` 투명 오버레이로 열림 중 타 단축키·뷰포트 입력을 차단하고, 하이브리드 조작(홀드→플릭→릴리스 즉시 실행 + 0.22초 이내 짧은 탭 시 토글 유지)과 닫기 프레임 `ShortcutManager::SuppressNextProcess()`, 팝업 종료 후 `ProcessPendingExecution()` 지연 실행을 구현했다.
+     - `PrimReserve` 삼각형 스트립(`RingMenuDrawAnnularSectorFilled`)으로 360도 도넛 섹터를 빈틈없이 채우고 균일 `1.5px` 방사형 구분선·외곽선·밀착 중앙 허브(호버 항목 전체 라벨·동적 `GetShortcutHint()` 표시)를 구성했다.
+     - `SceneViewportPanel` 8슬롯 프리셋(이동/회전/스케일/선택 기즈모, 로컬·월드 좌표계, 그리드 스냅, 대상 포커스, 그리드 토글)을 배치하고, `RingMenuFindViewportContainingPoint()`로 멀티 뷰포트 클램핑을 적용했다.
+  3. **호버 패널 기준 문맥 판정·단축키·로캘·테스트 (`ImGuiManager.{h,cpp}`, `EditorActionRegistry.cpp`, `Editor.Action.csv`, `Editor.RingMenu.csv`, `English.json`, `Korean.json`, `EditorUICheck.cpp`)**:
+     - `ImGuiManager::FindHoveredPanel()`로 `HoveredWindow->RootWindow->ID`와 일치하는 커서 아래 패널을 판별해 `SceneViewportPanel` 위일 때만 열리도록 제한했다(`GameViewportPanel` 및 타 패널 위 호출 차단).
+     - `Editor.RingMenu`(기본 `Tab`)를 `EditorActionRegistry`에 중앙 등록해 단축키 설정 재바인딩과 연동하고, `EditorUICheck.cpp`에 `TestRingMenuHitTest()` 헤드리스 단위 테스트를 추가했다.
+- **검증 현황**:
+  - **통과 (사용자 실환경 확인)**: `Editor` 빌드·`GenerateLocalization` 동기화 후 `Scene View` 링메뉴 꽉 찬 도넛 렌더링, 홀드/탭 조작, `Game View` 및 타 패널 위 호출 차단 확인.
+  - **미검증 항목**: `EditorUICheck`(`TestRingMenuHitTest`)·`AuditLocalization` CTest 실행, 멀티 모니터 분리 창 클램핑·언어 전환·UI 배율 확대 회귀 확인.
+
 ### [2026-12-25] Screen-Space / Camera-Space VFX 기초 구현 및 MCP 브리지·서버 구조 개편 (`Engine`, `Editor`, `Tools/MCP`)
 
 - **배경 및 목적**: 기존 월드 공간 VFX(`CompositeEffect`, `ParticleSystem`)에 더해 화면 전체 후처리 이펙트(바람 속도선, 방사형 블러, 비네트·컬러 플래시, 커스텀 `PostProcess` 머티리얼)와 카메라 부착 3D VFX(카메라 앞 바람 터널 메시·입자)를 게임플레이 C++ API와 `VFXEditorPanel` 타임라인 양쪽에서 일관되게 저작·제어할 수 있는 기초 파이프라인을 구축하고, 이를 MCP로 확장하면서 브리지 스키마 검증·패널 연동 적응형 노출·서버 도메인 모듈화를 함께 정리했다.

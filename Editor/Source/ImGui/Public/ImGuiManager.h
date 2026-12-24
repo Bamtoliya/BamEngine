@@ -5,6 +5,7 @@
 #include "ToolBar.h"
 #include "ProjectHubModal.h"
 #include "CommandPaletteModal.h"
+#include "RingMenuOverlay.h"
 #include "EditorLayoutPreset.h"
 #include "ConsoleOverlay.h"
 #include <SDL3/SDL.h>
@@ -210,6 +211,10 @@ public:
 	void OpenProjectHub();
 	void OpenCommandPalette();
 	bool IsCommandPaletteOpen() const { return m_CommandPaletteModal.IsOpen(); }
+	void OpenRingMenu();
+	bool IsRingMenuOpen() const { return m_RingMenuOverlay.IsOpen(); }
+	bool CanOpenRingMenu() const;
+	IImGui* FindHoveredPanel() const;
 	void ToggleConsoleOverlay() { m_ConsoleOverlay.Toggle(); }
 	bool IsConsoleOverlayOpen() const { return m_ConsoleOverlay.IsOpen(); }
 	void ShowProjectStartupError(const std::string& message) { m_ProjectHubModal.ShowStartupError(message); }
@@ -286,6 +291,7 @@ private:
 	ToolBar m_ToolBar;
 	ProjectHubModal m_ProjectHubModal;
 	CommandPaletteModal m_CommandPaletteModal;
+	RingMenuOverlay m_RingMenuOverlay;
 	std::optional<EEditorLayoutPreset> m_PendingLayoutPreset;
 	bool m_NotifyPendingLayoutPreset = false;
 	std::optional<std::string> m_PendingCustomLayoutName;
