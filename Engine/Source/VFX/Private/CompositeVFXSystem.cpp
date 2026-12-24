@@ -636,7 +636,9 @@ void CompositeVFXSystem::CollectDecals(const Scene& scene, std::vector<DecalDraw
 		if (!IsComponentEnabled<CompositeVFXComponent>(scene.GetRegistry(), entity)) continue;
 		if (!flag.IsActiveInHierarchy() || !flag.IsVisibleInHierarchy() || HasFlag(flag.effectiveFlags, EEntityFlag::Dead)) continue;
 		const auto* effect = vfxComp.effectHandle.Get();
-		if (!effect || vfxComp.isFinished || vfxComp.isDraining) continue;
+		const bool isTimelineActive = !vfxComp.isFinished && !vfxComp.isDraining &&
+			(vfxComp.isPlaying || vfxComp.previewSeeking || vfxComp.timelinePaused);
+		if (!effect || !isTimelineActive) continue;
 
 		for (const auto& track : effect->GetDecalTracks())
 		{
@@ -695,7 +697,9 @@ Engine::uint32 CompositeVFXSystem::CollectFlashLights(const Scene& scene, std::s
 		if (!IsComponentEnabled<CompositeVFXComponent>(scene.GetRegistry(), entity)) continue;
 		if (!flag.IsActiveInHierarchy() || HasFlag(flag.effectiveFlags, EEntityFlag::Dead)) continue;
 		const auto* effect = vfxComp.effectHandle.Get();
-		if (!effect || vfxComp.isFinished) continue;
+		const bool isTimelineActive = !vfxComp.isFinished && !vfxComp.isDraining &&
+			(vfxComp.isPlaying || vfxComp.previewSeeking || vfxComp.timelinePaused);
+		if (!effect || !isTimelineActive) continue;
 
 		bool emittedFromTracks = false;
 		for (const auto& track : effect->GetLightTracks())
@@ -995,13 +999,17 @@ void CompositeVFXSystem::SubmitSceneVFX(Scene* scene, const CameraBuffer& camera
 		CompositeEffect* effect = vfxComp.effectHandle.Get();
 		if (!effect) continue;
 
+		const bool renderTimelineTracks = !vfxComp.isDraining && !vfxComp.isFinished &&
+			(vfxComp.isPlaying || vfxComp.previewSeeking || vfxComp.timelinePaused);
 		const uint32 pickingId = PickingManager::RegisterPickingEntityIfActive<CompositeVFXComponent>(scene, entity);
 
 		// ── 스프라이트 플립북 트랙 렌더링 ──
 		const auto& spriteTracks = effect->GetSpriteTracks();
 		for (const auto& track : spriteTracks)
 		{
-			if (!track.enabled || track.isMuted || vfxComp.isDraining) continue;
+			if (!renderTimelineTracks || !track.enabled || track.isMuted) continue;
+			const bool wantsCameraAttach = (vfxComp.attachSpace == EVFXAttachSpace::Camera || track.attachSpace == EVFXAttachSpace::Camera);
+			if (wantsCameraAttach && !allowCameraAttached) continue;
 
 			const f32 trackLocalTime = vfxComp.currentTime - track.startTime;
 			if (trackLocalTime < 0.0f) continue;
@@ -1035,9 +1043,7 @@ void CompositeVFXSystem::SubmitSceneVFX(Scene* scene, const CameraBuffer& camera
 			mat4 localMat = glm::translate(mat4(1.0f), track.localPosition) *
 				glm::mat4_cast(glm::quat(glm::radians(track.localRotation))) *
 				glm::scale(mat4(1.0f), track.localScale);
-			const bool isCameraAttached = allowCameraAttached &&
-				(vfxComp.attachSpace == EVFXAttachSpace::Camera || track.attachSpace == EVFXAttachSpace::Camera);
-			mat4 finalWorld = (isCameraAttached ? cameraBuffer.invViewMatrix : transform.worldMatrix) * localMat;
+			mat4 finalWorld = (wantsCameraAttach ? cameraBuffer.invViewMatrix : transform.worldMatrix) * localMat;
 
 			if (track.billboardMode == ESpriteBillboardMode::CameraFacing)
 			{
@@ -1074,7 +1080,9 @@ void CompositeVFXSystem::SubmitSceneVFX(Scene* scene, const CameraBuffer& camera
 		const auto& meshTracks = effect->GetMeshTracks();
 		for (const auto& track : meshTracks)
 		{
-			if (!track.enabled || track.isMuted || vfxComp.isDraining) continue;
+			if (!renderTimelineTracks || !track.enabled || track.isMuted) continue;
+			const bool wantsCameraAttach = (vfxComp.attachSpace == EVFXAttachSpace::Camera || track.attachSpace == EVFXAttachSpace::Camera);
+			if (wantsCameraAttach && !allowCameraAttached) continue;
 
 			const f32 trackLocalTime = vfxComp.currentTime - track.startTime;
 			if (trackLocalTime < 0.0f) continue;
@@ -1117,9 +1125,7 @@ void CompositeVFXSystem::SubmitSceneVFX(Scene* scene, const CameraBuffer& camera
 			mat4 localMat = glm::translate(mat4(1.0f), track.localPosition) *
 				glm::mat4_cast(glm::quat(glm::radians(currentRotEuler))) *
 				glm::scale(mat4(1.0f), currentScale);
-			const bool isCameraAttached = allowCameraAttached &&
-				(vfxComp.attachSpace == EVFXAttachSpace::Camera || track.attachSpace == EVFXAttachSpace::Camera);
-			mat4 finalWorld = (isCameraAttached ? cameraBuffer.invViewMatrix : transform.worldMatrix) * localMat;
+			mat4 finalWorld = (wantsCameraAttach ? cameraBuffer.invViewMatrix : transform.worldMatrix) * localMat;
 
 			Texture* texture = track.textureHandle.Get();
 			if (!texture)

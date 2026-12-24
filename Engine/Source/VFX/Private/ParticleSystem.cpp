@@ -2211,8 +2211,9 @@ void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuff
 			const mat4 trackLocalMat = glm::translate(mat4(1.0f), track.localPosition) *
 				glm::mat4_cast(glm::quat(glm::radians(track.localRotation))) *
 				glm::scale(mat4(1.0f), track.localScale);
-			const bool isCameraAttached = allowCameraAttached &&
-				(vfxComp.attachSpace == EVFXAttachSpace::Camera || track.attachSpace == EVFXAttachSpace::Camera);
+			const bool wantsCameraAttach = (vfxComp.attachSpace == EVFXAttachSpace::Camera || track.attachSpace == EVFXAttachSpace::Camera);
+			if (wantsCameraAttach && !allowCameraAttached) continue;
+			const bool isCameraAttached = wantsCameraAttach;
 			const mat4 trackWorldMat = (isCameraAttached ? cameraBuffer.invViewMatrix : transform.worldMatrix) * trackLocalMat;
 
 			for (size_t eIdx = 0; eIdx < emitters.size() && eIdx < rt.emitterInstances.size(); ++eIdx)
