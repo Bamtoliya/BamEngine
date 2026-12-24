@@ -1,4 +1,5 @@
 ﻿#include "VFXEditorPanel.h"
+#include "ScreenEffectSystem.h"
 #include "EditorAssetFactory.h"
 #include "AsyncResourceOpenService.h"
 #include "NotificationManager.h"
@@ -99,7 +100,8 @@ namespace
 		{ ICON_FA_VOLUME_HIGH, IM_COL32(180, 70, 220, 220) },
 		{ ICON_FA_WIND, IM_COL32(50, 220, 190, 220) },
 		{ ICON_FA_IMAGE, IM_COL32(170, 90, 190, 220) },
-		{ ICON_FA_CAMERA, IM_COL32(235, 80, 80, 220) }
+		{ ICON_FA_CAMERA, IM_COL32(235, 80, 80, 220) },
+		{ ICON_FA_DISPLAY, IM_COL32(80, 210, 245, 220) }
 	};
 
 	template<class Fn>
@@ -113,6 +115,7 @@ namespace
 		fn(ESelectedVFXTrackType::Trail, effect.GetTrailTracks());
 		fn(ESelectedVFXTrackType::Decal, effect.GetDecalTracks());
 		fn(ESelectedVFXTrackType::CameraShake, effect.GetCameraShakeTracks());
+		fn(ESelectedVFXTrackType::ScreenEffect, effect.GetScreenEffectTracks());
 	}
 
 	template<class Fn>
@@ -346,6 +349,7 @@ static void ApplySavedCompositeEffect(Engine::CompositeEffect& effect, Engine::C
 	effect.GetTrailTracks().swap(saved.GetTrailTracks());
 	effect.GetDecalTracks().swap(saved.GetDecalTracks());
 	effect.GetCameraShakeTracks().swap(saved.GetCameraShakeTracks());
+	effect.GetScreenEffectTracks().swap(saved.GetScreenEffectTracks());
 	effect.SetTotalDuration(saved.GetTotalDuration());
 	effect.SetLooping(saved.IsLooping());
 	effect.IncreaseVersion();
@@ -367,6 +371,7 @@ void VFXEditorPanel::ReleaseResourceDocument()
 	CancelAsyncOpen();
 	StopPreviewSounds();
 	auto* scene = m_PreviewWidget.GetScene();
+	if (scene) Engine::ScreenEffectSystem::ClearScene(*scene);
 	if (scene && m_PreviewEntity) (void)scene->DestroyEntity(m_PreviewEntity);
 	m_PreviewEntity = Engine::Entity::Null();
 	m_InspectorEdit.reset();
@@ -1180,6 +1185,12 @@ void VFXEditorPanel::DrawAddTrackMenuItems(Engine::CompositeEffect& effect)
 		track.trackName = "Shake_" + std::to_string(effect.GetCameraShakeTracks().size() + 1);
 		addTrack(ESelectedVFXTrackType::CameraShake, std::move(track));
 	}
+	if (ImGui::MenuItem((std::string(ICON_FA_DISPLAY " ") + LOCAL_CSTR("VFXEditor.AddScreenEffectTrack")).c_str()))
+	{
+		Engine::VFXScreenEffectTrack track;
+		track.trackName = "ScreenFX_" + std::to_string(effect.GetScreenEffectTracks().size() + 1);
+		addTrack(ESelectedVFXTrackType::ScreenEffect, std::move(track));
+	}
 }
 
 void VFXEditorPanel::DrawTrackList()
@@ -1970,6 +1981,14 @@ void VFXEditorPanel::DrawTimeline()
 					curveLabel = "Light";
 				}
 			}
+			else if constexpr (std::is_same_v<std::decay_t<decltype(track)>, Engine::VFXScreenEffectTrack>)
+			{
+				if (track.useIntensityCurve && !track.intensityCurve.IsEmpty())
+				{
+					activeCurve = &track.intensityCurve;
+					curveLabel = "Screen";
+				}
+			}
 
 			rows.push_back({
 				.Id = VFXRowId(type, i),
@@ -2371,6 +2390,29 @@ bool VFXEditorPanel::DrawSelectedTrackInspector(Engine::CompositeEffect* effect)
 		auto& track = tracks[m_SelectedTrack.index];
 
 		if (drawReflectedTrack(track)) changed = true;
+
+		ImGui::Spacing();
+		EditorUI::TextButtonOptions deleteTrackOptions;
+		deleteTrackOptions.Icon = ICON_FA_TRASH;
+		deleteTrackOptions.Style = EditorUI::EButtonStyle::Danger;
+		if (EditorUI::TextButton("DeleteSelectedTrack", "EditorCommon.Delete", deleteTrackOptions))
+		{
+			DeleteSelectedTrack();
+		}
+	}
+	// 9. Screen Effect Track Inspector
+	else if (m_SelectedTrack.type == ESelectedVFXTrackType::ScreenEffect)
+	{
+		auto& tracks = effect->GetScreenEffectTracks();
+		if (m_SelectedTrack.index < 0 || m_SelectedTrack.index >= static_cast<int>(tracks.size())) return false;
+		auto& track = tracks[m_SelectedTrack.index];
+
+		if (drawReflectedTrack(track)) changed = true;
+		if (track.useIntensityCurve && EditorUI::BeginPropertyTable("ScreenEffectCurvePresetTable", EditorUI::InspectorPropertyTableStyle()))
+		{
+			if (DrawCurvePresetRow("VFXEditor.IntensityCurvePreset", track.intensityCurve, IntensityCurvePresets, m_CurveModal, [this] { return CaptureCurveHistory(); })) changed = true;
+			EditorUI::EndPropertyTable();
+		}
 
 		ImGui::Spacing();
 		EditorUI::TextButtonOptions deleteTrackOptions;

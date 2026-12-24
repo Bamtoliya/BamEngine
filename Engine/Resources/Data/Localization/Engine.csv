@@ -217,9 +217,11 @@
 ,ENUM_PARTICLE_FLUID_EMITTER_SHAPE,Emitter Shape,분출원 형태
 ,ENUM_PARTICLE_FLUID_SURFACE_MODE,Surface Mode,표면 렌더링 모드
 ,ENUM_SCENE_WEATHER,Scene Weather,씬 날씨
+,ENUM_SCREEN_EFFECT_TYPE,Screen Effect Type,화면 이펙트 유형
 ,ENUM_TIMELINE_CURVE_TARGET,Timeline Curve Target,타임라인 커브 타깃
 ,ENUM_TIMELINE_WARP_MODE,Timeline Warp Mode,타이밍 워프 모드
 ,ENUM_TRANSFORM_ABSOLUTE,Absolute Transform Channels,월드 기준 Transform 채널
+,ENUM_VFX_ATTACH_SPACE,Attach Space,부착 공간
 ,ENUM_WEATHER_ACCUMULATION_TYPE,Accumulation Type,표면 퇴적 종류
 ,ENUM_WET_SURFACE_RESPONSE,Wet Surface Response,젖음 재질 반응
 ,Engine::EAnimNotifyType.AnimatorLayer,Animator Layer,애니메이터 레이어
@@ -1275,6 +1277,7 @@
 ,PROP_ATLAS_ENTRIES,Atlas Entries,아틀라스 항목 목록
 ,PROP_ATLAS_TEXTURE,Atlas Texture,아틀라스 텍스처
 ,PROP_ATMOSPHERE_LIGHT_ROLE,Atmosphere Role,대기 역할
+,PROP_ATTACH_SPACE,Attach Space,부착 공간
 ,PROP_ATTACH_TO_SOCKET,Attach to Socket,소켓에 부착
 ,PROP_ATTACK_TIME,Attack Time,도달 시간
 ,PROP_ATTENUATION_COEFFICIENTS,Attenuation Coefficients,감쇠 계수
@@ -1320,6 +1323,7 @@
 ,PROP_BILLBOARD_MODE,Billboard Mode,빌보드 모드
 ,PROP_BITFLAG,BitFlag,비트 플래그
 ,PROP_BLEND_MODE,Blend Mode,블렌드 모드
+,PROP_BLUR_STRENGTH,Blur Strength,블러 강도
 ,PROP_BODY_TYPE,Body Type,강체 종류
 ,PROP_BODY_VOLUME,Body Volume (m³),물체 부피(m³)
 ,PROP_BONE,Bone,본
@@ -1437,6 +1441,7 @@
 ,PROP_EASING_TYPE,Easing,이징
 ,PROP_EFFECTIVE_FLAG,Effective Flags,유효 플래그
 ,PROP_EFFECT_HANDLE,Effect Asset,이펙트 에셋
+,PROP_EFFECT_SPEED,Effect Speed,효과 속도
 ,PROP_EMISSION_DURATION,Emission Duration,방출 지속 시간
 ,PROP_EMISSION_RATE,Emission Rate,방출률 (초당)
 ,PROP_EMISSION_START_TIME,Emission Start Time,방출 시작 시간
@@ -1562,6 +1567,7 @@
 ,PROP_INHERIT_VELOCITY_RATIO,Inherit Velocity Ratio,속도 상속 비율
 ,PROP_INITIAL_ROTATION,Initial Rotation,초기 회전
 ,PROP_INITIAL_WATER_DEPTH,Initial Water Depth,초기 수심
+,PROP_INNER_RADIUS,Inner Radius,내부 반경
 ,PROP_INPUT_ENABLED,Input Enabled,입력 활성화
 ,PROP_INTENSITY,Intensity,강도
 ,PROP_INTENSITY_CURVE,Intensity Curve,조도 커브
@@ -1632,6 +1638,7 @@
 ,PROP_LIGHT_TYPE,Light Type,빛 타입
 ,PROP_LINEAR_DAMPING,Linear Damping,선형 감쇠
 ,PROP_LINEAR_VELOCITY,Linear Velocity,선형 속도
+,PROP_LINE_DENSITY,Line Density,선 밀도
 ,PROP_LOCALMATRIX,Local Matrix,로컬 매트릭스
 ,PROP_LOCAL_ANCHOR,Local Anchor,로컬 앵커
 ,PROP_LOCAL_FOG_EDGE_FALLOFF,Edge Falloff,가장자리 감쇠
@@ -1729,6 +1736,7 @@
 ,PROP_ORIENT_ROTATION_TO_MOVEMENT,Orient Rotation to Movement,이동 방향으로 회전 정렬
 ,PROP_ORIGIN,Origin,원점
 ,PROP_ORTHOGRAPHIC_SIZE,Orthographic Size,직교 투영 크기
+,PROP_OUTER_RADIUS,Outer Radius,외부 반경
 ,PROP_OUT_TANGENT,Out Tangent,진출 탄젠트
 ,PROP_OVERRIDE_DEPTH_OF_FIELD,Override Depth of Field,피사계 심도 덮어쓰기
 ,PROP_OWNER_CLIENT_ID,Owner Client ID,소유자 클라이언트 ID
@@ -1902,6 +1910,10 @@
 ,PROP_SCENE_WIND_SPEED,Wind Speed,바람 속도
 ,PROP_SCENE_WIND_STRENGTH,Wind Strength,바람 세기
 ,PROP_SCENE_WIND_TURBULENCE,Turbulence,난류
+,PROP_SCREEN_CENTER_UV,Center UV,중심 UV
+,PROP_SCREEN_DIRECTION,Direction,방향
+,PROP_SCREEN_EFFECT_TRACKS,Screen Effect Tracks,화면 이펙트 트랙
+,PROP_SCREEN_EFFECT_TYPE,Screen Effect Type,화면 이펙트 유형
 ,PROP_SEED,Random Seed,난수 시드
 ,PROP_SEND_COLLISION_EVENTS,Send Collision Events,충돌 이벤트 보내기
 ,PROP_SENSOR_HEIGHT,Sensor Height (mm),센서 높이 (mm)

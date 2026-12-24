@@ -111,3 +111,4 @@ VFXEditor,CurveHintDouble,Double-click canvas to add a key. Drag keys to move.,�
 VFXEditor,CurvePresetEaseInOut,Ease In-Out,천천히 시작-끝
 VFXEditor,FlattenTangents,Flatten Tangents (0.0),탄젠트 평탄화 (0.0)
 VFXEditor,CheckerBackdrop,Toggle Checkerboard Backdrop,체커보드 바닥 패턴 토글
+VFXEditor,AddScreenEffectTrack,Screen Effect Track,화면 이펙트 트랙

@@ -11,15 +11,80 @@
 #include "OutlineEffect.h"
 #include "AtmosphereEffect.h"
 #include "PostProcessOrder.h"
+#include "PipelineManager.h"
+#include "RenderDomainHooks.h"
+#include "Renderer.h"
+#include "RHI.h"
+#include "SamplerManager.h"
 #include <archive/JsonArchive.h>
+#include <mutex>
 
-// 슬롯 패스가 UI 패스(200)보다 먼저 실행되어야 한다.
+// 슬롯 패스와 동적 화면 이펙트 패스가 UI 패스(200)보다 먼저 실행되어야 한다.
 static_assert(PostProcessSlotPriority(PostProcessPipeline::MAX_PP_PASSES) < 200u);
+static_assert(ScreenEffectPassPriority(PostProcessPipeline::MAX_PP_PASSES, PostProcessPipeline::MAX_SCREEN_EFFECT_PASSES) < 200u);
 
 namespace
 {
+	// screenEffectPS.hlsl의 ScreenEffectParams (b0, space3)와 동일한 레이아웃
+	struct ScreenEffectGpuParams
+	{
+		Engine::vec4 Color{ 1.0f };
+		Engine::vec4 Timing{ 0.0f };  // x: Intensity, y: Time, z: NormalizedAge, w: Mode
+		Engine::vec4 Radial{ 0.5f, 0.5f, 0.35f, 0.95f };
+		Engine::vec4 Motion{ 0.0f, 0.0f, 42.0f, 14.0f };
+		Engine::vec4 Extra{ 0.15f, 1.7777778f, 0.0f, 0.0f };
+	};
+	static_assert(sizeof(ScreenEffectGpuParams) == 80);
+
+	void ApplyDynamicScreenEffectParameters(Engine::MaterialInterface& material, const Engine::ScreenEffectDrawItem& item)
+	{
+		const auto& params = material.GetParameters();
+		if (params.contains("Intensity")) material.SetFloat("Intensity", item.intensity);
+		if (params.contains("Time")) material.SetFloat("Time", item.time);
+		if (params.contains("NormalizedAge")) material.SetFloat("NormalizedAge", item.normalizedAge);
+		if (params.contains("CenterUV")) material.SetFloat2("CenterUV", item.centerUV);
+		if (params.contains("Direction")) material.SetFloat2("Direction", item.direction);
+		if (params.contains("EffectColor")) material.SetFloat4("EffectColor", item.color);
+		if (params.contains("InnerRadius")) material.SetFloat("InnerRadius", item.innerRadius);
+		if (params.contains("OuterRadius")) material.SetFloat("OuterRadius", item.outerRadius);
+		if (params.contains("Density")) material.SetFloat("Density", item.density);
+		if (params.contains("Speed")) material.SetFloat("Speed", item.speed);
+		if (params.contains("BlurStrength")) material.SetFloat("BlurStrength", item.blurStrength);
+	}
 	constexpr const char* ToneMappingKey = "EFFECT_POST_PROCESS_TONE_MAPPING";
 	constexpr std::wstring_view MaterialEffectPrefix = L"Material:";
+	constexpr std::wstring_view ExternalEffectPrefix = L"External:";
+
+	struct ExternalEffectFactoryEntry
+	{
+		wstring Key;
+		PostProcessPipeline::ExternalEffectFactory Factory;
+		PostProcessPipeline::ExternalEffectDeleter Deleter = nullptr;
+		bool InsertBeforeToneMapping = true;
+	};
+
+	struct ExternalPostProcessRegistry
+	{
+		std::mutex Mutex;
+		std::vector<ExternalEffectFactoryEntry> Factories;
+		std::vector<PostProcessPipeline*> ActivePipelines;
+	};
+
+	ExternalPostProcessRegistry& GetExternalPostProcessRegistry()
+	{
+		static ExternalPostProcessRegistry registry;
+		return registry;
+	}
+
+	void DestroyExternalEffectInstance(IPostProcessEffect* effect, PostProcessPipeline::ExternalEffectDeleter deleter)
+	{
+		if (!effect)
+			return;
+		if (deleter)
+			deleter(effect);
+		else
+			delete effect;
+	}
 
 	// 프리셋에 남긴 경로로 후처리 머티리얼을 찾거나 읽는다.
 	ResourceHandle<MaterialInterface> LoadPostProcessMaterial(const wstring& path)
@@ -306,6 +371,18 @@ void PostProcessPipeline::Initialize(const wstring& prefix)
 		sharpenEffect->SetEnabled(false);
 		AddEffect(sharpenEffect);
 	}
+
+	// 외부 플러그인/게임 모듈이 사전 등록한 커스텀 후처리 효과를 부착하고 이 파이프라인을 활성 목록에 등록
+	std::vector<ExternalEffectFactoryEntry> factoriesSnapshot;
+	{
+		auto& reg = GetExternalPostProcessRegistry();
+		std::lock_guard<std::mutex> lock(reg.Mutex);
+		if (std::find(reg.ActivePipelines.begin(), reg.ActivePipelines.end(), this) == reg.ActivePipelines.end())
+			reg.ActivePipelines.push_back(this);
+		factoriesSnapshot = reg.Factories;
+	}
+	for (const auto& entry : factoriesSnapshot)
+		AttachExternalEffect(entry.Key, entry.Factory, entry.Deleter, entry.InsertBeforeToneMapping);
 }
 
 void PostProcessPipeline::PrepareResources(uint32 width, uint32 height)
@@ -349,6 +426,20 @@ void PostProcessPipeline::PrepareResources(uint32 width, uint32 height)
 			ERenderPassLoadOperation::RPLO_Load, ERenderPassStoreOperation::RPSO_Store,
 			vec4(0.0f, 0.0f, 0.0f, -1.0f), PostProcessSlotPriority(MAX_PP_PASSES), ERenderSortType::None,
 			ERenderPassType::PostProcess, EBlendMode::None);
+	}
+
+	// 동적 풀스크린 화면 이펙트(ScreenEffect) 전용 패스 등록 (FXAA 뒤, UI 200 앞)
+	m_ScreenEffectPassIDs.clear();
+	m_ScreenEffectPassIDs.reserve(MAX_SCREEN_EFFECT_PASSES);
+	for (uint32 si = 0; si < MAX_SCREEN_EFFECT_PASSES; ++si)
+	{
+		const RenderPassID seID = rpMgr.RegisterRenderPass(
+			m_Prefix + L"_ScreenFXPass_" + std::to_wstring(si), { m_PPRTNames[si % 2] }, L"",
+			ERenderPassLoadOperation::RPLO_Load, ERenderPassStoreOperation::RPSO_Store,
+			ERenderPassLoadOperation::RPLO_Load, ERenderPassStoreOperation::RPSO_Store,
+			vec4(0.0f, 0.0f, 0.0f, -1.0f), ScreenEffectPassPriority(MAX_PP_PASSES, si), ERenderSortType::None,
+			ERenderPassType::PostProcess, EBlendMode::None);
+		m_ScreenEffectPassIDs.push_back(seID);
 	}
 }
 
@@ -445,10 +536,16 @@ bool PostProcessPipeline::UsesTranslucentDepth() const
 wstring PostProcessPipeline::Execute(f32 dt, const wstring& inputRT, bool useFXAA)
 {
 	// 장면 입력은 이번 Execute에만 쓴다. 넘기지 않은 프레임에 오래된 G-Buffer 이름을 읽지 않게 한다.
+	const bool hadRawSceneInputs = m_HasSceneInputs;
 	const bool hasSceneInputs = m_HasSceneInputs && m_SceneInputs.IsValid();
 	m_HasSceneInputs = false;
 
-	// 활성화된 이펙트가 없으면 패스를 아예 타지 않고 입력 RT를 그대로 바이패스 (Zero-Cost)
+	const auto& vfxHooks = RenderDomainHooks::GetVFXHooks();
+	const Scene* sourceScene = hadRawSceneInputs ? m_SceneInputs.SourceScene : nullptr;
+	const bool hasActiveScreenEffects = sourceScene && vfxHooks.HasActiveScreenEffects && vfxHooks.CollectScreenEffects
+		&& vfxHooks.HasActiveScreenEffects(*sourceScene);
+
+	// 활성화된 정적 후처리와 동적 화면 이펙트가 모두 없으면 입력 RT를 그대로 바이패스 (Zero-Cost)
 	// shortcut: 꺼져 있어도 제출하는 효과(물속 매질)는 여기서 세지 않는다. 톤매핑까지 모두 끈 체인은 물속 매질도 건너뛴다.
 	bool hasAnyActiveEffect = false;
 	for (auto* effect : m_Effects)
@@ -460,7 +557,7 @@ wstring PostProcessPipeline::Execute(f32 dt, const wstring& inputRT, bool useFXA
 		}
 	}
 
-	if (!hasAnyActiveEffect)
+	if (!hasAnyActiveEffect && !hasActiveScreenEffects)
 		return inputRT;
 
 	auto& passes = RenderPassManager::Get();
@@ -541,8 +638,31 @@ wstring PostProcessPipeline::Execute(f32 dt, const wstring& inputRT, bool useFXA
 		if (auto* pass = passes.GetRenderPassByID(m_FXAAPassID); pass && pass->IsEnabled())
 		{
 			const auto& writeRT = m_PPRTNames[currentRT == m_PPRTNames[0] ? 1 : 0];
+			if (!writeRT.empty())
+			{
+				pass->SetColorAttachments({ writeRT });
+				if (IsSuccess(m_FXAAEffect->SubmitPass(dt, m_FXAAPassID, currentRT)))
+					currentRT = writeRT;
+			}
+		}
+	}
+
+	// 동적 화면 이펙트(Screen-Space VFX: 바람 속도선, 방사형 블러, 피격 비네트, 커스텀 머티리얼)
+	if (hasActiveScreenEffects && !m_ScreenEffectPassIDs.empty())
+	{
+		std::vector<ScreenEffectDrawItem> screenEffects;
+		vfxHooks.CollectScreenEffects(*sourceScene, m_SceneInputs.Camera.cameraPosition, screenEffects);
+		const uint32 maxCount = std::min<uint32>(static_cast<uint32>(screenEffects.size()), static_cast<uint32>(m_ScreenEffectPassIDs.size()));
+		for (uint32 i = 0; i < maxCount; ++i)
+		{
+			const RenderPassID sePassID = m_ScreenEffectPassIDs[i];
+			auto* pass = passes.GetRenderPassByID(sePassID);
+			if (!pass || !pass->IsEnabled()) continue;
+
+			const auto& writeRT = m_PPRTNames[currentRT == m_PPRTNames[0] ? 1 : 0];
+			if (writeRT.empty()) continue;
 			pass->SetColorAttachments({ writeRT });
-			if (IsSuccess(m_FXAAEffect->SubmitPass(dt, m_FXAAPassID, currentRT)))
+			if (IsSuccess(SubmitScreenEffectItem(screenEffects[i], sePassID, currentRT, hadRawSceneInputs ? &m_SceneInputs : nullptr, hasSceneInputs)))
 				currentRT = writeRT;
 		}
 	}
@@ -554,6 +674,128 @@ wstring PostProcessPipeline::Execute(f32 dt, const wstring& inputRT, bool useFXA
 	return currentRT;
 }
 
+EResult PostProcessPipeline::SubmitScreenEffectItem(const ScreenEffectDrawItem& item, RenderPassID passID,
+	const wstring& sourceRT, const PostProcessSceneInputs* sceneInputs, bool hasGBufferInputs)
+{
+	auto& rm = ResourceManager::Get();
+
+	if (item.mode == EScreenEffectBuiltinMode::CustomMaterial)
+	{
+		MaterialInterface* material = item.customMaterial;
+		if (!material || material->GetDomain() != EMaterialDomain::PostProcess)
+			return EResult::Fail;
+
+		Shader* vs = material->GetVertexShader(ERenderPassType::PostProcess);
+		if (!vs) vs = rm.GetResourceHandle<Shader>(L"FullscreenQuadVS").Get();
+		Shader* ps = material->GetPixelShader(ERenderPassType::PostProcess);
+		if (!vs || !ps || !vs->GetRHIShader() || !ps->GetRHIShader())
+			return EResult::Fail;
+
+		RHIPipelineDesc pd{};
+		pd.pipelineType = EPipelineType::Graphics;
+		pd.vertexShader = vs->GetRHIShader();
+		pd.pixelShader = ps->GetRHIShader();
+		pd.colorAttachmentCount = 1;
+		pd.colorAttachmentFormats[0] = ETextureFormat::R8G8B8A8_UNORM;
+		pd.depthStencilAttachmentFormat = ETextureFormat::UNKNOWN;
+		pd.depthStencilState.depthTestEnable = false;
+		pd.depthStencilState.depthWriteEnable = false;
+		pd.topology = ETopology::TriangleList;
+		pd.cullMode = material->GetCullMode();
+		pd.blendState = material->GetBlendState();
+
+		RHIPipeline* pipeline = PipelineManager::Get().GetOrCreatePipeline(pd);
+		if (!pipeline) return EResult::Fail;
+
+		ApplyDynamicScreenEffectParameters(*material, item);
+
+		const CameraBuffer camera = sceneInputs ? sceneInputs->Camera : CameraBuffer{};
+		const wstring positionRT = (hasGBufferInputs && sceneInputs) ? sceneInputs->PositionRT : wstring{};
+		const wstring normalRT = (hasGBufferInputs && sceneInputs) ? sceneInputs->NormalRT : wstring{};
+
+		Renderer::Get().SubmitCustomCommand([pipeline, material, capturedRead = sourceRT, hasGBufferInputs, camera, positionRT, normalRT](f32, RenderPass*) -> EResult
+		{
+			auto& targets = RenderTargetManager::Get();
+			auto* src = targets.GetRenderTarget(capturedRead);
+			auto* rhi = Renderer::Get().GetRHI();
+			if (!src || !src->GetTexture() || !rhi) return EResult::Fail;
+
+			SamplerDesc clampDesc{};
+			clampDesc.AddressU = clampDesc.AddressV = clampDesc.AddressW = ESamplerAddressMode::Clamp;
+			auto* sampler = SamplerManager::Get().GetOrCreateSampler(clampDesc);
+			const auto* position = hasGBufferInputs && !positionRT.empty() ? targets.GetRenderTarget(positionRT) : nullptr;
+			const auto* normal = hasGBufferInputs && !normalRT.empty() ? targets.GetRenderTarget(normalRT) : nullptr;
+			const auto bindScene = [&](const RenderTarget* target, uint32 slot)
+			{
+				return target && target->GetTexture() ? rhi->BindTextureSampler(target->GetTexture(), sampler, slot) : rhi->BindTexture(nullptr, slot);
+			};
+
+			if (IsFailure(rhi->BindPipeline(pipeline)) || IsFailure(rhi->BindConstantBuffer(&camera, sizeof(CameraBuffer), 0)) ||
+				IsFailure(rhi->BindTextureSampler(src->GetTexture(), sampler, MAX_MATERIAL_TEXTURE_SLOTS)) ||
+				IsFailure(bindScene(position, MAX_MATERIAL_TEXTURE_SLOTS + 1)) || IsFailure(bindScene(normal, MAX_MATERIAL_TEXTURE_SLOTS + 2)) ||
+				IsFailure(material->Bind(2)))
+				return EResult::Fail;
+			return rhi->Draw(3);
+		}, passID);
+		return EResult::Success;
+	}
+
+	if (!m_BuiltinScreenEffectPipeline)
+	{
+		Shader* vs = rm.GetResourceHandle<Shader>(L"FullscreenQuadVS").Get();
+		Shader* ps = rm.GetResourceHandle<Shader>(L"PostProcess_ScreenEffectPS").Get();
+		if (!vs || !ps || !vs->GetRHIShader() || !ps->GetRHIShader())
+			return EResult::Fail;
+
+		RHIPipelineDesc pd{};
+		pd.pipelineType = EPipelineType::Graphics;
+		pd.vertexShader = vs->GetRHIShader();
+		pd.pixelShader = ps->GetRHIShader();
+		pd.colorAttachmentCount = 1;
+		pd.colorAttachmentFormats[0] = ETextureFormat::R8G8B8A8_UNORM;
+		pd.depthStencilAttachmentFormat = ETextureFormat::UNKNOWN;
+		pd.depthStencilState.depthTestEnable = false;
+		pd.depthStencilState.depthWriteEnable = false;
+		pd.topology = ETopology::TriangleList;
+		pd.cullMode = ECullMode::None;
+		pd.blendState = EBlendMode::None;
+		m_BuiltinScreenEffectPipeline = PipelineManager::Get().GetOrCreatePipeline(pd);
+	}
+	if (!m_BuiltinScreenEffectPipeline)
+		return EResult::Fail;
+
+	ScreenEffectGpuParams gpuParams{};
+	gpuParams.Color = item.color;
+	gpuParams.Timing = vec4(item.intensity, item.time, item.normalizedAge, static_cast<f32>(static_cast<uint32>(item.mode)));
+	gpuParams.Radial = vec4(item.centerUV.x, item.centerUV.y, item.innerRadius, item.outerRadius);
+	gpuParams.Motion = vec4(item.direction.x, item.direction.y, item.density, item.speed);
+	const f32 aspect = (m_Width > 0 && m_Height > 0) ? (static_cast<f32>(m_Width) / static_cast<f32>(m_Height)) : (16.0f / 9.0f);
+	gpuParams.Extra = vec4(item.blurStrength, aspect, 0.0f, 0.0f);
+
+	Renderer::Get().SubmitCustomCommand([pipeline = m_BuiltinScreenEffectPipeline, capturedRead = sourceRT, gpuParams](f32, RenderPass*) -> EResult
+	{
+		auto* src = RenderTargetManager::Get().GetRenderTarget(capturedRead);
+		auto* rhi = Renderer::Get().GetRHI();
+		if (!src || !src->GetTexture() || !rhi) return EResult::Fail;
+
+		SamplerDesc clampDesc{};
+		clampDesc.AddressU = clampDesc.AddressV = clampDesc.AddressW = ESamplerAddressMode::Clamp;
+		auto* sampler = SamplerManager::Get().GetOrCreateSampler(clampDesc);
+		if (!sampler) return EResult::Fail;
+
+		if (IsFailure(rhi->BindTextureSampler(src->GetTexture(), sampler, MAX_MATERIAL_TEXTURE_SLOTS)))
+			return EResult::Fail;
+		(void)rhi->BindTexture(nullptr, 0);
+		if (IsFailure(rhi->BindConstantBuffer(&gpuParams, sizeof(ScreenEffectGpuParams), 2)))
+			return EResult::Fail;
+		if (IsFailure(rhi->BindPipeline(pipeline)))
+			return EResult::Fail;
+		return rhi->Draw(3);
+	}, passID);
+
+	return EResult::Success;
+}
+
 void PostProcessPipeline::Free()
 {
 	if (RenderPassManager::IsCreated())
@@ -563,20 +805,25 @@ void PostProcessPipeline::Free()
 			passes.RemoveRenderPass(pass);
 		if (m_FXAAPassID != INVALID_PASS_ID)
 			passes.RemoveRenderPass(m_FXAAPassID);
+		for (const auto pass : m_ScreenEffectPassIDs)
+			passes.RemoveRenderPass(pass);
+	}
+	{
+		auto& reg = GetExternalPostProcessRegistry();
+		std::lock_guard<std::mutex> lock(reg.Mutex);
+		auto& active = reg.ActivePipelines;
+		active.erase(std::remove(active.begin(), active.end(), this), active.end());
 	}
 	m_PassIDs.clear();
 	m_FXAAPassID = INVALID_PASS_ID;
 	m_FXAAEffect.reset();
+	m_ScreenEffectPassIDs.clear();
+	m_BuiltinScreenEffectPipeline = nullptr;
 
 	for (auto* effect : m_Effects)
-	{
-		if (effect)
-		{
-			effect->Free();
-			delete effect;
-		}
-	}
+		DestroyEffect(effect);
 	m_Effects.clear();
+	m_ExternalEffectDeleters.clear();
 	for (auto& name : m_PPRTNames)
 	{
 		if (!name.empty() && RenderTargetManager::IsCreated())
@@ -603,6 +850,165 @@ void PostProcessPipeline::AddEffect(IPostProcessEffect* effect)
 bool PostProcessPipeline::IsMaterialEffect(const IPostProcessEffect* effect)
 {
 	return effect && effect->GetName().starts_with(MaterialEffectPrefix);
+}
+
+bool PostProcessPipeline::IsExternalEffect(const IPostProcessEffect* effect)
+{
+	return effect && effect->GetName().starts_with(ExternalEffectPrefix);
+}
+
+void PostProcessPipeline::DestroyEffect(IPostProcessEffect* effect)
+{
+	if (!effect)
+		return;
+	effect->Free();
+	ExternalEffectDeleter deleter = nullptr;
+	for (auto it = m_ExternalEffectDeleters.begin(); it != m_ExternalEffectDeleters.end(); ++it)
+	{
+		if (it->first == effect)
+		{
+			deleter = it->second;
+			m_ExternalEffectDeleters.erase(it);
+			break;
+		}
+	}
+	DestroyExternalEffectInstance(effect, deleter);
+}
+
+void PostProcessPipeline::AttachExternalEffect(const wstring& key, const ExternalEffectFactory& factory,
+	ExternalEffectDeleter deleter, bool insertBeforeToneMapping)
+{
+	if (!factory)
+		return;
+	const wstring fullName = wstring(ExternalEffectPrefix) + key;
+	for (auto it = m_Effects.begin(); it != m_Effects.end(); )
+	{
+		if (*it && (*it)->GetName() == fullName)
+		{
+			IPostProcessEffect* existing = *it;
+			it = m_Effects.erase(it);
+			DestroyEffect(existing);
+		}
+		else
+		{
+			++it;
+		}
+	}
+
+	IPostProcessEffect* created = factory(m_Prefix);
+	if (!created)
+		return;
+	if (created->GetName() != fullName)
+	{
+		ENGINE_LOG_ERROR("External post-process effect name mismatch. Expected '{}', actual '{}'.",
+			Engine::Unicode::WideToUtf8(fullName), Engine::Unicode::WideToUtf8(created->GetName()));
+		DestroyExternalEffectInstance(created, deleter);
+		return;
+	}
+	created->Initialize(m_Prefix);
+	m_ExternalEffectDeleters.emplace_back(created, deleter);
+
+	if (insertBeforeToneMapping)
+	{
+		// AtmosphereEffect 바로 뒤(AutoExposure/Bloom/ToneMapping 앞 HDR 구간)에 배치하되 ToneMapping 뒤로는 밀리지 않게 보장
+		const auto toneMapping = std::find_if(m_Effects.begin(), m_Effects.end(),
+			[](const IPostProcessEffect* item) { return item && item->GetDisplayNameKey() == ToneMappingKey; });
+		auto insertPos = m_Effects.empty() ? m_Effects.end() : (m_Effects.begin() + 1);
+		if (toneMapping != m_Effects.end() && insertPos > toneMapping)
+			insertPos = toneMapping;
+		m_Effects.insert(insertPos, created);
+	}
+	else
+	{
+		m_Effects.push_back(created);
+	}
+	NotifySettingsChanged();
+}
+
+void PostProcessPipeline::DetachExternalEffect(const wstring& key)
+{
+	const wstring fullName = wstring(ExternalEffectPrefix) + key;
+	bool removed = false;
+	for (auto it = m_Effects.begin(); it != m_Effects.end(); )
+	{
+		if (*it && (*it)->GetName() == fullName)
+		{
+			IPostProcessEffect* existing = *it;
+			it = m_Effects.erase(it);
+			DestroyEffect(existing);
+			removed = true;
+		}
+		else
+		{
+			++it;
+		}
+	}
+	if (removed)
+		NotifySettingsChanged();
+}
+
+void PostProcessPipeline::RegisterExternalEffectFactory(const wstring& key, ExternalEffectFactory factory,
+	bool insertBeforeToneMapping, ExternalEffectDeleter deleter)
+{
+	if (key.empty() || !factory)
+		return;
+	if (Renderer::IsCreated())
+		Renderer::Get().FlushRenderThread();
+
+	ExternalEffectFactoryEntry entrySnapshot;
+	std::vector<PostProcessPipeline*> pipelinesSnapshot;
+	{
+		auto& reg = GetExternalPostProcessRegistry();
+		std::lock_guard<std::mutex> lock(reg.Mutex);
+		ExternalEffectFactoryEntry* target = nullptr;
+		for (auto& existing : reg.Factories)
+		{
+			if (existing.Key == key)
+			{
+				existing.Factory = std::move(factory);
+				existing.Deleter = deleter;
+				existing.InsertBeforeToneMapping = insertBeforeToneMapping;
+				target = &existing;
+				break;
+			}
+		}
+		if (!target)
+		{
+			reg.Factories.push_back({ key, std::move(factory), deleter, insertBeforeToneMapping });
+			target = &reg.Factories.back();
+		}
+		entrySnapshot = *target;
+		pipelinesSnapshot = reg.ActivePipelines;
+	}
+	for (PostProcessPipeline* pipeline : pipelinesSnapshot)
+	{
+		if (pipeline)
+			pipeline->AttachExternalEffect(entrySnapshot.Key, entrySnapshot.Factory, entrySnapshot.Deleter, entrySnapshot.InsertBeforeToneMapping);
+	}
+}
+
+void PostProcessPipeline::UnregisterExternalEffectFactory(const wstring& key)
+{
+	if (key.empty())
+		return;
+	if (Renderer::IsCreated())
+		Renderer::Get().FlushRenderThread();
+
+	std::vector<PostProcessPipeline*> pipelinesSnapshot;
+	{
+		auto& reg = GetExternalPostProcessRegistry();
+		std::lock_guard<std::mutex> lock(reg.Mutex);
+		reg.Factories.erase(
+			std::remove_if(reg.Factories.begin(), reg.Factories.end(),
+				[&](const ExternalEffectFactoryEntry& e) { return e.Key == key; }),
+			reg.Factories.end());
+		pipelinesSnapshot = reg.ActivePipelines;
+	}
+	for (PostProcessPipeline* pipeline : pipelinesSnapshot)
+	{
+		if (pipeline)
+			pipeline->DetachExternalEffect(key);
+	}
 }
 
 IPostProcessEffect* PostProcessPipeline::AddMaterialEffect(const ResourceHandle<MaterialInterface>& material)
@@ -638,10 +1044,17 @@ bool PostProcessPipeline::RemoveEffect(IPostProcessEffect* effect)
 #pragma region Save & Load
 archive::ArchiveResult PostProcessPipeline::WriteArchive(archive::IArchive& ar) const
 {
-	return ar.WriteObjectArray("Effects", m_Effects.size(),
-		[this](archive::IArchive& temporary, std::size_t index) -> archive::ArchiveResult
+	std::vector<IPostProcessEffect*> serializable;
+	serializable.reserve(m_Effects.size());
+	for (auto* effect : m_Effects)
+	{
+		if (effect && !IsExternalEffect(effect))
+			serializable.push_back(effect);
+	}
+	return ar.WriteObjectArray("Effects", serializable.size(),
+		[&serializable](archive::IArchive& temporary, std::size_t index) -> archive::ArchiveResult
 		{
-			auto* effect = m_Effects[index];
+			auto* effect = serializable[index];
 			if (!effect) return {};
 
 			// 1. 효과 식별 정보 저장 (효과명, 활성화 여부)

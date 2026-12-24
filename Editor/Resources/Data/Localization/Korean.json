@@ -3311,6 +3311,7 @@
         "VFXEditor.CurvePresetEaseInOut": "천천히 시작-끝",
         "VFXEditor.FlattenTangents": "탄젠트 평탄화 (0.0)",
         "VFXEditor.CheckerBackdrop": "체커보드 바닥 패턴 토글",
+        "VFXEditor.AddScreenEffectTrack": "화면 이펙트 트랙",
         "Viewport.ActualSize": "실제 크기 (100%)",
         "Viewport.AddButton": "버튼 추가",
         "Viewport.AddText": "텍스트 추가",

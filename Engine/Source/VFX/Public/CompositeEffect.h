@@ -7,6 +7,7 @@
 #include "SpriteRendererComponent.h"
 #include "ParticleEffect.h"
 #include "FloatCurve.h"
+#include "ScreenEffectTypes.h"
 
 BEGIN(Engine)
 
@@ -26,7 +27,8 @@ enum class EVFXTrackType : uint8
 	Sound,              // 동기화 효과음
 	Trail,              // 검기 슬래시, 투사체 궤적 스트립
 	Decal,              // 지면 투영 데칼
-	CameraShake         // 임팩트 카메라 셰이크
+	CameraShake,        // 임팩트 카메라 셰이크
+	ScreenEffect        // 풀스크린 화면 이펙트 (바람 속도선, 방사형 블러, 비네트, 커스텀 머티리얼)
 };
 
 // 트레일 띠의 폭 방향 결정 방식
@@ -73,6 +75,9 @@ struct ENGINE_API VFXSpriteTrack
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_RENDER"), DISPLAY_NAME("PROP_BILLBOARD_MODE"))
 	ESpriteBillboardMode billboardMode = ESpriteBillboardMode::CameraFacing;
 
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_VFX_TRANSFORM"), DISPLAY_NAME("PROP_ATTACH_SPACE"))
+	EVFXAttachSpace attachSpace = EVFXAttachSpace::World;
+
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_TRANSFORM"), DISPLAY_NAME("PROP_LOCAL_POSITION"), STEP(0.05))
 	vec3 localPosition = vec3(0.0f);
 
@@ -118,6 +123,9 @@ struct ENGINE_API VFXParticleTrack
 
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_RENDER"), DISPLAY_NAME("PROP_EFFECT_HANDLE"))
 	ResourceHandle<ParticleEffect> effectHandle;
+
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_VFX_TRANSFORM"), DISPLAY_NAME("PROP_ATTACH_SPACE"))
+	EVFXAttachSpace attachSpace = EVFXAttachSpace::World;
 
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_TRANSFORM"), DISPLAY_NAME("PROP_LOCAL_POSITION"), STEP(0.05))
 	vec3 localPosition = vec3(0.0f);
@@ -206,6 +214,9 @@ struct ENGINE_API VFXMeshTrack
 
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_RENDER"), DISPLAY_NAME("PROP_TEXTURE_HANDLE"))
 	ResourceHandle<Texture> textureHandle;
+
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_VFX_TRANSFORM"), DISPLAY_NAME("PROP_ATTACH_SPACE"))
+	EVFXAttachSpace attachSpace = EVFXAttachSpace::World;
 
 	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_TRANSFORM"), DISPLAY_NAME("PROP_LOCAL_POSITION"), STEP(0.05))
 	vec3 localPosition = vec3(0.0f);
@@ -414,6 +425,82 @@ struct ENGINE_API VFXCameraShakeTrack
 	f32 radius = 0.0f;
 };
 
+// 9. 풀스크린 화면 이펙트 트랙 (바람 속도선, 방사형 블러, 피격 비네트, 커스텀 후처리 머티리얼)
+STRUCT()
+struct ENGINE_API VFXScreenEffectTrack
+{
+	REFLECT_BODY()
+
+	PROPERTY(EDITABLE, DISPLAY_NAME("PROP_TRACK_NAME"))
+	std::string trackName = "Screen FX";
+
+	PROPERTY(EDITABLE, DISPLAY_NAME("PROP_ENABLED"))
+	bool enabled = true;
+
+	PROPERTY(EDITABLE, DISPLAY_NAME("PROP_IS_MUTED"))
+	bool isMuted = false;
+
+	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_TIMING"), DISPLAY_NAME("PROP_START_TIME"), RANGE(0.0, 30.0, 0.02))
+	f32 startTime = 0.0f;
+
+	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_TIMING"), DISPLAY_NAME("PROP_DURATION"), RANGE(0.05, 30.0, 0.02))
+	f32 duration = 0.5f;
+
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_VFX_TIMING"), DISPLAY_NAME("PROP_IS_LOOPING"))
+	bool loop = false;
+
+	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_RENDER"), DISPLAY_NAME("PROP_SCREEN_EFFECT_TYPE"))
+	EScreenEffectType effectType = EScreenEffectType::SpeedLines;
+
+	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_RENDER"), DISPLAY_NAME("PROP_MATERIAL_HANDLE"))
+	ResourceHandle<MaterialInterface> customMaterial;
+
+	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_RENDER"), DISPLAY_NAME("PROP_PEAK_INTENSITY"), RANGE(0.0, 3.0, 0.02))
+	f32 peakIntensity = 1.0f;
+
+	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_TIMING"), DISPLAY_NAME("PROP_ATTACK_TIME"), RANGE(0.0, 10.0, 0.02))
+	f32 fadeIn = 0.05f;
+
+	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_TIMING"), DISPLAY_NAME("PROP_DECAY_TIME"), RANGE(0.0, 10.0, 0.02))
+	f32 fadeOut = 0.2f;
+
+	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_RENDER"), DISPLAY_NAME("PROP_COLOR_TINT"), COLOR_PROPERTY)
+	vec4 color = vec4(0.92f, 0.97f, 1.0f, 0.85f);
+
+	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_RENDER"), DISPLAY_NAME("PROP_SCREEN_CENTER_UV"), STEP(0.01))
+	vec2 centerUV = vec2(0.5f, 0.5f);
+
+	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_RENDER"), DISPLAY_NAME("PROP_SCREEN_DIRECTION"), STEP(0.02))
+	vec2 direction = vec2(0.0f, 0.0f);
+
+	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_RENDER"), DISPLAY_NAME("PROP_INNER_RADIUS"), RANGE(0.0, 1.5, 0.01))
+	f32 innerRadius = 0.35f;
+
+	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_RENDER"), DISPLAY_NAME("PROP_OUTER_RADIUS"), RANGE(0.05, 2.0, 0.01))
+	f32 outerRadius = 0.95f;
+
+	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_RENDER"), DISPLAY_NAME("PROP_LINE_DENSITY"), RANGE(4.0, 160.0, 1.0))
+	f32 density = 42.0f;
+
+	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_RENDER"), DISPLAY_NAME("PROP_EFFECT_SPEED"), RANGE(0.0, 60.0, 0.5))
+	f32 speed = 14.0f;
+
+	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_RENDER"), DISPLAY_NAME("PROP_BLUR_STRENGTH"), RANGE(0.0, 1.0, 0.01))
+	f32 blurStrength = 0.15f;
+
+	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_RENDER"), DISPLAY_NAME("PROP_SORTING_ORDER"))
+	int32 priority = 0;
+
+	PROPERTY(EDITABLE, CATEGORY("CATEGORY_VFX_RENDER"), DISPLAY_NAME("PROP_SHAKE_RADIUS"), RANGE(0.0, 100.0, 0.5))
+	f32 radius = 0.0f;
+
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_VFX_CURVES"), DISPLAY_NAME("PROP_USE_INTENSITY_CURVE"))
+	bool useIntensityCurve = false;
+
+	PROPERTY(EDITABLE, ALLOW_MISSING, CATEGORY("CATEGORY_VFX_CURVES"), DISPLAY_NAME("PROP_INTENSITY_CURVE"), EDITCONDITION(useIntensityCurve))
+	FloatCurve intensityCurve = FloatCurve::CreateSpike(1.0f, 0.15f);
+};
+
 // ── 에셋 생성 디스크립터 ──
 struct CompositeEffectCreateDesc : public ResourceCreateDesc
 {
@@ -471,6 +558,9 @@ public:
 	std::vector<VFXCameraShakeTrack>& GetCameraShakeTracks() { return m_CameraShakeTracks; }
 	const std::vector<VFXCameraShakeTrack>& GetCameraShakeTracks() const { return m_CameraShakeTracks; }
 
+	std::vector<VFXScreenEffectTrack>& GetScreenEffectTracks() { return m_ScreenEffectTracks; }
+	const std::vector<VFXScreenEffectTrack>& GetScreenEffectTracks() const { return m_ScreenEffectTracks; }
+
 	// ── 유틸리티 메서드 ──
 	uint32 GetTotalTrackCount() const;
 	void RecalculateDurationFromTracks();
@@ -510,6 +600,9 @@ private:
 
 	PROPERTY(EDITABLE, DISPLAY_NAME("PROP_CAMERA_SHAKE_TRACKS"))
 	std::vector<VFXCameraShakeTrack> m_CameraShakeTracks;
+
+	PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_SCREEN_EFFECT_TRACKS"))
+	std::vector<VFXScreenEffectTrack> m_ScreenEffectTracks;
 };
 
 END

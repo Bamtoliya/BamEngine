@@ -26,7 +26,8 @@ enum class ESelectedVFXTrackType : int
 	Sound = 4,
 	Trail = 5,
 	Decal = 6,
-	CameraShake = 7
+	CameraShake = 7,
+	ScreenEffect = 8
 };
 
 struct SelectedVFXTrack

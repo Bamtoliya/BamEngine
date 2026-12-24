@@ -2147,6 +2147,39 @@
       ]
     },
     {
+      "name": "EScreenEffectType",
+      "qualifiedName": "Engine::EScreenEffectType",
+      "access": "none",
+      "isScoped": true,
+      "isUnsigned": true,
+      "underlyingType": "uint8",
+      "metadata": {
+        "DisplayName": "ENUM_SCREEN_EFFECT_TYPE"
+      },
+      "entries": [
+        {
+          "name": "SpeedLines",
+          "value": 0
+        },
+        {
+          "name": "RadialBlur",
+          "value": 1
+        },
+        {
+          "name": "VignetteFlash",
+          "value": 2
+        },
+        {
+          "name": "ColorFlash",
+          "value": 3
+        },
+        {
+          "name": "CustomMaterial",
+          "value": 4
+        }
+      ]
+    },
+    {
       "name": "EShadingModel",
       "qualifiedName": "Engine::EShadingModel",
       "access": "none",
@@ -3296,6 +3329,27 @@
       ]
     },
     {
+      "name": "EVFXAttachSpace",
+      "qualifiedName": "Engine::EVFXAttachSpace",
+      "access": "none",
+      "isScoped": true,
+      "isUnsigned": true,
+      "underlyingType": "uint8",
+      "metadata": {
+        "DisplayName": "ENUM_VFX_ATTACH_SPACE"
+      },
+      "entries": [
+        {
+          "name": "World",
+          "value": 0
+        },
+        {
+          "name": "Camera",
+          "value": 1
+        }
+      ]
+    },
+    {
       "name": "EVFXTrackType",
       "qualifiedName": "Engine::EVFXTrackType",
       "access": "none",
@@ -3335,6 +3389,10 @@
         {
           "name": "CameraShake",
           "value": 7
+        },
+        {
+          "name": "ScreenEffect",
+          "value": 8
         }
       ]
     },
@@ -9538,6 +9596,21 @@
             "DisplayName": "PROP_CAMERA_SHAKE_TRACKS",
             "Editable": true
           }
+        },
+        {
+          "name": "m_ScreenEffectTracks",
+          "qualifiedName": "Engine::CompositeEffect::m_ScreenEffectTracks",
+          "access": "private",
+          "type": "std::vector<VFXScreenEffectTrack>",
+          "canonicalType": "class std::vector<struct Engine::VFXScreenEffectTrack>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "DisplayName": "PROP_SCREEN_EFFECT_TRACKS",
+            "Editable": true,
+            "Optional": true
+          }
         }
       ],
       "functions": []
@@ -9612,6 +9685,22 @@
           "metadata": {
             "Category": "CATEGORY_RENDER",
             "DisplayName": "PROP_PLAY_RATE",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "attachSpace",
+          "qualifiedName": "Engine::CompositeVFXComponent::attachSpace",
+          "access": "public",
+          "type": "EVFXAttachSpace",
+          "canonicalType": "enum Engine::EVFXAttachSpace",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_ATTACH_SPACE",
             "Editable": true,
             "Optional": true
           }
@@ -31367,6 +31456,22 @@
           }
         },
         {
+          "name": "attachSpace",
+          "qualifiedName": "Engine::VFXMeshTrack::attachSpace",
+          "access": "public",
+          "type": "EVFXAttachSpace",
+          "canonicalType": "enum Engine::EVFXAttachSpace",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_TRANSFORM",
+            "DisplayName": "PROP_ATTACH_SPACE",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
           "name": "localPosition",
           "qualifiedName": "Engine::VFXMeshTrack::localPosition",
           "access": "public",
@@ -31722,6 +31827,22 @@
           }
         },
         {
+          "name": "attachSpace",
+          "qualifiedName": "Engine::VFXParticleTrack::attachSpace",
+          "access": "public",
+          "type": "EVFXAttachSpace",
+          "canonicalType": "enum Engine::EVFXAttachSpace",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_TRANSFORM",
+            "DisplayName": "PROP_ATTACH_SPACE",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
           "name": "localPosition",
           "qualifiedName": "Engine::VFXParticleTrack::localPosition",
           "access": "public",
@@ -31767,6 +31888,411 @@
             "DisplayName": "PROP_LOCAL_SCALE",
             "Editable": true,
             "Step": 0.050000000000000003
+          }
+        }
+      ],
+      "functions": []
+    },
+    {
+      "name": "VFXScreenEffectTrack",
+      "qualifiedName": "Engine::VFXScreenEffectTrack",
+      "kind": "struct",
+      "access": "none",
+      "isAbstract": false,
+      "bases": [],
+      "metadata": {},
+      "properties": [
+        {
+          "name": "trackName",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::trackName",
+          "access": "public",
+          "type": "std::string",
+          "canonicalType": "class std::basic_string<char>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "DisplayName": "PROP_TRACK_NAME",
+            "Editable": true
+          }
+        },
+        {
+          "name": "enabled",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::enabled",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "DisplayName": "PROP_ENABLED",
+            "Editable": true
+          }
+        },
+        {
+          "name": "isMuted",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::isMuted",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "DisplayName": "PROP_IS_MUTED",
+            "Editable": true
+          }
+        },
+        {
+          "name": "startTime",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::startTime",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_TIMING",
+            "DisplayName": "PROP_START_TIME",
+            "Editable": true,
+            "Range": "0.0, 30.0, 0.02",
+            "RangeMax": 30,
+            "RangeMin": 0,
+            "Step": 0.02
+          }
+        },
+        {
+          "name": "duration",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::duration",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_TIMING",
+            "DisplayName": "PROP_DURATION",
+            "Editable": true,
+            "Range": "0.05, 30.0, 0.02",
+            "RangeMax": 30,
+            "RangeMin": 0.050000000000000003,
+            "Step": 0.02
+          }
+        },
+        {
+          "name": "loop",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::loop",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_TIMING",
+            "DisplayName": "PROP_IS_LOOPING",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "effectType",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::effectType",
+          "access": "public",
+          "type": "EScreenEffectType",
+          "canonicalType": "enum Engine::EScreenEffectType",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_RENDER",
+            "DisplayName": "PROP_SCREEN_EFFECT_TYPE",
+            "Editable": true
+          }
+        },
+        {
+          "name": "customMaterial",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::customMaterial",
+          "access": "public",
+          "type": "ResourceHandle<MaterialInterface>",
+          "canonicalType": "class Engine::ResourceHandle<class Engine::MaterialInterface>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_RENDER",
+            "DisplayName": "PROP_MATERIAL_HANDLE",
+            "Editable": true
+          }
+        },
+        {
+          "name": "peakIntensity",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::peakIntensity",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_RENDER",
+            "DisplayName": "PROP_PEAK_INTENSITY",
+            "Editable": true,
+            "Range": "0.0, 3.0, 0.02",
+            "RangeMax": 3,
+            "RangeMin": 0,
+            "Step": 0.02
+          }
+        },
+        {
+          "name": "fadeIn",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::fadeIn",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_TIMING",
+            "DisplayName": "PROP_ATTACK_TIME",
+            "Editable": true,
+            "Range": "0.0, 10.0, 0.02",
+            "RangeMax": 10,
+            "RangeMin": 0,
+            "Step": 0.02
+          }
+        },
+        {
+          "name": "fadeOut",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::fadeOut",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_TIMING",
+            "DisplayName": "PROP_DECAY_TIME",
+            "Editable": true,
+            "Range": "0.0, 10.0, 0.02",
+            "RangeMax": 10,
+            "RangeMin": 0,
+            "Step": 0.02
+          }
+        },
+        {
+          "name": "color",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::color",
+          "access": "public",
+          "type": "vec4",
+          "canonicalType": "struct glm::vec<4, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_RENDER",
+            "Color": "",
+            "DisplayName": "PROP_COLOR_TINT",
+            "Editable": true
+          }
+        },
+        {
+          "name": "centerUV",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::centerUV",
+          "access": "public",
+          "type": "vec2",
+          "canonicalType": "struct glm::vec<2, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_RENDER",
+            "DisplayName": "PROP_SCREEN_CENTER_UV",
+            "Editable": true,
+            "Step": 0.01
+          }
+        },
+        {
+          "name": "direction",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::direction",
+          "access": "public",
+          "type": "vec2",
+          "canonicalType": "struct glm::vec<2, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_RENDER",
+            "DisplayName": "PROP_SCREEN_DIRECTION",
+            "Editable": true,
+            "Step": 0.02
+          }
+        },
+        {
+          "name": "innerRadius",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::innerRadius",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_RENDER",
+            "DisplayName": "PROP_INNER_RADIUS",
+            "Editable": true,
+            "Range": "0.0, 1.5, 0.01",
+            "RangeMax": 1.5,
+            "RangeMin": 0,
+            "Step": 0.01
+          }
+        },
+        {
+          "name": "outerRadius",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::outerRadius",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_RENDER",
+            "DisplayName": "PROP_OUTER_RADIUS",
+            "Editable": true,
+            "Range": "0.05, 2.0, 0.01",
+            "RangeMax": 2,
+            "RangeMin": 0.050000000000000003,
+            "Step": 0.01
+          }
+        },
+        {
+          "name": "density",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::density",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_RENDER",
+            "DisplayName": "PROP_LINE_DENSITY",
+            "Editable": true,
+            "Range": "4.0, 160.0, 1.0",
+            "RangeMax": 160,
+            "RangeMin": 4,
+            "Step": 1
+          }
+        },
+        {
+          "name": "speed",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::speed",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_RENDER",
+            "DisplayName": "PROP_EFFECT_SPEED",
+            "Editable": true,
+            "Range": "0.0, 60.0, 0.5",
+            "RangeMax": 60,
+            "RangeMin": 0,
+            "Step": 0.5
+          }
+        },
+        {
+          "name": "blurStrength",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::blurStrength",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_RENDER",
+            "DisplayName": "PROP_BLUR_STRENGTH",
+            "Editable": true,
+            "Range": "0.0, 1.0, 0.01",
+            "RangeMax": 1,
+            "RangeMin": 0,
+            "Step": 0.01
+          }
+        },
+        {
+          "name": "priority",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::priority",
+          "access": "public",
+          "type": "int32",
+          "canonicalType": "int",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_RENDER",
+            "DisplayName": "PROP_SORTING_ORDER",
+            "Editable": true
+          }
+        },
+        {
+          "name": "radius",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::radius",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_RENDER",
+            "DisplayName": "PROP_SHAKE_RADIUS",
+            "Editable": true,
+            "Range": "0.0, 100.0, 0.5",
+            "RangeMax": 100,
+            "RangeMin": 0,
+            "Step": 0.5
+          }
+        },
+        {
+          "name": "useIntensityCurve",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::useIntensityCurve",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_CURVES",
+            "DisplayName": "PROP_USE_INTENSITY_CURVE",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "intensityCurve",
+          "qualifiedName": "Engine::VFXScreenEffectTrack::intensityCurve",
+          "access": "public",
+          "type": "FloatCurve",
+          "canonicalType": "struct Engine::FloatCurve",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_CURVES",
+            "DisplayName": "PROP_INTENSITY_CURVE",
+            "EditCondition": "useIntensityCurve",
+            "Editable": true,
+            "Optional": true
           }
         }
       ],
@@ -32079,6 +32605,22 @@
             "Category": "CATEGORY_VFX_RENDER",
             "DisplayName": "PROP_BILLBOARD_MODE",
             "Editable": true
+          }
+        },
+        {
+          "name": "attachSpace",
+          "qualifiedName": "Engine::VFXSpriteTrack::attachSpace",
+          "access": "public",
+          "type": "EVFXAttachSpace",
+          "canonicalType": "enum Engine::EVFXAttachSpace",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_VFX_TRANSFORM",
+            "DisplayName": "PROP_ATTACH_SPACE",
+            "Editable": true,
+            "Optional": true
           }
         },
         {

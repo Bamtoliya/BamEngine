@@ -1885,7 +1885,7 @@ void Engine::ParticleSystem::SpawnEffectParticle(const ParticleEmitterData& emit
 	inst.particles.push_back(p);
 }
 
-void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuffer& cameraBuffer, uint32 targetPassId)
+void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuffer& cameraBuffer, uint32 targetPassId, bool allowCameraAttached)
 {
 	if (!scene) return;
 	const ParticleTimer timer{ s_FrameStats.submitMs };
@@ -2211,7 +2211,9 @@ void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuff
 			const mat4 trackLocalMat = glm::translate(mat4(1.0f), track.localPosition) *
 				glm::mat4_cast(glm::quat(glm::radians(track.localRotation))) *
 				glm::scale(mat4(1.0f), track.localScale);
-			const mat4 trackWorldMat = transform.worldMatrix * trackLocalMat;
+			const bool isCameraAttached = allowCameraAttached &&
+				(vfxComp.attachSpace == EVFXAttachSpace::Camera || track.attachSpace == EVFXAttachSpace::Camera);
+			const mat4 trackWorldMat = (isCameraAttached ? cameraBuffer.invViewMatrix : transform.worldMatrix) * trackLocalMat;
 
 			for (size_t eIdx = 0; eIdx < emitters.size() && eIdx < rt.emitterInstances.size(); ++eIdx)
 			{
@@ -2225,7 +2227,7 @@ void Engine::ParticleSystem::SubmitSceneParticles(Scene* scene, const CameraBuff
 				if (!material) continue;
 				if (!VFXPassHelper::IsBlendModeAccepted(acceptedBlendModes, material->GetBlendMode())) continue;
 
-				const bool isWorldSpace = (emitterData.simulationSpace == EParticleSimulationSpace::World);
+				const bool isWorldSpace = !isCameraAttached && (emitterData.simulationSpace == EParticleSimulationSpace::World);
 
 				if (inst.gpuState && inst.gpuVisible)
 				{
@@ -2370,7 +2372,7 @@ void Engine::ParticleSystem::OnSubmit(entt::registry& registry, const vector<Sce
 		if (!scene) continue;
 		for (const auto& target : targets)
 		{
-			SubmitSceneParticles(scene, target.cameraBuffer, target.renderPass->GetID());
+			SubmitSceneParticles(scene, target.cameraBuffer, target.renderPass->GetID(), target.allowCameraAttachedVFX);
 		}
 	}
 }

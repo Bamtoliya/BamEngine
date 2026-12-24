@@ -360,6 +360,16 @@ void Renderer::UnregisterViewportCamera(RenderPassID passID)
 	m_ViewportCameras.erase(std::remove_if(m_ViewportCameras.begin(), m_ViewportCameras.end(),
 		[passID](const ViewportCameraInfo& info) { return info.renderPass->GetID() == passID; }), m_ViewportCameras.end());
 }
+
+void Renderer::SetViewportCameraAttachedVFXEnabled(RenderPassID viewID, bool enabled)
+{
+	if (viewID == INVALID_PASS_ID) return;
+	for (auto& info : m_ViewportCameras)
+	{
+		if (info.viewID == viewID || (info.renderPass && info.renderPass->GetID() == viewID))
+			info.allowCameraAttachedVFX = enabled;
+	}
+}
 vector<ViewportCameraInfo> Renderer::CollectGeometryViewportCameras() const
 {
 	vector<ViewportCameraInfo> targets;

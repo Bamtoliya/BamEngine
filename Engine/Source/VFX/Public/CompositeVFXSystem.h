@@ -27,7 +27,7 @@ public:
 
 	// 독립 씬(이펙트 에디터 프리뷰 뷰포트 등)용 시뮬레이션 및 렌더링 제출 함수
 	static void SimulateSceneVFX(Scene* scene, f32 dt);
-	static void SubmitSceneVFX(Scene* scene, const CameraBuffer& cameraBuffer, uint32 targetPassId);
+	static void SubmitSceneVFX(Scene* scene, const CameraBuffer& cameraBuffer, uint32 targetPassId, bool allowCameraAttached = true);
 	static void RefreshFlashLight(CompositeVFXComponent& vfxComp);
 	static uint32 CollectFlashLights(const Scene& scene, std::span<GPULight> output);
 	// 재생 중인 데칼 트랙을 투영 데칼로 output 뒤에 붙인다. 정렬 순서는 0이며 같은 순서의 DecalComponent 뒤에 그린다.

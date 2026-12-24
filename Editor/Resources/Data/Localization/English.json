@@ -3311,6 +3311,7 @@
         "VFXEditor.CurvePresetEaseInOut": "Ease In-Out",
         "VFXEditor.FlattenTangents": "Flatten Tangents (0.0)",
         "VFXEditor.CheckerBackdrop": "Toggle Checkerboard Backdrop",
+        "VFXEditor.AddScreenEffectTrack": "Screen Effect Track",
         "Viewport.ActualSize": "Actual Size (100%)",
         "Viewport.AddButton": "Add Button",
         "Viewport.AddText": "Add Text",

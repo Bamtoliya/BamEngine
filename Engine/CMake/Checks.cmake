@@ -81,6 +81,7 @@ foreach(check_target IN ITEMS
     AutoExposureCheck
     DepthOfFieldCheck
     VFXBlendAndPassCheck
+    ScreenEffectCheck
     MeshSurfaceSamplerCheck
     NativeScriptApiCheck
     RuntimeSystemManifestCheck

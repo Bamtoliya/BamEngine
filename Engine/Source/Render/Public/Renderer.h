@@ -59,6 +59,8 @@ struct ViewportCameraInfo
 	// UI 패스가 어느 뷰의 카메라로 월드 앵커를 투영할지(UIWorldAnchorComponent). UI 패스에는 자체 카메라가 없다.
 	CameraBuffer uiViewCamera = {};
 	bool hasUIViewCamera = false;
+	// true면 EVFXAttachSpace::Camera 이펙트를 이 뷰포트 카메라에 부착한다(에디터 자유 카메라 씬 뷰에서는 false).
+	bool allowCameraAttachedVFX = true;
 };
 
 class MotionHistory;
@@ -223,6 +225,7 @@ public:
 	void RegisterUIPass(RenderPass* uiPass, const CameraBuffer& viewCamera);
 	void RegisterUICanvas(class Scene* scene, entt::entity canvas, RenderPass* renderPass);
 	void UnregisterViewportCamera(RenderPassID passID);
+	void SetViewportCameraAttachedVFXEnabled(RenderPassID viewID, bool enabled);
 	std::vector<ViewportCameraInfo>& GetActiveViewportCameras() { return m_ViewportCameras; }
 	std::vector<ViewportCameraInfo> CollectGeometryViewportCameras() const;
 	std::vector<ViewportCameraInfo> CollectSpriteViewportCameras() const;

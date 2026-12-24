@@ -2,14 +2,20 @@
 
 #include "PostProcessInterface.h"
 #include <archive/ArchiveInterface.h>
+#include <functional>
 #include <memory>
+#include <utility>
 
 BEGIN(Engine)
+
+class RHIPipeline;
+struct ScreenEffectDrawItem;
 
 class ENGINE_API PostProcessPipeline
 {
 public:
 	static constexpr uint32 MAX_PP_PASSES = 16;
+	static constexpr uint32 MAX_SCREEN_EFFECT_PASSES = 4;
 	// 최종 출력은 썸네일 캡처와 화면 출력이 읽으므로 8비트로 두고, 톤매핑 전 효과만 이 형식에 쓴다.
 	static constexpr ETextureFormat HdrFormat = ETextureFormat::R16G16B16A16_FLOAT;
 
@@ -36,6 +42,21 @@ public:
 	// AddMaterialEffect로 넣은 효과만 지운다(엔진 내장 효과는 false).
 	bool RemoveEffect(IPostProcessEffect* effect);
 	static bool IsMaterialEffect(const IPostProcessEffect* effect);
+	static bool IsExternalEffect(const IPostProcessEffect* effect);
+	// 외부 플러그인/게임 모듈이 모든 뷰포트의 HDR/후처리 파이프라인에 커스텀 효과를 등록·해제하는 범용 확장 지점(메인 스레드 전용).
+	// 효과 이름은 반드시 L"External:" + key 로 부여해야 하며(불일치 시 거부), 언로드/핫리로드 시 UnregisterExternalEffectFactory(key)를 호출해야 한다.
+	using ExternalEffectFactory = std::function<IPostProcessEffect*(const wstring& prefix)>;
+	using ExternalEffectDeleter = void(*)(IPostProcessEffect*);
+	static void RegisterExternalEffectFactory(const wstring& key, ExternalEffectFactory factory,
+		bool insertBeforeToneMapping, ExternalEffectDeleter deleter);
+	// 호출자 모듈의 operator delete를 자동 바인딩해 크로스-DLL 힙 불일치를 방지한다.
+	template <typename Factory>
+	static void RegisterExternalEffectFactory(const wstring& key, Factory&& factory, bool insertBeforeToneMapping = true)
+	{
+		RegisterExternalEffectFactory(key, ExternalEffectFactory(std::forward<Factory>(factory)), insertBeforeToneMapping,
+			[](IPostProcessEffect* effect) { delete effect; });
+	}
+	static void UnregisterExternalEffectFactory(const wstring& key);
 	// 모든 효과의 이전 프레임 값을 버린다(자동 노출 등).
 	void ResetHistory();
 	// 이번 프레임에 그릴 씬. 이전 프레임과 다른 씬이면 ResetHistory를 호출한다.
@@ -64,13 +85,22 @@ private:
 	// 처음 쓸 때 만든다. 만들 수 없으면 빈 이름을 반환한다.
 	// HDR 효과가 연달아 오면 읽는 타깃과 쓰는 타깃이 달라야 하므로 두 개를 번갈아 쓴다.
 	const wstring& EnsureHdrTarget(uint32 index);
+	void AttachExternalEffect(const wstring& key, const ExternalEffectFactory& factory,
+		ExternalEffectDeleter deleter, bool insertBeforeToneMapping);
+	void DetachExternalEffect(const wstring& key);
+	void DestroyEffect(IPostProcessEffect* effect);
+	EResult SubmitScreenEffectItem(const ScreenEffectDrawItem& item, RenderPassID passID, const wstring& sourceRT,
+		const PostProcessSceneInputs* sceneInputs, bool hasGBufferInputs);
 
 private:
 	wstring m_Prefix;
 	std::vector<IPostProcessEffect*> m_Effects;
+	std::vector<std::pair<IPostProcessEffect*, ExternalEffectDeleter>> m_ExternalEffectDeleters;
 	std::vector<RenderPassID> m_PassIDs;
 	std::unique_ptr<IPostProcessEffect> m_FXAAEffect;
 	RenderPassID m_FXAAPassID = INVALID_PASS_ID;
+	std::vector<RenderPassID> m_ScreenEffectPassIDs;
+	RHIPipeline* m_BuiltinScreenEffectPipeline = nullptr;
 	wstring m_PPRTNames[2];
 	wstring m_HdrRTNames[2];
 	uint32 m_HdrUnusedFrames[2] = { 0u, 0u };

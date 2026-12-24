@@ -404,7 +404,8 @@ namespace
         auto& world = scene->GetRegistry();
         const auto target = scene->CreateEntity().GetEntityHandle();
         const auto attached = scene->CreateEntity().GetEntityHandle();
-        (void)world.get<Engine::TransformComponent>(target).SetLocalPosition(Engine::vec3(10.f, 0.f, 0.f));
+        (void)world.get_or_emplace<Engine::TransformComponent>(target).SetLocalPosition(Engine::vec3(10.f, 0.f, 0.f));
+        (void)world.get_or_emplace<Engine::TransformComponent>(attached);
         world.emplace<Engine::ModelRendererComponent>(target).modelHandle = model;
         auto& animator = world.emplace<Engine::AnimatorComponent>(target);
         auto& attach = world.emplace<Engine::SocketAttachmentComponent>(attached);

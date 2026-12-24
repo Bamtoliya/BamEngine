@@ -68,6 +68,7 @@ std::vector<Engine::DeferredProfileShader> Engine::GetDeferredProfileShaders(con
 			{ L"PostProcess_FilmGrainPS", L"filmGrainPS.cso", Stage::Fragment },
 			{ L"PostProcess_LensDistortionPS", L"lensDistortionPS.cso", Stage::Fragment },
 			{ L"PostProcess_SharpenPS", L"sharpenPS.cso", Stage::Fragment },
+			{ L"PostProcess_ScreenEffectPS", L"screenEffectPS.cso", Stage::Fragment, true },
 			{ L"PostProcess_BloomPrefilterPS", L"bloomPrefilterPS.cso", Stage::Fragment },
 			{ L"PostProcess_BloomDownsamplePS", L"bloomDownsamplePS.cso", Stage::Fragment },
 			{ L"PostProcess_BloomUpsamplePS", L"bloomUpsamplePS.cso", Stage::Fragment },

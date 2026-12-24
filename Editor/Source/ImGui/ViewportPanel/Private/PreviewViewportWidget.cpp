@@ -752,6 +752,13 @@ void PreviewViewportWidget::Submit(Engine::f32 dt)
 	}
 
 	const bool showFinalOutput = m_SelectedRTName.empty();
+	if (showFinalOutput)
+	{
+		// 프리뷰 씬의 동적 화면 이펙트(VFXScreenEffectTrack 등)가 PostProcessPipeline에서 평가되도록 장면과 카메라를 전달한다.
+		m_PostProcessChain.GetPipeline().SetSceneInputs({
+			m_Pipeline.GetPositionRTName(), m_Pipeline.GetDiffuseRTName(), cameraBuffer,
+			std::nullopt, m_Pipeline.GetNormalRTName(), wstring{}, wstring{}, m_PreviewScene, nullptr });
+	}
 	m_DisplayRTName = showFinalOutput
 		? m_PostProcessChain.ExecuteChain(dt, m_Pipeline.GetFinalColorRTName())
 		: m_SelectedRTName;

@@ -410,7 +410,7 @@ int main()
 #if BAM_WITH_GAMEPLAY_PACK
         ThirdPersonControllerSystem,
 #endif
-        RagdollSystem, BuoyancySystem, ParticleSystem, CompositeVFXSystem,
+        RagdollSystem, BuoyancySystem, ParticleSystem, CompositeVFXSystem, ScreenEffectSystem,
 #if BAM_WITH_TIMELINE_MODULE
         ActionTimelineSystem,
 #endif
@@ -453,7 +453,7 @@ int main()
 #if BAM_WITH_AVATAR_MODULE
         AvatarSystem,
 #endif
-        ParticleSystem, CompositeVFXSystem,
+        ParticleSystem, CompositeVFXSystem, ScreenEffectSystem,
 #if BAM_WITH_TIMELINE_MODULE
         ActionTimelineSystem,
 #endif
@@ -501,7 +501,7 @@ int main()
 #if BAM_WITH_AVATAR_MODULE
         AvatarSystem,
 #endif
-        ParticleSystem, CompositeVFXSystem,
+        ParticleSystem, CompositeVFXSystem, ScreenEffectSystem,
 #if BAM_WITH_TIMELINE_MODULE
         ActionTimelineSystem,
 #endif

@@ -6,6 +6,7 @@
 #include "Macro.h"
 #include "RainImpactWetness.h"
 #include "RenderCommands.h"
+#include "ScreenEffectDrawData.h"
 #include "Types.h"
 #include <entt/entity/registry.hpp>
 #include <functional>
@@ -34,6 +35,8 @@ struct RenderVFXHooks
 {
 	uint32 (*CollectFlashLights)(const Scene& scene, std::span<GPULight> output) = nullptr;
 	void (*CollectDecals)(const Scene& scene, std::vector<DecalDrawData>& outDecals) = nullptr;
+	bool (*HasActiveScreenEffects)(const Scene& scene) = nullptr;
+	void (*CollectScreenEffects)(const Scene& scene, const vec3& cameraPosition, std::vector<ScreenEffectDrawItem>& outItems) = nullptr;
 };
 
 struct RenderSpriteHooks

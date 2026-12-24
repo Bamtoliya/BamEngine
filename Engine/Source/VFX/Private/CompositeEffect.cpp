@@ -45,7 +45,8 @@ namespace Engine
 			m_SoundTracks.size() +
 			m_TrailTracks.size() +
 			m_DecalTracks.size() +
-			m_CameraShakeTracks.size());
+			m_CameraShakeTracks.size() +
+			m_ScreenEffectTracks.size());
 	}
 
 	void CompositeEffect::ClearAllTracks()
@@ -58,6 +59,7 @@ namespace Engine
 		m_TrailTracks.clear();
 		m_DecalTracks.clear();
 		m_CameraShakeTracks.clear();
+		m_ScreenEffectTracks.clear();
 	}
 
 	void CompositeEffect::RecalculateDurationFromTracks()
@@ -101,6 +103,11 @@ namespace Engine
 		}
 
 		for (const auto& track : m_CameraShakeTracks)
+		{
+			maxTime = std::max(maxTime, track.startTime + track.duration);
+		}
+
+		for (const auto& track : m_ScreenEffectTracks)
 		{
 			maxTime = std::max(maxTime, track.startTime + track.duration);
 		}

@@ -38,7 +38,7 @@ public:
 
 	// 독립 씬(프리뷰 뷰포트 등)용 시뮬레이션 및 렌더링 제출 정적 함수
 	static void SimulateSceneParticles(Scene* scene, f32 dt);
-	static void SubmitSceneParticles(Scene* scene, const CameraBuffer& cameraBuffer, uint32 targetPassId);
+	static void SubmitSceneParticles(Scene* scene, const CameraBuffer& cameraBuffer, uint32 targetPassId, bool allowCameraAttached = true);
 	// 지난 호출 이후 누적된 파티클 CPU 비용(모든 씬·미리보기 포함)을 돌려주고 0으로 되돌린다. 메트릭 패널이 매 프레임 부른다.
 	// particles는 시뮬레이션 직후 살아 있는 입자 수의 합이라, 한 프레임에 여러 번 시뮬레이션하면(미리보기 되감기) 그만큼 커진다.
 	// gpuParticles는 GPU 버퍼에 올라간 입자 수(이미 수명이 끝난 입자 포함)다.

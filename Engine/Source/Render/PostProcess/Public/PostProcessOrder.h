@@ -12,6 +12,11 @@ namespace Engine
 	inline constexpr uint32 PostProcessBasePriority = 130u;
 	inline constexpr uint32 PostProcessPrePassPriority(uint32 slot) { return PostProcessBasePriority + slot * 2u; }
 	inline constexpr uint32 PostProcessSlotPriority(uint32 slot) { return PostProcessBasePriority + slot * 2u + 1u; }
+	// 동적 화면 이펙트(ScreenEffect) 패스는 정적 후처리·FXAA(163) 뒤, UI(200) 앞에서 실행한다.
+	inline constexpr uint32 ScreenEffectPassPriority(uint32 maxPostProcessPasses, uint32 slot)
+	{
+		return PostProcessSlotPriority(maxPostProcessPasses) + 2u + slot;
+	}
 
 	// 파일에서 읽은 순서(loaded)에 없는 항목을 현재 순서(current)에서 바로 뒤따르는 항목 앞에 끼운다.
 	// 뒤따르는 항목이 하나도 없으면 맨 뒤에 둔다. 새로 추가한 효과가 예전 프리셋에서도 기본 위치에 놓인다.

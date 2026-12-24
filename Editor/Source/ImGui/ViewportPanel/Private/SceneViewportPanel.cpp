@@ -341,13 +341,15 @@ void SceneViewportPanel::SubmitFrame(f32 dt)
 	const std::optional<CameraBuffer> cameraBuffer = GetActiveCameraBuffer();
 	Scene* activeScene = SceneManager::Get().GetCurrentScene();
 	m_Pipeline.SetTranslucentDepthEnabled(m_PostProcessChain.GetPipeline().UsesTranslucentDepth());
+	RenderPassManager& rpMgr = RenderPassManager::Get();
+	Renderer& renderer = Renderer::Get();
 	if (cameraBuffer.has_value())
 	{
 		m_Pipeline.Submit(*cameraBuffer, activeScene);
+		// 에디터 자유 카메라 씬 뷰에서는 카메라 부착 3D VFX가 편집 시야를 가리지 않도록 월드 위치에 표시한다.
+		renderer.SetViewportCameraAttachedVFXEnabled(m_Pipeline.GetGeometryPassID(), false);
 		SubmitSecondaryViewports(activeScene, *cameraBuffer);
 	}
-	RenderPassManager& rpMgr = RenderPassManager::Get();
-	Renderer& renderer = Renderer::Get();
 	auto isPassEnabled = [this](RenderPassID passID) -> bool {
 		for (const auto& opt : m_PassOptions)
 		{

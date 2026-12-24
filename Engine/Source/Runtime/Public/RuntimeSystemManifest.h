@@ -53,7 +53,7 @@ namespace RuntimeSystemManifest
     template<typename Manager>
     bool RegisterEffects(Manager& manager, ERuntimeSystemTarget target = ERuntimeSystemTarget::All)
     {
-        return Add<ParticleSystem, CompositeVFXSystem>(manager) &&
+        return Add<ParticleSystem, CompositeVFXSystem, ScreenEffectSystem>(manager) &&
             RegisterSlot(manager, ERuntimeSystemSlot::Effects, target);
     }
 

@@ -23,6 +23,7 @@
 #include "AnimationSystem.h"
 #include "ParticleSystem.h"
 #include "CompositeVFXSystem.h"
+#include "ScreenEffectSystem.h"
 
 #include "KinematicCharacterSystem.h"
 #if BAM_WITH_GAMEPLAY_PACK

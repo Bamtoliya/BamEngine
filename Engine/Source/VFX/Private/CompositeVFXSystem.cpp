@@ -1,4 +1,5 @@
 ﻿#include "CompositeVFXSystem.h"
+#include "ScreenEffectSystem.h"
 #include "VFXPassHelper.h"
 #include "ComponentEnable.h"
 #include "CompositeVFXComponent.h"
@@ -110,6 +111,8 @@ void CompositeVFXSystem::OnUpdate(entt::registry& registry, const std::vector<Sc
 void CompositeVFXSystem::SimulateSceneVFX(Scene* scene, f32 dt)
 {
 	if (!scene) return;
+	// 매 프레임 복합 VFX 트랙의 풀스크린 화면 이펙트 기여분을 새로 집계한다.
+	ScreenEffectSystem::ClearTrackEffects(*scene);
 
 	// 파티클 트랙의 충돌 이벤트는 순회가 끝난 뒤 보낸다(바인딩이 엔티티를 지울 수 있다). 이번에 갱신한 엔티티만 모은다.
 	std::vector<entt::entity> eventSources;
@@ -124,8 +127,12 @@ void CompositeVFXSystem::SimulateSceneVFX(Scene* scene, f32 dt)
 		}
 		// 엔티티별 히트스톱(계층 루트 배율). 0이면 전역 히트스톱처럼 이번 프레임을 건너뛴다.
 		const f32 entityDt = dt * CombatEffectService::GetEntityTimeScale(scene->GetRegistry(), entity);
-		// 반복 재생 중인 복합 VFX만 시뮬레이션 거리 밖에서 멈춘다(1회 재생은 끝나야 정리된다).
-		if (vfxComp.isLooping && !vfxComp.isDraining && ParticleSystem::IsBeyondSimulationDistance(vec3(transform.worldMatrix[3]))) continue;
+		// 반복 재생 중인 월드 공간 복합 VFX만 시뮬레이션 거리 밖에서 멈춘다(카메라 부착·화면 이펙트 트랙 포함 시 제외).
+		const CompositeEffect* peekEffect = vfxComp.effectHandle.Get();
+		const bool bypassDistanceCull = (vfxComp.attachSpace == EVFXAttachSpace::Camera) ||
+			(peekEffect && !peekEffect->GetScreenEffectTracks().empty());
+		if (!bypassDistanceCull && vfxComp.isLooping && !vfxComp.isDraining &&
+			ParticleSystem::IsBeyondSimulationDistance(vec3(transform.worldMatrix[3]))) continue;
 		if (entityDt <= 0.0f) continue;
 		UpdateVFXEntity(scene, entity, vfxComp, transform, entityDt);
 		if (scene->GetRegistry().all_of<EventBindingComponent>(entity)) eventSources.push_back(entity);
@@ -314,7 +321,9 @@ void CompositeVFXSystem::UpdateVFXEntity(Scene* scene, entt::entity entity, Comp
 		mat4 localMat = glm::translate(mat4(1.0f), track.localPosition) *
 			glm::mat4_cast(glm::quat(glm::radians(track.localRotation))) *
 			glm::scale(mat4(1.0f), track.localScale);
-		trackTransform.worldMatrix = transform.worldMatrix * localMat;
+		const bool isCameraAttachedTrack = (vfxComp.attachSpace == EVFXAttachSpace::Camera || track.attachSpace == EVFXAttachSpace::Camera);
+		// 카메라 부착 파티클은 원점 기준 로컬 공간으로 시뮬레이션하고, 제출 시 invViewMatrix * localMat을 1회만 곱한다.
+		trackTransform.worldMatrix = isCameraAttachedTrack ? mat4(1.0f) : (transform.worldMatrix * localMat);
 
 		ParticleEffectComponent tempComp;
 		tempComp.effectHandle = track.effectHandle;
@@ -525,6 +534,59 @@ void CompositeVFXSystem::UpdateVFXEntity(Scene* scene, entt::entity entity, Comp
 		}
 	}
 	vfxComp.currentCameraShakeOffset = totalShake;
+
+	// 8. 풀스크린 화면 이펙트 트랙 기여분 집계 (바람 속도선, 방사형 블러, 비네트, 커스텀 후처리 머티리얼)
+	if (scene && !vfxComp.isDraining)
+	{
+		const vec3 worldOrigin = vec3(transform.worldMatrix[3]);
+		for (const auto& track : effect->GetScreenEffectTracks())
+		{
+			if (!track.enabled || track.isMuted) continue;
+
+			const f32 trackLocalTime = vfxComp.currentTime - track.startTime;
+			if (trackLocalTime < 0.0f) continue;
+
+			const f32 duration = std::max(track.duration, 0.001f);
+			if (!track.loop && trackLocalTime >= duration) continue;
+
+			const f32 evalTime = track.loop ? std::fmod(trackLocalTime, duration) : trackLocalTime;
+			const f32 progress = std::clamp(evalTime / duration, 0.0f, 1.0f);
+
+			f32 factor = 1.0f;
+			if (track.useIntensityCurve && !track.intensityCurve.IsEmpty())
+			{
+				factor = track.intensityCurve.Evaluate(progress, 0.0f);
+			}
+			else
+			{
+				if (track.fadeIn > 0.0f && evalTime < track.fadeIn)
+					factor = std::min(factor, evalTime / track.fadeIn);
+				const f32 remaining = duration - evalTime;
+				if (track.fadeOut > 0.0f && remaining < track.fadeOut)
+					factor = std::min(factor, remaining / track.fadeOut);
+			}
+
+			const f32 intensity = track.peakIntensity * std::max(0.0f, factor);
+			if (!std::isfinite(intensity) || intensity <= 0.001f) continue;
+
+			ScreenEffectDrawItem item{};
+			item.mode = ToScreenEffectBuiltinMode(track.effectType);
+			item.intensity = intensity;
+			item.time = trackLocalTime;
+			item.normalizedAge = progress;
+			item.centerUV = track.centerUV;
+			item.direction = track.direction;
+			item.color = track.color;
+			item.innerRadius = track.innerRadius;
+			item.outerRadius = track.outerRadius;
+			item.density = track.density;
+			item.speed = track.speed;
+			item.blurStrength = track.blurStrength;
+			item.priority = track.priority;
+			item.customMaterial = track.customMaterial.Get();
+			ScreenEffectSystem::SubmitTrackEffect(*scene, item, track.radius > 0.0f, worldOrigin, track.radius);
+		}
+	}
 }
 
 void CompositeVFXSystem::RefreshFlashLight(CompositeVFXComponent& vfxComp)
@@ -713,7 +775,7 @@ void CompositeVFXSystem::OnSubmit(entt::registry& registry, const std::vector<Sc
 	{
 		if (!scene) continue;
 		for (const auto& target : targets)
-			SubmitSceneVFX(scene, target.cameraBuffer, target.renderPass->GetID());
+			SubmitSceneVFX(scene, target.cameraBuffer, target.renderPass->GetID(), target.allowCameraAttachedVFX);
 	}
 }
 
@@ -899,7 +961,7 @@ namespace
 	}
 }
 
-void CompositeVFXSystem::SubmitSceneVFX(Scene* scene, const CameraBuffer& cameraBuffer, uint32 targetPassId)
+void CompositeVFXSystem::SubmitSceneVFX(Scene* scene, const CameraBuffer& cameraBuffer, uint32 targetPassId, bool allowCameraAttached)
 {
 	if (!scene) return;
 
@@ -973,7 +1035,9 @@ void CompositeVFXSystem::SubmitSceneVFX(Scene* scene, const CameraBuffer& camera
 			mat4 localMat = glm::translate(mat4(1.0f), track.localPosition) *
 				glm::mat4_cast(glm::quat(glm::radians(track.localRotation))) *
 				glm::scale(mat4(1.0f), track.localScale);
-			mat4 finalWorld = transform.worldMatrix * localMat;
+			const bool isCameraAttached = allowCameraAttached &&
+				(vfxComp.attachSpace == EVFXAttachSpace::Camera || track.attachSpace == EVFXAttachSpace::Camera);
+			mat4 finalWorld = (isCameraAttached ? cameraBuffer.invViewMatrix : transform.worldMatrix) * localMat;
 
 			if (track.billboardMode == ESpriteBillboardMode::CameraFacing)
 			{
@@ -1053,7 +1117,9 @@ void CompositeVFXSystem::SubmitSceneVFX(Scene* scene, const CameraBuffer& camera
 			mat4 localMat = glm::translate(mat4(1.0f), track.localPosition) *
 				glm::mat4_cast(glm::quat(glm::radians(currentRotEuler))) *
 				glm::scale(mat4(1.0f), currentScale);
-			mat4 finalWorld = transform.worldMatrix * localMat;
+			const bool isCameraAttached = allowCameraAttached &&
+				(vfxComp.attachSpace == EVFXAttachSpace::Camera || track.attachSpace == EVFXAttachSpace::Camera);
+			mat4 finalWorld = (isCameraAttached ? cameraBuffer.invViewMatrix : transform.worldMatrix) * localMat;
 
 			Texture* texture = track.textureHandle.Get();
 			if (!texture)
@@ -1146,6 +1212,8 @@ namespace
 			Engine::RenderVFXHooks hooks{};
 			hooks.CollectFlashLights = &Engine::CompositeVFXSystem::CollectFlashLights;
 			hooks.CollectDecals = &Engine::CompositeVFXSystem::CollectDecals;
+			hooks.HasActiveScreenEffects = &Engine::ScreenEffectSystem::HasActiveScreenEffects;
+			hooks.CollectScreenEffects = &Engine::ScreenEffectSystem::CollectScreenEffects;
 			Engine::RenderDomainHooks::SetVFXHooks(hooks);
 		}
 	};
