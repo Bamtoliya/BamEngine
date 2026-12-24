@@ -107,8 +107,12 @@ namespace
             const auto targetName = std::wstring_view(name) == target.ClientBinaryName ? executableName : fs::path(name);
             addBinary(binDirectory / name, targetName);
         }
-        // FidelityFX(선택): SDK를 찾은 빌드만 Engine.dll이 로더를 링크하고 빌드 출력에 두 DLL을 복사한다(Engine/CMakeLists.txt).
-        for (const auto* name : { L"amd_fidelityfx_loader_dx12.dll", L"amd_fidelityfx_upscaler_dx12.dll" })
+        // 선택 런타임 DLL: 빌드 구성/SDK 유무에 따라 Engine.dll이 참조하고 빌드 출력에 생성되는 DLL을 조건부 복사한다.
+        for (const auto* name : {
+            L"amd_fidelityfx_loader_dx12.dll",
+            L"amd_fidelityfx_upscaler_dx12.dll",
+            L"vulkan-1.dll",
+            L"nethost.dll" })
             if (fs::is_regular_file(binDirectory / name))
                 addBinary(binDirectory / name, fs::path(name));
 

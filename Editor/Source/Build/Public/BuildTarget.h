@@ -35,7 +35,8 @@ namespace Editor
     {
         inline constexpr const wchar_t* WindowsCoreBinaries[] = {
             L"Client.exe", L"Engine.dll", L"SDL3.dll", L"fmod.dll",
-            L"fmt.dll", L"lz4.dll", L"lua.dll"
+            L"fmt.dll", L"lz4.dll", L"lua.dll",
+            L"Jolt.dll", L"box2d.dll", L"enkiTS.dll", L"meshoptimizer.dll"
         };
 
         inline constexpr const wchar_t* WindowsBuildOutputs[] = {

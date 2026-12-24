@@ -46,7 +46,7 @@ int main()
     ScopedTempDir sandbox("BamEngine_ClientPackageHygieneCheck");
     const fs::path engineRoot = sandbox.Path / "EngineRoot";
     const fs::path projectRoot = sandbox.Path / "ProjectRoot";
-    const fs::path staging = sandbox.Path / "Staging_한글 경로 01";
+    const fs::path staging = sandbox.Path / fs::path(u8"Staging_한글 경로 01");
 
     WriteTextFile(engineRoot / "THIRD_PARTY_NOTICES.txt", "FreeType Project (www.freetype.org)\nJolt Physics MIT\n");
     WriteTextFile(engineRoot / "LICENSE", "Copyright (c) Bamtoliya. All Rights Reserved.\n");
