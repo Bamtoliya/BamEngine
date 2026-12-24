@@ -115,6 +115,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
         }
     }
 
+    const bool cohesiveBlob = (Flags & PBF_FLAG_COHESIVE_BLOB) != 0u;
     float splashBoost = 0.0f;
     float waterHitMarker = 0.0f;
 
@@ -146,11 +147,11 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
                 float3 relVel = vel - obsVel;
                 float vn = dot(relVel, obsNormal);
                 float3 vTan = relVel - obsNormal * vn;
-                // 표면 마찰에 따라 접선 흐름 유지 (물이 바위 표면을 타고 매끄럽게 갈라짐)
-                vTan *= max(0.25f, 1.0f - friction * 0.45f);
+                // 표면 마찰에 따라 접선 흐름 유지 (응집 슬라임은 끈적한 점착 마찰 강화 + 랜덤 비산 폭발 차단)
+                vTan *= cohesiveBlob ? max(0.12f, 1.0f - friction * 0.85f) : max(0.25f, 1.0f - friction * 0.45f);
                 float bounceVn = max(vn, 0.0f);
 
-                if (approachSpeed > 2.0f)
+                if (!cohesiveBlob && approachSpeed > 2.0f)
                 {
                     uint obsSeed = idx ^ (FrameSeed * 2246822519u) ^ (o * 3266489917u);
                     float ang = PbfRand01(obsSeed, 0u) * 6.2831853f;
@@ -199,7 +200,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 
         float approach = -dot(prevVel, terrainNormal);
         float impactDrop = max(0.0f, approach + min(vn, 0.0f));
-        if (splashBoost == 0.0f && impactDrop > 2.2f && approach > 2.5f)
+        if (!cohesiveBlob && splashBoost == 0.0f && impactDrop > 2.2f && approach > 2.5f)
         {
             uint splashSeed = idx ^ (FrameSeed * 1597334677u);
             float angle = PbfRand01(splashSeed, 0u) * 6.2831853f;

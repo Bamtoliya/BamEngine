@@ -11,6 +11,7 @@ static const uint PBF_FLAG_WHITEWATER = 1u << 2u;
 static const uint PBF_FLAG_CONTAIN_IN_BOX = 1u << 3u;
 static const uint PBF_FLAG_HAS_TERRAIN_HEIGHTMAP = 1u << 4u;
 static const uint PBF_FLAG_COLLIDER_COLLISION = 1u << 5u;
+static const uint PBF_FLAG_COHESIVE_BLOB = 1u << 6u;
 
 static const uint PBF_OBSTACLE_BOX = 0u;
 static const uint PBF_OBSTACLE_SPHERE = 1u;
@@ -88,7 +89,7 @@ cbuffer PbfSimParams : register(b0, space3)
     float DebugSdfMode;
     uint ObstacleCount;
     uint ContactCapacity;
-    uint Pad1;
+    float BlobAnchorStiffness;
 
     PbfInteractorData Interactors[PBF_MAX_INTERACTORS];
     PbfObstacleData Obstacles[PBF_MAX_OBSTACLES];

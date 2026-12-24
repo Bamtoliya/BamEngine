@@ -28,6 +28,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     float wDq = max(PbfPoly6(dq * dq, hSq), 1e-6f);
 
     float3 deltaP = float3(0.0f, 0.0f, 0.0f);
+    float3 cohesionDelta = float3(0.0f, 0.0f, 0.0f);
+    const bool cohesiveBlob = (Flags & PBF_FLAG_COHESIVE_BLOB) != 0u;
 
     [loop]
     for (int dz = -1; dz <= 1; ++dz)
@@ -57,6 +59,13 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
                             float wRatio2 = wRatio * wRatio;
                             float sCorr = -SurfaceTension * (wRatio2 * wRatio2);
                             deltaP += (lambdaI + predJ.w + sCorr) * PbfSpikyGrad(diff, r, h);
+
+                            // 응집 슬라임 블롭 모드: 중거리 이웃을 서로 끌어당겨 덩어리가 비산·분리되지 않도록 유지
+                            if (cohesiveBlob && r > h * 0.42f)
+                            {
+                                float tCoh = 1.0f - (r - h * 0.42f) / max(h * 0.58f, 1e-4f);
+                                cohesionDelta -= (diff / r) * (tCoh * h * 0.028f);
+                            }
                         }
                     }
 
@@ -68,6 +77,14 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     }
 
     deltaP *= (ParticleMass * invRestDensity);
+    if (cohesiveBlob)
+    {
+        float cohLen = length(cohesionDelta);
+        float maxCoh = h * 0.18f;
+        if (cohLen > maxCoh)
+            cohesionDelta *= (maxCoh / cohLen);
+        deltaP += cohesionDelta;
+    }
     float maxCorrection = h * 0.45f;
     float corrLen = length(deltaP);
     if (corrLen > maxCorrection)

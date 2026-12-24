@@ -31,6 +31,7 @@ namespace Engine
     inline constexpr uint32 PBF_FLAG_CONTAIN_IN_BOX = 1u << 3u;
     inline constexpr uint32 PBF_FLAG_HAS_TERRAIN_HEIGHTMAP = 1u << 4u;
     inline constexpr uint32 PBF_FLAG_COLLIDER_COLLISION = 1u << 5u;
+    inline constexpr uint32 PBF_FLAG_COHESIVE_BLOB = 1u << 6u;
     inline constexpr uint32 PBF_TERRAIN_HEIGHTMAP_DIM = 64u;
 
     inline constexpr uint32 PBF_OBSTACLE_BOX = 0u;
@@ -135,7 +136,7 @@ namespace Engine
         f32 DebugSdfMode = 1.0f;
         uint32 ObstacleCount = 0u;
         uint32 ContactCapacity = 0u;
-        uint32 Pad1 = 0u;
+        f32 BlobAnchorStiffness = 0.0f;
 
         PbfInteractorData Interactors[PBF_MAX_INTERACTORS]{};
         PbfObstacleData Obstacles[PBF_MAX_OBSTACLES]{};
@@ -220,7 +221,8 @@ namespace Engine
         PbfSimParams& params,
         entt::entity fluidEntity,
         const mat4& worldToLocal,
-        const std::vector<PbfWorldObstacle>& worldObstacles) noexcept;
+        const std::vector<PbfWorldObstacle>& worldObstacles,
+        entt::entity ignoreEntity = entt::null) noexcept;
 
     class ENGINE_API ParticleFluidSimulationManager
     {

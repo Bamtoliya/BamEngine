@@ -4,6 +4,7 @@
 #include "MaterialInterface.h"
 #include "ResourceHandle.h"
 #include "Types.h"
+#include <entt/entity/entity.hpp>
 
 namespace Engine
 {
@@ -176,5 +177,11 @@ namespace Engine
 
         PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_FLUID_USE_SCENE_WIND"), CATEGORY("CATEGORY_FLUID_INTERACTION"))
         bool UseSceneWind = true;
+
+        // 런타임 전용 응집 슬라임 블롭 모드(연속 분사 대신 1회 구형 스폰 + 입자 간 응집 + 비산 억제)
+        bool CohesiveBlobMode = false;
+        uint32 CohesiveBlobParticleCount = 640u;
+        f32 BlobAnchorStiffness = 0.0f;
+        entt::entity IgnoreObstacleEntity = entt::null;
     };
 }

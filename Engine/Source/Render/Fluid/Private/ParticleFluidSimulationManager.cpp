@@ -224,7 +224,10 @@ namespace Engine
         if (volume.EnableWhitewater) flags |= PBF_FLAG_WHITEWATER;
         if (volume.ContainInBox) flags |= PBF_FLAG_CONTAIN_IN_BOX;
         if (volume.EnableColliderCollision) flags |= PBF_FLAG_COLLIDER_COLLISION;
+        if (volume.CohesiveBlobMode) flags |= PBF_FLAG_COHESIVE_BLOB;
         params.Flags = flags;
+        params.BlobAnchorStiffness = (volume.CohesiveBlobMode && std::isfinite(volume.BlobAnchorStiffness))
+            ? std::clamp(volume.BlobAnchorStiffness, 0.0f, 120.0f) : 0.0f;
         params.FrameSeed = frameSeed;
         params.InteractorCount = 0u;
 
@@ -447,7 +450,8 @@ namespace Engine
         PbfSimParams& params,
         entt::entity fluidEntity,
         const mat4& worldToLocal,
-        const std::vector<PbfWorldObstacle>& worldObstacles) noexcept
+        const std::vector<PbfWorldObstacle>& worldObstacles,
+        entt::entity ignoreEntity) noexcept
     {
         params.ObstacleCount = 0u;
         if (worldObstacles.empty())
@@ -471,7 +475,7 @@ namespace Engine
 
         for (const auto& src : worldObstacles)
         {
-            if (src.Owner != entt::null && src.Owner == fluidEntity)
+            if (src.Owner != entt::null && (src.Owner == fluidEntity || src.Owner == ignoreEntity))
                 continue;
             if (!IsFinite(src.WorldCenter) || !IsFinite(src.WorldExtents))
                 continue;
@@ -1433,11 +1437,19 @@ namespace Engine
                 continue;
 
             uint32 spawnCount = 0u;
-            if (!slot->NeedsReset && safeDt > 0.0f && std::isfinite(volume->EmissionRate) && volume->EmissionRate > 0.0f)
+            if (!slot->NeedsReset && safeDt > 0.0f)
             {
-                slot->SpawnAccumulator += std::clamp(volume->EmissionRate, 0.0f, 20000.0f) * safeDt;
-                spawnCount = static_cast<uint32>(slot->SpawnAccumulator);
-                slot->SpawnAccumulator -= static_cast<f32>(spawnCount);
+                if (volume->CohesiveBlobMode)
+                {
+                    if (slot->SpawnCursor == 0u)
+                        spawnCount = std::clamp(volume->CohesiveBlobParticleCount, 64u, slot->MaxParticles);
+                }
+                else if (std::isfinite(volume->EmissionRate) && volume->EmissionRate > 0.0f)
+                {
+                    slot->SpawnAccumulator += std::clamp(volume->EmissionRate, 0.0f, 20000.0f) * safeDt;
+                    spawnCount = static_cast<uint32>(slot->SpawnAccumulator);
+                    slot->SpawnAccumulator -= static_cast<f32>(spawnCount);
+                }
             }
 
             const mat4 worldToLocal = glm::inverse(transform->worldMatrix);
@@ -1452,7 +1464,7 @@ namespace Engine
                 PopulatePbfLocalInteractors(params, worldToLocal, worldInteractors);
 
             if (volume->EnableColliderCollision && !worldObstacles.empty())
-                PopulatePbfLocalObstacles(params, entity, worldToLocal, worldObstacles);
+                PopulatePbfLocalObstacles(params, entity, worldToLocal, worldObstacles, volume->IgnoreObstacleEntity);
 
             const bool needs3DSdf = (volume->SurfaceMode != EParticleFluidSurfaceMode::ScreenSpaceFluid);
             bool contactsReady = false;

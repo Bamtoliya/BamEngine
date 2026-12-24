@@ -52,36 +52,49 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
             localOffset = dir * rad * EmitterHalfExtents;
         }
 
-        float3 jitterVel = float3(
+        const bool cohesiveBlob = (Flags & PBF_FLAG_COHESIVE_BLOB) != 0u;
+        float3 jitterVel = cohesiveBlob ? float3(0.0f, 0.0f, 0.0f) : float3(
             PbfRand01(seed, 6u) - 0.5f,
             PbfRand01(seed, 7u) - 0.5f,
             PbfRand01(seed, 8u) - 0.5f) * 0.65f;
 
-        p.PositionAndAge = float4(EmitterOffset + localOffset, 6.0f + PbfRand01(seed, 9u) * 2.5f);
+        p.PositionAndAge = float4(EmitterOffset + localOffset, cohesiveBlob ? 99999.0f : (6.0f + PbfRand01(seed, 9u) * 2.5f));
         p.PredictedPosAndLambda = float4(p.PositionAndAge.xyz, 0.0f);
-        p.VelocityAndFoam = float4(InitialVelocity + jitterVel, 0.0f);
+        p.VelocityAndFoam = float4(cohesiveBlob ? float3(0.0f, 0.0f, 0.0f) : (InitialVelocity + jitterVel), 0.0f);
         p.ColorAndRadius = float4(LiquidColor, ParticleRadius);
         gParticles[idx] = p;
         return;
     }
 
+    const bool cohesiveBlob = (Flags & PBF_FLAG_COHESIVE_BLOB) != 0u;
     float age = p.PositionAndAge.w;
     if (age < 0.0f)
         return;
 
-    age -= DeltaTime;
-    if (age < 0.0f)
+    if (!cohesiveBlob)
     {
-        p.PositionAndAge.w = -1.0f;
-        gParticles[idx] = p;
-        return;
+        age -= DeltaTime;
+        if (age < 0.0f)
+        {
+            p.PositionAndAge.w = -1.0f;
+            gParticles[idx] = p;
+            return;
+        }
     }
 
     float3 pos = p.PositionAndAge.xyz;
     float3 vel = p.VelocityAndFoam.xyz;
 
-    // 2. 중력 + 씬 바람 외력
+    // 2. 중력 + 씬 바람 외력 (+ 응집 슬라임 블롭 모드: 중심 탄성 앵커 + 점성 감쇠)
     vel += (GravityLocal + LocalWindAccel) * DeltaTime;
+    if (cohesiveBlob)
+    {
+        if (BlobAnchorStiffness > 0.0f)
+        {
+            vel += ((EmitterOffset - pos) * BlobAnchorStiffness + (InitialVelocity - vel) * 2.2f) * DeltaTime;
+        }
+        vel *= exp(-1.6f * DeltaTime);
+    }
 
     // 3. 인터랙터 이동 충격량
     const uint interactors = min(InteractorCount, PBF_MAX_INTERACTORS);

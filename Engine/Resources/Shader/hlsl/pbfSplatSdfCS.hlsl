@@ -27,9 +27,12 @@ void main(uint3 id : SV_DispatchThreadID)
     float maxExtent = max(BoundsHalfExtents.x, max(BoundsHalfExtents.y, BoundsHalfExtents.z));
     float voxelSize = (maxExtent * 2.0f) / float(PBF_SDF_DIM);
     // 복셀 해상도 대비 입자가 누락되지 않도록 시각적 융합 반경 보정 (27-셀 탐색 범위 내 유지)
-    float renderRadius = clamp(max(ParticleRadius * 2.1f, voxelSize * 0.95f), 0.05f, max(KernelRadius * 1.65f, voxelSize * 1.15f));
-    // DebugSdfMode == 0 이면 DebugSpheres (샤프 구), 그 외 Smooth-Min 액체 융합
-    float smoothK = (DebugSdfMode < 0.5f) ? 0.0f : (renderRadius * 0.85f);
+    const bool cohesiveBlob = (Flags & PBF_FLAG_COHESIVE_BLOB) != 0u;
+    float renderRadius = cohesiveBlob
+        ? clamp(max(ParticleRadius * 2.05f, voxelSize * 1.10f), 0.05f, max(KernelRadius * 1.55f, voxelSize * 1.40f))
+        : clamp(max(ParticleRadius * 2.1f, voxelSize * 0.95f), 0.05f, max(KernelRadius * 1.65f, voxelSize * 1.15f));
+    // DebugSdfMode == 0 이면 DebugSpheres (샤프 구), 그 외 Smooth-Min 액체/슬라임 융합
+    float smoothK = (DebugSdfMode < 0.5f) ? 0.0f : (renderRadius * (cohesiveBlob ? 1.35f : 0.85f));
 
     int3 baseCell = PbfPosToCell(voxelPos);
     float minSdf = renderRadius * 2.5f;
