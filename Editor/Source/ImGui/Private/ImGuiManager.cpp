@@ -126,6 +126,15 @@ EResult ImGuiManager::Initialize(void* arg)
 
 	m_DocumentController = std::make_unique<EditorDocumentController>(Application::Get().GetDocuments());
 	EditorActionRegistry::RegisterAll();
+	if (EditorSettingsService::IsCreated())
+	{
+		const auto& prefsPath = EditorSettingsService::Get().GetPreferencesPath();
+		if (!prefsPath.empty())
+		{
+			m_RingMenuOverlay.GetConfig().SetConfigPath(prefsPath.parent_path() / "EditorRingMenus.json");
+			m_RingMenuOverlay.GetConfig().LoadFromFile();
+		}
+	}
 	m_ConsoleOverlay.RegisterEditorConsoleBindings();
 	for (auto* panel : m_PluginResourceEditors)
 		panel->RegisterSaveAction();

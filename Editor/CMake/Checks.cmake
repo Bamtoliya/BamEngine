@@ -296,6 +296,7 @@ add_executable(EditorUICheck
     examples/EditorUICheck.cpp
     Source/ImGui/Private/EditorStyleArchive.cpp
     Source/ImGui/Private/EditorUI.cpp
+    Source/ImGui/RingMenu/Private/RingMenuConfig.cpp
 )
 target_include_directories(EditorUICheck PRIVATE
     ${EDITOR_PUBLIC_INCLUDE_DIRS}

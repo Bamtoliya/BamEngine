@@ -12,6 +12,7 @@
 #include "ImGui/Private/EditorStyleArchive.h"
 #include <archive/JsonArchive.h>
 #include "ImGuiSplitter.h"
+#include "RingMenuConfig.h"
 #include "RingMenuTypes.h"
 #include "InputManager.h"
 #include "IconsFontAwesome7.h"
@@ -620,6 +621,56 @@ namespace
         return passed;
     }
 
+    bool TestRingMenuConfigSerialization()
+    {
+        Editor::RingMenuConfig config;
+        bool passed = true;
+
+        // 1. 기본 8개 링(5 루트 + 3 서브링) 존재 및 기본 미수정 상태 검증
+        passed &= (config.GetDefinitions().size() == 8);
+        passed &= !config.IsModified("Viewport.Root");
+        passed &= (config.GetSlots("Viewport.Root").size() == 8);
+        passed &= Editor::RingMenuConfig::IsSubRingCommand("SubRing:Viewport.View");
+        passed &= (Editor::RingMenuConfig::ExtractSubRingId("SubRing:Viewport.View") == "Viewport.View");
+        passed &= !Editor::RingMenuConfig::IsSubRingCommand("Viewport.Focus");
+
+        // 2. 커스텀 수정 및 Min/Max 슬롯 클램핑 검증
+        passed &= config.SetSlots("Viewport.Root", { "Viewport.Focus", "SubRing:Viewport.View", "Viewport.ToggleGrid" });
+        passed &= config.IsModified("Viewport.Root");
+        passed &= (config.GetSlots("Viewport.Root").size() == 3);
+
+        // MinSlots(2) 미만 입력은 2개로 패딩, MaxSlots(8) 초과는 8개로 절단
+        passed &= config.SetSlots("Hierarchy.Root", { "Edit.Delete" });
+        passed &= (config.GetSlots("Hierarchy.Root").size() == Editor::RingMenuConfig::MinSlots);
+        passed &= config.SetSlots("Timeline.Root", { "a", "b", "c", "d", "e", "f", "g", "h", "i", "j" });
+        passed &= (config.GetSlots("Timeline.Root").size() == Editor::RingMenuConfig::MaxSlots);
+
+        // 3. JsonArchive 라운드트립 검증
+        archive::JsonArchive writer;
+        std::string json;
+        passed &= config.WriteToArchive(writer);
+        passed &= static_cast<bool>(writer.ToJson(json));
+
+        Editor::RingMenuConfig loaded;
+        archive::JsonArchive reader;
+        passed &= static_cast<bool>(reader.Parse(json));
+        passed &= loaded.ReadFromArchive(reader);
+        passed &= loaded.IsModified("Viewport.Root");
+        passed &= (loaded.GetSlots("Viewport.Root") == config.GetSlots("Viewport.Root"));
+        passed &= (loaded.GetSlots("Hierarchy.Root").size() == Editor::RingMenuConfig::MinSlots);
+        passed &= (loaded.GetSlots("Timeline.Root").size() == Editor::RingMenuConfig::MaxSlots);
+        passed &= !loaded.IsModified("ContentBrowser.Root");
+
+        // 4. 기본값 복원 시 오버라이드 해제 확인
+        passed &= loaded.ResetRing("Viewport.Root");
+        passed &= !loaded.IsModified("Viewport.Root");
+        passed &= (loaded.GetSlots("Viewport.Root").size() == 8);
+
+        if (!passed) std::cerr << "[FAIL] Ring menu config serialization contract." << std::endl;
+        else std::cout << "[PASS] Ring menu config serialization contracts verified." << std::endl;
+        return passed;
+    }
+
 }
 
 int main()
@@ -667,6 +718,7 @@ int main()
     TestEllipsizeAndButtonContracts();
     if (!TestInspectorListRegion()) return 1;
     if (!TestRingMenuHitTest()) return 1;
+    if (!TestRingMenuConfigSerialization()) return 1;
 
     std::cout << "==================================================" << std::endl;
     std::cout << "    All EditorUI checks passed successfully!      " << std::endl;

@@ -31,12 +31,12 @@ namespace
         if (!item.LabelKey.empty())
             return LOCAL(item.LabelKey);
 
-        if (ShortcutManager::IsCreated())
+        if (ShortcutManager::IsCreated() && !item.CommandId.empty())
         {
-            if (const auto* action = ShortcutManager::Get().FindAction(item.ActionId))
+            if (const auto* action = ShortcutManager::Get().FindAction(item.CommandId))
                 return LOCAL(action->DisplayNameKey);
         }
-        return item.ActionId;
+        return item.CommandId;
     }
 
     const ImGuiViewport* RingMenuFindViewportContainingPoint(const Engine::vec2& screenPos)
@@ -93,24 +93,175 @@ namespace
             drawList->PrimWriteIdx(i1);
         }
     }
+
+    // 서브링 슬롯 외곽에 바깥쪽을 가리키는 작은 삼각형 배지를 그린다.
+    void RingMenuDrawSubRingArrow(ImDrawList* drawList, const ImVec2& center, float radius, float angle, float size, ImU32 color)
+    {
+        const float c = std::cos(angle);
+        const float sn = std::sin(angle);
+        const float tx = -sn;
+        const float ty = c;
+
+        const ImVec2 tip(center.x + c * (radius + size * 0.55f), center.y + sn * (radius + size * 0.55f));
+        const ImVec2 baseCenter(center.x + c * (radius - size * 0.45f), center.y + sn * (radius - size * 0.45f));
+        const ImVec2 left(baseCenter.x + tx * (size * 0.6f), baseCenter.y + ty * (size * 0.6f));
+        const ImVec2 right(baseCenter.x - tx * (size * 0.6f), baseCenter.y - ty * (size * 0.6f));
+        drawList->AddTriangleFilled(tip, right, left, color);
+    }
+
+    const char* RingMenuIconForAction(std::string_view actionId, const SceneViewportPanel* vp)
+    {
+        if (actionId == "Viewport.GizmoTranslate") return ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT;
+        if (actionId == "Viewport.GizmoRotate") return ICON_FA_ARROWS_ROTATE;
+        if (actionId == "Viewport.GizmoScale") return ICON_FA_UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER;
+        if (actionId == "Viewport.GizmoSelect") return ICON_FA_ARROW_POINTER;
+        if (actionId == "Viewport.ToggleCoord")
+            return (vp && vp->GetGizmoMode() == ImGuizmo::LOCAL) ? ICON_FA_CUBE : ICON_FA_GLOBE;
+        if (actionId == "Viewport.TogglePivot")
+            return (vp && vp->GetGizmoPivotMode() == GizmoPivotMode::Pivot) ? ICON_FA_LOCATION_CROSSHAIRS : ICON_FA_CIRCLE_DOT;
+        if (actionId == "Viewport.ToggleSnap") return ICON_FA_MAGNET;
+        if (actionId == "Viewport.ToggleVertexSnap") return ICON_FA_CIRCLE_DOT;
+        if (actionId == "Viewport.ToggleSurfaceSnap") return ICON_FA_LAYER_GROUP;
+        if (actionId == "Viewport.Focus") return ICON_FA_CROSSHAIRS;
+        if (actionId == "Viewport.ToggleGrid") return ICON_FA_BORDER_ALL;
+        if (actionId == "Viewport.ToggleLock") return ICON_FA_LOCK;
+        if (actionId == "Viewport.ToggleRealtime") return ICON_FA_BOLT;
+        if (actionId == "Viewport.CycleLayout") return ICON_FA_TABLE_CELLS;
+        if (actionId == "Viewport.ToggleCameraPiP") return ICON_FA_VIDEO;
+        if (actionId == "Viewport.Screenshot") return ICON_FA_CAMERA;
+
+        if (actionId == "Hierarchy.Rename" || actionId == "Edit.Rename") return ICON_FA_PEN;
+        if (actionId == "Edit.Duplicate" || actionId == "Graph.Duplicate") return ICON_FA_CLONE;
+        if (actionId == "Edit.Copy" || actionId == "ContentBrowser.CopyFiles") return ICON_FA_COPY;
+        if (actionId == "Edit.Paste" || actionId == "Edit.PasteAsChild" || actionId == "ContentBrowser.PasteFiles") return ICON_FA_PASTE;
+        if (actionId == "ContentBrowser.CutFiles") return ICON_FA_SCISSORS;
+        if (actionId == "Edit.Delete" || actionId == "Graph.Delete" || actionId == "ContentBrowser.DeleteFiles" || actionId == "Timeline.DeleteSelected") return ICON_FA_TRASH;
+        if (actionId == "Edit.Deselect") return ICON_FA_XMARK;
+        if (actionId == "Edit.Undo" || actionId == "ContentBrowser.UndoFiles") return ICON_FA_ROTATE_LEFT;
+        if (actionId == "Edit.Redo" || actionId == "ContentBrowser.RedoFiles") return ICON_FA_ARROWS_ROTATE;
+
+        if (actionId == "Graph.FindNode") return ICON_FA_MAGNIFYING_GLASS;
+        if (actionId == "Graph.CreateComment") return ICON_FA_PLUS;
+        if (actionId == "Graph.ResetView") return ICON_FA_CROSSHAIRS;
+        if (actionId == "Graph.Validate") return ICON_FA_CHECK;
+        if (actionId == "Graph.AddNode" || actionId == "MaterialEditor.AddNode") return ICON_FA_CIRCLE_NODES;
+        if (actionId == "Graph.AlignTop") return ICON_FA_ARROW_UP;
+        if (actionId == "Graph.AlignBottom") return ICON_FA_ARROW_DOWN;
+        if (actionId == "Graph.AlignLeft") return ICON_FA_ARROW_LEFT;
+        if (actionId == "Graph.AlignRight") return ICON_FA_ARROW_RIGHT;
+        if (actionId == "Graph.DistributeHoriz") return ICON_FA_TABLE_CELLS;
+        if (actionId == "Graph.DistributeVert") return ICON_FA_LAYER_GROUP;
+
+        if (actionId == "Timeline.PlayPause" || actionId == "PIE.Play") return ICON_FA_PLAY;
+        if (actionId == "Timeline.NextFrame" || actionId == "Timeline.NextMarker") return ICON_FA_FORWARD_STEP;
+        if (actionId == "Timeline.PrevFrame" || actionId == "Timeline.PrevMarker") return ICON_FA_BACKWARD_STEP;
+        if (actionId == "Timeline.ToggleSnap") return ICON_FA_MAGNET;
+        if (actionId == "Timeline.ToggleLoop") return ICON_FA_REPEAT;
+        if (actionId == "Timeline.ToggleCurveView" || actionId == "Timeline.BakeTimingToCurve") return ICON_FA_BEZIER_CURVE;
+
+        if (actionId == "File.ImportAsset") return ICON_FA_FILE_IMPORT;
+        if (actionId.starts_with("File.")) return ICON_FA_FOLDER_OPEN;
+        if (actionId.starts_with("Layout.")) return ICON_FA_TABLE_CELLS;
+        if (actionId.starts_with("Graph.")) return ICON_FA_DIAGRAM_PROJECT;
+        if (actionId.starts_with("Timeline.")) return ICON_FA_FILM;
+        return ICON_FA_BOLT;
+    }
+
+    const char* RingMenuIconForSubRing(std::string_view subRingId)
+    {
+        if (subRingId == "Viewport.Snap") return ICON_FA_MAGNET;
+        if (subRingId == "Viewport.View") return ICON_FA_EYE;
+        if (subRingId == "NodeGraph.Align") return ICON_FA_SLIDERS;
+        return ICON_FA_CIRCLE_NODES;
+    }
+
+    std::optional<EViewportVisualizationMode> RingMenuParseVisMode(std::string_view commandId)
+    {
+        if (commandId == "RingCmd.Viewport.VisLit") return EViewportVisualizationMode::Lit;
+        if (commandId == "RingCmd.Viewport.VisUnlit") return EViewportVisualizationMode::Unlit;
+        if (commandId == "RingCmd.Viewport.VisWireframe") return EViewportVisualizationMode::Wireframe;
+        if (commandId == "RingCmd.Viewport.VisNormal") return EViewportVisualizationMode::Normal;
+        if (commandId == "RingCmd.Viewport.VisAlbedo") return EViewportVisualizationMode::Albedo;
+        return std::nullopt;
+    }
+
+    bool RingMenuIsActionActive(std::string_view actionId, const SceneViewportPanel* vp)
+    {
+        if (!vp)
+            return false;
+
+        if (actionId == "Viewport.GizmoTranslate") return vp->GetGizmoOperation() == ImGuizmo::TRANSLATE;
+        if (actionId == "Viewport.GizmoRotate") return vp->GetGizmoOperation() == ImGuizmo::ROTATE;
+        if (actionId == "Viewport.GizmoScale") return vp->GetGizmoOperation() == ImGuizmo::SCALE;
+        if (actionId == "Viewport.GizmoSelect") return vp->GetGizmoOperation() == static_cast<ImGuizmo::OPERATION>(0);
+        if (actionId == "Viewport.ToggleSnap") return vp->GetGizmoUseSnap();
+        if (actionId == "Viewport.ToggleVertexSnap") return vp->IsVertexSnapEnabled();
+        if (actionId == "Viewport.ToggleSurfaceSnap") return vp->IsSurfaceSnapEnabled();
+        if (actionId == "Viewport.ToggleGrid") return vp->IsGridVisible();
+        if (actionId == "Viewport.ToggleCameraPiP") return vp->IsCameraPiPEnabled();
+        if (actionId == "Viewport.ToggleRealtime") return vp->IsRealtime();
+        return false;
+    }
+}
+
+const std::vector<RingMenuBuiltInCommandInfo>& RingMenuOverlay::GetBuiltInCommands()
+{
+    static const std::vector<RingMenuBuiltInCommandInfo> kBuiltIns = {
+        { "RingCmd.Viewport.VisLit",       "Viewport.VisLit",       "Shortcuts.CategoryViewport", ICON_FA_SUN },
+        { "RingCmd.Viewport.VisUnlit",     "Viewport.VisUnlit",     "Shortcuts.CategoryViewport", ICON_FA_LIGHTBULB },
+        { "RingCmd.Viewport.VisWireframe", "Viewport.VisWireframe", "Shortcuts.CategoryViewport", ICON_FA_BORDER_ALL },
+        { "RingCmd.Viewport.VisNormal",    "Viewport.VisNormal",    "Shortcuts.CategoryViewport", ICON_FA_GLOBE },
+        { "RingCmd.Viewport.VisAlbedo",    "Viewport.VisAlbedo",    "Shortcuts.CategoryViewport", ICON_FA_PALETTE },
+    };
+    return kBuiltIns;
+}
+
+std::string RingMenuOverlay::ResolveRootRingId(const IImGui* hoveredPanel)
+{
+    if (!hoveredPanel)
+        return {};
+
+    const EShortcutContext ctx = hoveredPanel->GetShortcutContext();
+    switch (ctx)
+    {
+    case EShortcutContext::Viewport:
+        // GameViewportPanel은 제외하고 실제 SceneViewportPanel 위에서만 허용한다.
+        return (dynamic_cast<const SceneViewportPanel*>(hoveredPanel) != nullptr) ? "Viewport.Root" : "";
+    case EShortcutContext::Hierarchy:
+        return "Hierarchy.Root";
+    case EShortcutContext::NodeGraph:
+    case EShortcutContext::GraphEditor:
+    case EShortcutContext::MaterialEditor:
+    case EShortcutContext::AnimatorGraph:
+    case EShortcutContext::AIGraphEditor:
+        return "NodeGraph.Root";
+    case EShortcutContext::AnimationTimeline:
+        return "Timeline.Root";
+    case EShortcutContext::ContentBrowser:
+        return "ContentBrowser.Root";
+    default:
+        return {};
+    }
 }
 
 bool RingMenuOverlay::SupportsPanel(const IImGui* hoveredPanel)
 {
-    if (!hoveredPanel)
-        return false;
-
-    // 1차 도입: 마우스 커서가 실제로 SceneViewportPanel 위에 있을 때만 허용한다.
-    // (GameViewportPanel이나 다른 에디터 패널 위에서는 열리지 않는다.)
-    return dynamic_cast<const SceneViewportPanel*>(hoveredPanel) != nullptr;
+    return !ResolveRootRingId(hoveredPanel).empty();
 }
 
 void RingMenuOverlay::Open(IImGui* hoveredPanel)
 {
-    if (!SupportsPanel(hoveredPanel))
+    const std::string rootRingId = ResolveRootRingId(hoveredPanel);
+    if (rootRingId.empty())
         return;
 
-    BuildSlotsForPanel(hoveredPanel);
+    m_TargetSceneViewport = dynamic_cast<SceneViewportPanel*>(hoveredPanel);
+    if (m_TargetSceneViewport)
+        GizmoHelper::SetActiveHost(m_TargetSceneViewport);
+
+    m_RingStack.clear();
+    m_RingStack.push_back(rootRingId);
+    RebuildCurrentSlots();
     if (m_Slots.empty())
         return;
 
@@ -129,7 +280,6 @@ void RingMenuOverlay::Open(IImGui* hoveredPanel)
             m_TriggerKey = chord.Key;
     }
 
-    // 트리거 키가 이미 눌려 있지 않다면(예: 메뉴 클릭·명령 팔레트로 호출) 토글 모드로 바로 연다.
     if (!input.IsKeyButtonPressed(m_TriggerKey))
         m_Latched = true;
 
@@ -143,64 +293,133 @@ void RingMenuOverlay::Close()
     m_Latched = false;
     m_MovedOutOfDeadzone = false;
     m_HoveredIndex = -1;
+    m_TargetSceneViewport = nullptr;
+    m_RingStack.clear();
     m_Slots.clear();
 }
 
-void RingMenuOverlay::BuildSlotsForPanel(IImGui* hoveredPanel)
+RingMenuItem RingMenuOverlay::ResolveSlotItem(const std::string& commandId) const
+{
+    RingMenuItem item;
+    item.CommandId = commandId;
+
+    if (commandId.empty())
+    {
+        item.LabelKey = "RingMenu.EmptySlot";
+        item.Icon = ICON_FA_MINUS;
+        item.Enabled = false;
+        return item;
+    }
+
+    // 1. 서브링 진입 슬롯 ("SubRing:<RingId>")
+    if (RingMenuConfig::IsSubRingCommand(commandId))
+    {
+        const std::string subRingId = RingMenuConfig::ExtractSubRingId(commandId);
+        const auto* def = m_Config.FindDefinition(subRingId);
+        const bool alreadyInStack = std::find(m_RingStack.begin(), m_RingStack.end(), subRingId) != m_RingStack.end();
+        item.SubRingId = subRingId;
+        item.LabelKey = def ? def->TitleKey : subRingId;
+        item.Icon = RingMenuIconForSubRing(subRingId);
+        item.Enabled = (def != nullptr) && !alreadyInStack;
+        return item;
+    }
+
+    // 2. 내장 뷰포트 시각화 모드 전환 명령 ("RingCmd.Viewport.Vis*")
+    if (const auto visMode = RingMenuParseVisMode(commandId))
+    {
+        SceneViewportPanel* vp = m_TargetSceneViewport ? m_TargetSceneViewport : SceneViewportPanel::GetActiveSceneViewport();
+        for (const auto& info : GetBuiltInCommands())
+        {
+            if (commandId == info.Id)
+            {
+                item.LabelKey = info.LabelKey;
+                item.Icon = info.Icon;
+                break;
+            }
+        }
+        item.Enabled = (vp != nullptr);
+        item.Active = (vp != nullptr && vp->GetVisualizationMode() == *visMode);
+        const EViewportVisualizationMode mode = *visMode;
+        item.CustomExecute = [vp, mode]()
+        {
+            SceneViewportPanel* target = vp ? vp : SceneViewportPanel::GetActiveSceneViewport();
+            if (target)
+                target->SetVisualizationMode(mode);
+        };
+        return item;
+    }
+
+    // 3. ShortcutManager 정식 액션
+    SceneViewportPanel* vp = m_TargetSceneViewport ? m_TargetSceneViewport : SceneViewportPanel::GetActiveSceneViewport();
+    item.Icon = RingMenuIconForAction(commandId, vp);
+    if (commandId == "Viewport.ToggleCoord" && vp)
+        item.LabelKey = (vp->GetGizmoMode() == ImGuizmo::LOCAL) ? "Viewport.Local" : "Viewport.World";
+    else if (commandId == "Viewport.TogglePivot" && vp)
+        item.LabelKey = (vp->GetGizmoPivotMode() == GizmoPivotMode::Pivot) ? "Viewport.Pivot" : "Viewport.Center";
+
+    item.Enabled = ShortcutManager::IsCreated() && ShortcutManager::Get().CanExecuteAction(commandId);
+    item.Active = RingMenuIsActionActive(commandId, vp);
+    return item;
+}
+
+void RingMenuOverlay::RebuildCurrentSlots()
 {
     m_Slots.clear();
+    if (m_RingStack.empty())
+        return;
 
-    // 향후 Hierarchy, NodeGraph, AnimationTimeline 등 다른 패널 문맥 추가 시 여기에 분기를 추가한다.
-    if (auto* vp = dynamic_cast<SceneViewportPanel*>(hoveredPanel))
-    {
-        m_ContextTitleKey = "Viewport.Scene";
-        GizmoHelper::SetActiveHost(vp);
+    const std::string& currentRingId = m_RingStack.back();
+    if (const auto* def = m_Config.FindDefinition(currentRingId))
+        m_CurrentTitleKey = def->TitleKey;
+    else
+        m_CurrentTitleKey = "Viewport.Scene";
 
-        auto& sm = ShortcutManager::Get();
-        const auto curOp = vp->GetGizmoOperation();
-        const bool isLocal = (vp->GetGizmoMode() == ImGuizmo::LOCAL);
-        const bool useSnap = vp->GetGizmoUseSnap();
-        const bool gridVisible = vp->IsGridVisible();
-
-        auto makeActionSlot = [&](const char* actionId, const char* icon, const char* labelKeyOverride, bool active)
-        {
-            RingMenuItem item;
-            item.ActionId = actionId;
-            item.Icon = icon;
-            item.LabelKey = labelKeyOverride ? labelKeyOverride : "";
-            item.Enabled = sm.CanExecuteAction(actionId);
-            item.Active = active;
-            m_Slots.push_back(std::move(item));
-        };
-
-        // 12시(0번)부터 시계 방향 8슬롯
-        makeActionSlot("Viewport.GizmoTranslate", ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT, nullptr, curOp == ImGuizmo::TRANSLATE);
-        makeActionSlot("Viewport.GizmoRotate", ICON_FA_ARROWS_ROTATE, nullptr, curOp == ImGuizmo::ROTATE);
-        makeActionSlot("Viewport.GizmoScale", ICON_FA_UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER, nullptr, curOp == ImGuizmo::SCALE);
-        makeActionSlot("Viewport.GizmoSelect", ICON_FA_ARROW_POINTER, nullptr, curOp == static_cast<ImGuizmo::OPERATION>(0));
-        makeActionSlot("Viewport.ToggleCoord", isLocal ? ICON_FA_CUBE : ICON_FA_GLOBE, isLocal ? "Viewport.Local" : "Viewport.World", false);
-        makeActionSlot("Viewport.ToggleSnap", ICON_FA_MAGNET, nullptr, useSnap);
-        makeActionSlot("Viewport.Focus", ICON_FA_CROSSHAIRS, nullptr, false);
-        makeActionSlot("Viewport.ToggleGrid", ICON_FA_BORDER_ALL, nullptr, gridVisible);
-    }
+    const auto& slotCommands = m_Config.GetSlots(currentRingId);
+    m_Slots.reserve(slotCommands.size());
+    for (const auto& cmdId : slotCommands)
+        m_Slots.push_back(ResolveSlotItem(cmdId));
 }
 
 void RingMenuOverlay::DismissAndSuppressShortcuts()
 {
     Close();
     ImGui::CloseCurrentPopup();
-    // 같은 프레임의 후속 ShortcutManager::ProcessShortcuts가 닫기 키를 재오픈으로 오인하지 않게 1회 억제한다.
     if (ShortcutManager::IsCreated())
         ShortcutManager::Get().SuppressNextProcess();
 }
 
-void RingMenuOverlay::QueueSlotExecution(const RingMenuItem& item)
+bool RingMenuOverlay::ActivateSlot(const RingMenuItem& item)
 {
     if (!item.Enabled)
-        return;
+        return false;
 
-    m_PendingExecution = PendingExecution{ item.ActionId, item.CustomExecute };
+    if (item.IsSubRing())
+    {
+        if (std::find(m_RingStack.begin(), m_RingStack.end(), item.SubRingId) != m_RingStack.end())
+            return false;
+
+        m_RingStack.push_back(item.SubRingId);
+        m_Latched = true; // 서브링 진입 후 바로 마우스를 움직여 클릭 확정할 수 있도록 유지
+        m_HoveredIndex = -1;
+        RebuildCurrentSlots();
+        return false; // 팝업 유지
+    }
+
+    m_PendingExecution = PendingExecution{ item.CommandId, item.CustomExecute };
     DismissAndSuppressShortcuts();
+    return true; // 팝업 닫힘
+}
+
+bool RingMenuOverlay::NavigateBack()
+{
+    if (m_RingStack.size() <= 1)
+        return false;
+
+    m_RingStack.pop_back();
+    m_Latched = true;
+    m_HoveredIndex = -1;
+    RebuildCurrentSlots();
+    return true;
 }
 
 void RingMenuOverlay::ProcessPendingExecution()
@@ -240,7 +459,6 @@ void RingMenuOverlay::Draw()
     const float popupPad = fontSize * 1.2f;
     const float halfExtent = outerRadius + popupPad;
 
-    // 분리 창(Multi-Viewport)을 포함해 마우스가 속한 뷰포트 작업 영역 안으로 중심 좌표를 클램핑한다.
     ImVec2 clampedCenter(m_CenterScreenPos.x, m_CenterScreenPos.y);
     if (const ImGuiViewport* vp = RingMenuFindViewportContainingPoint(m_CenterScreenPos))
     {
@@ -279,7 +497,7 @@ void RingMenuOverlay::Draw()
     auto& input = Engine::InputManager::Get();
     const Engine::vec2 mousePos = input.GetScreenMousePosition();
     const Engine::vec2 centerVec(clampedCenter.x, clampedCenter.y);
-    const int slotCount = static_cast<int>(m_Slots.size());
+    int slotCount = static_cast<int>(m_Slots.size());
 
     m_HoveredIndex = HitTestRingMenuSector(centerVec, mousePos, slotCount, innerRadius);
     if (m_HoveredIndex >= 0)
@@ -292,15 +510,21 @@ void RingMenuOverlay::Draw()
         ImGui::PopStyleColor(2);
     };
 
-    // 1. 공통 취소 입력(Esc / 우클릭)
+    // 1. 공통 취소(Esc / 우클릭) 및 서브링 뒤로가기(Backspace)
     if (input.IsKeyButtonDown(Engine::EKeyCode::Escape) || input.IsMouseButtonDown(Engine::EMouseButton::Right))
     {
         DismissAndSuppressShortcuts();
         finishPopup();
         return;
     }
+    if (m_RingStack.size() > 1 && input.IsKeyButtonDown(Engine::EKeyCode::Backspace))
+    {
+        NavigateBack();
+        slotCount = static_cast<int>(m_Slots.size());
+        m_HoveredIndex = HitTestRingMenuSector(centerVec, mousePos, slotCount, innerRadius);
+    }
 
-    // 2. 하이브리드(홀드-릴리스 + 탭-토글) 상태 전이
+    // 2. 하이브리드(홀드-릴리스 + 탭-토글 + 서브링 전환) 상태 전이
     if (!m_Latched)
     {
         if (!input.IsKeyButtonPressed(m_TriggerKey))
@@ -308,11 +532,15 @@ void RingMenuOverlay::Draw()
             const double heldSec = ImGui::GetTime() - m_OpenedTimeSec;
             if (m_HoveredIndex >= 0 && m_HoveredIndex < slotCount && m_Slots[m_HoveredIndex].Enabled)
             {
-                QueueSlotExecution(m_Slots[m_HoveredIndex]);
-                finishPopup();
-                return;
+                if (ActivateSlot(m_Slots[m_HoveredIndex]))
+                {
+                    finishPopup();
+                    return;
+                }
+                slotCount = static_cast<int>(m_Slots.size());
+                m_HoveredIndex = HitTestRingMenuSector(centerVec, mousePos, slotCount, innerRadius);
             }
-            if (!m_MovedOutOfDeadzone && heldSec <= kTapThresholdSec)
+            else if (!m_MovedOutOfDeadzone && heldSec <= kTapThresholdSec)
             {
                 m_Latched = true;
             }
@@ -326,11 +554,21 @@ void RingMenuOverlay::Draw()
         else if (input.IsMouseButtonDown(Engine::EMouseButton::Left))
         {
             if (m_HoveredIndex >= 0 && m_HoveredIndex < slotCount && m_Slots[m_HoveredIndex].Enabled)
-                QueueSlotExecution(m_Slots[m_HoveredIndex]);
-            else
+            {
+                if (ActivateSlot(m_Slots[m_HoveredIndex]))
+                {
+                    finishPopup();
+                    return;
+                }
+                slotCount = static_cast<int>(m_Slots.size());
+                m_HoveredIndex = HitTestRingMenuSector(centerVec, mousePos, slotCount, innerRadius);
+            }
+            else if (!NavigateBack())
+            {
                 DismissAndSuppressShortcuts();
-            finishPopup();
-            return;
+                finishPopup();
+                return;
+            }
         }
     }
     else
@@ -344,12 +582,34 @@ void RingMenuOverlay::Draw()
         if (input.IsMouseButtonDown(Engine::EMouseButton::Left))
         {
             if (m_HoveredIndex >= 0 && m_HoveredIndex < slotCount && m_Slots[m_HoveredIndex].Enabled)
-                QueueSlotExecution(m_Slots[m_HoveredIndex]);
+            {
+                if (ActivateSlot(m_Slots[m_HoveredIndex]))
+                {
+                    finishPopup();
+                    return;
+                }
+                slotCount = static_cast<int>(m_Slots.size());
+                m_HoveredIndex = HitTestRingMenuSector(centerVec, mousePos, slotCount, innerRadius);
+            }
+            else if (NavigateBack())
+            {
+                slotCount = static_cast<int>(m_Slots.size());
+                m_HoveredIndex = HitTestRingMenuSector(centerVec, mousePos, slotCount, innerRadius);
+            }
             else
+            {
                 DismissAndSuppressShortcuts();
-            finishPopup();
-            return;
+                finishPopup();
+                return;
+            }
         }
+    }
+
+    if (slotCount <= 0)
+    {
+        DismissAndSuppressShortcuts();
+        finishPopup();
+        return;
     }
 
     // 3. 도넛 섹터 채우기 (360도 빈틈없이 채움)
@@ -358,6 +618,7 @@ void RingMenuOverlay::Draw()
     const ImVec4 activeBase = ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive);
     const ImVec4 textBase = ImGui::GetStyleColorVec4(ImGuiCol_Text);
     const ImVec4 disabledBase = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+    const ImU32 checkMarkCol = ImGui::GetColorU32(ImGuiCol_CheckMark);
 
     constexpr float kTwoPi = 2.0f * std::numbers::pi_v<float>;
     constexpr float kHalfPi = 0.5f * std::numbers::pi_v<float>;
@@ -397,7 +658,7 @@ void RingMenuOverlay::Draw()
     }
     drawList->AddCircle(clampedCenter, outerRadius, RingMenuScaleAlpha(borderBase, 0.92f), 64, 1.5f);
 
-    // 3-2. 호버/활성 섹터 외곽 강조 아크 및 아이콘 배치
+    // 3-2. 호버/활성 강조 아크, 아이콘 및 서브링 화살표 배지
     for (int i = 0; i < slotCount; ++i)
     {
         const RingMenuItem& item = m_Slots[i];
@@ -408,7 +669,7 @@ void RingMenuOverlay::Draw()
 
         if (item.Enabled && (isHovered || item.Active))
         {
-            const ImU32 accentCol = isHovered ? ImGui::GetColorU32(ImGuiCol_CheckMark) : RingMenuScaleAlpha(borderBase, 0.95f);
+            const ImU32 accentCol = isHovered ? checkMarkCol : RingMenuScaleAlpha(borderBase, 0.95f);
             drawList->PathClear();
             drawList->PathArcTo(clampedCenter, outerRadius, a0, a1, kArcSegments);
             drawList->PathStroke(accentCol, ImDrawFlags_None, isHovered ? 2.5f : 1.5f);
@@ -423,9 +684,16 @@ void RingMenuOverlay::Draw()
             ImVec2(itemCenter.x - iconBoxHalf, itemCenter.y - iconBoxHalf),
             ImVec2(itemCenter.x + iconBoxHalf, itemCenter.y + iconBoxHalf),
             item.Icon, iconCol, fontSize * 1.15f);
+
+        if (item.IsSubRing())
+        {
+            const ImU32 badgeCol = item.Enabled ? (isHovered ? checkMarkCol : RingMenuScaleAlpha(textBase, 0.80f)) : iconCol;
+            RingMenuDrawSubRingArrow(drawList, clampedCenter, outerRadius - fontSize * 0.65f, centerAngle, fontSize * 0.42f, badgeCol);
+        }
     }
 
-    // 4. 중앙 데드존 허브 (innerRadius에 밀착시켜 틈 제거)
+    // 4. 중앙 데드존 허브 (innerRadius에 밀착)
+    const bool inSubRing = (m_RingStack.size() > 1);
     drawList->AddCircleFilled(clampedCenter, innerRadius, RingMenuScaleAlpha(bgBase, 0.96f), 48);
     drawList->AddCircle(clampedCenter, innerRadius, RingMenuScaleAlpha(borderBase, 0.92f), 48, 1.5f);
 
@@ -435,16 +703,23 @@ void RingMenuOverlay::Draw()
     {
         const RingMenuItem& hovered = m_Slots[m_HoveredIndex];
         hubTitle = RingMenuResolveItemLabel(hovered);
-        if (ShortcutManager::IsCreated() && !hovered.ActionId.empty())
+        if (hovered.IsSubRing())
         {
-            if (const char* hint = ShortcutManager::Get().GetShortcutHint(hovered.ActionId))
+            hubSub = LOCAL("RingMenu.OpenSubRingHint");
+        }
+        else if (ShortcutManager::IsCreated() && !hovered.CommandId.empty())
+        {
+            if (const char* hint = ShortcutManager::Get().GetShortcutHint(hovered.CommandId))
                 hubSub = hint;
         }
     }
     else
     {
-        hubTitle = LOCAL(m_ContextTitleKey);
-        hubSub = LOCAL(m_Latched ? "RingMenu.ClickToSelect" : "RingMenu.CancelHint");
+        hubTitle = LOCAL(m_CurrentTitleKey);
+        if (inSubRing)
+            hubSub = LOCAL("RingMenu.BackHint");
+        else
+            hubSub = LOCAL(m_Latched ? "RingMenu.ClickToSelect" : "RingMenu.CancelHint");
     }
 
     const float hubMaxWidth = (innerRadius - 6.0f) * 1.85f;

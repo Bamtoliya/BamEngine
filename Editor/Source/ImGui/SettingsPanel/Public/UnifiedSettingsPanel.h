@@ -15,6 +15,7 @@ enum class EUnifiedSettingsCategory
     Editor,
     Workspace,
     Shortcuts,
+    RingMenu,
     ProjectSettings,
     InputActions,
     Count
@@ -64,6 +65,7 @@ private:
     EditorEnvironmentSettingsWidget m_EditorEnvironment;
     WorkspaceSettingsWidget m_Workspace;
     ShortcutSettingsWidget m_Shortcuts;
+    RingMenuSettingsWidget m_RingMenu;
     ProjectSettingsWidget m_ProjectSettings;
     InputActionSettingsWidget m_InputActions;
 };

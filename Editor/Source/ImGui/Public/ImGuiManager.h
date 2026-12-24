@@ -214,6 +214,8 @@ public:
 	void OpenRingMenu();
 	bool IsRingMenuOpen() const { return m_RingMenuOverlay.IsOpen(); }
 	bool CanOpenRingMenu() const;
+	RingMenuConfig& GetRingMenuConfig() { return m_RingMenuOverlay.GetConfig(); }
+	const RingMenuConfig& GetRingMenuConfig() const { return m_RingMenuOverlay.GetConfig(); }
 	IImGui* FindHoveredPanel() const;
 	void ToggleConsoleOverlay() { m_ConsoleOverlay.Toggle(); }
 	bool IsConsoleOverlayOpen() const { return m_ConsoleOverlay.IsOpen(); }

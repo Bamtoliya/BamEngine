@@ -10,17 +10,20 @@ BEGIN(Editor)
 
 struct RingMenuItem
 {
-    std::string ActionId;                // ShortcutManager 액션 ID (실행 및 단축키 힌트 조회용)
-    std::string LabelKey;                // 로캘 키 (비어 있으면 ActionId의 DisplayNameKey 사용)
+    std::string CommandId;               // ShortcutManager 액션 ID, 내장 RingCmd.*, 또는 "SubRing:<RingId>"
+    std::string SubRingId;               // 비어 있지 않으면 실행 대신 해당 서브링으로 진입
+    std::string LabelKey;                // 로캘 키 (비어 있으면 CommandId 기반으로 해석)
     const char* Icon = "";               // FontAwesome 글리프 매크로
     bool Enabled = true;
     bool Active = false;                 // 현재 활성 토글/모드 강조 여부
-    std::function<void()> CustomExecute; // ActionId 대신 커스텀 실행이 필요할 때 사용
+    std::function<void()> CustomExecute; // 내장 시각화 전환 등 커스텀 실행 콜백
+
+    [[nodiscard]] bool IsSubRing() const noexcept { return !SubRingId.empty(); }
 };
 
 // 중심(center)에서 마우스(mouse) 방향을 기준으로 선택된 슬롯 인덱스를 반환한다.
 // - 0번 슬롯은 12시 방향(-PI/2)을 중앙으로 하며 시계 방향으로 증가한다.
-// - 중심에서 deadzoneRadius 미만이면 -1(취소 영역)을 반환한다.
+// - 중심에서 deadzoneRadius 미만이면 -1(취소/뒤로가기 영역)을 반환한다.
 // - 외경 밖으로 벗어나도 방향만 유지하면 선택되도록 무한 외경으로 판정한다(빠른 플릭 지원).
 inline int HitTestRingMenuSector(const Engine::vec2& center, const Engine::vec2& mouse, int slotCount, float deadzoneRadius) noexcept
 {

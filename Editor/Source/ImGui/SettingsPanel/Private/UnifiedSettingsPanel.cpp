@@ -254,6 +254,7 @@ void UnifiedSettingsPanel::DrawSidebar()
         drawCategoryItem(EUnifiedSettingsCategory::Editor, ICON_FA_SLIDERS, "Settings.CategoryEditor");
         drawCategoryItem(EUnifiedSettingsCategory::Workspace, ICON_FA_TABLE_CELLS, "Settings.CategoryWorkspace");
         drawCategoryItem(EUnifiedSettingsCategory::Shortcuts, ICON_FA_KEYBOARD, "Settings.CategoryShortcuts");
+        drawCategoryItem(EUnifiedSettingsCategory::RingMenu, ICON_FA_CIRCLE_NODES, "Settings.CategoryRingMenu");
         ImGui::TreePop();
     }
 
@@ -277,6 +278,7 @@ void UnifiedSettingsPanel::DrawContentArea()
     case EUnifiedSettingsCategory::Editor: m_EditorEnvironment.Draw(); break;
     case EUnifiedSettingsCategory::Workspace: m_Workspace.Draw(EditorSettingsService::Get()); break;
     case EUnifiedSettingsCategory::Shortcuts: m_Shortcuts.Draw(m_SearchFilter); break;
+    case EUnifiedSettingsCategory::RingMenu: m_RingMenu.Draw(m_SearchFilter); break;
     case EUnifiedSettingsCategory::ProjectSettings: m_ProjectSettings.Draw(EditorSettingsService::Get()); break;
     case EUnifiedSettingsCategory::InputActions: m_InputActions.Draw(); break;
     default: break;

@@ -133,3 +133,16 @@
 - **검증 현황**:
   - **실환경 확인 완료(사용자 보고)**: `Scene View` 링메뉴 360도 빈틈없는 도넛 렌더링·홀드/탭 조작 및 `Game View`·타 패널 위 호출 차단 확인.
   - **미검증 항목**: `EditorUICheck`/`AuditLocalization` CTest 실행 결과, 멀티 모니터 분리 창 클램핑·언어 전환·UI 배율 확대 회귀 확인.
+
+
+## 7. 2026-12-25 링메뉴 2차 확장 — 다중 패널 프리셋·서브링·커스터마이징 및 JSON 영속화
+
+- **목적 및 범위**: 1차 `Scene View` 전용 링메뉴를 5개 패널 문맥(총 8개 링 = 루트 5 + 서브링 3)으로 확장하고, 1단계 서브링 네비게이션과 `UnifiedSettingsPanel` 기반 사용자 슬롯 편집·영속화(`EditorRingMenus.json`)를 도입했다.
+- **핵심 구현 계약**:
+  - **문맥별 프리셋·영속화 모델 (`RingMenuConfig.{h,cpp}`)**: `Viewport.Root`(8), `Viewport.Snap`(6), `Viewport.View`(8), `Hierarchy.Root`(8), `NodeGraph.Root`(8), `NodeGraph.Align`(6), `Timeline.Root`(8), `ContentBrowser.Root`(6) 총 8개 링 정의를 보유하고, `MinSlots(2)~MaxSlots(8)` 클램핑 및 기본값과 다른 링만 `EditorRingMenus.json`에 저장(`JsonArchive` + `ConfigManager::SaveDocument`)한다.
+  - **저결합 문맥 판별 및 서브링 네비게이션 (`RingMenuTypes.h`, `RingMenuOverlay.{h,cpp}`)**: 타 패널 헤더 직접 의존 없이 `IImGui::GetShortcutContext()`로 `Hierarchy`·`NodeGraph`(`GraphEditor`/`MaterialEditor`/`AnimatorGraph`/`AIGraphEditor`)·`AnimationTimeline`·`ContentBrowser`를 판별하고 `Viewport`만 `SceneViewportPanel`로 제한한다. `"SubRing:<RingId>"` 슬롯은 외곽 삼각형 방향 배지를 표시하며, 홀드-릴리스 또는 클릭 진입 시 `m_RingStack`에 push해 토글 모드로 유지(순환 참조 방지), 중앙 허브 클릭·`Backspace`로 상위 링 복귀를 지원한다. `RingCmd.Viewport.Vis*` 내장 시각화 모드 전환 5종도 함께 제공한다.
+  - **커스터마이징 UI (`RingMenuSettingsWidget.{h,cpp}`, `UnifiedSettingsPanel.{h,cpp}`, `ImGuiManager.{h,cpp}`)**: 환경설정 사이드바 `에디터 및 작업 공간`에 `링메뉴` 카테고리를 추가해 링 선택, 슬롯별 검색 콤보(전체 `ShortcutManager` 액션·내장 시각화·서브링·빈 슬롯), 슬롯 추가/삭제, 순서 이동(`↑`/`↓`), 현재/전체 복원을 즉시 저장 방식으로 제공한다.
+  - **로캘·테스트 (`Editor.RingMenu.csv`, `Editor.Settings.csv`, `English.json`, `Korean.json`, `Checks.cmake`, `EditorUICheck.cpp`)**: 22개 로캘 키를 추가·동기화하고 `EditorUICheck`에 `TestRingMenuConfigSerialization()` 헤드리스 계약을 추가했다.
+- **검증 현황**:
+  - **실환경 확인 완료(사용자 보고)**: `Editor`·`EditorUICheck`·`GenerateLocalization` 빌드 및 2차 확장(다중 패널 문맥, 서브링 진입/복귀, 설정 커스터마이징 및 저장) 동작 확인.
+  - **미검증 항목**: 멀티 모니터 분리 창·언어 전환·UI 배율 확대(1.5x+) 조합 회귀 및 조건부 모듈 OFF(`BAMENGINE_WITH_TIMELINE_MODULE=OFF` 등) 빌드 매트릭스 확인.

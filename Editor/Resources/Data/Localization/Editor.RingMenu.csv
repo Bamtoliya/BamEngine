@@ -1,3 +1,24 @@
 Group,Key,English,Korean
 RingMenu,CancelHint,Cancel,취소
 RingMenu,ClickToSelect,Click to select,클릭하여 선택
+RingMenu,BackHint,Click hub to go back,중앙 클릭: 뒤로
+RingMenu,OpenSubRingHint,Open sub-ring,서브링 열기
+RingMenu,EmptySlot,(Empty),(비어 있음)
+RingMenu,SubRingTag,Sub-Ring,서브링
+RingMenu,SettingsHint,Customize slots for each panel ring menu. Changes are saved immediately. (Trigger shortcut: {}),패널별 링메뉴 슬롯을 사용자 지정합니다. 변경 사항은 즉시 저장됩니다. (호출 단축키: {})
+RingMenu,ResetCurrent,Reset Current Ring,현재 링 복원
+RingMenu,ResetAll,Reset All Rings,전체 링 복원
+RingMenu,SelectRing,Target Ring,대상 링
+RingMenu,AddSlot,Add Slot,슬롯 추가
+RingMenu,ColSlot,Slot,슬롯
+RingMenu,ColCommand,Command / Sub-Ring,명령 / 서브링
+RingMenu,ColOrder,Order,순서
+RingMenu,NoSearchResults,No matching commands.,일치하는 명령이 없습니다.
+RingMenu,Ring.ViewportRoot,Scene View,씬 뷰
+RingMenu,Ring.ViewportSnap,Snap & Pivot,스냅·피벗
+RingMenu,Ring.ViewportView,View & Shading,뷰·시각화
+RingMenu,Ring.HierarchyRoot,Hierarchy,계층
+RingMenu,Ring.NodeGraphRoot,Node Graph,노드 그래프
+RingMenu,Ring.NodeGraphAlign,Align & Distribute,정렬·분배
+RingMenu,Ring.TimelineRoot,Animation Timeline,애니메이션 타임라인
+RingMenu,Ring.ContentBrowserRoot,Content Browser,콘텐츠 브라우저

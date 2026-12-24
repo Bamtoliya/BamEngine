@@ -2,6 +2,21 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-25] 에디터 링메뉴 2차 확장 — 다중 패널 프리셋·서브링·커스터마이징 (`Editor`)
+
+- **배경 및 목적**: 1차 `Scene View` 링메뉴(`71b2c795`)를 주요 에디터 패널 5종(`Scene View`, `Hierarchy`, `NodeGraph` 계열, `Animation Timeline`, `Content Browser`)으로 확장하고, 1단계 서브링 네비게이션과 `UnifiedSettingsPanel` 커스터마이징 UI·`EditorRingMenus.json` 영속화를 구축했다(상세 계약: [EditorWorkflowAndInteractionPlan.md 7절](../Plans/Editor/EditorWorkflowAndInteractionPlan.md#7-2026-12-25-링메뉴-2차-확장--다중-패널-프리셋서브링커스터마이징-및-json-영속화)).
+- **주요 변경 사항**:
+  1. **링메뉴 설정 모델 및 JSON 영속화 (`Editor/Source/ImGui/RingMenu/Public|Private/RingMenuConfig.{h,cpp}`)**: 루트 5종 + 서브링 3종(`Viewport.Snap`, `Viewport.View`, `NodeGraph.Align`) 기본 프리셋과 `MinSlots(2)~MaxSlots(8)` 클램핑, 기본값 대비 변경 링만 `EditorRingMenus.json`에 원자적 저장하는 `WriteToArchive`/`ReadFromArchive`/`SaveToFile`/`LoadFromFile` 경로를 구현했다.
+  2. **저결합 다중 문맥 판별·서브링 스택·내장 시각화 명령 (`RingMenuTypes.h`, `RingMenuOverlay.{h,cpp}`, `ImGuiManager.{h,cpp}`)**:
+     - 타 패널 헤더 의존 없이 `IImGui::GetShortcutContext()`로 5개 패널 문맥을 판별(`Viewport`만 `SceneViewportPanel` 한정으로 `GameViewportPanel` 차단 유지)하고, 시작 시 `ImGuiManager::Initialize()`에서 `EditorRingMenus.json`을 로드한다.
+     - `m_RingStack` 기반 서브링 진입(홀드-릴리스/클릭 진입, 순환 방지, 외곽 삼각형 방향 배지)과 중앙 허브 클릭/`Backspace` 뒤로가기, 내장 뷰포트 시각화 모드 전환(`RingCmd.Viewport.VisLit/Unlit/Wireframe/Normal/Albedo`)을 구현했다.
+  3. **환경설정 커스터마이징 UI·로캘·헤드리스 테스트 (`RingMenuSettingsWidget.{h,cpp}`, `SettingsWidgets.h`, `UnifiedSettingsPanel.{h,cpp}`, `Editor.RingMenu.csv`, `Editor.Settings.csv`, `English.json`, `Korean.json`, `Checks.cmake`, `EditorUICheck.cpp`)**:
+     - `UnifiedSettingsPanel`에 `EUnifiedSettingsCategory::RingMenu`를 추가해 8개 링 선택, 검색 필터 콤보 기반 슬롯 바인딩, 슬롯 추가/삭제/순서 이동, 현재·전체 복원 및 즉시 저장을 구현했다.
+     - `EditorUICheck.cpp`에 `TestRingMenuConfigSerialization()`(기본 프리셋·Min/Max 클램핑·`JsonArchive` 라운드트립·복원 계약)을 추가했다.
+- **검증 현황**:
+  - **통과 (사용자 확인 완료)**: 빌드·`GenerateLocalization` 동기화 및 다중 패널 문맥·서브링·설정 커스터마이징 실환경 동작 확인.
+  - **미검증 항목**: 멀티 모니터 분리 창·언어 전환·고배율 UI 조합 회귀 및 조건부 모듈 OFF 빌드 매트릭스.
+
 ### [2026-12-25] 에디터 문맥 인식 링메뉴(Ring Menu) 1차 도입 (`Editor`)
 
 - **배경 및 목적**: `Scene View`에서 빈번하게 사용하는 기즈모 모드·좌표계·스냅·포커스·그리드 토글을 커서 위치의 원형 UI로 즉시 전환하고, 향후 다른 패널 문맥(`Hierarchy`, `NodeGraph` 등)으로 확장할 수 있는 기반을 마련했다(상세 계약: [EditorWorkflowAndInteractionPlan.md 6절](../Plans/Editor/EditorWorkflowAndInteractionPlan.md#6-2026-12-25-에디터-문맥-인식-링메뉴ring-menu-1차-도입)).
