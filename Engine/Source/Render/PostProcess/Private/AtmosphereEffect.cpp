@@ -286,7 +286,6 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 	const bool hasFluid = !SelectActiveFluidVolumeEntities(world, camera.cameraPosition, MAX_ACTIVE_FLUID_VOLUMES).empty();
 	const auto activeParticleFluidEntities = SelectActiveParticleFluidEntities(world, camera.cameraPosition, PBF_MAX_ACTIVE_VOLUMES);
 	const bool hasParticleFluid = !activeParticleFluidEntities.empty();
-	const bool hasMpmFluid = !SelectActiveMpmViscoelasticEntities(world, camera.cameraPosition, MPM_MAX_ACTIVE_VOLUMES).empty();
 	MaterialInterface* customLiquidMaterial = nullptr;
 	RHITexture* liquidFoamMap = nullptr;
 	if (hasParticleFluid)
@@ -317,12 +316,11 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 	}
 	m_FluidLastFrame = hasFluid;
 	m_ParticleFluidLastFrame = hasParticleFluid;
-	m_MpmLastFrame = hasMpmFluid;
 	const bool hasFog = params.FogSettings.x > 0.0f || params.LocalFogCount != 0u;
 	const LightComponent* primaryLight = nullptr;
 	bool wantsDirectionalShadow = false;
-	// 물속 빛줄기(R4c), 3D 유체 연기 자가 그림자, GPU 입자/MPM 점탄성 유체도 태양 방향광·그림자 맵을 쓴다.
-	if ((hasFog && params.FogColorAndScattering.w > 0.0f) || hasFluid || hasParticleFluid || hasMpmFluid || waterOptics)
+	// 물속 빛줄기(R4c), 3D 유체 연기 자가 그림자, GPU 입자 유체도 태양 방향광·그림자 맵을 쓴다.
+	if ((hasFog && params.FogColorAndScattering.w > 0.0f) || hasFluid || hasParticleFluid || waterOptics)
 	{
 		const uint32 shadowFlags = static_cast<uint32>(ELightFlags::CastShadows | ELightFlags::UseInDeferredRendering);
 		for (auto [entity, light] : world.view<LightComponent>().each())
@@ -359,7 +357,7 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 		}
 	}
 	params.Flare.z *= 1.0f - immersion;
-	if (!hasFog && !hasFluid && !hasParticleFluid && !hasMpmFluid && params.Flare.z <= 0.0f && params.UnderwaterEnabled == 0u)
+	if (!hasFog && !hasFluid && !hasParticleFluid && params.Flare.z <= 0.0f && params.UnderwaterEnabled == 0u)
 		return EResult::Fail;
 
 	Scene* sourceScene = m_Inputs->SourceScene;
@@ -367,7 +365,7 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 	Renderer::Get().SubmitCustomCommand(
 		[this, pipeline = m_Pipeline, sourceRT, posName = m_Inputs->PositionRT, normalName = m_Inputs->NormalRT,
 			diffuseName = m_Inputs->DiffuseRT, translucentName = m_Inputs->TranslucentDepthRT, shadowName,
-			camera, params, water = m_Inputs->Water, rippleMap, liquidFoamMap, sourceScene, dt, hasFluid, hasParticleFluid, hasMpmFluid, customLiquidMaterial]
+			camera, params, water = m_Inputs->Water, rippleMap, liquidFoamMap, sourceScene, dt, hasFluid, hasParticleFluid, customLiquidMaterial]
 		(f32, RenderPass*) mutable -> EResult
 		{
 			auto& targets = RenderTargetManager::Get();
@@ -430,20 +428,6 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 			else if (m_ParticleFluidManager.GetAllocatedSlotCount() > 0u)
 			{
 				m_ParticleFluidManager.Shutdown();
-			}
-
-			// GPU MLS-MPM 점탄성 연속체 시뮬레이션 + SSFR 깊이/두께 스무딩 (씬에 활성 MpmViscoelasticComponent가 있을 때만 실행)
-			bool hasMpmOverlays = false;
-			if (hasMpmFluid && sourceScene)
-			{
-				hasMpmOverlays = m_MpmManager.SimulateAndRenderSsfr(
-					rhi, sourceScene->GetRegistry(), camera.cameraPosition,
-					camera.viewMatrix, camera.viewProjMatrix, camera.projMatrix[1][1],
-					src->GetWidth(), src->GetHeight(), dt);
-			}
-			else if (m_MpmManager.GetAllocatedSlotCount() > 0u)
-			{
-				m_MpmManager.Shutdown();
 			}
 
 			const auto* translucent = translucentName.empty() ? nullptr : targets.GetRenderTarget(translucentName);
@@ -724,14 +708,6 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 						}
 					}
 				}
-			}
-
-			if (IsSuccess(drawResult) && hasMpmOverlays)
-			{
-				(void)m_MpmManager.CompositeOverlays(
-					rhi, &camera, sizeof(camera), src->GetTexture(), pos->GetTexture(), translucentDepth,
-					water ? water->Prefiltered : nullptr,
-					params.LightDirectionAndIntensity, params.LightColor, camera.time);
 			}
 
 			if (params.FluidVolumeCount > 0u)

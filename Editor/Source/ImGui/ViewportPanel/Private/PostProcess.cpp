@@ -28,7 +28,7 @@ void PostProcessChain::DrawImGuiMenu()
 		for (size_t i = 0; i < effects.size(); ++i)
 		{
 			auto* effect = effects[i];
-			if (!effect) continue;
+			if (!effect || Engine::PostProcessPipeline::IsExternalEffect(effect)) continue;
 
 			ImGui::PushID(static_cast<int>(i));
 			bool enabled = effect->IsEnabled();

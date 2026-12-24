@@ -2,6 +2,7 @@
 #include "ConsoleRegistry.h"
 #include "PIEManager.h"
 #include "Functions.h"
+#include "Renderer.h"
 #include "ResourcePreloader.h"
 #include "PrefabModeManager.h"
 
@@ -230,11 +231,39 @@ EResult ModuleHotReloadManager::LoadModule(const std::filesystem::path& dllPath)
 EResult ModuleHotReloadManager::LoadShadowCopy(const std::filesystem::path& shadowDllPath)
 {
     m_CurrentShadowDllPath = shadowDllPath;
-    m_ModuleHandle = LoadLibraryW(m_CurrentShadowDllPath.c_str());
+
+    // 원본 DLL 디렉터리(Binaries/Win64/...)의 동반 런타임 DLL을 핫리로드 섀도우 DLL도 찾을 수 있게 검색 경로에 임시 추가한다.
+    std::error_code pathEc;
+    const auto absShadowPath = std::filesystem::absolute(m_CurrentShadowDllPath, pathEc).lexically_normal();
+    const auto& loadPath = pathEc ? m_CurrentShadowDllPath : absShadowPath;
+
+    DLL_DIRECTORY_COOKIE origDirCookie = nullptr;
+    if (!m_OriginalDllPath.empty())
+    {
+        std::error_code origEc;
+        const auto absOrigDir = std::filesystem::absolute(m_OriginalDllPath.parent_path(), origEc).lexically_normal();
+        if (!origEc && !absOrigDir.empty())
+            origDirCookie = AddDllDirectory(absOrigDir.c_str());
+    }
+
+    m_ModuleHandle = LoadLibraryExW(loadPath.c_str(), nullptr,
+        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    const DWORD loadExErr = m_ModuleHandle ? ERROR_SUCCESS : GetLastError();
+    DWORD fallbackErr = ERROR_SUCCESS;
     if (!m_ModuleHandle)
     {
-        const DWORD err = GetLastError();
-        EDITOR_LOG_ERROR("[HotReload] LoadLibraryW failed (code={}): {}", err, m_CurrentShadowDllPath.string());
+        m_ModuleHandle = LoadLibraryW(loadPath.c_str());
+        if (!m_ModuleHandle)
+            fallbackErr = GetLastError();
+    }
+
+    if (origDirCookie)
+        RemoveDllDirectory(origDirCookie);
+
+    if (!m_ModuleHandle)
+    {
+        EDITOR_LOG_ERROR("[HotReload] LoadLibraryExW (code={}) / LoadLibraryW (code={}) failed: {}",
+            loadExErr, fallbackErr, m_CurrentShadowDllPath.string());
         return EResult::Fail;
     }
 
@@ -319,6 +348,10 @@ EResult ModuleHotReloadManager::UnloadModule()
             return EResult::Fail;
         }
     }
+
+    // 게임 모듈이 제출한 렌더 커맨드/외부 후처리 효과가 렌더 스레드에서 실행 중일 수 있으므로 언로드 전에 동기화한다.
+    if (Engine::Renderer::IsCreated())
+        Engine::Renderer::Get().FlushRenderThread();
 
     if (m_CurrentModule)
     {

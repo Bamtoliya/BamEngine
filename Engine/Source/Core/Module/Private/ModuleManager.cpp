@@ -61,11 +61,24 @@ EResult ModuleManager::LoadModule(const std::wstring& moduleName, const std::fil
         return EResult::FileNotFound;
     }
 
-    HMODULE hModule = LoadLibraryW(dllPath.c_str());
+    std::error_code absEc;
+    const std::filesystem::path absDllPath = std::filesystem::absolute(dllPath, absEc).lexically_normal();
+    const std::filesystem::path& loadPath = absEc ? dllPath : absDllPath;
+    HMODULE hModule = LoadLibraryExW(loadPath.c_str(), nullptr,
+        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    const DWORD loadExErr = hModule ? ERROR_SUCCESS : GetLastError();
+    DWORD fallbackErr = ERROR_SUCCESS;
     if (!hModule)
     {
-        const DWORD error = GetLastError();
-        BAM_LOG(Error, "Engine","ModuleManager", "LoadLibraryW failed (code={}): {}", error, dllPath.string());
+        hModule = LoadLibraryW(loadPath.c_str());
+        if (!hModule)
+            fallbackErr = GetLastError();
+    }
+    if (!hModule)
+    {
+        BAM_LOG(Error, "Engine", "ModuleManager",
+            "LoadLibraryExW (code={}) / LoadLibraryW (code={}) failed: {}",
+            loadExErr, fallbackErr, dllPath.string());
         return EResult::Fail;
     }
 

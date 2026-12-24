@@ -26,6 +26,31 @@
 
 namespace
 {
+	bool IsUserVisibleEffect(const Engine::IPostProcessEffect* effect)
+	{
+		return effect && !Engine::PostProcessPipeline::IsExternalEffect(effect);
+	}
+
+	int32 FindFirstVisibleEffect(const std::vector<Engine::IPostProcessEffect*>& effects)
+	{
+		for (int32 i = 0; i < static_cast<int32>(effects.size()); ++i)
+		{
+			if (IsUserVisibleEffect(effects[i]))
+				return i;
+		}
+		return -1;
+	}
+
+	int32 FindAdjacentVisibleEffect(const std::vector<Engine::IPostProcessEffect*>& effects, int32 from, int32 step)
+	{
+		for (int32 i = from + step; i >= 0 && i < static_cast<int32>(effects.size()); i += step)
+		{
+			if (IsUserVisibleEffect(effects[i]))
+				return i;
+		}
+		return -1;
+	}
+
 	string GetEffectDisplayName(const Engine::IPostProcessEffect* effect)
 	{
 		if (!effect) return "";
@@ -231,6 +256,11 @@ void PostProcessPanel::Draw()
 		[this, chain]
 		{
 			auto& effects = chain->GetPipeline().GetEffects();
+			if (m_SelectedEffectIndex >= 0 &&
+				(m_SelectedEffectIndex >= static_cast<int32>(effects.size()) || !IsUserVisibleEffect(effects[m_SelectedEffectIndex])))
+			{
+				m_SelectedEffectIndex = FindFirstVisibleEffect(effects);
+			}
 			if (m_SelectedEffectIndex >= 0 && m_SelectedEffectIndex < static_cast<int32>(effects.size()))
 				DrawEffectInspector(*chain, effects[m_SelectedEffectIndex]);
 			else
@@ -300,7 +330,7 @@ void PostProcessPanel::DrawPipelineList(PostProcessChain* chain)
 
 	auto& effects = chain->GetPipeline().GetEffects();
 	bool changed = false;
-	if (effects.empty())
+	if (FindFirstVisibleEffect(effects) < 0)
 	{
 		ImGui::TextDisabled("%s", LOCAL_CSTR("PostProcess.NoEffects"));
 		return;
@@ -327,7 +357,7 @@ void PostProcessPanel::DrawPipelineList(PostProcessChain* chain)
 		for (int32 i = 0; i < static_cast<int32>(effects.size()); ++i)
 		{
 			auto* effect = effects[i];
-			if (!effect) continue;
+			if (!IsUserVisibleEffect(effect)) continue;
 
 			ImGui::PushID(i);
 			ImGui::TableNextRow();
@@ -411,8 +441,12 @@ void PostProcessPanel::DrawPipelineList(PostProcessChain* chain)
 	}
 
 	// ── 순서 조정 버튼 ──
-	const bool canMoveUp = (m_SelectedEffectIndex > 0 && m_SelectedEffectIndex < static_cast<int32>(effects.size()));
-	const bool canMoveDown = (m_SelectedEffectIndex >= 0 && m_SelectedEffectIndex < static_cast<int32>(effects.size()) - 1);
+	const bool hasValidSelection = (m_SelectedEffectIndex >= 0 && m_SelectedEffectIndex < static_cast<int32>(effects.size()) &&
+		IsUserVisibleEffect(effects[m_SelectedEffectIndex]));
+	const int32 prevVisibleIdx = hasValidSelection ? FindAdjacentVisibleEffect(effects, m_SelectedEffectIndex, -1) : -1;
+	const int32 nextVisibleIdx = hasValidSelection ? FindAdjacentVisibleEffect(effects, m_SelectedEffectIndex, 1) : -1;
+	const bool canMoveUp = (prevVisibleIdx >= 0);
+	const bool canMoveDown = (nextVisibleIdx >= 0);
 	const float halfWidth = std::max(1.0f, ImGui::GetContentRegionAvail().x * 0.5f - ImGui::GetStyle().ItemSpacing.x * 0.5f);
 
 	EditorUI::TextButtonOptions moveUpOptions;
@@ -422,8 +456,8 @@ void PostProcessPanel::DrawPipelineList(PostProcessChain* chain)
 	moveUpOptions.MaxWidth = halfWidth;
 	if (EditorUI::TextButton("MoveEffectUp", "PostProcess.MoveEffectUp", moveUpOptions))
 	{
-		std::swap(effects[m_SelectedEffectIndex], effects[m_SelectedEffectIndex - 1]);
-		m_SelectedEffectIndex--;
+		std::swap(effects[m_SelectedEffectIndex], effects[prevVisibleIdx]);
+		m_SelectedEffectIndex = prevVisibleIdx;
 		changed = true;
 	}
 
@@ -436,8 +470,8 @@ void PostProcessPanel::DrawPipelineList(PostProcessChain* chain)
 	moveDownOptions.MaxWidth = halfWidth;
 	if (EditorUI::TextButton("MoveEffectDown", "PostProcess.MoveEffectDown", moveDownOptions))
 	{
-		std::swap(effects[m_SelectedEffectIndex], effects[m_SelectedEffectIndex + 1]);
-		m_SelectedEffectIndex++;
+		std::swap(effects[m_SelectedEffectIndex], effects[nextVisibleIdx]);
+		m_SelectedEffectIndex = nextVisibleIdx;
 		changed = true;
 	}
 
@@ -738,10 +772,10 @@ void PostProcessPanel::DrawPresetToolbar(PostProcessChain* chain)
 		}
 		else if (reset)
 		{
-			// Default.json이 없으면 모든 효과 파라미터를 개별 리셋
+			// Default.json이 없으면 모든 사용자 표시 효과 파라미터를 개별 리셋
 			for (auto* effect : chain->GetPipeline().GetEffects())
 			{
-				if (effect) effect->ResetAllParameters();
+				if (IsUserVisibleEffect(effect)) effect->ResetAllParameters();
 			}
 		}
 		if (!reset)
