@@ -1924,4 +1924,62 @@ bool PhysicsSystem::StepCharacterVirtual3D(Scene& scene, entt::entity entity, co
 	return false;
 #endif
 }
+
+uint64 PhysicsSystem::CreateSoftBodySphere3D(Scene& scene, const PhysicsSoftBodySphereDesc& desc)
+{
+#if defined(BAMENGINE_HAS_JOLT)
+	auto& world = scene.GetRegistry();
+	auto& world3D = GetOrCreateWorld3D(world);
+	world3D.SyncCollidersForQuery(world);
+	return world3D.CreateSoftBodySphere(desc);
+#else
+	(void)scene; (void)desc;
+	return 0u;
+#endif
+}
+
+void PhysicsSystem::DestroySoftBody3D(Scene& scene, uint64 softBodyHandle)
+{
+#if defined(BAMENGINE_HAS_JOLT)
+	if (auto* holder = scene.GetRegistry().ctx().find<ScenePhysicsWorld3D>(); holder && holder->World)
+		holder->World->DestroySoftBody(softBodyHandle);
+#else
+	(void)scene; (void)softBodyHandle;
+#endif
+}
+
+bool PhysicsSystem::DriveSoftBody3D(Scene& scene, uint64 softBodyHandle, const vec3& targetCenter, const vec3& targetVelocity, f32 followStiffness, f32 followDamping, f32 gravityFactor, f32 dt)
+{
+#if defined(BAMENGINE_HAS_JOLT)
+	if (auto* holder = scene.GetRegistry().ctx().find<ScenePhysicsWorld3D>(); holder && holder->World)
+		return holder->World->DriveSoftBody(softBodyHandle, targetCenter, targetVelocity, followStiffness, followDamping, gravityFactor, dt);
+#else
+	(void)scene; (void)softBodyHandle; (void)targetCenter; (void)targetVelocity; (void)followStiffness; (void)followDamping; (void)gravityFactor; (void)dt;
+#endif
+	return false;
+}
+
+bool PhysicsSystem::TeleportSoftBody3D(Scene& scene, uint64 softBodyHandle, const vec3& position, const vec3& velocity)
+{
+#if defined(BAMENGINE_HAS_JOLT)
+	if (auto* holder = scene.GetRegistry().ctx().find<ScenePhysicsWorld3D>(); holder && holder->World)
+		return holder->World->TeleportSoftBody(softBodyHandle, position, velocity);
+#else
+	(void)scene; (void)softBodyHandle; (void)position; (void)velocity;
+#endif
+	return false;
+}
+
+bool PhysicsSystem::ReadSoftBodyVertices3D(const Scene& scene, uint64 softBodyHandle, vec3& outCenter, std::vector<vec3>& outLocalPositions, std::vector<vec3>& outRestPositions)
+{
+	outLocalPositions.clear();
+	outRestPositions.clear();
+#if defined(BAMENGINE_HAS_JOLT)
+	if (const auto* holder = scene.GetRegistry().ctx().find<ScenePhysicsWorld3D>(); holder && holder->World)
+		return holder->World->ReadSoftBodyVertices(softBodyHandle, outCenter, outLocalPositions, outRestPositions);
+#else
+	(void)scene; (void)softBodyHandle; (void)outCenter;
+#endif
+	return false;
+}
 #pragma endregion

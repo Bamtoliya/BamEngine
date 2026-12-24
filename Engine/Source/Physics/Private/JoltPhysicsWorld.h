@@ -153,6 +153,13 @@ namespace Engine
 			JoltCharacterStepResult& outResult);
 		void RemoveCharacterVirtual(entt::entity entity);
 
+		// JPH::SoftBody 실험 어댑터
+		uint64 CreateSoftBodySphere(const PhysicsSoftBodySphereDesc& desc);
+		void DestroySoftBody(uint64 softBodyHandle);
+		bool DriveSoftBody(uint64 softBodyHandle, const vec3& targetCenter, const vec3& targetVelocity, f32 followStiffness, f32 followDamping, f32 gravityFactor, f32 dt);
+		bool TeleportSoftBody(uint64 softBodyHandle, const vec3& position, const vec3& velocity);
+		bool ReadSoftBodyVertices(uint64 softBodyHandle, vec3& outCenter, std::vector<vec3>& outLocalPositions, std::vector<vec3>& outRestPositions) const;
+
 		// 마지막 스텝에서 수집된 충돌 및 트리거 접촉
 		const std::vector<CollisionEvent>& GetFrameContacts() const;
 		void CollectActiveTriggerPairs(const entt::registry& world, std::vector<std::pair<entt::entity, entt::entity>>& outPairs) const;

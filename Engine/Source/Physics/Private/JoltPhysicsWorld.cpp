@@ -32,6 +32,10 @@
 #include <Jolt/Physics/Constraints/SixDOFConstraint.h>
 #include <Jolt/Physics/Constraints/SliderConstraint.h>
 #include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
+#include <Jolt/Physics/SoftBody/SoftBodyContactListener.h>
+#include <Jolt/Physics/SoftBody/SoftBodyCreationSettings.h>
+#include <Jolt/Physics/SoftBody/SoftBodyMotionProperties.h>
+#include <Jolt/Physics/SoftBody/SoftBodySharedSettings.h>
 
 #include "JoltPhysicsWorld.h"
 #include "JoltJobSystemBridge.h"
@@ -430,6 +434,8 @@ namespace Engine
 
 			bool ShouldCollideLocked(const JPH::Body& inBody) const override
 			{
+				if (inBody.IsSoftBody())
+					return false;
 				const entt::entity entity = DecodeEntityUserData(inBody.GetUserData());
 				if (entity == m_IgnoreEntity)
 					return false;
@@ -545,6 +551,31 @@ namespace Engine
 			void OnBodyDeactivated(const JPH::BodyID&, JPH::uint64) override {}
 		};
 
+		class BamSoftBodyContactListener final : public JPH::SoftBodyContactListener
+		{
+		public:
+			JPH::SoftBodyValidateResult OnSoftBodyContactValidate(
+				const JPH::Body& inSoftBody,
+				const JPH::Body& inOtherBody,
+				JPH::SoftBodyContactSettings&) override
+			{
+				if (inOtherBody.IsSensor())
+					return JPH::SoftBodyValidateResult::RejectContact;
+				// mUserData에 코어 강체 엔티티 ID가 저장돼 있으면 자기 코어 강체와만 충돌을 제외한다.
+				const uint64 ignored = inSoftBody.GetUserData();
+				if (ignored != 0ull && ignored == inOtherBody.GetUserData())
+					return JPH::SoftBodyValidateResult::RejectContact;
+				return JPH::SoftBodyValidateResult::AcceptContact;
+			}
+		};
+
+		struct SoftBodyRecord
+		{
+			JPH::BodyID BodyId;
+			std::vector<vec3> RestPositions;
+			uint32 SurfaceVertexCount = 0u;
+		};
+
 		struct BodyRecord
 		{
 			JPH::BodyID BodyId;
@@ -658,6 +689,7 @@ namespace Engine
 		JPH::Ref<BamLayerGroupFilter> GroupFilter;
 		BamContactListener ContactListener;
 		BamBodyActivationListener ActivationListener;
+		BamSoftBodyContactListener SoftBodyContactListener;
 		JPH::PhysicsSystem System;
 
 		std::unordered_map<uint32, BodyRecord> Bodies;
@@ -666,9 +698,11 @@ namespace Engine
 		std::unordered_map<uint64, std::pair<uint32, uint32>> CustomConstraintNoCollidePairs;
 		std::unordered_set<uint64> DisabledCollisionPairs;
 		std::unordered_map<uint32, CharacterRecord> Characters;
+		std::unordered_map<uint64, SoftBodyRecord> SoftBodies;
 
 		uint64 SyncFrame = 0u;
 		uint64 NextCustomConstraintHandle = 1u;
+		uint64 NextSoftBodyHandle = 1u;
 		uint32 PendingBroadphaseAdds = 0u;
 		bool BroadPhaseOptimized = false;
 		uint32 HeightFieldCount = 0u;
@@ -689,11 +723,25 @@ namespace Engine
 			ContactListener.DisabledCollisionPairs = &DisabledCollisionPairs;
 			System.SetContactListener(&ContactListener);
 			System.SetBodyActivationListener(&ActivationListener);
+			System.SetSoftBodyContactListener(&SoftBodyContactListener);
 		}
 
 		~Impl()
 		{
 			Characters.clear();
+			{
+				auto& bodyInterface = System.GetBodyInterfaceNoLock();
+				for (auto& [handle, sb] : SoftBodies)
+				{
+					if (!sb.BodyId.IsInvalid())
+					{
+						if (bodyInterface.IsAdded(sb.BodyId))
+							bodyInterface.RemoveBody(sb.BodyId);
+						bodyInterface.DestroyBody(sb.BodyId);
+					}
+				}
+				SoftBodies.clear();
+			}
 			for (auto& [handle, rec] : CustomConstraints)
 			{
 				if (rec.Constraint)
@@ -2443,5 +2491,214 @@ namespace Engine
 			rot = glm::rotation(vec3(0.0f, 1.0f, 0.0f), seg / segLen);
 		}
 		m_Impl->CollideShapeAll(shape, center, rot, query, outHits);
+	}
+
+	uint64 JoltPhysicsWorld::CreateSoftBodySphere(const PhysicsSoftBodySphereDesc& desc)
+	{
+		const f32 radius = std::clamp(desc.radius, 0.08f, 10.0f);
+		const uint32 subdivisions = std::clamp(desc.subdivisions, 1u, 2u);
+		const f32 t = (1.0f + std::sqrt(5.0f)) * 0.5f;
+		std::vector<vec3> dirs = {
+			glm::normalize(vec3(-1.0f,  t,  0.0f)), glm::normalize(vec3( 1.0f,  t,  0.0f)),
+			glm::normalize(vec3(-1.0f, -t,  0.0f)), glm::normalize(vec3( 1.0f, -t,  0.0f)),
+			glm::normalize(vec3( 0.0f, -1.0f,  t)), glm::normalize(vec3( 0.0f,  1.0f,  t)),
+			glm::normalize(vec3( 0.0f, -1.0f, -t)), glm::normalize(vec3( 0.0f,  1.0f, -t)),
+			glm::normalize(vec3( t,  0.0f, -1.0f)), glm::normalize(vec3( t,  0.0f,  1.0f)),
+			glm::normalize(vec3(-t,  0.0f, -1.0f)), glm::normalize(vec3(-t,  0.0f,  1.0f))
+		};
+		std::vector<uint32> tris = {
+			0,11,5,  0,5,1,   0,1,7,   0,7,10,  0,10,11,
+			1,5,9,   5,11,4,  11,10,2, 10,7,6,  7,1,8,
+			3,9,4,   3,4,2,   3,2,6,   3,6,8,   3,8,9,
+			4,9,5,   2,4,11,  6,2,10,  8,6,7,   9,8,1
+		};
+		for (uint32 sub = 0u; sub < subdivisions; ++sub)
+		{
+			std::unordered_map<uint64, uint32> midpointCache;
+			auto getMid = [&](uint32 a, uint32 b) -> uint32
+			{
+				const uint64 key = (static_cast<uint64>(std::min(a, b)) << 32u) | std::max(a, b);
+				if (const auto it = midpointCache.find(key); it != midpointCache.end()) return it->second;
+				const uint32 idx = static_cast<uint32>(dirs.size());
+				dirs.push_back(glm::normalize((dirs[a] + dirs[b]) * 0.5f));
+				midpointCache.emplace(key, idx);
+				return idx;
+			};
+			std::vector<uint32> nextTris;
+			nextTris.reserve(tris.size() * 4u);
+			for (size_t i = 0; i + 2 < tris.size(); i += 3)
+			{
+				const uint32 v0 = tris[i], v1 = tris[i + 1], v2 = tris[i + 2];
+				const uint32 a = getMid(v0, v1), b = getMid(v1, v2), c = getMid(v2, v0);
+				nextTris.insert(nextTris.end(), { v0, a, c,  v1, b, a,  v2, c, b,  a, b, c });
+			}
+			tris = std::move(nextTris);
+		}
+		for (size_t i = 0; i + 2 < tris.size(); i += 3)
+		{
+			const vec3& p0 = dirs[tris[i]], &p1 = dirs[tris[i + 1]], &p2 = dirs[tris[i + 2]];
+			if (glm::dot(glm::cross(p1 - p0, p2 - p0), p0 + p1 + p2) < 0.0f)
+				std::swap(tris[i + 1], tris[i + 2]);
+		}
+
+		JPH::Ref<JPH::SoftBodySharedSettings> shared = new JPH::SoftBodySharedSettings();
+		const uint32 surfaceCount = static_cast<uint32>(dirs.size());
+		const f32 vertexMass = std::max(0.01f, desc.totalMass / static_cast<f32>(surfaceCount + 2u));
+		const f32 invMass = 1.0f / vertexMass;
+
+		std::vector<vec3> restPositions;
+		restPositions.reserve(surfaceCount);
+		shared->mVertices.reserve(surfaceCount + 1u);
+		for (uint32 i = 0u; i < surfaceCount; ++i)
+		{
+			const vec3 localPos = dirs[i] * radius;
+			restPositions.push_back(localPos);
+			shared->mVertices.push_back(JPH::SoftBodySharedSettings::Vertex(JPH::Float3(localPos.x, localPos.y, localPos.z), JPH::Float3(0.0f, 0.0f, 0.0f), invMass));
+		}
+		// 중심 코어 노드 추가(사면체 부피 제약 + 방사형 내부 뼈대 스프링)
+		const uint32 centerIdx = surfaceCount;
+		shared->mVertices.push_back(JPH::SoftBodySharedSettings::Vertex(JPH::Float3(0.0f, 0.0f, 0.0f), JPH::Float3(0.0f, 0.0f, 0.0f), invMass * 0.5f));
+
+		for (size_t i = 0; i + 2 < tris.size(); i += 3)
+		{
+			const uint32 v0 = tris[i], v1 = tris[i + 1], v2 = tris[i + 2];
+			shared->AddFace(JPH::SoftBodySharedSettings::Face(v0, v1, v2));
+			// 양수 부피 보장: (v1-v0)x(v2-v0)가 바깥쪽이므로 center가 안쪽 -> (v0, v2, v1, center) 순서
+			shared->mVolumeConstraints.push_back(JPH::SoftBodySharedSettings::Volume(v0, v2, v1, centerIdx, std::max(0.0f, desc.volumeCompliance)));
+		}
+
+		const f32 edgeComp = std::max(0.0f, desc.compliance);
+		const JPH::SoftBodySharedSettings::VertexAttributes attrs(edgeComp, edgeComp * 1.35f, edgeComp * 3.0f);
+		shared->CreateConstraints(&attrs, 1u, JPH::SoftBodySharedSettings::EBendType::Distance);
+		for (uint32 i = 0u; i < surfaceCount; ++i)
+			shared->mEdgeConstraints.push_back(JPH::SoftBodySharedSettings::Edge(i, centerIdx, edgeComp * 3.5f));
+		shared->CalculateEdgeLengths();
+		shared->CalculateVolumeConstraintVolumes();
+		shared->Optimize();
+
+		JPH::SoftBodyCreationSettings sbSettings(shared, ToJoltRVec3(desc.position), JPH::Quat::sIdentity(), ObjectLayers::MOVING);
+		sbSettings.mNumIterations = std::clamp(desc.numIterations, 1u, 20u);
+		sbSettings.mLinearDamping = std::max(0.0f, desc.linearDamping);
+		sbSettings.mFriction = std::clamp(desc.friction, 0.0f, 2.0f);
+		sbSettings.mRestitution = std::clamp(desc.restitution, 0.0f, 0.72f);
+		sbSettings.mPressure = std::max(0.0f, desc.pressure);
+		sbSettings.mGravityFactor = desc.gravityFactor;
+		sbSettings.mVertexRadius = std::clamp(desc.vertexRadius, 0.0f, 0.15f);
+		sbSettings.mAllowSleeping = desc.allowSleeping;
+		sbSettings.mUpdatePosition = true;
+		sbSettings.mMakeRotationIdentity = true;
+		sbSettings.mUserData = (desc.ignoreEntity != entt::null) ? EncodeEntityUserData(desc.ignoreEntity) : 0ull;
+
+		auto& bodyInterface = m_Impl->System.GetBodyInterface();
+		const JPH::BodyID bodyId = bodyInterface.CreateAndAddSoftBody(sbSettings, JPH::EActivation::Activate);
+		if (bodyId.IsInvalid())
+			return 0u;
+
+		const uint64 handle = m_Impl->NextSoftBodyHandle++;
+		m_Impl->SoftBodies.emplace(handle, SoftBodyRecord{ bodyId, std::move(restPositions), surfaceCount });
+		return handle;
+	}
+
+	void JoltPhysicsWorld::DestroySoftBody(uint64 softBodyHandle)
+	{
+		const auto it = m_Impl->SoftBodies.find(softBodyHandle);
+		if (it == m_Impl->SoftBodies.end()) return;
+		auto& bodyInterface = m_Impl->System.GetBodyInterface();
+		if (!it->second.BodyId.IsInvalid())
+		{
+			if (bodyInterface.IsAdded(it->second.BodyId))
+				bodyInterface.RemoveBody(it->second.BodyId);
+			bodyInterface.DestroyBody(it->second.BodyId);
+		}
+		m_Impl->SoftBodies.erase(it);
+	}
+
+	bool JoltPhysicsWorld::DriveSoftBody(uint64 softBodyHandle, const vec3& targetCenter, const vec3& targetVelocity, f32 followStiffness, f32 followDamping, f32 gravityFactor, f32 dt)
+	{
+		const auto it = m_Impl->SoftBodies.find(softBodyHandle);
+		if (it == m_Impl->SoftBodies.end() || dt <= 0.0f) return false;
+		m_Impl->System.GetBodyInterface().ActivateBody(it->second.BodyId);
+
+		JPH::BodyLockWrite lock(m_Impl->System.GetBodyLockInterface(), it->second.BodyId);
+		if (!lock.Succeeded()) return false;
+		JPH::Body& body = lock.GetBody();
+		auto* mp = static_cast<JPH::SoftBodyMotionProperties*>(body.GetMotionProperties());
+		if (!mp) return false;
+
+		mp->SetGravityFactor(gravityFactor);
+		if (followStiffness <= 0.0f && followDamping <= 0.0f)
+			return true;
+
+		const vec3 com = FromJoltRVec3(body.GetCenterOfMassPosition());
+		auto& verts = mp->GetVertices();
+		if (glm::length(targetCenter - com) > 2.5f)
+		{
+			lock.ReleaseLock();
+			return TeleportSoftBody(softBodyHandle, targetCenter, targetVelocity);
+		}
+
+		// 코어 중심 노드만 강하게 추종하고 표면 노드는 약하게 가이드해 바닥·벽·천장·모서리에서 중력 처짐과 찌그러짐이 살아나게 한다.
+		const uint32 count = static_cast<uint32>(verts.size());
+		for (uint32 i = 0u; i < count; ++i)
+		{
+			auto& v = verts[i];
+			const vec3 restLocal = (i < it->second.RestPositions.size()) ? it->second.RestPositions[i] : vec3(0.0f);
+			const bool isCenter = (i >= it->second.SurfaceVertexCount);
+			const f32 posWeight = isCenter ? 1.8f : (v.mHasContact ? 0.02f : 0.14f);
+			const f32 velWeight = isCenter ? 1.4f : (v.mHasContact ? 0.05f : 0.25f);
+			const vec3 curWorld = com + FromJoltVec3(v.mPosition);
+			const vec3 curVel = FromJoltVec3(v.mVelocity);
+			const vec3 targetWorld = targetCenter + restLocal;
+			vec3 deltaV = ((targetWorld - curWorld) * (followStiffness * posWeight) + (targetVelocity - curVel) * (followDamping * velWeight)) * dt;
+			const f32 maxDv = 45.0f * dt;
+			const f32 dvLen = glm::length(deltaV);
+			if (dvLen > maxDv && dvLen > 1e-5f) deltaV *= maxDv / dvLen;
+			vec3 nextV = curVel + deltaV;
+			const f32 spd = glm::length(nextV);
+			if (spd > 80.0f) nextV *= 80.0f / spd;
+			if (IsFiniteVec3(nextV))
+				v.mVelocity = ToJoltVec3(nextV);
+		}
+		return true;
+	}
+
+	bool JoltPhysicsWorld::TeleportSoftBody(uint64 softBodyHandle, const vec3& position, const vec3& velocity)
+	{
+		const auto it = m_Impl->SoftBodies.find(softBodyHandle);
+		if (it == m_Impl->SoftBodies.end()) return false;
+		m_Impl->System.GetBodyInterface().SetPositionAndRotation(it->second.BodyId, ToJoltRVec3(position), JPH::Quat::sIdentity(), JPH::EActivation::Activate);
+		JPH::BodyLockWrite lock(m_Impl->System.GetBodyLockInterface(), it->second.BodyId);
+		if (!lock.Succeeded()) return false;
+		auto* mp = static_cast<JPH::SoftBodyMotionProperties*>(lock.GetBody().GetMotionProperties());
+		if (!mp) return false;
+		auto& verts = mp->GetVertices();
+		for (size_t i = 0; i < verts.size(); ++i)
+		{
+			const vec3 restLocal = (i < it->second.RestPositions.size()) ? it->second.RestPositions[i] : vec3(0.0f);
+			verts[i].mPosition = ToJoltVec3(restLocal);
+			verts[i].mPreviousPosition = verts[i].mPosition;
+			verts[i].mVelocity = ToJoltVec3(velocity);
+		}
+		return true;
+	}
+
+	bool JoltPhysicsWorld::ReadSoftBodyVertices(uint64 softBodyHandle, vec3& outCenter, std::vector<vec3>& outLocalPositions, std::vector<vec3>& outRestPositions) const
+	{
+		const auto it = m_Impl->SoftBodies.find(softBodyHandle);
+		if (it == m_Impl->SoftBodies.end()) return false;
+		JPH::BodyLockRead lock(m_Impl->System.GetBodyLockInterface(), it->second.BodyId);
+		if (!lock.Succeeded()) return false;
+		const JPH::Body& body = lock.GetBody();
+		const auto* mp = static_cast<const JPH::SoftBodyMotionProperties*>(body.GetMotionProperties());
+		if (!mp) return false;
+
+		outCenter = FromJoltRVec3(body.GetCenterOfMassPosition());
+		const auto& verts = mp->GetVertices();
+		const uint32 n = std::min(it->second.SurfaceVertexCount, static_cast<uint32>(verts.size()));
+		outLocalPositions.resize(n);
+		for (uint32 i = 0u; i < n; ++i)
+			outLocalPositions[i] = FromJoltVec3(verts[i].mPosition);
+		outRestPositions = it->second.RestPositions;
+		return n > 0u;
 	}
 }

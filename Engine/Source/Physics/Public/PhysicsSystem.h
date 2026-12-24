@@ -141,6 +141,25 @@ struct ENGINE_API CharacterVirtualStepResult
 	bool isOnSteepSlope = false;
 };
 
+struct ENGINE_API PhysicsSoftBodySphereDesc
+{
+	vec3 position = vec3(0.0f);
+	f32 radius = 0.5f;
+	f32 totalMass = 10.0f;
+	f32 compliance = 0.0025f;
+	f32 volumeCompliance = 0.0005f;
+	f32 pressure = 2.0f;
+	f32 friction = 0.45f;
+	f32 restitution = 0.20f;
+	f32 linearDamping = 0.40f;
+	f32 vertexRadius = 0.03f;
+	f32 gravityFactor = 1.0f;
+	uint32 numIterations = 6u;
+	uint32 subdivisions = 1u; // 1 -> 42 surface verts, 2 -> 162 surface verts
+	bool allowSleeping = false;
+	entt::entity ignoreEntity = entt::null; // 자기 코어 강체와 충돌 제외
+};
+
 class ENGINE_API PhysicsSystem : public ISystem
 {
 private:
@@ -273,5 +292,12 @@ public:
 	static bool GetJointState3D(const Scene& scene, uint64 constraintHandle, PhysicsJointState3D& outState);
 	static bool HasEntityContact3D(const Scene& scene, entt::entity entity, vec3* outAverageNormal = nullptr);
 	static bool StepCharacterVirtual3D(Scene& scene, entt::entity entity, const vec3& desiredVelocity, f32 dt, CharacterVirtualStepResult& outResult);
+
+	// ── 3D SoftBody 실험 어댑터 (Jolt SoftBodyMotionProperties 백엔드) ──
+	static uint64 CreateSoftBodySphere3D(Scene& scene, const PhysicsSoftBodySphereDesc& desc);
+	static void DestroySoftBody3D(Scene& scene, uint64 softBodyHandle);
+	static bool DriveSoftBody3D(Scene& scene, uint64 softBodyHandle, const vec3& targetCenter, const vec3& targetVelocity, f32 followStiffness, f32 followDamping, f32 gravityFactor, f32 dt);
+	static bool TeleportSoftBody3D(Scene& scene, uint64 softBodyHandle, const vec3& position, const vec3& velocity = vec3(0.0f));
+	static bool ReadSoftBodyVertices3D(const Scene& scene, uint64 softBodyHandle, vec3& outCenter, std::vector<vec3>& outLocalPositions, std::vector<vec3>& outRestPositions);
 };
 END
