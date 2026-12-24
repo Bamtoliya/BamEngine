@@ -75,6 +75,8 @@ namespace Editor
         BridgeRpcResponse HandleViewportSetRenderSettings(const BridgeJsonObject& params);
         BridgeRpcResponse HandleViewportGetPostProcess();
         BridgeRpcResponse HandleViewportSetPostProcess(const BridgeJsonObject& params);
+        BridgeRpcResponse HandleViewportGetScreenEffects();
+        BridgeRpcResponse HandleViewportControlScreenEffect(const BridgeJsonObject& params);
         BridgeRpcResponse HandlePieControl(const BridgeJsonObject& params);
         BridgeRpcResponse HandlePieInjectInput(const BridgeJsonObject& params);
         BridgeRpcResponse HandlePieSetTimeScale(const BridgeJsonObject& params);
@@ -89,6 +91,8 @@ namespace Editor
         std::unique_ptr<EditorBridgeTelemetry> m_Telemetry;
         std::unique_ptr<EditorBridgeAssetImport> m_AssetImport;
         std::filesystem::path m_ActiveProjectRoot;
+        std::uint64_t m_LastOpenPanelsSignature = 0;
+        bool m_HasOpenPanelsSignature = false;
         bool m_StartFailedForCurrentConfig = false;
     };
 }

@@ -1248,3 +1248,69 @@ test("import_assets supports batch import with async polling and get_import_stat
     await fs.rm(projectRoot, { recursive: true, force: true });
   }
 });
+
+test("BamToolRouter routes live screen-effect inspection and control RPCs", async () => {
+  const projectRoot = await makeTempProject();
+  const token = "screen-fx-token";
+  const receivedControlParams: Array<Record<string, unknown>> = [];
+
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const rpc = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      let result: unknown = { ok: true };
+      if (rpc.method === "viewport.get_screen_effects") {
+        result = { ok: true, hasActiveEffects: true, activeCount: 1, maxPasses: 4, effects: [{ mode: "SpeedLines", intensity: 0.8 }] };
+      } else if (rpc.method === "viewport.control_screen_effect") {
+        receivedControlParams.push((rpc.params ?? {}) as Record<string, unknown>);
+        result = { ok: true, action: rpc.params?.action, channelKey: rpc.params?.channelKey, hasActiveEffects: true, activeCount: 1, effects: [] };
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
+    });
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const addr = server.address();
+  const port = typeof addr === "object" && addr ? addr.port : 0;
+
+  await fs.mkdir(path.join(projectRoot, ".bam"), { recursive: true });
+  await fs.writeFile(
+    path.join(projectRoot, ".bam", "editor-bridge.json"),
+    JSON.stringify({ protocolVersion: 1, pid: process.pid, port, token, projectRoot }),
+    "utf8"
+  );
+
+  try {
+    const config = makeConfig(projectRoot);
+    const router = new BamToolRouter({
+      config,
+      bridge: new EditorBridgeClient(projectRoot, 5000),
+      offline: new OfflineCliClient(config),
+    });
+
+    const getRes = await router.getScreenEffects();
+    assert.equal(getRes.isError, undefined);
+    assert.equal(getRes.data.activeCount, 1);
+
+    const ctrlRes = await router.controlScreenEffect({
+      action: "set_channel",
+      channelKey: "DashWind",
+      effectType: "SpeedLines",
+      intensity: 0.9,
+      density: 56,
+      blurStrength: 0.2,
+    });
+    assert.equal(ctrlRes.isError, undefined);
+    assert.equal(receivedControlParams.length, 1);
+    const lastControlParams = receivedControlParams[0];
+    assert.equal(lastControlParams?.action, "set_channel");
+    assert.equal(lastControlParams?.channelKey, "DashWind");
+    assert.equal(lastControlParams?.effectType, "SpeedLines");
+    assert.equal(lastControlParams?.density, 56);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await fs.rm(projectRoot, { recursive: true, force: true });
+  }
+});

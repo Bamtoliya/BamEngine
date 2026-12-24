@@ -350,3 +350,63 @@ test("DynamicToolSync promotes live commands, notifies on revision updates, forw
     await fs.rm(projectRoot, { recursive: true, force: true });
   }
 });
+
+test("DynamicToolSync adaptive mode exposes global commands and open-panel commands only", async () => {
+  const projectRoot = await makeTempProjectWithPlugins();
+  const bridge = new MockDynamicBridge(projectRoot);
+  bridge.commands = [
+    {
+      method: "editor.ui.list_panels",
+      summary: "List panels (global)",
+      origin: "core",
+      readOnly: true,
+    },
+    {
+      method: "vfx.get_state",
+      summary: "Inspect VFX panel",
+      targetPanelId: "Composite VFX Editor",
+      panelOpen: false,
+      origin: "core",
+      readOnly: true,
+    },
+    {
+      method: "timeline.get_state",
+      summary: "Inspect timeline panel",
+      targetPanelId: "Animation Timeline",
+      panelOpen: true,
+      origin: "core",
+      readOnly: true,
+    },
+  ];
+
+  const config = makeConfig(projectRoot);
+  const router = new BamToolRouter({
+    config,
+    bridge,
+    offline: new OfflineCliClient(config),
+  });
+  const { server, dynamicSync } = createBamMcpServerWithSync(router, {
+    exposureMode: "adaptive",
+  });
+
+  try {
+    const sync1 = await dynamicSync.syncNow();
+    assert.equal(sync1.connected, true);
+    assert.deepEqual(dynamicSync.getRegisteredToolNames(), ["editor_ui_list_panels", "timeline_get_state"]);
+
+    // Open VFX panel and close Timeline panel -> revision bumps -> tool set adapts automatically
+    bridge.commands[1].panelOpen = true;
+    bridge.commands[2].panelOpen = false;
+    bridge.commandsRevision = 2;
+
+    const sync2 = await dynamicSync.syncNow();
+    assert.equal(sync2.changed, true);
+    assert.deepEqual(sync2.added, ["vfx_get_state"]);
+    assert.deepEqual(sync2.removed, ["timeline_get_state"]);
+    assert.deepEqual(dynamicSync.getRegisteredToolNames(), ["editor_ui_list_panels", "vfx_get_state"]);
+
+    await server.close();
+  } finally {
+    await fs.rm(projectRoot, { recursive: true, force: true });
+  }
+});

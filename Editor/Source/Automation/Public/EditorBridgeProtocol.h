@@ -47,6 +47,8 @@ namespace Editor
         BridgeJsonValue Bool(bool value);
         BridgeJsonValue Int(std::int64_t value);
         BridgeJsonValue Uint(std::uint64_t value);
+        BridgeJsonValue Double(double value);
+        BridgeJsonValue DoubleArray(std::initializer_list<double> values);
         BridgeJsonValue Object(BridgeJsonObject value = {});
         BridgeJsonValue Array(BridgeJsonArray value = {});
 
@@ -54,6 +56,11 @@ namespace Editor
         std::optional<std::string> GetString(const BridgeJsonObject& object, std::string_view key);
         std::optional<bool> GetBool(const BridgeJsonObject& object, std::string_view key);
         std::optional<std::uint64_t> GetUint64(const BridgeJsonObject& object, std::string_view key);
+        std::optional<std::int64_t> GetInt64(const BridgeJsonObject& object, std::string_view key, bool* outInvalid = nullptr);
+        std::optional<double> GetFiniteDouble(const BridgeJsonObject& object, std::string_view key, bool* outInvalid = nullptr);
+        bool GetFixedDoubleArray(const BridgeJsonObject& object, std::string_view key, double* outValues, std::size_t count,
+            bool* outInvalid = nullptr);
+        bool ValidateInputSchemaJson(std::string_view schemaJson, std::string* outError = nullptr);
 
         bool Parse(std::string_view text, BridgeJsonValue& outValue);
         std::string Dump(const BridgeJsonValue& value, bool pretty = false);

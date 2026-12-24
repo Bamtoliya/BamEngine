@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <cwctype>
 #include <limits>
 #include <random>
@@ -97,6 +98,22 @@ namespace Editor
             return out;
         }
 
+        BridgeJsonValue Double(double value)
+        {
+            BridgeJsonValue out;
+            out.data = std::isfinite(value) ? value : 0.0;
+            return out;
+        }
+
+        BridgeJsonValue DoubleArray(std::initializer_list<double> values)
+        {
+            BridgeJsonArray arr;
+            arr.reserve(values.size());
+            for (const double v : values)
+                arr.push_back(Double(v));
+            return Array(std::move(arr));
+        }
+
         BridgeJsonValue Object(BridgeJsonObject value)
         {
             BridgeJsonValue out;
@@ -146,6 +163,93 @@ namespace Editor
                 if (static_cast<double>(candidate) == *d) return candidate;
             }
             return std::nullopt;
+        }
+
+        std::optional<std::int64_t> GetInt64(const BridgeJsonObject& object, std::string_view key, bool* outInvalid)
+        {
+            const BridgeJsonValue* val = Find(object, key);
+            if (!val) return std::nullopt;
+            if (const auto* i = val->get_if<std::int64_t>()) return *i;
+            if (const auto* u = val->get_if<std::uint64_t>(); u && *u <= static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
+                return static_cast<std::int64_t>(*u);
+            if (const auto* d = val->get_if<double>(); d && std::isfinite(*d))
+            {
+                const double truncated = std::trunc(*d);
+                if (truncated == *d &&
+                    truncated >= static_cast<double>(std::numeric_limits<std::int64_t>::min()) &&
+                    truncated <= static_cast<double>(std::numeric_limits<std::int64_t>::max()))
+                    return static_cast<std::int64_t>(truncated);
+            }
+            if (outInvalid) *outInvalid = true;
+            return std::nullopt;
+        }
+
+        std::optional<double> GetFiniteDouble(const BridgeJsonObject& object, std::string_view key, bool* outInvalid)
+        {
+            const BridgeJsonValue* val = Find(object, key);
+            if (!val) return std::nullopt;
+            if (const auto* d = val->get_if<double>())
+            {
+                if (std::isfinite(*d)) return *d;
+                if (outInvalid) *outInvalid = true;
+                return std::nullopt;
+            }
+            if (const auto* i = val->get_if<std::int64_t>()) return static_cast<double>(*i);
+            if (const auto* u = val->get_if<std::uint64_t>()) return static_cast<double>(*u);
+            if (outInvalid) *outInvalid = true;
+            return std::nullopt;
+        }
+
+        bool GetFixedDoubleArray(const BridgeJsonObject& object, std::string_view key, double* outValues, std::size_t count,
+            bool* outInvalid)
+        {
+            const BridgeJsonValue* val = Find(object, key);
+            if (!val) return false;
+            const auto* arr = val->get_if<BridgeJsonArray>();
+            if (!arr || arr->size() != count || !outValues)
+            {
+                if (outInvalid) *outInvalid = true;
+                return false;
+            }
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                if (const auto* d = (*arr)[i].get_if<double>(); d && std::isfinite(*d))
+                    outValues[i] = *d;
+                else if (const auto* iv = (*arr)[i].get_if<std::int64_t>())
+                    outValues[i] = static_cast<double>(*iv);
+                else if (const auto* uv = (*arr)[i].get_if<std::uint64_t>())
+                    outValues[i] = static_cast<double>(*uv);
+                else
+                {
+                    if (outInvalid) *outInvalid = true;
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        bool ValidateInputSchemaJson(std::string_view schemaJson, std::string* outError)
+        {
+            if (schemaJson.empty())
+                return true;
+            BridgeJsonValue parsed;
+            if (!Parse(schemaJson, parsed) || !parsed.is_object())
+            {
+                if (outError) *outError = "InputSchemaJson must be a valid JSON object.";
+                return false;
+            }
+            const auto& obj = parsed.get_object();
+            if (const auto typeStr = GetString(obj, "type"); typeStr && *typeStr != "object")
+            {
+                if (outError) *outError = "InputSchemaJson root 'type' must be 'object'.";
+                return false;
+            }
+            if (const auto* props = Find(obj, "properties"); props && !props->is_object())
+            {
+                if (outError) *outError = "InputSchemaJson 'properties' must be a JSON object.";
+                return false;
+            }
+            return true;
         }
 
         bool Parse(std::string_view text, BridgeJsonValue& outValue)

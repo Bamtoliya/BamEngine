@@ -2,6 +2,8 @@ import { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.
 import { z } from "zod";
 import { BamToolRouter, methodToMcpToolName, ToolResponsePayload } from "./router.js";
 
+export type DynamicToolExposureMode = "full" | "adaptive";
+
 export interface DynamicBridgeCommandEntry {
   method: string;
   mcpToolName?: string;
@@ -9,6 +11,7 @@ export interface DynamicBridgeCommandEntry {
   inputSchema?: unknown;
   ownerPluginId?: string;
   targetPanelId?: string;
+  panelOpen?: boolean;
   origin?: string;
   readOnly?: boolean;
   supportsUndo?: boolean;
@@ -19,6 +22,7 @@ export interface DynamicToolSyncOptions {
   pollIntervalMs?: number;
   removeOnOffline?: boolean;
   reservedToolNames?: Iterable<string>;
+  exposureMode?: DynamicToolExposureMode;
 }
 
 export interface DynamicToolSyncResult {
@@ -189,6 +193,7 @@ export class DynamicToolSync {
   private readonly server: McpServer;
   private readonly router: BamToolRouter;
   private readonly removeOnOffline: boolean;
+  private readonly exposureMode: DynamicToolExposureMode;
   private readonly reservedNames: Set<string>;
   private readonly registered = new Map<string, RegisteredDynamicEntry>();
   private lastRevision = 0;
@@ -202,6 +207,7 @@ export class DynamicToolSync {
     this.server = server;
     this.router = router;
     this.removeOnOffline = options.removeOnOffline ?? true;
+    this.exposureMode = options.exposureMode ?? "full";
     this.reservedNames = new Set(options.reservedToolNames ?? []);
 
     this.unsubscribeObserver = this.router.addLiveObserver((state) => {
@@ -428,11 +434,22 @@ export class DynamicToolSync {
         inputSchema: raw.inputSchema,
         ownerPluginId: typeof raw.ownerPluginId === "string" ? raw.ownerPluginId : undefined,
         targetPanelId: typeof raw.targetPanelId === "string" ? raw.targetPanelId : undefined,
+        panelOpen: typeof raw.panelOpen === "boolean" ? raw.panelOpen : undefined,
         origin: typeof raw.origin === "string" ? raw.origin : undefined,
         readOnly: Boolean(raw.readOnly),
         supportsUndo: Boolean(raw.supportsUndo),
         enabled: true,
       };
+      // adaptive 모드에서는 패널 종속 명령 중 현재 닫혀 있는 패널의 명령은 1급 도구로 펼치지 않는다.
+      // (필요 시 list_editor_commands / invoke_editor_command로 언제든 조회·호출 가능)
+      if (
+        this.exposureMode === "adaptive" &&
+        entry.targetPanelId &&
+        entry.targetPanelId.trim().length > 0 &&
+        entry.panelOpen === false
+      ) {
+        continue;
+      }
       const toolName = this.resolveSafeToolName(entry, usedNames);
       const fingerprint = JSON.stringify({
         method: entry.method,

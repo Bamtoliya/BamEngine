@@ -895,4 +895,278 @@ namespace Editor
         }
         return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(result)));
     }
+
+    namespace
+    {
+        const char* ScreenEffectModeToString(Engine::EScreenEffectBuiltinMode mode) noexcept
+        {
+            switch (mode)
+            {
+            case Engine::EScreenEffectBuiltinMode::SpeedLines: return "SpeedLines";
+            case Engine::EScreenEffectBuiltinMode::RadialBlur: return "RadialBlur";
+            case Engine::EScreenEffectBuiltinMode::VignetteFlash: return "VignetteFlash";
+            case Engine::EScreenEffectBuiltinMode::ColorFlash: return "ColorFlash";
+            case Engine::EScreenEffectBuiltinMode::CustomMaterial: return "CustomMaterial";
+            default: return "SpeedLines";
+            }
+        }
+
+        std::optional<Engine::EScreenEffectType> ParseBridgeScreenEffectType(std::string_view text)
+        {
+            const std::string lower = Engine::ToLowerAscii(std::string(text));
+            if (lower == "speedlines" || lower == "speed_lines" || lower == "wind") return Engine::EScreenEffectType::SpeedLines;
+            if (lower == "radialblur" || lower == "radial_blur") return Engine::EScreenEffectType::RadialBlur;
+            if (lower == "vignetteflash" || lower == "vignette_flash" || lower == "vignette") return Engine::EScreenEffectType::VignetteFlash;
+            if (lower == "colorflash" || lower == "color_flash" || lower == "flash") return Engine::EScreenEffectType::ColorFlash;
+            if (lower == "custommaterial" || lower == "custom_material" || lower == "material") return Engine::EScreenEffectType::CustomMaterial;
+            return std::nullopt;
+        }
+
+        std::optional<Engine::vec4> GetBridgeVec4(const BridgeJsonObject& params, std::string_view key, bool& outInvalid)
+        {
+            double v[4] = {};
+            if (!BridgeJson::GetFixedDoubleArray(params, key, v, 4, &outInvalid))
+                return std::nullopt;
+            return Engine::vec4(static_cast<Engine::f32>(v[0]), static_cast<Engine::f32>(v[1]),
+                static_cast<Engine::f32>(v[2]), static_cast<Engine::f32>(v[3]));
+        }
+
+        BridgeJsonValue Vec2ToJson(const Engine::vec2& v) { return BridgeJson::DoubleArray({ v.x, v.y }); }
+        BridgeJsonValue Vec4ToJson(const Engine::vec4& v) { return BridgeJson::DoubleArray({ v.x, v.y, v.z, v.w }); }
+
+        Engine::ResourceHandle<Engine::MaterialInterface> ResolveBridgeScreenMaterial(const std::string& uriOrPath)
+        {
+            if (uriOrPath.empty()) return {};
+            auto& rm = Engine::ResourceManager::Get();
+            const std::wstring key = Engine::Unicode::Utf8ToWide(uriOrPath);
+            auto handle = rm.GetResourceHandle<Engine::MaterialInterface>(key);
+            if (!handle.IsValid())
+                handle = Engine::ResourceHandle<Engine::MaterialInterface>(rm.LoadFile(Engine::PlatformPath::ResolveUri(key).wstring()));
+            return handle;
+        }
+
+        Engine::vec3 ResolveActiveViewportCameraPosition()
+        {
+            if (auto* viewport = SceneViewportPanel::GetActiveSceneViewport())
+            {
+                if (auto* controller = viewport->GetCameraController())
+                {
+                    if (auto* transform = controller->GetTransformComponent())
+                        return transform->position;
+                }
+            }
+            return Engine::vec3(0.0f);
+        }
+
+        BridgeJsonObject BuildScreenEffectsStateJson(const Engine::Scene& scene)
+        {
+            std::vector<Engine::ScreenEffectDrawItem> active;
+            Engine::ScreenEffectSystem::CollectScreenEffects(scene, ResolveActiveViewportCameraPosition(), active);
+
+            BridgeJsonArray arr;
+            for (const auto& item : active)
+            {
+                BridgeJsonObject obj;
+                obj["mode"] = BridgeJson::String(ScreenEffectModeToString(item.mode));
+                obj["intensity"] = MakeDouble(item.intensity);
+                obj["time"] = MakeDouble(item.time);
+                obj["normalizedAge"] = MakeDouble(item.normalizedAge);
+                obj["centerUV"] = Vec2ToJson(item.centerUV);
+                obj["direction"] = Vec2ToJson(item.direction);
+                obj["color"] = Vec4ToJson(item.color);
+                obj["innerRadius"] = MakeDouble(item.innerRadius);
+                obj["outerRadius"] = MakeDouble(item.outerRadius);
+                obj["density"] = MakeDouble(item.density);
+                obj["speed"] = MakeDouble(item.speed);
+                obj["blurStrength"] = MakeDouble(item.blurStrength);
+                obj["priority"] = BridgeJson::Int(item.priority);
+                if (item.customMaterial)
+                    obj["customMaterial"] = BridgeJson::String(Engine::Unicode::WideToUtf8(item.customMaterial->GetPath()));
+                arr.push_back(BridgeJson::Object(std::move(obj)));
+            }
+
+            BridgeJsonObject result;
+            result["ok"] = BridgeJson::Bool(true);
+            result["hasActiveEffects"] = BridgeJson::Bool(Engine::ScreenEffectSystem::HasActiveScreenEffects(scene));
+            result["activeCount"] = BridgeJson::Uint(active.size());
+            result["maxPasses"] = BridgeJson::Uint(Engine::PostProcessPipeline::MAX_SCREEN_EFFECT_PASSES);
+            result["effects"] = BridgeJson::Array(std::move(arr));
+            return result;
+        }
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleViewportGetScreenEffects()
+    {
+        if (IsSceneLoadingNow())
+            return BridgeRpcResponse::Fail("BUSY_SCENE_LOADING", "A scene is currently loading.");
+        if (!SceneManager::IsCreated())
+            return BridgeRpcResponse::Fail("NO_ACTIVE_SCENE", "SceneManager is not initialized.");
+
+        auto* scene = SceneManager::Get().GetCurrentScene();
+        if (!scene)
+            return BridgeRpcResponse::Fail("NO_ACTIVE_SCENE", "No active scene is open.");
+
+        return BridgeRpcResponse::Ok(BridgeJson::Object(BuildScreenEffectsStateJson(*scene)));
+    }
+
+    BridgeRpcResponse EditorBridgeService::HandleViewportControlScreenEffect(const BridgeJsonObject& params)
+    {
+        if (IsSceneLoadingNow())
+            return BridgeRpcResponse::Fail("BUSY_SCENE_LOADING", "A scene is currently loading.");
+        if (!SceneManager::IsCreated())
+            return BridgeRpcResponse::Fail("NO_ACTIVE_SCENE", "SceneManager is not initialized.");
+
+        auto* scene = SceneManager::Get().GetCurrentScene();
+        if (!scene)
+            return BridgeRpcResponse::Fail("NO_ACTIVE_SCENE", "No active scene is open.");
+
+        const auto actionOpt = BridgeJson::GetString(params, "action");
+        if (!actionOpt)
+            return BridgeRpcResponse::Fail("MISSING_FIELD", "viewport.control_screen_effect requires 'action'.");
+
+        const std::string action = Engine::ToLowerAscii(*actionOpt);
+        if (action == "clear_all")
+        {
+            Engine::ScreenEffectSystem::ClearScene(*scene);
+            auto res = BuildScreenEffectsStateJson(*scene);
+            res["action"] = BridgeJson::String("clear_all");
+            return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(res)));
+        }
+
+        if (action == "stop_one_shot")
+        {
+            const auto handle = BridgeJson::GetUint64(params, "handle");
+            if (!handle || *handle == 0)
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "stop_one_shot requires positive integer 'handle'.");
+            const bool stopped = Engine::ScreenEffectSystem::StopOneShot(*scene, *handle);
+            auto res = BuildScreenEffectsStateJson(*scene);
+            res["action"] = BridgeJson::String("stop_one_shot");
+            res["handle"] = BridgeJson::Uint(*handle);
+            res["stopped"] = BridgeJson::Bool(stopped);
+            return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(res)));
+        }
+
+        if (action == "clear_channel")
+        {
+            const auto keyOpt = BridgeJson::GetString(params, "channelKey");
+            if (!keyOpt || keyOpt->empty())
+                return BridgeRpcResponse::Fail("MISSING_FIELD", "clear_channel requires non-empty 'channelKey'.");
+            bool invalid = false;
+            const auto fadeOut = GetFiniteNumber(params, "fadeOutTime", invalid);
+            if (invalid || (fadeOut && *fadeOut < 0.0))
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "'fadeOutTime' must be a non-negative finite number.");
+            Engine::ScreenEffectSystem::ClearChannel(*scene, *keyOpt, fadeOut ? static_cast<Engine::f32>(*fadeOut) : 0.25f);
+            auto res = BuildScreenEffectsStateJson(*scene);
+            res["action"] = BridgeJson::String("clear_channel");
+            res["channelKey"] = BridgeJson::String(*keyOpt);
+            return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(res)));
+        }
+
+        bool invalid = false;
+        const auto centerUV = GetVec2(params, "centerUV", invalid);
+        const auto direction = GetVec2(params, "direction", invalid);
+        const auto color = GetBridgeVec4(params, "color", invalid);
+        const auto worldOrigin = GetVec3(params, "worldOrigin", invalid);
+        const auto innerRadius = GetFiniteNumber(params, "innerRadius", invalid);
+        const auto outerRadius = GetFiniteNumber(params, "outerRadius", invalid);
+        const auto density = GetFiniteNumber(params, "density", invalid);
+        const auto speed = GetFiniteNumber(params, "speed", invalid);
+        const auto blurStrength = GetFiniteNumber(params, "blurStrength", invalid);
+        const auto priorityNum = GetFiniteNumber(params, "priority", invalid);
+        if (invalid)
+            return BridgeRpcResponse::Fail("INVALID_VALUE", "One or more numeric/vector screen effect parameters are invalid.");
+
+        Engine::EScreenEffectType effectType = Engine::EScreenEffectType::SpeedLines;
+        if (const auto typeOpt = BridgeJson::GetString(params, "effectType"))
+        {
+            const auto parsed = ParseBridgeScreenEffectType(*typeOpt);
+            if (!parsed)
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "Unknown 'effectType': " + *typeOpt);
+            effectType = *parsed;
+        }
+
+        Engine::ResourceHandle<Engine::MaterialInterface> customMat;
+        if (const auto matOpt = BridgeJson::GetString(params, "customMaterial"))
+            customMat = ResolveBridgeScreenMaterial(*matOpt);
+
+        if (action == "play_one_shot")
+        {
+            const auto duration = GetFiniteNumber(params, "duration", invalid);
+            const auto fadeIn = GetFiniteNumber(params, "fadeIn", invalid);
+            const auto fadeOut = GetFiniteNumber(params, "fadeOut", invalid);
+            const auto intensity = GetFiniteNumber(params, "intensity", invalid);
+            const auto attenuationRadius = GetFiniteNumber(params, "attenuationRadius", invalid);
+            if (invalid)
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "Invalid timing or intensity parameter for play_one_shot.");
+
+            Engine::ScreenEffectPlayDesc desc{};
+            desc.type = effectType;
+            desc.customMaterial = customMat;
+            if (duration) desc.duration = static_cast<Engine::f32>(*duration);
+            if (fadeIn) desc.fadeIn = static_cast<Engine::f32>(std::max(0.0, *fadeIn));
+            if (fadeOut) desc.fadeOut = static_cast<Engine::f32>(std::max(0.0, *fadeOut));
+            if (intensity) desc.peakIntensity = static_cast<Engine::f32>(std::max(0.0, *intensity));
+            if (centerUV) desc.centerUV = *centerUV;
+            if (direction) desc.direction = *direction;
+            if (color) desc.color = *color;
+            if (innerRadius) desc.innerRadius = static_cast<Engine::f32>(*innerRadius);
+            if (outerRadius) desc.outerRadius = static_cast<Engine::f32>(*outerRadius);
+            if (density) desc.density = static_cast<Engine::f32>(*density);
+            if (speed) desc.speed = static_cast<Engine::f32>(*speed);
+            if (blurStrength) desc.blurStrength = static_cast<Engine::f32>(*blurStrength);
+            if (priorityNum) desc.priority = static_cast<Engine::int32>(*priorityNum);
+            if (attenuationRadius && *attenuationRadius > 0.0)
+            {
+                desc.useWorldAttenuation = true;
+                desc.attenuationRadius = static_cast<Engine::f32>(*attenuationRadius);
+                if (worldOrigin) desc.worldOrigin = *worldOrigin;
+            }
+
+            const Engine::uint64 handle = Engine::ScreenEffectSystem::PlayOneShot(*scene, desc);
+            if (handle == 0)
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "play_one_shot requires positive 'duration' and 'intensity'.");
+
+            auto res = BuildScreenEffectsStateJson(*scene);
+            res["action"] = BridgeJson::String("play_one_shot");
+            res["handle"] = BridgeJson::Uint(handle);
+            return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(res)));
+        }
+
+        if (action == "set_channel")
+        {
+            const auto keyOpt = BridgeJson::GetString(params, "channelKey");
+            if (!keyOpt || keyOpt->empty())
+                return BridgeRpcResponse::Fail("MISSING_FIELD", "set_channel requires non-empty 'channelKey'.");
+
+            const auto intensity = GetFiniteNumber(params, "intensity", invalid);
+            const auto blendSpeed = GetFiniteNumber(params, "blendSpeed", invalid);
+            if (invalid)
+                return BridgeRpcResponse::Fail("INVALID_VALUE", "Invalid 'intensity' or 'blendSpeed' for set_channel.");
+
+            Engine::ScreenEffectChannelDesc desc{};
+            desc.type = effectType;
+            desc.customMaterial = customMat;
+            desc.targetIntensity = intensity ? static_cast<Engine::f32>(std::max(0.0, *intensity)) : 1.0f;
+            if (blendSpeed) desc.blendSpeed = static_cast<Engine::f32>(*blendSpeed);
+            if (centerUV) desc.centerUV = *centerUV;
+            if (direction) desc.direction = *direction;
+            if (color) desc.color = *color;
+            if (innerRadius) desc.innerRadius = static_cast<Engine::f32>(*innerRadius);
+            if (outerRadius) desc.outerRadius = static_cast<Engine::f32>(*outerRadius);
+            if (density) desc.density = static_cast<Engine::f32>(*density);
+            if (speed) desc.speed = static_cast<Engine::f32>(*speed);
+            if (blurStrength) desc.blurStrength = static_cast<Engine::f32>(*blurStrength);
+            if (priorityNum) desc.priority = static_cast<Engine::int32>(*priorityNum);
+
+            Engine::ScreenEffectSystem::SetChannel(*scene, *keyOpt, desc);
+            auto res = BuildScreenEffectsStateJson(*scene);
+            res["action"] = BridgeJson::String("set_channel");
+            res["channelKey"] = BridgeJson::String(*keyOpt);
+            return BridgeRpcResponse::Ok(BridgeJson::Object(std::move(res)));
+        }
+
+        return BridgeRpcResponse::Fail("INVALID_ACTION",
+            "Unsupported viewport.control_screen_effect action: " + *actionOpt +
+            " (expected play_one_shot, stop_one_shot, set_channel, clear_channel, clear_all).");
+    }
 }

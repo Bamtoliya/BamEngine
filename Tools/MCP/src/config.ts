@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export type McpTransportMode = "stdio" | "http";
+export type McpToolExposureMode = "adaptive" | "full";
 
 export interface McpRuntimeConfig {
   projectRoot: string;
@@ -14,6 +15,7 @@ export interface McpRuntimeConfig {
   autoDiscover?: boolean;
   projectSearchDirs?: string[];
   registryDir?: string;
+  toolMode?: McpToolExposureMode;
   transport?: McpTransportMode;
   httpHost?: string;
   httpPort?: number;
@@ -140,6 +142,11 @@ export function loadConfig(argv: string[] = process.argv.slice(2), env: NodeJS.P
     projectSearchDirs.push(siblingProjectsDir);
   }
 
+  const rawToolMode = (argMap.get("tool-mode") ?? env.BAM_MCP_TOOL_MODE ?? "adaptive").trim().toLowerCase();
+  if (rawToolMode !== "adaptive" && rawToolMode !== "full") {
+    throw new Error(`Unsupported MCP tool mode "${rawToolMode}". Expected "adaptive" or "full".`);
+  }
+
   const rawTransport = (argMap.get("transport") ?? env.BAM_MCP_TRANSPORT ?? "stdio").trim().toLowerCase();
   if (rawTransport !== "stdio" && rawTransport !== "http") {
     throw new Error(`Unsupported MCP transport "${rawTransport}". Expected "stdio" or "http".`);
@@ -231,6 +238,7 @@ export function loadConfig(argv: string[] = process.argv.slice(2), env: NodeJS.P
     autoDiscover: !disableAutoDiscover,
     projectSearchDirs: Array.from(new Set(projectSearchDirs)),
     registryDir: argMap.get("bridge-registry-dir") ?? env.BAM_BRIDGE_REGISTRY_DIR,
+    toolMode: rawToolMode,
     transport: rawTransport,
     httpHost,
     httpPort,

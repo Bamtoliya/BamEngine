@@ -83,6 +83,33 @@ namespace Editor
         if (!m_Server.IsRunning())
             return;
 
+        // 열린 패널 집합이 바뀔 때만 카탈로그 리비전을 올려 adaptive MCP 클라이언트가 즉시 패널 도구를 동기화하게 한다.
+        if (ImGuiManager::IsCreated())
+        {
+            std::uint64_t sig = 14695981039346656037ULL;
+            for (const auto* panel : ImGuiManager::Get().GetImGuiPanels())
+            {
+                if (!panel || !panel->IsOpen()) continue;
+                for (const wchar_t ch : panel->GetName())
+                {
+                    sig ^= static_cast<std::uint64_t>(ch);
+                    sig *= 1099511628211ULL;
+                }
+                sig ^= 0xFFULL;
+                sig *= 1099511628211ULL;
+            }
+            if (!m_HasOpenPanelsSignature)
+            {
+                m_LastOpenPanelsSignature = sig;
+                m_HasOpenPanelsSignature = true;
+            }
+            else if (sig != m_LastOpenPanelsSignature)
+            {
+                m_LastOpenPanelsSignature = sig;
+                EditorBridgeCommandRegistry::BumpCatalogRevision();
+            }
+        }
+
         m_Server.ProcessMainThreadQueueAsync(
             [this](const std::string& method, const BridgeJsonObject& params)
             {
@@ -228,6 +255,8 @@ namespace Editor
         if (method == "viewport.set_render_settings") return HandleViewportSetRenderSettings(params);
         if (method == "viewport.get_post_process") return HandleViewportGetPostProcess();
         if (method == "viewport.set_post_process") return HandleViewportSetPostProcess(params);
+        if (method == "viewport.get_screen_effects") return HandleViewportGetScreenEffects();
+        if (method == "viewport.control_screen_effect") return HandleViewportControlScreenEffect(params);
         if (method == "pie.control") return HandlePieControl(params);
         if (method == "pie.inject_input") return HandlePieInjectInput(params);
         if (method == "pie.set_time_scale") return HandlePieSetTimeScale(params);
@@ -298,6 +327,16 @@ namespace Editor
                 continue;
 
             const bool enabled = IsBridgeOwnerPluginEnabled(desc.OwnerPluginId);
+            bool panelOpen = true;
+            if (!desc.TargetPanelId.empty())
+            {
+                panelOpen = false;
+                if (ImGuiManager::IsCreated())
+                {
+                    if (auto* targetPanel = ImGuiManager::Get().GetImGuiPanel(desc.TargetPanelId))
+                        panelOpen = targetPanel->IsOpen();
+                }
+            }
 
             BridgeJsonValue schemaVal;
             if (desc.InputSchemaJson.empty() || !BridgeJson::Parse(desc.InputSchemaJson, schemaVal) || !schemaVal.is_object())
@@ -314,6 +353,7 @@ namespace Editor
             item["inputSchema"] = std::move(schemaVal);
             item["ownerPluginId"] = BridgeJson::String(desc.OwnerPluginId);
             item["targetPanelId"] = BridgeJson::String(Engine::Unicode::WideToUtf8(desc.TargetPanelId));
+            item["panelOpen"] = BridgeJson::Bool(panelOpen);
             item["origin"] = BridgeJson::String(CommandOriginToString(desc.Origin));
             item["readOnly"] = BridgeJson::Bool(desc.ReadOnly);
             item["supportsUndo"] = BridgeJson::Bool(desc.SupportsUndo);

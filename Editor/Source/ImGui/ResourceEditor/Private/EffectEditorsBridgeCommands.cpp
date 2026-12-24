@@ -19,42 +19,150 @@ namespace Editor
 {
     namespace
     {
-        BridgeJsonValue MakeEffectNum(double value)
-        {
-            BridgeJsonValue out;
-            out.data = std::isfinite(value) ? value : 0.0;
-            return out;
-        }
+        BridgeJsonValue MakeEffectNum(double value) { return BridgeJson::Double(value); }
 
         bool TryGetEffectNum(const BridgeJsonObject& obj, std::string_view key, double& outValue)
         {
-            const BridgeJsonValue* val = BridgeJson::Find(obj, key);
-            if (!val) return false;
-            if (const auto* d = val->get_if<double>())
-            {
-                if (!std::isfinite(*d)) return false;
-                outValue = *d;
-                return true;
-            }
-            if (const auto* i = val->get_if<std::int64_t>())
-            {
-                outValue = static_cast<double>(*i);
-                return true;
-            }
-            if (const auto* u = val->get_if<std::uint64_t>())
-            {
-                outValue = static_cast<double>(*u);
-                return true;
-            }
-            return false;
+            const auto parsed = BridgeJson::GetFiniteDouble(obj, key);
+            if (!parsed) return false;
+            outValue = *parsed;
+            return true;
         }
 
         bool TryGetEffectInt(const BridgeJsonObject& obj, std::string_view key, int& outValue)
         {
-            double num = 0.0;
-            if (!TryGetEffectNum(obj, key, num))
-                return false;
-            outValue = static_cast<int>(num);
+            const auto parsed = BridgeJson::GetInt64(obj, key);
+            if (!parsed) return false;
+            outValue = static_cast<int>(*parsed);
+            return true;
+        }
+
+        bool TryGetEffectVec2(const BridgeJsonObject& obj, std::string_view key, Engine::vec2& outVec)
+        {
+            double v[2] = {};
+            if (!BridgeJson::GetFixedDoubleArray(obj, key, v, 2)) return false;
+            outVec = Engine::vec2(static_cast<f32>(v[0]), static_cast<f32>(v[1]));
+            return true;
+        }
+
+        bool TryGetEffectVec4(const BridgeJsonObject& obj, std::string_view key, Engine::vec4& outVec)
+        {
+            double v[4] = {};
+            if (!BridgeJson::GetFixedDoubleArray(obj, key, v, 4)) return false;
+            outVec = Engine::vec4(static_cast<f32>(v[0]), static_cast<f32>(v[1]), static_cast<f32>(v[2]), static_cast<f32>(v[3]));
+            return true;
+        }
+
+        BridgeJsonValue MakeEffectVec2(const Engine::vec2& v) { return BridgeJson::DoubleArray({ v.x, v.y }); }
+        BridgeJsonValue MakeEffectVec4(const Engine::vec4& v) { return BridgeJson::DoubleArray({ v.x, v.y, v.z, v.w }); }
+
+        const char* AttachSpaceToString(Engine::EVFXAttachSpace space) noexcept
+        {
+            return space == Engine::EVFXAttachSpace::Camera ? "Camera" : "World";
+        }
+
+        std::optional<Engine::EVFXAttachSpace> ParseAttachSpace(std::string_view text)
+        {
+            const std::string lower = Engine::ToLowerAscii(std::string(text));
+            if (lower == "world") return Engine::EVFXAttachSpace::World;
+            if (lower == "camera" || lower == "camera_space" || lower == "cameraspace") return Engine::EVFXAttachSpace::Camera;
+            return std::nullopt;
+        }
+
+        const char* ScreenEffectTypeToString(Engine::EScreenEffectType type) noexcept
+        {
+            switch (type)
+            {
+            case Engine::EScreenEffectType::SpeedLines: return "SpeedLines";
+            case Engine::EScreenEffectType::RadialBlur: return "RadialBlur";
+            case Engine::EScreenEffectType::VignetteFlash: return "VignetteFlash";
+            case Engine::EScreenEffectType::ColorFlash: return "ColorFlash";
+            case Engine::EScreenEffectType::CustomMaterial: return "CustomMaterial";
+            default: return "SpeedLines";
+            }
+        }
+
+        std::optional<Engine::EScreenEffectType> ParseScreenEffectType(std::string_view text)
+        {
+            const std::string lower = Engine::ToLowerAscii(std::string(text));
+            if (lower == "speedlines" || lower == "speed_lines" || lower == "wind") return Engine::EScreenEffectType::SpeedLines;
+            if (lower == "radialblur" || lower == "radial_blur") return Engine::EScreenEffectType::RadialBlur;
+            if (lower == "vignetteflash" || lower == "vignette_flash" || lower == "vignette") return Engine::EScreenEffectType::VignetteFlash;
+            if (lower == "colorflash" || lower == "color_flash" || lower == "flash") return Engine::EScreenEffectType::ColorFlash;
+            if (lower == "custommaterial" || lower == "custom_material" || lower == "material") return Engine::EScreenEffectType::CustomMaterial;
+            return std::nullopt;
+        }
+
+        Engine::ResourceHandle<Engine::MaterialInterface> ResolveMaterialHandle(const std::string& uriOrPath)
+        {
+            if (uriOrPath.empty()) return {};
+            auto& rm = Engine::ResourceManager::Get();
+            const std::wstring key = Engine::Unicode::Utf8ToWide(uriOrPath);
+            auto handle = rm.GetResourceHandle<Engine::MaterialInterface>(key);
+            if (!handle.IsValid())
+                handle = Engine::ResourceHandle<Engine::MaterialInterface>(rm.LoadFile(Engine::PlatformPath::ResolveUri(key).wstring()));
+            return handle;
+        }
+
+        template <typename TrackT>
+        bool ApplyOptionalTrackParams(TrackT& track, const BridgeJsonObject& params, std::string& outError)
+        {
+            if (const auto spaceStr = BridgeJson::GetString(params, "attachSpace"))
+            {
+                const auto parsed = ParseAttachSpace(*spaceStr);
+                if (!parsed)
+                {
+                    outError = "Unknown attachSpace: " + *spaceStr + " (expected World or Camera).";
+                    return false;
+                }
+                if constexpr (requires { track.attachSpace; })
+                    track.attachSpace = *parsed;
+            }
+            if (const auto loopOpt = BridgeJson::GetBool(params, "loop"))
+            {
+                if constexpr (requires { track.loop; })
+                    track.loop = *loopOpt;
+            }
+            if (const auto curveOpt = BridgeJson::GetBool(params, "useIntensityCurve"))
+            {
+                if constexpr (requires { track.useIntensityCurve; })
+                    track.useIntensityCurve = *curveOpt;
+            }
+
+            if constexpr (std::is_same_v<std::decay_t<TrackT>, Engine::VFXScreenEffectTrack>)
+            {
+                if (const auto effTypeStr = BridgeJson::GetString(params, "effectType"))
+                {
+                    const auto parsed = ParseScreenEffectType(*effTypeStr);
+                    if (!parsed)
+                    {
+                        outError = "Unknown effectType: " + *effTypeStr;
+                        return false;
+                    }
+                    track.effectType = *parsed;
+                }
+                if (const auto matStr = BridgeJson::GetString(params, "customMaterial"))
+                    track.customMaterial = ResolveMaterialHandle(*matStr);
+
+                double num = 0.0;
+                if (TryGetEffectNum(params, "fadeIn", num)) track.fadeIn = static_cast<f32>(std::max(0.0, num));
+                if (TryGetEffectNum(params, "fadeOut", num)) track.fadeOut = static_cast<f32>(std::max(0.0, num));
+                if (TryGetEffectNum(params, "innerRadius", num)) track.innerRadius = static_cast<f32>(std::clamp(num, 0.0, 1.5));
+                if (TryGetEffectNum(params, "outerRadius", num)) track.outerRadius = static_cast<f32>(std::clamp(num, 0.05, 2.0));
+                if (TryGetEffectNum(params, "density", num)) track.density = static_cast<f32>(std::clamp(num, 4.0, 160.0));
+                if (TryGetEffectNum(params, "speed", num)) track.speed = static_cast<f32>(std::clamp(num, 0.0, 60.0));
+                if (TryGetEffectNum(params, "blurStrength", num)) track.blurStrength = static_cast<f32>(std::clamp(num, 0.0, 1.0));
+                if (TryGetEffectNum(params, "radius", num)) track.radius = static_cast<f32>(std::max(0.0, num));
+                int prio = 0;
+                if (TryGetEffectInt(params, "priority", prio)) track.priority = prio;
+
+                Engine::vec4 color{};
+                if (TryGetEffectVec4(params, "color", color)) track.color = color;
+                Engine::vec2 uv{};
+                if (TryGetEffectVec2(params, "centerUV", uv)) track.centerUV = uv;
+                Engine::vec2 dir{};
+                if (TryGetEffectVec2(params, "direction", dir)) track.direction = dir;
+            }
             return true;
         }
 
@@ -70,6 +178,7 @@ namespace Editor
             case ESelectedVFXTrackType::Trail: return "Trail";
             case ESelectedVFXTrackType::Decal: return "Decal";
             case ESelectedVFXTrackType::CameraShake: return "CameraShake";
+            case ESelectedVFXTrackType::ScreenEffect: return "ScreenEffect";
             case ESelectedVFXTrackType::None:
             default: return "None";
             }
@@ -86,6 +195,7 @@ namespace Editor
             if (lower == "trail") return ESelectedVFXTrackType::Trail;
             if (lower == "decal") return ESelectedVFXTrackType::Decal;
             if (lower == "camerashake" || lower == "camera_shake" || lower == "shake") return ESelectedVFXTrackType::CameraShake;
+            if (lower == "screeneffect" || lower == "screen_effect" || lower == "screenfx" || lower == "screen") return ESelectedVFXTrackType::ScreenEffect;
             return std::nullopt;
         }
 
@@ -137,6 +247,7 @@ namespace Editor
             fn(ESelectedVFXTrackType::Trail, effect.GetTrailTracks());
             fn(ESelectedVFXTrackType::Decal, effect.GetDecalTracks());
             fn(ESelectedVFXTrackType::CameraShake, effect.GetCameraShakeTracks());
+            fn(ESelectedVFXTrackType::ScreenEffect, effect.GetScreenEffectTracks());
         }
 
         static BridgeJsonObject BuildStateJson(const VFXEditorPanel& panel)
@@ -186,6 +297,29 @@ namespace Editor
                         item["duration"] = MakeEffectNum(tr.duration);
                     else if constexpr (requires { tr.playDuration; })
                         item["duration"] = MakeEffectNum(tr.playDuration);
+                    if constexpr (requires { tr.attachSpace; })
+                        item["attachSpace"] = BridgeJson::String(AttachSpaceToString(tr.attachSpace));
+                    if constexpr (std::is_same_v<std::decay_t<decltype(tr)>, Engine::VFXScreenEffectTrack>)
+                    {
+                        item["effectType"] = BridgeJson::String(ScreenEffectTypeToString(tr.effectType));
+                        item["peakIntensity"] = MakeEffectNum(tr.peakIntensity);
+                        item["fadeIn"] = MakeEffectNum(tr.fadeIn);
+                        item["fadeOut"] = MakeEffectNum(tr.fadeOut);
+                        item["loop"] = BridgeJson::Bool(tr.loop);
+                        item["useIntensityCurve"] = BridgeJson::Bool(tr.useIntensityCurve);
+                        item["innerRadius"] = MakeEffectNum(tr.innerRadius);
+                        item["outerRadius"] = MakeEffectNum(tr.outerRadius);
+                        item["density"] = MakeEffectNum(tr.density);
+                        item["speed"] = MakeEffectNum(tr.speed);
+                        item["blurStrength"] = MakeEffectNum(tr.blurStrength);
+                        item["priority"] = BridgeJson::Int(tr.priority);
+                        item["radius"] = MakeEffectNum(tr.radius);
+                        item["color"] = MakeEffectVec4(tr.color);
+                        item["centerUV"] = MakeEffectVec2(tr.centerUV);
+                        item["direction"] = MakeEffectVec2(tr.direction);
+                        if (const auto* mat = tr.customMaterial.Get())
+                            item["customMaterial"] = BridgeJson::String(Engine::Unicode::WideToUtf8(mat->GetPath()));
+                    }
                     tracksJson.push_back(BridgeJson::Object(std::move(item)));
                 }
             });
@@ -302,7 +436,8 @@ namespace Editor
                 double duration = 1.0;
                 const bool hasDuration = TryGetEffectNum(params, "duration", duration);
 
-                auto pushAddCommand = [&](auto newTrack)
+                std::string patchError;
+                auto pushAddCommand = [&](auto newTrack) -> bool
                 {
                     if (customName && !customName->empty())
                         newTrack.trackName = *customName;
@@ -315,6 +450,14 @@ namespace Editor
                         else if constexpr (requires { newTrack.playDuration; })
                             newTrack.playDuration = static_cast<f32>(std::max(0.0, duration));
                     }
+                    double peakVal = 0.0;
+                    if (TryGetEffectNum(params, "peakIntensity", peakVal))
+                    {
+                        if constexpr (requires { newTrack.peakIntensity; })
+                            newTrack.peakIntensity = static_cast<f32>(std::max(0.0, peakVal));
+                    }
+                    if (!ApplyOptionalTrackParams(newTrack, params, patchError))
+                        return false;
 
                     using TrackT = decltype(newTrack);
                     auto apply = [&panel, handle, trackType, added = std::move(newTrack)](bool undo) -> bool
@@ -355,29 +498,31 @@ namespace Editor
                         "MCP Add VFX Track",
                         [apply] { return apply(false); },
                         [apply] { return apply(true); }));
+                    return true;
                 };
 
+                bool addedOk = true;
                 switch (trackType)
                 {
                 case ESelectedVFXTrackType::Sprite:
                 {
                     Engine::VFXSpriteTrack t;
                     t.trackName = "Sprite_" + std::to_string(effect->GetSpriteTracks().size() + 1);
-                    pushAddCommand(std::move(t));
+                    addedOk = pushAddCommand(std::move(t));
                     break;
                 }
                 case ESelectedVFXTrackType::Particle:
                 {
                     Engine::VFXParticleTrack t;
                     t.trackName = "Particle_" + std::to_string(effect->GetParticleTracks().size() + 1);
-                    pushAddCommand(std::move(t));
+                    addedOk = pushAddCommand(std::move(t));
                     break;
                 }
                 case ESelectedVFXTrackType::Light:
                 {
                     Engine::VFXLightTrack t;
                     t.trackName = "Light_" + std::to_string(effect->GetLightTracks().size() + 1);
-                    pushAddCommand(std::move(t));
+                    addedOk = pushAddCommand(std::move(t));
                     break;
                 }
                 case ESelectedVFXTrackType::Mesh:
@@ -388,40 +533,50 @@ namespace Editor
                         L"Engine://Material/ParticleMaterial_Additive.bammat.json");
                     if (additiveMat.IsValid())
                         t.materialHandle = additiveMat;
-                    pushAddCommand(std::move(t));
+                    addedOk = pushAddCommand(std::move(t));
                     break;
                 }
                 case ESelectedVFXTrackType::Sound:
                 {
                     Engine::VFXSoundTrack t;
                     t.trackName = "Sound_" + std::to_string(effect->GetSoundTracks().size() + 1);
-                    pushAddCommand(std::move(t));
+                    addedOk = pushAddCommand(std::move(t));
                     break;
                 }
                 case ESelectedVFXTrackType::Trail:
                 {
                     Engine::VFXTrailTrack t;
                     t.trackName = "Trail_" + std::to_string(effect->GetTrailTracks().size() + 1);
-                    pushAddCommand(std::move(t));
+                    addedOk = pushAddCommand(std::move(t));
                     break;
                 }
                 case ESelectedVFXTrackType::Decal:
                 {
                     Engine::VFXDecalTrack t;
                     t.trackName = "Decal_" + std::to_string(effect->GetDecalTracks().size() + 1);
-                    pushAddCommand(std::move(t));
+                    addedOk = pushAddCommand(std::move(t));
                     break;
                 }
                 case ESelectedVFXTrackType::CameraShake:
                 {
                     Engine::VFXCameraShakeTrack t;
                     t.trackName = "Shake_" + std::to_string(effect->GetCameraShakeTracks().size() + 1);
-                    pushAddCommand(std::move(t));
+                    addedOk = pushAddCommand(std::move(t));
+                    break;
+                }
+                case ESelectedVFXTrackType::ScreenEffect:
+                {
+                    Engine::VFXScreenEffectTrack t;
+                    t.trackName = "ScreenFX_" + std::to_string(effect->GetScreenEffectTracks().size() + 1);
+                    addedOk = pushAddCommand(std::move(t));
                     break;
                 }
                 default:
                     break;
                 }
+
+                if (!addedOk)
+                    return BridgeRpcResponse::Fail("INVALID_PARAM", patchError);
 
                 return BridgeRpcResponse::Ok(BridgeJson::Object(BuildStateJson(panel)));
             }
@@ -477,6 +632,7 @@ namespace Editor
 
                 const float oldTotalDuration = effect->GetTotalDuration();
                 bool scheduled = false;
+                std::string patchError;
 
                 ForEachTrackList(*effect, [&](ESelectedVFXTrackType candidateType, auto& list)
                 {
@@ -508,6 +664,8 @@ namespace Editor
                         if constexpr (requires { afterTrack.peakIntensity; })
                             afterTrack.peakIntensity = static_cast<f32>(std::max(0.0, newPeakIntensity));
                     }
+                    if (!ApplyOptionalTrackParams(afterTrack, params, patchError))
+                        return;
 
                     float afterTotal = oldTotalDuration;
                     if constexpr (requires { afterTrack.duration; })
@@ -545,6 +703,8 @@ namespace Editor
                     scheduled = true;
                 });
 
+                if (!patchError.empty())
+                    return BridgeRpcResponse::Fail("INVALID_PARAM", patchError);
                 if (!scheduled)
                     return BridgeRpcResponse::Fail("EDIT_FAILED", "Could not apply VFX track edit.");
                 return BridgeRpcResponse::Ok(BridgeJson::Object(BuildStateJson(panel)));
@@ -836,7 +996,7 @@ namespace Editor
             "vfx.edit_track",
             L"Composite VFX Editor",
             "Add, modify, select, delete, or resize tracks in the live Composite VFX Editor with CommandHistory Undo/Redo and preview invalidation.",
-            R"({"type":"object","required":["action"],"properties":{"action":{"type":"string","enum":["add","modify","select","delete","set_duration"]},"trackType":{"type":"string","enum":["Sprite","Particle","Light","Mesh","Sound","Trail","Decal","CameraShake"]},"index":{"type":"integer","minimum":0},"trackName":{"type":"string"},"enabled":{"type":"boolean"},"isMuted":{"type":"boolean"},"startTime":{"type":"number","minimum":0},"duration":{"type":"number","minimum":0.05},"peakIntensity":{"type":"number","minimum":0},"totalDuration":{"type":"number","minimum":0.05}}})",
+            R"({"type":"object","required":["action"],"properties":{"action":{"type":"string","enum":["add","modify","select","delete","set_duration"]},"trackType":{"type":"string","enum":["Sprite","Particle","Light","Mesh","Sound","Trail","Decal","CameraShake","ScreenEffect"]},"index":{"type":"integer","minimum":0},"trackName":{"type":"string"},"enabled":{"type":"boolean"},"isMuted":{"type":"boolean"},"startTime":{"type":"number","minimum":0},"duration":{"type":"number","minimum":0.05},"peakIntensity":{"type":"number","minimum":0},"totalDuration":{"type":"number","minimum":0.05},"attachSpace":{"type":"string","enum":["World","Camera"]},"effectType":{"type":"string","enum":["SpeedLines","RadialBlur","VignetteFlash","ColorFlash","CustomMaterial"]},"customMaterial":{"type":"string"},"loop":{"type":"boolean"},"useIntensityCurve":{"type":"boolean"},"fadeIn":{"type":"number","minimum":0},"fadeOut":{"type":"number","minimum":0},"innerRadius":{"type":"number","minimum":0,"maximum":1.5},"outerRadius":{"type":"number","minimum":0.05,"maximum":2},"density":{"type":"number","minimum":4,"maximum":160},"speed":{"type":"number","minimum":0,"maximum":60},"blurStrength":{"type":"number","minimum":0,"maximum":1},"priority":{"type":"integer"},"radius":{"type":"number","minimum":0},"color":{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4},"centerUV":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},"direction":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2}}})",
             false,
             true,
             [](const EditorBridgeCommandContext&, const BridgeJsonObject& params) -> BridgeRpcResponse

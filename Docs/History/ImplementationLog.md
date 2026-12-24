@@ -2,6 +2,26 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-25] Screen-Space / Camera-Space VFX 기초 구현 및 MCP 브리지·서버 구조 개편 (`Engine`, `Editor`, `Tools/MCP`)
+
+- **배경 및 목적**: 기존 월드 공간 VFX(`CompositeEffect`, `ParticleSystem`)에 더해 화면 전체 후처리 이펙트(바람 속도선, 방사형 블러, 비네트·컬러 플래시, 커스텀 `PostProcess` 머티리얼)와 카메라 부착 3D VFX(카메라 앞 바람 터널 메시·입자)를 게임플레이 C++ API와 `VFXEditorPanel` 타임라인 양쪽에서 일관되게 저작·제어할 수 있는 기초 파이프라인을 구축하고, 이를 MCP로 확장하면서 브리지 스키마 검증·패널 연동 적응형 노출·서버 도메인 모듈화를 함께 정리했다.
+- **주요 변경 사항**:
+  1. **Scene 격리 Screen-Space VFX 런타임 (`ScreenEffectDrawData.h`, `ScreenEffectTypes.h`, `ScreenEffectSystem.{h,cpp}`, `RenderDomainHooks.h`, `Systems.h`, `RuntimeSystemManifest.h`)**:
+     - `Scene::GetRegistry().ctx()`에 씬별 상태를 격리 저장하는 `ScreenEffectSystem`(`PlayOneShot`/`StopOneShot`, `SetChannel`/`ClearChannel`, `ClearScene`, `ClearTrackEffects`/`SubmitTrackEffect`, `SimulateSceneScreenEffects`, `HasActiveScreenEffects`/`CollectScreenEffects`)을 추가하고 `RuntimeSystemManifest::RegisterEffects`에 등록했다.
+  2. **풀스크린 ScreenFX 후처리 패스 및 셰이더 (`screenEffectPS.hlsl`, `DeferredProfileShaders.cpp`, `PostProcessOrder.h`, `PostProcessPipeline.{h,cpp}`, `PreviewViewportWidget.cpp`)**:
+     - `PostProcessPipeline`에 `m_Effects`/씬 프리셋과 격리된 전용 `m_ScreenEffectPassIDs`(최대 4패스, 우선순위 165~168 < UI 200, 비활성 시 제로 코스트 우회)와 `screenEffectPS.hlsl`(SpeedLines/RadialBlur/VignetteFlash/ColorFlash + `CustomMaterial`)을 추가하고, `PreviewViewportWidget`의 `SetSceneInputs` 연결로 `VFXEditorPanel` 프리뷰에서 화면 이펙트를 실시간 확인할 수 있게 했다.
+  3. **Camera-Space 3D VFX 및 `VFXScreenEffectTrack` 저작 (`CompositeEffect.{h,cpp}`, `CompositeVFXComponent.h`, `CompositeVFXSystem.{h,cpp}`, `ParticleSystem.{h,cpp}`, `Renderer.h`, `RendererQueues.cpp`, `SceneViewportPanel.cpp`, `VFXEditorPanel.{h,cpp}`, `Engine.csv`, `Editor.VFXEditor.csv`, `Config/engine-schema.json`)**:
+     - `EVFXAttachSpace`(World/Camera)를 `VFXSpriteTrack`/`VFXParticleTrack`/`VFXMeshTrack`/`CompositeVFXComponent`에 `ALLOW_MISSING`으로 추가하고 카메라 부착 시 `invViewMatrix * localMat` 제출(자유 에디터 씬 뷰에서는 `allowCameraAttachedVFX = false`로 차단) 및 카메라 부착 파티클 원점 시뮬레이션(이중 변환 방지)을 구현했다.
+     - `VFXScreenEffectTrack`을 `CompositeEffect`·`VFXEditorPanel` 타임라인/인스펙터/커브 모달에 통합하고, `ScreenEffectCheck` 및 `RuntimeSystemManifestCheck`를 추가·갱신했다.
+     - `ActionTimelinePlaybackCheck`의 `CheckCompactSocketAttachment()`에서 `Scene::CreateEntity()` 직후 누락되어 있던 `TransformComponent` 생성(`get_or_emplace`)을 보완해 `0xC0000005` 크래시를 해결했다.
+  4. **MCP 브리지 확장 및 구조 개편 (`EditorBridgeProtocol.{h,cpp}`, `EditorBridgeCommandRegistry.cpp`, `EditorBridgeService.{h,cpp}`, `EditorBridgeServiceInternal.h`, `EditorBridgeViewportCommands.cpp`, `EffectEditorsBridgeCommands.cpp`, `EditorBridgeCheck.cpp`, `Tools/MCP/src/{config,dynamicTools,index,router}.ts`, `Tools/MCP/src/tools/*.ts`, `Tools/MCP/test/{dynamicTools,router}.test.ts`)**:
+     - `vfx.get_state`/`vfx.edit_track`에 `attachSpace` 및 `ScreenEffect` 트랙 파라미터를 확장하고, 라이브 뷰포트 화면 이펙트 조회·제어 RPC(`viewport.get_screen_effects`, `viewport.control_screen_effect`)와 MCP 도구(`get_screen_effects`, `control_screen_effect`)를 추가했다.
+     - 공용 JSON 파싱 헬퍼와 `ValidateInputSchemaJson`을 `EditorBridgeProtocol`로 통합해 `EditorBridgeCommandRegistry`에서 등록 명령 입력을 중앙 검증하도록 개편하고, `bridge.list_commands`에 `panelOpen` 메타데이터 및 패널 열림/닫힘 기반 `BumpCatalogRevision()`을 추가했다.
+     - `Tools/MCP`에 `adaptive`/`full` 동적 툴 노출 모드(`BAM_MCP_TOOL_EXPOSURE`)를 도입하고, 단일 `index.ts`(979줄 → 184줄)를 도메인 모듈(`src/tools/{common,assets,scene,viewport,runtime}.ts`)로 분리했다.
+- **검증 현황**:
+  - **통과 (사용자 실행 확인)**: `x64-ninja-debug` / `x64-ninja-release` 빌드 및 관련 CTest(`ScreenEffectCheck`, `SceneArchiveCheck`, `ActionTimelinePlaybackCheck`, `RuntimeSystemManifestCheck`, `EditorBridgeCheck` 포함 전체 테스트)와 `npm --prefix Tools/MCP test` 통과.
+  - **미검증 항목**: 라이브 `Editor.exe` GPU 실화면에서 `screenEffectPS.hlsl` 4종 내장 모드·`CustomMaterial` 시각 품질, `VFXEditorPanel` 프리뷰/커브 편집 인터랙션, 라이브 에디터 연결 상태의 `adaptive` 패널 전환 `tools/list_changed` 종단간 동작.
+
 ### [2026-12-25] 대규모 코드베이스 탐색용 2계층 도메인 온톨로지 및 SQLite 코드 인덱스 도입 (`Docs/Ontology`, `Tools/Ontology`)
 
 - **배경 및 목적**: 핵심 소스 1,430+ 파일과 문서 234+ 개 규모에서 `graphify` 단일 코퍼스 제한(500파일/50만 단어)과 LLM 추출 비용 한계를 우회하고, 코드·문서 탐색 시간 단축과 정확도 향상을 위해 2계층 로컬 온톨로지를 도입했다.

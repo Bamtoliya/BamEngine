@@ -58,6 +58,7 @@
 #include "RHI.h"
 #include "Scene.h"
 #include "SceneManager.h"
+#include "ScreenEffectSystem.h"
 #include "Shader.h"
 #include "ShaderCompiler.h"
 #include "ShaderGraphCompiler.h"

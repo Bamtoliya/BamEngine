@@ -142,6 +142,8 @@ namespace Editor
     {
         if (!IsValidMethodIdentifier(descriptor.Method) || !descriptor.Handler)
             return InvalidBridgeCommandHandle;
+        if (!BridgeJson::ValidateInputSchemaJson(descriptor.InputSchemaJson))
+            return InvalidBridgeCommandHandle;
 
         if (descriptor.Origin == EBridgeCommandOrigin::Core)
         {

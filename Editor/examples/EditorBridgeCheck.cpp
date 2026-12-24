@@ -429,6 +429,41 @@ namespace
         Check(clientResp.find("\"deferredCompleted\":true") != std::string::npos,
             "Deferred multi-frame RPC must resolve HTTP 200 JSON-RPC response on final frame");
     }
+
+    void TestSharedJsonHelpersAndSchemaValidation()
+    {
+        using namespace Editor;
+
+        BridgeJsonObject obj;
+        obj["f"] = BridgeJson::Double(3.5);
+        obj["i"] = BridgeJson::Int(-12);
+        obj["vec"] = BridgeJson::DoubleArray({ 1.0, 2.5, 4.0 });
+        obj["bad"] = BridgeJson::String("not-a-number");
+
+        bool invalid = false;
+        const auto fVal = BridgeJson::GetFiniteDouble(obj, "f", &invalid);
+        Check(fVal.has_value() && std::abs(*fVal - 3.5) < 1e-6 && !invalid, "GetFiniteDouble parses finite double");
+
+        const auto iVal = BridgeJson::GetInt64(obj, "i", &invalid);
+        Check(iVal.has_value() && *iVal == -12 && !invalid, "GetInt64 parses signed integer");
+
+        double vec[3] = {};
+        Check(BridgeJson::GetFixedDoubleArray(obj, "vec", vec, 3, &invalid) && !invalid &&
+            std::abs(vec[0] - 1.0) < 1e-6 && std::abs(vec[1] - 2.5) < 1e-6 && std::abs(vec[2] - 4.0) < 1e-6,
+            "GetFixedDoubleArray parses fixed-length numeric array");
+
+        bool badInvalid = false;
+        Check(!BridgeJson::GetFiniteDouble(obj, "bad", &badInvalid).has_value() && badInvalid,
+            "GetFiniteDouble flags invalid non-numeric value");
+
+        std::string schemaErr;
+        Check(BridgeJson::ValidateInputSchemaJson(R"({"type":"object","properties":{"x":{"type":"number"}}})", &schemaErr),
+            "ValidateInputSchemaJson accepts valid object schema");
+        Check(!BridgeJson::ValidateInputSchemaJson(R"({"type":"array"})", &schemaErr),
+            "ValidateInputSchemaJson rejects non-object root schema");
+        Check(!BridgeJson::ValidateInputSchemaJson(R"({broken-json)", &schemaErr),
+            "ValidateInputSchemaJson rejects malformed JSON");
+    }
 }
 
 int main()
@@ -445,6 +480,7 @@ int main()
     TestLiveLoopbackServer(tempRoot);
     TestCommandRegistry(tempRoot);
     TestDeferredMultiFrameRpc(tempRoot);
+    TestSharedJsonHelpersAndSchemaValidation();
 
     std::filesystem::remove_all(tempRoot, ec);
 

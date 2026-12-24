@@ -1020,6 +1020,59 @@ export class BamToolRouter {
     return this.callLiveOnly("viewport.set_post_process", payload, "set_post_process_settings");
   }
 
+  async getScreenEffects(): Promise<ToolResponsePayload> {
+    return this.callLiveOnly("viewport.get_screen_effects", {}, "get_screen_effects");
+  }
+
+  async controlScreenEffect(params: {
+    action: "play_one_shot" | "stop_one_shot" | "set_channel" | "clear_channel" | "clear_all";
+    effectType?: "SpeedLines" | "RadialBlur" | "VignetteFlash" | "ColorFlash" | "CustomMaterial";
+    customMaterial?: string;
+    channelKey?: string;
+    handle?: number;
+    intensity?: number;
+    duration?: number;
+    fadeIn?: number;
+    fadeOut?: number;
+    fadeOutTime?: number;
+    blendSpeed?: number;
+    color?: number[];
+    centerUV?: number[];
+    direction?: number[];
+    innerRadius?: number;
+    outerRadius?: number;
+    density?: number;
+    speed?: number;
+    blurStrength?: number;
+    priority?: number;
+    worldOrigin?: number[];
+    attenuationRadius?: number;
+  }): Promise<ToolResponsePayload> {
+    const payload: Record<string, unknown> = { action: params.action };
+    if (params.effectType !== undefined) payload.effectType = params.effectType;
+    if (params.customMaterial !== undefined) payload.customMaterial = params.customMaterial;
+    if (params.channelKey !== undefined) payload.channelKey = params.channelKey;
+    if (params.handle !== undefined) payload.handle = params.handle;
+    if (params.intensity !== undefined) payload.intensity = params.intensity;
+    if (params.duration !== undefined) payload.duration = params.duration;
+    if (params.fadeIn !== undefined) payload.fadeIn = params.fadeIn;
+    if (params.fadeOut !== undefined) payload.fadeOut = params.fadeOut;
+    if (params.fadeOutTime !== undefined) payload.fadeOutTime = params.fadeOutTime;
+    if (params.blendSpeed !== undefined) payload.blendSpeed = params.blendSpeed;
+    if (params.color !== undefined) payload.color = params.color;
+    if (params.centerUV !== undefined) payload.centerUV = params.centerUV;
+    if (params.direction !== undefined) payload.direction = params.direction;
+    if (params.innerRadius !== undefined) payload.innerRadius = params.innerRadius;
+    if (params.outerRadius !== undefined) payload.outerRadius = params.outerRadius;
+    if (params.density !== undefined) payload.density = params.density;
+    if (params.speed !== undefined) payload.speed = params.speed;
+    if (params.blurStrength !== undefined) payload.blurStrength = params.blurStrength;
+    if (params.priority !== undefined) payload.priority = params.priority;
+    if (params.worldOrigin !== undefined) payload.worldOrigin = params.worldOrigin;
+    if (params.attenuationRadius !== undefined) payload.attenuationRadius = params.attenuationRadius;
+    return this.callLiveOnly("viewport.control_screen_effect", payload, "control_screen_effect");
+  }
+
   async getEditorStats(): Promise<ToolResponsePayload> {
     return this.callLiveOnly("editor.get_stats", {}, "get_editor_stats");
   }
