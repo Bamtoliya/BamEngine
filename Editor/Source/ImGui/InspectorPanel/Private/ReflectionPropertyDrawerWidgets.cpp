@@ -436,6 +436,7 @@ namespace Editor::ReflectionDrawerDetail
 							continue;
 					}
 
+					ImGui::PushID(static_cast<int>(entt::to_integral(entity)));
 					if (ImGui::Selectable(name.c_str(), value == entity))
 					{
 						value = entity;
@@ -443,6 +444,21 @@ namespace Editor::ReflectionDrawerDetail
 						searchBuffer[0] = '\0';
 						ImGui::CloseCurrentPopup();
 					}
+					if (ImGui::IsItemHovered())
+					{
+						std::string path = name;
+						auto current = entity;
+						for (size_t depth = 0; depth < 256; ++depth)
+						{
+							const auto* hierarchy = world.try_get<Engine::HierarchyComponent>(current);
+							if (!hierarchy || !world.valid(hierarchy->parent)) break;
+							current = hierarchy->parent;
+							if (const auto* parent = world.try_get<Engine::NameComponent>(current))
+								path = Engine::Unicode::WideToUtf8(parent->name) + " / " + path;
+						}
+						ImGui::SetTooltip("%s [ID: %u]", path.c_str(), static_cast<unsigned>(entt::to_integral(entity)));
+					}
+					ImGui::PopID();
 				}
 				ImGui::EndChild();
 			}

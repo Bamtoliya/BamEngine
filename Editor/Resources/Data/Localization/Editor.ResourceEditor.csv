@@ -1,4 +1,5 @@
 Group,Key,English,Korean
+ResourceEditor,InstantiateExpandedModel,Add Expanded Model to Scene,모델 계층 펼쳐 배치
 ResourceEditor,InstantiateModel,Add Model to Scene,모델을 씬에 배치
 ResourceEditor,KeyFrames,Key Frames,키 프레임 목록
 ResourceEditor,LoadResource,Load Resource,리소스 로드

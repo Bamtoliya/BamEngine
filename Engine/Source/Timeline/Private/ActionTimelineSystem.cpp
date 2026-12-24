@@ -33,6 +33,7 @@
 #include "Animation.h"
 #include "Model.h"
 #include "ModelInstanceComponent.h"
+#include "ModelRendererComponent.h"
 #include "Logger.h"
 #include "ActionTimelineEvents.h"
 #include "ActionTimelinePlayback.h"
@@ -94,7 +95,8 @@ namespace
 	{
 		SocketWorldTransform result;
 		const auto* worldTrans = world.try_get<WorldTransformComponent>(entity);
-		const mat4 entityWorldMat = worldTrans ? worldTrans->worldMatrix : mat4(1.0f);
+		mat4 entityWorldMat = worldTrans ? worldTrans->worldMatrix : mat4(1.0f);
+		(void)TransformSystem::TryGetWorldMatrix(world, entity, entityWorldMat);
 
 		const mat4 rotMat = glm::mat4_cast(glm::quat(glm::radians(offsetRot)));
 		const mat4 offsetMat = glm::translate(mat4(1.0f), offsetPos) * rotMat;
@@ -110,8 +112,9 @@ namespace
 		// 본 행렬은 Animator 엔티티(모델 루트) 공간이다. 대상 엔티티의 자식에 모델을 둔 구성도 있으므로 자식 계층까지 찾는다.
 		const entt::entity animatorEntity = FindAnimatorEntityInHierarchy(world, entity);
 		const auto* animator = animatorEntity != entt::null ? TryGetEnabledComponent<AnimatorComponent>(world, animatorEntity) : nullptr;
-		const auto* skeleton = animator ? FindEnabledSkeletonInHierarchy(world, animatorEntity) : nullptr;
-		if (!animator || !skeleton || animator->finalBoneMatrices.empty())
+		const auto skeletonEntity = animator ? animatorEntity : entity;
+		const auto* skeleton = FindEnabledSkeletonInHierarchy(world, skeletonEntity);
+		if (!skeleton)
 		{
 			const mat4 finalMat = entityWorldMat * offsetMat;
 			result.position = vec3(finalMat[3]);
@@ -122,18 +125,31 @@ namespace
 		const std::wstring boneNameW = Engine::Unicode::Utf8ToWide(boneName);
 		const auto& boneMap = skeleton->GetBoneMap();
 		const auto& bones = skeleton->GetBones();
+		std::vector<mat4> bindPalette;
+		if (!animator || animator->finalBoneMatrices.empty())
+			AnimationEvaluator::EvaluateBindPoseSkinningMatrices(*skeleton, bindPalette);
+		const auto& palette = bindPalette.empty() && animator ? animator->finalBoneMatrices : bindPalette;
 		auto it = boneMap.find(boneNameW);
-		if (it != boneMap.end())
+		if (it != boneMap.end() && std::count_if(bones.begin(), bones.end(), [&](const auto& b) { return b.Name == boneNameW; }) == 1)
 		{
 			uint32 boneIdx = it->second;
-			if (boneIdx < animator->finalBoneMatrices.size() && boneIdx < bones.size())
+			if (boneIdx < palette.size() && boneIdx < bones.size())
 			{
 				mat4 invOffset = glm::inverse(bones[boneIdx].OffsetMatrix);
-				mat4 combined = animator->finalBoneMatrices[boneIdx] * invOffset;
+				mat4 combined = palette[boneIdx] * invOffset;
 				// 스킨드 렌더링과 같이 Animator 엔티티의 월드 행렬을 곱한다. 같은 엔티티 구성이면 entityWorldMat과 같다.
-				const auto* animatorWorld = world.try_get<WorldTransformComponent>(animatorEntity);
-				const mat4 animatorWorldMat = animatorWorld ? animatorWorld->worldMatrix : entityWorldMat;
-				mat4 finalMat = animatorWorldMat * combined * offsetMat;
+				const auto* animatorWorld = world.try_get<WorldTransformComponent>(skeletonEntity);
+				mat4 animatorWorldMat = animatorWorld ? animatorWorld->worldMatrix : entityWorldMat;
+				(void)TransformSystem::TryGetWorldMatrix(world, skeletonEntity, animatorWorldMat);
+				mat4 placementMatrix(1.f);
+				if (const auto* compact = TryGetEnabledComponent<ModelRendererComponent>(world, skeletonEntity))
+					if (const auto* model = compact->modelHandle.Get())
+					{
+						TransformComponent placement;
+						if (placement.SetEulerRotation(model->GetPlacementEulerDegrees()))
+							placementMatrix = mat4(placement.GetLocalMatrixDouble());
+					}
+				mat4 finalMat = animatorWorldMat * placementMatrix * combined * offsetMat;
 				result.position = vec3(finalMat[3]);
 				result.rotation = glm::quat_cast(finalMat);
 				return result;
@@ -147,6 +163,44 @@ namespace
 	}
 
 	// 본 소켓 월드 좌표 계산 헬퍼 (기존 호환 유지)
+    // Pure transform update, shared by gameplay and the editor. Preview never destroys entities.
+    void ApplySocketAttachmentTransform(entt::registry& world, entt::entity entity,
+        const SocketAttachmentComponent& attach, TransformComponent& trans)
+    {
+        // A root attachment is valid; prohibit attaching to itself/its own descendants.
+        auto ancestor = attach.targetEntity;
+        for (size_t depth = 0; ancestor != entt::null; ++depth)
+        {
+            if (!world.valid(ancestor) || ancestor == entity || depth >= 256) return;
+            const auto* hierarchy = world.try_get<HierarchyComponent>(ancestor);
+            ancestor = hierarchy ? hierarchy->parent : entt::null;
+        }
+        mat4 parentWorld(1.f), desired(1.f);
+        if (const auto* hierarchy = world.try_get<HierarchyComponent>(entity);
+            hierarchy && hierarchy->parent != entt::null &&
+            !TransformSystem::TryGetWorldMatrix(world, hierarchy->parent, parentWorld)) return;
+        if (!attach.modelNodeKey.empty())
+        {
+            const auto* compact = TryGetEnabledComponent<ModelRendererComponent>(world, attach.targetEntity);
+            const auto* animator = TryGetEnabledComponent<AnimatorComponent>(world, attach.targetEntity);
+            mat4 node(1.f), targetWorld(1.f);
+            if (!compact || !compact->TryGetModelNodeTransform(Engine::Unicode::Utf8ToWide(attach.modelNodeKey), animator, node) ||
+                !TransformSystem::TryGetWorldMatrix(world, attach.targetEntity, targetWorld)) return;
+            desired = targetWorld * node * glm::translate(mat4(1.f), attach.offsetPosition) *
+                glm::mat4_cast(glm::quat(glm::radians(attach.offsetRotation))) * glm::scale(mat4(1.f), attach.scale);
+        }
+        else
+        {
+            const auto xform = ComputeSocketWorldTransform(world, attach.targetEntity, attach.boneName, attach.offsetPosition, attach.offsetRotation);
+            desired = glm::translate(mat4(1.f), xform.position) * glm::mat4_cast(glm::normalize(xform.rotation)) *
+                glm::scale(mat4(1.f), attach.scale);
+        }
+        glm::dmat4 local(1.0);
+        auto candidate = trans;
+        if (TransformSystem::TryGetLocalMatrix(parentWorld, trans.absolute, desired, local) &&
+            TransformSystem::TryAssignLocalMatrix(candidate, local)) trans = std::move(candidate);
+    }
+
 	vec3 ComputeSocketWorldPos(const entt::registry& world, entt::entity entity, const std::string& boneName, const vec3& offset)
 	{
 		return ComputeSocketWorldTransform(world, entity, boneName, offset, vec3(0.0f)).position;
@@ -164,6 +218,9 @@ namespace
 
 	ResourceHandle<Animation> FindTargetModelClip(const entt::registry& world, entt::entity animatorEntity, const std::wstring& clipName)
 	{
+		if (animatorEntity != entt::null)
+			if (const auto* compact = TryGetEnabledComponent<ModelRendererComponent>(world, animatorEntity))
+				return FindClipByName(compact->modelHandle.Get(), clipName);
 		const auto* instance = animatorEntity != entt::null ? world.try_get<ModelInstanceComponent>(animatorEntity) : nullptr;
 		return instance ? FindClipByName(instance->modelHandle.Get(), clipName) : ResourceHandle<Animation>{};
 	}
@@ -806,6 +863,21 @@ bool Engine::IsActionTimelineParticleFinished(const ParticleEffectComponent& par
 	});
 }
 
+#if BAM_EDITOR
+void ActionTimelineSystem::PreviewSocketAttachments(Scene& scene)
+{
+    auto& world = scene.GetRegistry();
+    auto view = world.view<SocketAttachmentComponent, TransformComponent>();
+    for (auto entity : view)
+    {
+        if (!IsComponentEnabled<SocketAttachmentComponent>(world, entity)) continue;
+        const auto& attach = view.get<SocketAttachmentComponent>(entity);
+        if (!world.valid(attach.targetEntity)) continue;
+        ApplySocketAttachmentTransform(world, entity, attach, view.get<TransformComponent>(entity));
+    }
+}
+#endif
+
 void ActionTimelineSystem::SetHitboxWindowHandler(HitboxWindowHandlerFn fn)
 {
 	s_HitboxWindowHandler = fn;
@@ -1335,11 +1407,7 @@ void ActionTimelineSystem::OnUpdate(entt::registry& registry, const std::vector<
 					continue;
 				}
 
-				const auto xform = ComputeSocketWorldTransform(world, attach.targetEntity, attach.boneName, attach.offsetPosition, attach.offsetRotation);
-				(void)trans.SetLocalPosition(xform.position);
-				trans.rotation = xform.rotation;
-				(void)trans.SetEulerRotation(glm::degrees(glm::eulerAngles(xform.rotation)));
-				(void)trans.SetLocalScale(attach.scale);
+                ApplySocketAttachmentTransform(world, attachEntity, attach, trans);
 			}
 
 			for (auto deadE : deadAttachments)

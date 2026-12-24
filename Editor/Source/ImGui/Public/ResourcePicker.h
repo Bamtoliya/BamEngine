@@ -410,7 +410,8 @@ namespace Editor
 	bool DrawInspectorResourcePicker(Engine::ResourceHandle<T>& value, bool canEdit, bool showThumbnail = true,
 		LoadedFilter loadedFilter = nullptr,
 		DiskFilter diskFilter = nullptr,
-		const void* idOverride = nullptr)
+		const void* idOverride = nullptr,
+        const std::function<void()>& customContextMenu = {})
 	{
 		ImGui::PushID(idOverride ? idOverride : static_cast<const void*>(&value));
 		auto& manager = Engine::ResourceManager::Get();
@@ -533,8 +534,16 @@ namespace Editor
 			ImGui::EndDragDropTarget();
 		}
 
-		if (current != nullptr)
-			Detail::DrawResourceContextMenu(current->GetPath().empty() ? current->GetKey() : current->GetPath());
+		if (customContextMenu)
+        {
+            if (ImGui::BeginPopupContextItem("##CustomResourceContext"))
+            {
+                customContextMenu();
+                ImGui::EndPopup();
+            }
+        }
+        else if (current != nullptr)
+            Detail::DrawResourceContextMenu(current->GetPath().empty() ? current->GetKey() : current->GetPath());
 
 		if (fieldHovered)
 			ImGui::SetTooltip("%s", label.c_str());

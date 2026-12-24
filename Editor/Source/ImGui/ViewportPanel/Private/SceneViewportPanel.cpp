@@ -551,7 +551,7 @@ static Engine::Entity InstantiateDroppedModel(Engine::Scene& scene, const std::w
 {
 	auto& resources = Engine::ResourceManager::Get();
 	const Engine::ResourceHandle<Engine::Model> model(resources.LoadFile(path));
-	return Editor::EntityFactory::InstantiateModelEntity(&scene, model);
+	return Editor::EntityFactory::InstantiateModelEntity(&scene, model, ImGui::GetIO().KeyShift);
 }
 
 static void PlaceDroppedAssets(const ImGuiPayload& payload, bool multiple)

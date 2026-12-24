@@ -42,7 +42,7 @@ public:
 
 private:
 	void SetupPreview();
-	void InstantiateModel();
+	void InstantiateModel(bool expandHierarchy = false);
 	void DrawCustomToolbar() override;
 	void ReleaseResourceDocument() override;
 	bool RestoreSavedResource() override;

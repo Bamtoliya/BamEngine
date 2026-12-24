@@ -126,3 +126,17 @@ Inspector,MissingComponentTitle,Missing Component: {},누락된 컴포넌트: {}
 Inspector,MissingComponentPreservedNote,"The plugin providing this component is missing or disabled. Original data is safely preserved when saving the scene.","이 컴포넌트를 제공하는 플러그인이 없거나 비활성화되어 있습니다. 씬 저장 시 원본 데이터는 안전하게 보존됩니다."
 Inspector,EnableOwningPlugin,Enable '{}','{}' 활성화
 Inspector,OpenPluginManager,Open Plugin Manager,플러그인 관리자 열기
+Inspector,ModelMaterialSlots,Material Slots,매터리얼 슬롯
+Inspector,ModelNode,Model Node,모델 노드
+Inspector,ModelBoneRoot,Model Root,모델 루트
+Inspector,ModelNodesEquipment,Model Nodes / Equipment,모델 노드 / 장비
+Inspector,CopyModelNodeKey,Copy node key,노드 키 복사
+Inspector,ResetModelEquipment,Reset equipment,장비 초기화
+Inspector,ModelMaterialOverride,Override,재정의
+Inspector,ModelMaterialInherited,Inherited,원본 상속
+Inspector,ModelMaterialReset,Reset to model default,모델 기본값으로 초기화
+Inspector,ModelMaterialUnique,Create unique instance & assign,독립 인스턴스 생성 및 적용
+Inspector,ModelMaterialAmbiguous,Material slot could not be resolved uniquely.,슬롯을 명확히 식별할 수 없습니다.
+Inspector,ModelMaterialUnresolved,Unresolved material overrides,확인할 수 없는 재정의
+Inspector,ModelMaterialClearUnresolved,Clear unresolved overrides,확인 불가 재정의 제거
+Inspector,ModelMaterialOpen,Open Material Editor,머티리얼 편집기 열기

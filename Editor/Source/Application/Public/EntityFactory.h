@@ -41,6 +41,6 @@ public:
 	static Entity CreateLandscapeTileEntity(class Scene* scene, Entity landscape, int32 tileX, int32 tileZ);
 	static Entity CreatePostProcessVolumeEntity(class Scene* scene, const wstring& name = L"PostProcessVolume",
 		const std::string& pipelineSettings = "");
-	static Entity InstantiateModelEntity(class Scene* scene, const ResourceHandle<Model>& modelHandle);
+	static Entity InstantiateModelEntity(class Scene* scene, const ResourceHandle<Model>& modelHandle, bool expandHierarchy = false);
 };
 END

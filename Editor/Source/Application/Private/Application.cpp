@@ -15,6 +15,9 @@
 #include "SceneManager.h"
 #include "SceneTransitionManager.h"
 #include "SystemManager.h"
+#if BAM_WITH_TIMELINE_MODULE
+#include "ActionTimelineSystem.h"
+#endif
 
 #include "SelectionManager.h"
 
@@ -1133,6 +1136,12 @@ void Application::Run(int argc, char* argv[])
                 m_Runtime->Update(dt, false, static_cast<uint8>(Engine::ESystemPhase::Presentation));
             }
 
+#if BAM_WITH_TIMELINE_MODULE
+            // Follow sockets in Edit Mode even when viewport Realtime is disabled.
+            if (PIEManager::Get().IsEditing())
+                for (auto* scene : SceneManager::Get().GetActiveScenes())
+                    if (scene && scene->IsActive()) Engine::ActionTimelineSystem::PreviewSocketAttachments(*scene);
+#endif
             m_Runtime->LateUpdate(dt);
         }
         const auto renderStart = measurePIE ? Clock::now() : Clock::time_point{};

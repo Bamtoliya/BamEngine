@@ -242,6 +242,8 @@ void ModelEditor::DrawCustomToolbar()
 		ImGui::BeginDisabled(!canPlace);
 		if (ImGui::MenuItem((ICON_FA_PLUS " " + LOCAL_LABEL("ResourceEditor.InstantiateModel")).c_str()))
 			InstantiateModel();
+        if (ImGui::MenuItem(LOCAL_LABEL("ResourceEditor.InstantiateExpandedModel").c_str()))
+            InstantiateModel(true);
 		ImGui::EndDisabled();
 
 		ImGui::EndMenu();
@@ -909,7 +911,7 @@ void ModelEditor::DrawCustomContent()
 	if (!IsHistoryGestureActive()) CommitDocumentEdit();
 }
 
-void ModelEditor::InstantiateModel()
+void ModelEditor::InstantiateModel(bool expandHierarchy)
 {
 	Scene* scene = SceneManager::Get().GetCurrentScene();
 	auto& history = Application::Get().GetEditHistory();
@@ -929,7 +931,7 @@ void ModelEditor::InstantiateModel()
 		return;
 	}
 
-	const Entity root = EntityFactory::InstantiateModelEntity(scene, model);
+	const Entity root = EntityFactory::InstantiateModelEntity(scene, model, expandHierarchy);
 	if (!root)
 		return;
 

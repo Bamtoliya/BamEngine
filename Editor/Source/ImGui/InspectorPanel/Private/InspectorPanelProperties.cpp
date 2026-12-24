@@ -1,7 +1,15 @@
 #include "InspectorPanelInternal.h"
+#include "InspectorListRegion.h"
 #include "ImGuiManager.h"
 #include "ProjectSessionManager.h"
 #include "UnknownComponentsComponent.h"
+#include "ModelRendererComponent.h"
+#include "ComponentEnable.h"
+#include "MaterialInstance.h"
+#include "ResourcePicker.h"
+#include "EditorAssetFactory.h"
+#include "AssetCache.h"
+#include "AssetFileActions.h"
 #if BAM_WITH_SIMULATION_MODULE
 #include "ArticulatedPolicyPlayerComponent.h"
 #endif
@@ -14,10 +22,139 @@
 #endif
 #include <cstdio>
 
+static bool DrawModelRendererMaterialSlots(Engine::ModelRendererComponent& renderer)
+{
+    const auto* model = renderer.modelHandle.Get();
+    if (!model || !model->IsResident()) return false;
+    const auto& sources = model->GetMaterialHandles();
+    const auto header = fmt::format("{} ({})", LOCAL("Inspector.ModelMaterialSlots"), sources.size());
+    if (!ImGui::TreeNodeEx((header + "###ModelMaterialSlots").c_str(), ImGuiTreeNodeFlags_DefaultOpen))
+        return false;
+
+    bool changed = false;
+    if (sources.empty()) EditorUI::TextWrappedDisabled(LOCAL_CSTR("ResourcePicker.None"));
+    if (Editor::ScopedInspectorListRegion list("ModelMaterialSlotsList", sources.size() > 4u); list)
+    {
+        if (!sources.empty() && EditorUI::BeginPropertyTable("ModelMaterialSlotTable", EditorUI::InspectorPropertyTableStyle()))
+        {
+            for (Engine::uint32 slot = 0; slot < sources.size(); ++slot)
+            {
+                ImGui::PushID(static_cast<int>(slot));
+                const auto* source = sources[slot].Get();
+                const auto sourceName = source
+                    ? Engine::Unicode::WideToUtf8(Editor::AssetFactory::StripCompoundExtension(std::filesystem::path(source->GetKey())))
+                    : LOCAL("ResourcePicker.None");
+                const bool isOverridden = renderer.GetMaterialOverride(slot).IsValid();
+                const auto label = sourceName + (isOverridden ? " *" : "");
+                const auto status = LOCAL(isOverridden ? "Inspector.ModelMaterialOverride" : "Inspector.ModelMaterialInherited");
+
+                auto drawContextMenu = [&]()
+                {
+                    const auto current = renderer.ResolveMaterialSlot(slot);
+                    auto* material = current.Get();
+                    if (ImGui::MenuItem(LOCAL_CSTR("Inspector.ModelMaterialReset"), nullptr, false,
+                        renderer.GetMaterialOverride(slot).IsValid()))
+                        changed |= renderer.SetMaterialOverride(slot, {});
+
+                    if (ImGui::MenuItem(LOCAL_CSTR("Inspector.ModelMaterialOpen"), nullptr, false, material != nullptr))
+                        Editor::Detail::RequestOpenResourceEditor(std::filesystem::path(material->GetPath().empty() ? material->GetKey() : material->GetPath()));
+
+                    if (ImGui::MenuItem(LOCAL_CSTR("Inspector.ModelMaterialUnique"), nullptr, false, material != nullptr))
+                    {
+                        using namespace Engine;
+                        auto& rm = ResourceManager::Get();
+                        const auto sourcePath = std::filesystem::path(material->GetPath().empty() ? material->GetKey() : material->GetPath());
+                        const auto directory = Editor::AssetFactory::ResolveWritableDirectory(sourcePath, L"Material");
+                        const auto stem = Editor::AssetFactory::StripCompoundExtension(sourcePath) + L"_Inst";
+                        std::optional<std::filesystem::path> output;
+                        if (auto* original = dynamic_cast<MaterialInstance*>(material))
+                        {
+                            const auto target = Editor::AssetFactory::GenerateUniquePath(directory, stem, L".bammatinst.json");
+                            // Duplicate the authored overrides, not just the base material.
+                            if (auto* copy = original->Clone())
+                            {
+                                Editor::AssetFactory::AssignAssetIdentity(*copy, target);
+                                const auto result = rm.SaveToJsonFile(copy, target.wstring());
+                                ResourceManager::DestroyUnregisteredResource(copy);
+                                if (result == EResult::Success) output = target;
+                            }
+                        }
+                        else if (dynamic_cast<Material*>(material))
+                            output = Editor::AssetFactory::CreateMaterialInstanceFile(directory, material->GetKey(), stem);
+
+                        if (output)
+                        {
+                            if (Editor::AssetCache::IsCreated()) Editor::AssetCache::Get().RequestInvalidate(*output);
+                            const auto key = PlatformPath::ToProjectRelative(*output).wstring();
+                            auto instance = ResourceHandle<MaterialInterface>(rm.LoadFile(key));
+                            if (instance.IsValid() && renderer.SetMaterialOverride(slot, instance))
+                            {
+                                changed = true;
+                                Editor::Detail::RequestOpenResourceEditor(*output);
+                            }
+                            else NotificationManager::Get().AddNotification(header, LOCAL("Inspector.ModelMaterialAmbiguous"), ELogLevel::Warn);
+                        }
+                        else NotificationManager::Get().AddNotification(header, LOCAL("MaterialEditor.CreateInstanceFailed"), ELogLevel::Warn);
+                    }
+
+                    if (material)
+                    {
+                        ImGui::Separator();
+                        const auto path = std::filesystem::path(material->GetPath().empty() ? material->GetKey() : material->GetPath());
+                        if (ImGui::MenuItem(LOCAL_CSTR("EditorCommon.RevealInContentBrowser")))
+                            Editor::AssetFileActions::RevealInContentBrowser(Engine::PlatformPath::ResolveUri(path.wstring()));
+                        if (ImGui::MenuItem(LOCAL_CSTR("EditorCommon.CopyPath")))
+                            ImGui::SetClipboardText(Engine::Unicode::WideToUtf8(path.wstring()).c_str());
+                    }
+                };
+
+                EditorUI::PropertyLabel(label.c_str(), status.c_str());
+                if (ImGui::BeginPopupContextItem("##ModelSlotLabelContext"))
+                {
+                    drawContextMenu();
+                    ImGui::EndPopup();
+                }
+
+                EditorUI::PropertyValue();
+                auto effective = renderer.ResolveMaterialSlot(slot);
+                static constexpr char kSlotPickerId[] = "ModelSlotPicker";
+                if (Editor::DrawInspectorResourcePicker(effective, true, true, nullptr, nullptr,
+                    &kSlotPickerId, drawContextMenu))
+                {
+                    if (renderer.SetMaterialOverride(slot, effective)) changed = true;
+                    else NotificationManager::Get().AddNotification(header, LOCAL("Inspector.ModelMaterialAmbiguous"), ELogLevel::Warn);
+                }
+                ImGui::PopID();
+            }
+            EditorUI::EndPropertyTable();
+        }
+    }
+    size_t unresolved = 0;
+    for (const auto& value : renderer.materialOverrides)
+        if (renderer.FindOverrideSlot(value) == UINT32_MAX || !value.material.IsValid()) ++unresolved;
+    if (unresolved)
+    {
+        ImGui::TextWrapped("%s (%zu)", LOCAL_CSTR("Inspector.ModelMaterialUnresolved"), unresolved);
+        if (ImGui::BeginPopupContextItem("##UnresolvedModelSlotsContext"))
+        {
+            if (ImGui::MenuItem(LOCAL_CSTR("Inspector.ModelMaterialClearUnresolved")))
+            {
+                std::erase_if(renderer.materialOverrides, [&](const auto& value)
+                    { return renderer.FindOverrideSlot(value) == UINT32_MAX || !value.material.IsValid(); });
+                changed = true;
+            }
+            ImGui::EndPopup();
+        }
+    }
+    ImGui::TreePop();
+    return changed;
+}
+
 static bool DrawMorphTargetSlidersForTargets(
 	const std::vector<Engine::SkinnedMeshRendererComponent*>& targets,
 	const std::string& headerLabel,
-	const char* tableId)
+	const char* tableId,
+	const std::vector<Engine::ModelRendererComponent*>& compactTargets = {})
 {
 	std::vector<std::string> uniqueNames;
 	std::unordered_set<std::string> seen;
@@ -31,6 +168,14 @@ static bool DrawMorphTargetSlidersForTargets(
 			if (seen.insert(t.name).second)
 				uniqueNames.push_back(t.name);
 		}
+	}
+	std::vector<std::vector<std::string>> compactNames;
+	compactNames.reserve(compactTargets.size());
+	for (auto* compact : compactTargets)
+	{
+		compactNames.push_back(compact->GetMorphTargetNames());
+		for (const auto& name : compactNames.back())
+			if (seen.insert(name).second) uniqueNames.push_back(name);
 	}
 	if (uniqueNames.empty())
 		return false;
@@ -54,6 +199,7 @@ static bool DrawMorphTargetSlidersForTargets(
 	{
 		for (auto* skinned : targets)
 			if (skinned) skinned->ClearMorphWeights();
+		for (auto* compact : compactTargets) compact->ClearMorphWeights();
 		modified = true;
 	}
 
@@ -67,40 +213,53 @@ static bool DrawMorphTargetSlidersForTargets(
 		return lowerName.find(lowerFilter) != std::string::npos;
 	};
 
-	if (EditorUI::BeginPropertyTable(tableId, EditorUI::InspectorPropertyTableStyle()))
+	if (Editor::ScopedInspectorListRegion list("MorphTargetList", uniqueNames.size() > 8u); list)
 	{
-		for (std::size_t i = 0; i < uniqueNames.size(); ++i)
+		if (EditorUI::BeginPropertyTable(tableId, EditorUI::InspectorPropertyTableStyle()))
 		{
-			const std::string& name = uniqueNames[i];
-			if (uniqueNames.size() > 6u && !matchesFilter(name, s_MorphFilter))
-				continue;
-
-			float weight = 0.0f;
-			for (auto* skinned : targets)
+			for (std::size_t i = 0; i < uniqueNames.size(); ++i)
 			{
-				if (skinned && skinned->meshHandle.Get() && skinned->meshHandle.Get()->FindMorphTargetIndex(name) >= 0)
-				{
-					weight = skinned->GetMorphWeight(name);
-					break;
-				}
-			}
+				const std::string& name = uniqueNames[i];
+				if (uniqueNames.size() > 6u && !matchesFilter(name, s_MorphFilter))
+					continue;
 
-			ImGui::PushID(static_cast<int>(i));
-			EditorUI::PropertyLabel(name.c_str());
-			EditorUI::PropertyValue();
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			if (ImGui::SliderFloat("##MorphWeight", &weight, 0.0f, 1.0f, "%.3f"))
-			{
+				float weight = 0.0f;
 				for (auto* skinned : targets)
 				{
 					if (skinned && skinned->meshHandle.Get() && skinned->meshHandle.Get()->FindMorphTargetIndex(name) >= 0)
-						skinned->SetMorphWeight(name, weight);
+					{
+						weight = skinned->GetMorphWeight(name);
+						break;
+					}
 				}
-				modified = true;
+
+				for (std::size_t j = 0; j < compactTargets.size(); ++j)
+					if (std::binary_search(compactNames[j].begin(), compactNames[j].end(), name))
+					{
+						weight = compactTargets[j]->GetMorphWeight(name);
+						break;
+					}
+
+				ImGui::PushID(static_cast<int>(i));
+				EditorUI::PropertyLabel(name.c_str());
+				EditorUI::PropertyValue();
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::SliderFloat("##MorphWeight", &weight, 0.0f, 1.0f, "%.3f"))
+				{
+					for (auto* skinned : targets)
+					{
+						if (skinned && skinned->meshHandle.Get() && skinned->meshHandle.Get()->FindMorphTargetIndex(name) >= 0)
+							skinned->SetMorphWeight(name, weight);
+					}
+					for (std::size_t j = 0; j < compactTargets.size(); ++j)
+						if (std::binary_search(compactNames[j].begin(), compactNames[j].end(), name))
+							compactTargets[j]->SetMorphWeight(name, weight);
+					modified = true;
+				}
+				ImGui::PopID();
 			}
-			ImGui::PopID();
+			EditorUI::EndPropertyTable();
 		}
-		EditorUI::EndPropertyTable();
 	}
 
 	ImGui::TreePop();
@@ -127,6 +286,7 @@ static bool DrawSkinnedMeshMorphTargetsUI(Engine::SkinnedMeshRendererComponent& 
 static bool DrawSubtreeMorphTargetsUI(entt::registry& world, entt::entity root)
 {
 	std::vector<Engine::SkinnedMeshRendererComponent*> submeshes;
+	std::vector<Engine::ModelRendererComponent*> compactModels;
 	auto collect = [&](auto& self, entt::entity cur) -> void
 	{
 		if (!world.valid(cur)) return;
@@ -135,6 +295,8 @@ static bool DrawSubtreeMorphTargetsUI(entt::registry& world, entt::entity root)
 			if (const auto* mesh = sr->meshHandle.Get(); mesh && mesh->HasMorphTargets())
 				submeshes.push_back(sr);
 		}
+		if (auto* compact = world.try_get<Engine::ModelRendererComponent>(cur))
+			compactModels.push_back(compact);
 		if (const auto* hier = world.try_get<Engine::HierarchyComponent>(cur))
 		{
 			for (entt::entity child : hier->children)
@@ -142,7 +304,7 @@ static bool DrawSubtreeMorphTargetsUI(entt::registry& world, entt::entity root)
 		}
 	};
 	collect(collect, root);
-	if (submeshes.empty())
+	if (submeshes.empty() && compactModels.empty())
 		return false;
 
 	std::unordered_set<std::string> uniqueNames;
@@ -150,10 +312,12 @@ static bool DrawSubtreeMorphTargetsUI(entt::registry& world, entt::entity root)
 		for (const auto& t : sr->meshHandle.Get()->GetMorphTargets())
 			uniqueNames.insert(t.name);
 
+	for (auto* compact : compactModels)
+		for (const auto& name : compact->GetMorphTargetNames()) uniqueNames.insert(name);
 	const std::string header = fmt::format("{} ({} parts)##UnifiedMorphTargets",
 		fmt::format(fmt::runtime(LOCAL("Inspector.MorphTargetsHeader")), uniqueNames.size()),
-		submeshes.size());
-	return DrawMorphTargetSlidersForTargets(submeshes, header, "UnifiedSubtreeMorphTargetSliders");
+		submeshes.size() + compactModels.size());
+	return DrawMorphTargetSlidersForTargets(submeshes, header, "UnifiedSubtreeMorphTargetSliders", compactModels);
 }
 
 #if BAM_WITH_AVATAR_MODULE
@@ -701,27 +865,63 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 		else if (object.Is<Engine::AnimatorComponent>())
 		{
 			componentSettings.HiddenProperties.insert("controllerPath");
+            auto& animator = world.get<Engine::AnimatorComponent>(handle);
+            const auto previousClip = animator.currentClip;
 			bool isOpen = false;
 			changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &componentSettings, &headerActions, &isOpen);
 			if (isOpen)
 			{
-			auto& animator = world.get<Engine::AnimatorComponent>(handle);
-			auto findSkinnedRenderer = [&](auto& self, entt::entity cur) -> Engine::SkinnedMeshRendererComponent*
-				{
-					if (auto* sr = world.try_get<Engine::SkinnedMeshRendererComponent>(cur)) return sr;
-					const auto* hier = world.try_get<Engine::HierarchyComponent>(cur);
-					if (!hier) return nullptr;
-					for (entt::entity child : hier->children)
-					{
-						if (!world.valid(child)) continue;
-						if (auto* sr = self(self, child)) return sr;
-					}
-					return nullptr;
-				};
-			auto* skinnedRenderer = findSkinnedRenderer(findSkinnedRenderer, handle);
-			auto* clip = animator.currentClip.Get();
-			auto* skeleton = skinnedRenderer ? skinnedRenderer->skeletonHandle.Get() : nullptr;
-			ImGui::Spacing();
+			const auto* compactRenderer = Engine::TryGetEnabledComponent<Engine::ModelRendererComponent>(world, handle);
+            const auto* compactModel = compactRenderer ? compactRenderer->modelHandle.Get() : nullptr;
+            const auto compactSkeleton = compactModel ? compactModel->GetSkeleton() : Engine::ResourceHandle<Engine::Skeleton>{};
+            const auto* skeleton = compactModel ? compactSkeleton.Get() : Engine::FindEnabledSkeletonInHierarchy(world, handle);
+            auto* clip = animator.currentClip.Get();
+            auto evaluatePreview = [&]()
+            {
+                if (skeleton && clip)
+                {
+                    animator.compactPoseSkeleton = compactSkeleton;
+                    Engine::AnimationEvaluator::EvaluateSkinningMatrices(*clip, *skeleton,
+                        animator.currentTime, animator.finalBoneMatrices, animator.isLooping);
+                }
+            };
+            if (compactModel && previousClip != animator.currentClip)
+            {
+                animator.currentTime = 0.f;
+                animator.finalBoneMatrices.clear();
+                animator.localBonePose.clear();
+                animator.blendFromPose.clear();
+                evaluatePreview();
+            }
+            if (compactModel && !animator.runtimeState.HasStateMachine())
+            {
+                const auto animations = compactModel->GetAnimations();
+                if (!animations.empty())
+                {
+                    const auto selected = clip ? Engine::Unicode::WideToUtf8(clip->GetKey()) : LOCAL("ResourcePicker.None");
+                    ImGui::Text("%s", LOCAL_CSTR("Animator.ModelClips"));
+                    ImGui::SetNextItemWidth(-FLT_MIN);
+                    if (ImGui::BeginCombo("##CompactModelClips", selected.c_str()))
+                    {
+                        for (const auto& animation : animations)
+                        {
+                            const auto* candidate = animation.Get();
+                            if (!candidate) continue;
+                            const auto name = Engine::Unicode::WideToUtf8(candidate->GetKey());
+                            if (ImGui::Selectable(name.c_str(), animation == animator.currentClip))
+                            {
+                                animator.currentClip = animation;
+                                animator.currentTime = 0.0f;
+                                clip = animator.currentClip.Get();
+                                evaluatePreview();
+                                changed = true;
+                            }
+                        }
+                        ImGui::EndCombo();
+                    }
+                }
+            }
+            ImGui::Spacing();
 			ImGui::Separator();
 
 			// ── Animator Controller 에셋 선택 UI ──
@@ -762,40 +962,43 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 				ImGui::Spacing();
 				ImGui::TextDisabled("%s", LOCAL_CSTR("Animator.Parameters"));
 				auto& params = animator.runtimeState.GetParameters().GetAll();
-				if (EditorUI::BeginPropertyTable("AnimatorRuntimeParameterFields", EditorUI::InspectorPropertyTableStyle()))
+				if (Editor::ScopedInspectorListRegion list("AnimatorParameterList", params.size() > 8u); list)
 				{
-					for (auto& [paramName, paramData] : params)
+					if (EditorUI::BeginPropertyTable("AnimatorRuntimeParameterFields", EditorUI::InspectorPropertyTableStyle()))
 					{
-						ImGui::PushID(paramName.c_str());
-						EditorUI::PropertyLabel(paramName.c_str());
-						EditorUI::PropertyValue();
-						ImGui::SetNextItemWidth(-FLT_MIN);
-						switch (paramData.type)
+						for (auto& [paramName, paramData] : params)
 						{
-						case Engine::EAnimatorParamType::Float:
-							if (ImGui::DragFloat("##Value", &paramData.floatValue, 0.05f)) changed = true;
-							break;
-						case Engine::EAnimatorParamType::Int:
-							if (ImGui::DragInt("##Value", &paramData.intValue)) changed = true;
-							break;
-						case Engine::EAnimatorParamType::Bool:
-							if (ImGui::Checkbox("##Value", &paramData.boolValue)) changed = true;
-							break;
-						case Engine::EAnimatorParamType::Trigger:
-						{
-							EditorUI::TextButtonOptions triggerOptions;
-							triggerOptions.FullWidth = true;
-							if (EditorUI::TextButton("AnimatorTrigger", "Animator.Trigger", triggerOptions))
+							ImGui::PushID(paramName.c_str());
+							EditorUI::PropertyLabel(paramName.c_str());
+							EditorUI::PropertyValue();
+							ImGui::SetNextItemWidth(-FLT_MIN);
+							switch (paramData.type)
 							{
-								animator.SetTrigger(paramName);
-								changed = true;
+							case Engine::EAnimatorParamType::Float:
+								if (ImGui::DragFloat("##Value", &paramData.floatValue, 0.05f)) changed = true;
+								break;
+							case Engine::EAnimatorParamType::Int:
+								if (ImGui::DragInt("##Value", &paramData.intValue)) changed = true;
+								break;
+							case Engine::EAnimatorParamType::Bool:
+								if (ImGui::Checkbox("##Value", &paramData.boolValue)) changed = true;
+								break;
+							case Engine::EAnimatorParamType::Trigger:
+							{
+								EditorUI::TextButtonOptions triggerOptions;
+								triggerOptions.FullWidth = true;
+								if (EditorUI::TextButton("AnimatorTrigger", "Animator.Trigger", triggerOptions))
+								{
+									animator.SetTrigger(paramName);
+									changed = true;
+								}
+								break;
 							}
-							break;
+							}
+							ImGui::PopID();
 						}
-						}
-						ImGui::PopID();
+						EditorUI::EndPropertyTable();
 					}
-					EditorUI::EndPropertyTable();
 				}
 				ImGui::Separator();
 			}
@@ -818,11 +1021,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 				if (ImGui::SliderFloat("##AnimTimeSlider", &currentTime, 0.0f, durationSec, sliderLabel.c_str()))
 				{
 					animator.currentTime = currentTime;
-					if (skeleton)
-					{
-						Engine::AnimationEvaluator::EvaluateSkinningMatrices(*clip, *skeleton,
-							animator.currentTime, animator.finalBoneMatrices);
-					}
+					evaluatePreview();
 					changed = true;
 				}
 				// 2. 에디터 뷰포트 실시간 미리보기 재생 컨트롤
@@ -836,11 +1035,8 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 					animator.currentTime += dt * animator.playRate;
 					if (durationSec > 0.0f && animator.isLooping)
 						animator.currentTime = std::fmod(animator.currentTime, durationSec);
-					if (skeleton)
-					{
-						Engine::AnimationEvaluator::EvaluateSkinningMatrices(*clip, *skeleton,
-							animator.currentTime, animator.finalBoneMatrices);
-					}
+                    else if (durationSec > 0.0f) animator.currentTime = std::clamp(animator.currentTime, 0.0f, durationSec);
+					evaluatePreview();
 					ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.2f, 0.9f, 0.2f, 1.0f));
 					playbackToolbar.Text(LOCAL_CSTR("Animator.Previewing"), false);
 					ImGui::PopStyleColor();
@@ -852,11 +1048,7 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 					{
 						s_AnimatorPreviewActive = false;
 						animator.currentTime = 0.0f;
-						if (skeleton)
-						{
-							Engine::AnimationEvaluator::EvaluateSkinningMatrices(*clip, *skeleton,
-								0.0f, animator.finalBoneMatrices);
-						}
+						evaluatePreview();
 					}
 				}
 				else
@@ -872,14 +1064,10 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 					if (playbackToolbar.Button("Animator.Reset", ICON_FA_ROTATE_LEFT, "Animator.Reset"))
 					{
 						animator.currentTime = 0.0f;
-						if (skeleton)
-						{
-							Engine::AnimationEvaluator::EvaluateSkinningMatrices(*clip, *skeleton,
-								0.0f, animator.finalBoneMatrices);
-						}
+						evaluatePreview();
 					}
 				}
-				if (!skinnedRenderer || !skeleton)
+				if (!compactModel && !skeleton)
 				{
 					ImGui::Spacing();
 					EditorUI::TextWrappedColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), LOCAL_CSTR("Animator.MissingRendererWarning"));
@@ -1160,6 +1348,243 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 			if (isOpen && DrawSkinnedMeshMorphTargetsUI(current))
 				changed = true;
 		}
+        else if (object.Is<Engine::SocketAttachmentComponent>())
+        {
+            auto& socket = world.get<Engine::SocketAttachmentComponent>(handle);
+            auto settings = componentSettings;
+            const auto getModel = [&]() -> const Engine::Model*
+            {
+                const auto* target = world.valid(socket.targetEntity) ?
+                    Engine::TryGetEnabledComponent<Engine::ModelRendererComponent>(world, socket.targetEntity) : nullptr;
+                const auto* model = target ? target->modelHandle.Get() : nullptr;
+                return model && model->IsResident() ? model : nullptr;
+            };
+            const auto previousTarget = socket.targetEntity;
+            if (getModel())
+            {
+                settings.HiddenProperties.insert("modelNodeKey");
+                settings.HiddenProperties.insert("boneName");
+            }
+            else settings.HiddenProperties.insert("modelNodeKey");
+            bool isOpen = false;
+            changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &settings, &headerActions, &isOpen);
+            if (previousTarget != socket.targetEntity)
+            {
+                socket.modelNodeKey.clear();
+                socket.boneName.clear();
+                changed = multipleDiffProperties = true;
+            }
+            const auto* targetModel = getModel();
+            if (isOpen && targetModel && EditorUI::BeginPropertyTable("CompactSocketTarget", EditorUI::InspectorPropertyTableStyle()))
+            {
+                const auto& nodes = targetModel->GetNodes();
+                auto path = [&](size_t i)
+                {
+                    std::string label;
+                    for (size_t depth = 0; i < nodes.size() && depth < nodes.size(); ++depth)
+                    {
+                        const auto name = Engine::Unicode::WideToUtf8(nodes[i].Name);
+                        label = label.empty() ? name : name + " / " + label;
+                        const auto parent = nodes[i].ParentIndex;
+                        if (parent < 0 || static_cast<size_t>(parent) >= i) break;
+                        i = static_cast<size_t>(parent);
+                    }
+                    return label;
+                };
+                std::string selected = socket.boneName.empty() ? LOCAL("Inspector.ModelBoneRoot") : socket.boneName;
+                if (!socket.modelNodeKey.empty())
+                {
+                    selected = socket.modelNodeKey; // Missing key remains visible; never silently retarget.
+                    for (size_t i = 0; i < nodes.size(); ++i)
+                        if (Engine::Unicode::WideToUtf8(nodes[i].SourceNodeKey) == socket.modelNodeKey)
+                        { selected = Engine::Unicode::WideToUtf8(nodes[i].Name); break; }
+                }
+                EditorUI::PropertyLabel(LOCAL_CSTR("Inspector.ModelNode"));
+                EditorUI::PropertyValue();
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                if (ImGui::BeginCombo("##CompactSocketTarget", selected.c_str(), ImGuiComboFlags_HeightLarge))
+                {
+                    static char search[128]{};
+                    const bool appearing = ImGui::IsWindowAppearing();
+                    if (appearing) search[0] = '\0';
+                    EditorUI::DrawSearchBar("SocketNodeSearch", search, sizeof(search), "Timeline.SearchBones", EditorUI::SearchBarOptions{0.f, appearing});
+                    const std::string filter = Engine::ToLowerStr(search);
+                    if (filter.empty() && ImGui::Selectable(LOCAL_CSTR("Inspector.ModelBoneRoot"), socket.modelNodeKey.empty() && socket.boneName.empty()))
+                    {
+                        socket.modelNodeKey.clear(); socket.boneName.clear();
+                        changed = multipleDiffProperties = true;
+                    }
+                    for (size_t i = 0; i < nodes.size(); ++i)
+                    {
+                        if (nodes[i].SourceNodeKey.empty() || std::count_if(nodes.begin(), nodes.end(),
+                            [&](const auto& n) { return n.SourceNodeKey == nodes[i].SourceNodeKey; }) != 1) continue;
+                        const auto key = Engine::Unicode::WideToUtf8(nodes[i].SourceNodeKey);
+                        const auto label = path(i);
+                        if (!filter.empty() && Engine::ToLowerStr(label).find(filter) == std::string::npos) continue;
+                        ImGui::PushID(static_cast<int>(i));
+                        if (ImGui::Selectable(label.c_str(), socket.modelNodeKey == key))
+                        {
+                            socket.modelNodeKey = key; socket.boneName.clear();
+                            changed = multipleDiffProperties = true;
+                        }
+                        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", key.c_str());
+                        ImGui::PopID();
+                    }
+                    // Preserve old bone-name attachments; bone-only entries cover skeletons
+                    // whose imported model has no corresponding stable node key.
+                    if (const auto* skeleton = targetModel->GetSkeleton().Get())
+                    {
+                        const auto& bones = skeleton->GetBones();
+                        ImGui::PushID("LegacyBone");
+                        for (size_t i = 0; i < bones.size(); ++i)
+                        {
+                            const auto& bone = bones[i];
+                            if (std::count_if(bones.begin(), bones.end(), [&](const auto& b) { return b.Name == bone.Name; }) != 1) continue;
+                            if (std::count_if(nodes.begin(), nodes.end(), [&](const auto& n) { return n.Name == bone.Name && !n.SourceNodeKey.empty(); }) == 1) continue;
+                            const auto name = Engine::Unicode::WideToUtf8(bone.Name);
+                            if (!filter.empty() && Engine::ToLowerStr(name).find(filter) == std::string::npos) continue;
+                            ImGui::PushID(static_cast<int>(i));
+                            if (ImGui::Selectable(name.c_str(), socket.modelNodeKey.empty() && socket.boneName == name))
+                            {
+                                socket.modelNodeKey.clear(); socket.boneName = name;
+                                changed = multipleDiffProperties = true;
+                            }
+                            ImGui::PopID();
+                        }
+                        ImGui::PopID();
+                    }
+                    ImGui::EndCombo();
+                }
+                EditorUI::EndPropertyTable();
+            }
+        }
+        else if (object.Is<Engine::ModelRendererComponent>())
+        {
+            auto& modelRenderer = world.get<Engine::ModelRendererComponent>(handle);
+            const auto previousModel = modelRenderer.modelHandle;
+            auto settings = componentSettings;
+            settings.HiddenProperties.insert("partEquipmentOverrides");
+            if (!modelRenderer.GetMorphTargetNames().empty()) settings.HiddenProperties.insert("morphWeights");
+            bool isOpen = false;
+            changed = ReflectionPropertyDrawer::DrawObject(type, object, registry, &settings, &headerActions, &isOpen);
+            if (previousModel != modelRenderer.modelHandle)
+            {
+                modelRenderer.materialOverrides.clear();
+                modelRenderer.partEquipmentOverrides.clear();
+                modelRenderer.morphWeights.clear();
+                modelRenderer.morphRuntime.clear();
+                modelRenderer.modelViewLODs = {};
+                modelRenderer.lodStateModel.Reset();
+                multipleDiffProperties = true;
+            }
+            if (isOpen && !world.all_of<Engine::AnimatorComponent>(handle)
+#if BAM_WITH_AVATAR_MODULE
+                && !world.all_of<Engine::AvatarControllerComponent>(handle)
+#endif
+                )
+            {
+                const auto names = modelRenderer.GetMorphTargetNames();
+                const auto morphHeader = fmt::format(fmt::runtime(LOCAL("Inspector.MorphTargetsHeader")), names.size());
+                if (DrawMorphTargetSlidersForTargets({}, morphHeader, "CompactModelMorphTargets", { &modelRenderer }))
+                    changed = multipleDiffProperties = true;
+            }
+            if (isOpen && DrawModelRendererMaterialSlots(modelRenderer))
+            {
+                changed = true;
+                multipleDiffProperties = true; // snapshot includes the sparse override list
+            }
+            const auto* model = modelRenderer.modelHandle.Get();
+            if (isOpen && model && model->IsResident() && ImGui::TreeNodeEx("##ModelNodesEquipment",
+                ImGuiTreeNodeFlags_SpanAvailWidth, "%s (%zu)", LOCAL_CSTR("Inspector.ModelNodesEquipment"), model->GetNodes().size()))
+            {
+                const auto& nodes = model->GetNodes();
+                // Keep the section header outside the scroll area. Small trees fit their
+                // content; expanded character rigs stop growing after twelve rows.
+                if (Editor::ScopedInspectorListRegion list("ModelNodeTree", true); list)
+                {
+                    std::vector<std::vector<size_t>> children(nodes.size());
+                    std::vector<size_t> roots;
+                    for (size_t i = 0; i < nodes.size(); ++i)
+                    {
+                        const auto parent = nodes[i].ParentIndex;
+                        if (parent < 0 || static_cast<size_t>(parent) >= i) roots.push_back(i);
+                        else children[static_cast<size_t>(parent)].push_back(i);
+                    }
+                    const auto drawNode = [&](auto&& self, size_t i) -> void
+                    {
+                        const auto& node = nodes[i];
+                        ImGui::PushID(static_cast<int>(i));
+                        const auto name = Engine::Unicode::WideToUtf8(node.Name);
+                        const bool leaf = children[i].empty() && node.MeshIndices.empty();
+                        const bool root = node.ParentIndex < 0 || static_cast<size_t>(node.ParentIndex) >= i;
+                        const auto flags = ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DrawLinesToNodes |
+                            (root ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None) |
+                            (leaf ? ImGuiTreeNodeFlags_Leaf : ImGuiTreeNodeFlags_None);
+                        const bool open = ImGui::TreeNodeEx("##Node", flags, "%s", name.c_str());
+                        if (!node.SourceNodeKey.empty() && ImGui::BeginPopupContextItem("NodeContext"))
+                        {
+                            if (ImGui::MenuItem(LOCAL_CSTR("Inspector.CopyModelNodeKey")))
+                                ImGui::SetClipboardText(Engine::Unicode::WideToUtf8(node.SourceNodeKey).c_str());
+                            ImGui::EndPopup();
+                        }
+                        if (open)
+                        {
+                            for (size_t j = 0; j < node.MeshAttachmentKeys.size() && j < node.MeshIndices.size(); ++j)
+                            {
+                                if (node.MeshAttachmentKeys[j].empty() || node.MeshIndices[j] >= model->GetMeshHandles().size()) continue;
+                                ImGui::PushID(static_cast<int>(j));
+                                const auto& attachment = node.MeshAttachmentKeys[j];
+                                auto& overrides = modelRenderer.partEquipmentOverrides;
+                                auto match = [&](const auto& value) { return value.model == modelRenderer.modelHandle &&
+                                    value.nodeKey == node.SourceNodeKey && value.attachmentKey == attachment; };
+                                auto it = std::find_if(overrides.begin(), overrides.end(), match);
+                                auto mesh = it != overrides.end() ? it->mesh : model->GetMeshHandles()[node.MeshIndices[j]];
+                                ImGui::TextUnformatted(Engine::Unicode::WideToUtf8(attachment).c_str());
+                                static constexpr char meshPicker[] = "PartEquipmentMesh";
+                                if (Editor::DrawInspectorResourcePicker(mesh, true, true, nullptr, nullptr, &meshPicker))
+                                {
+                                    if (!mesh.IsValid() || mesh == model->GetMeshHandles()[node.MeshIndices[j]])
+                                        std::erase_if(overrides, match);
+                                    else if (it != overrides.end()) it->mesh = mesh;
+                                    else
+                                    {
+                                        Engine::ModelPartEquipmentOverride value;
+                                        value.model = modelRenderer.modelHandle;
+                                        value.nodeKey = node.SourceNodeKey;
+                                        value.attachmentKey = attachment;
+                                        value.mesh = mesh;
+                                        overrides.push_back(std::move(value));
+                                    }
+                                    changed = multipleDiffProperties = true;
+                                }
+                                it = std::find_if(overrides.begin(), overrides.end(), match);
+                                if (it != overrides.end())
+                                {
+                                    auto material = it->material;
+                                    static constexpr char materialPicker[] = "PartEquipmentMaterial";
+                                    if (Editor::DrawInspectorResourcePicker(material, true, true, nullptr, nullptr, &materialPicker))
+                                    {
+                                        it->material = material;
+                                        changed = multipleDiffProperties = true;
+                                    }
+                                    if (ImGui::SmallButton(LOCAL_CSTR("Inspector.ResetModelEquipment")))
+                                    {
+                                        std::erase_if(overrides, match);
+                                        changed = multipleDiffProperties = true;
+                                    }
+                                }
+                                ImGui::PopID();
+                            }
+                            for (const size_t child : children[i]) self(self, child);
+                            ImGui::TreePop();
+                        }
+                        ImGui::PopID();
+                    };
+                    for (const size_t root : roots) drawNode(drawNode, root);
+                }
+                ImGui::TreePop();
+            }
+        }
 		else if (object.Is<Engine::SkinnedMeshRendererComponent>())
 		{
 			auto& skinned = world.get<Engine::SkinnedMeshRendererComponent>(handle);
@@ -1240,6 +1665,11 @@ void InspectorPanel::DrawEntityProperties(Engine::Entity entity)
 						{
 							if (const auto* mesh = sr->meshHandle.Get(); mesh && mesh->HasMorphTargets())
 								for (const auto& t : mesh->GetMorphTargets()) morphNames.push_back(t.name);
+						}
+						if (const auto* compact = world.try_get<Engine::ModelRendererComponent>(cur))
+						{
+							const auto names = compact->GetMorphTargetNames();
+							morphNames.insert(morphNames.end(), names.begin(), names.end());
 						}
 						if (const auto* hier = world.try_get<Engine::HierarchyComponent>(cur))
 							for (entt::entity child : hier->children) self(self, child);

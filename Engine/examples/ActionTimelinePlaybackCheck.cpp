@@ -14,6 +14,7 @@
 #include "FlagComponent.h"
 #include "Model.h"
 #include "ModelInstanceComponent.h"
+#include "ModelRendererComponent.h"
 #include "NameComponent.h"
 #include "ParticleEffect.h"
 #include "ParticleEffectComponent.h"
@@ -374,6 +375,59 @@ namespace
 		passed &= Check(!world.valid(particle), "The spawned entity must be destroyed after its particles expire.");
 		return passed;
 	}
+
+    bool CheckCompactSocketAttachment()
+    {
+        ResourceManagerScope resources;
+        if (!resources.Created) return Check(false, "Resource manager creation failed.");
+        auto& rm = Engine::ResourceManager::Get();
+        SkeletonCreateDesc skeletonDesc;
+        Bone bone;
+        bone.Name = L"Hand";
+        bone.LocalTransform = glm::translate(Engine::mat4(1.f), Engine::vec3(2.f, 0.f, 0.f));
+        bone.OffsetMatrix = glm::inverse(bone.LocalTransform);
+        skeletonDesc.Bones.push_back(bone);
+        auto skeleton = rm.AddResource(L"CompactSocketSkeleton", Engine::Skeleton::Create(&skeletonDesc));
+        Engine::ModelCreateDesc modelDesc;
+        modelDesc.Skeleton = skeleton;
+        Engine::ModelNode node;
+        node.Name = bone.Name;
+        node.SourceNodeKey = L"hand";
+        node.LocalTransform = bone.LocalTransform;
+        modelDesc.Nodes.push_back(node);
+        auto model = rm.AddResource(L"CompactSocketModel", Engine::Model::Create(&modelDesc));
+        ScenePtr scene(Engine::Scene::Create());
+        TimelineSystemPtr system(Engine::ActionTimelineSystem::Create());
+        if (!skeleton.IsValid() || !model.IsValid() || !scene || !system)
+            return Check(false, "Compact socket fixture setup failed.");
+        scene->SetActive(true);
+        auto& world = scene->GetRegistry();
+        const auto target = scene->CreateEntity().GetEntityHandle();
+        const auto attached = scene->CreateEntity().GetEntityHandle();
+        (void)world.get<Engine::TransformComponent>(target).SetLocalPosition(Engine::vec3(10.f, 0.f, 0.f));
+        world.emplace<Engine::ModelRendererComponent>(target).modelHandle = model;
+        auto& animator = world.emplace<Engine::AnimatorComponent>(target);
+        auto& attach = world.emplace<Engine::SocketAttachmentComponent>(attached);
+        attach.targetEntity = target;
+        attach.modelNodeKey = "hand";
+        attach.offsetPosition.x = 1.f;
+        const auto position = [&] { return world.get<Engine::TransformComponent>(attached).position.x; };
+        bool passed = true;
+#if BAM_EDITOR
+        Engine::ActionTimelineSystem::PreviewSocketAttachments(*scene);
+        passed &= Check(std::abs(position() - 13.f) < .001f, "Edit-mode compact socket must follow bind pose on a separate root.");
+#endif
+        // Simulate the final palette, including a pose correction absent in direct node tracks.
+        animator.compactPoseSkeleton = skeleton;
+        animator.finalBoneMatrices = { glm::translate(Engine::mat4(1.f), Engine::vec3(5.f, 0.f, 0.f)) };
+        system->OnUpdate(world, { scene.get() }, .016f);
+        passed &= Check(std::abs(position() - 18.f) < .001f, "Compact bone socket must use final skin pose, not rest node.");
+        attach.modelNodeKey = "missing";
+        system->OnUpdate(world, { scene.get() }, .016f);
+        passed &= Check(std::abs(position() - 18.f) < .001f, "Missing socket key must not jump to the root.");
+        return passed;
+    }
+
 
 	bool CheckAnimatorOverrideLifecycle()
 	{
@@ -1798,6 +1852,7 @@ int main()
 	passed &= CheckCompositeNotifyResourceType();
 	passed &= CheckParticleNotifyAssetPlayback();
 	passed &= CheckAnimatorOverrideLifecycle();
+	passed &= CheckCompactSocketAttachment();
 	passed &= CheckHeldVFXReleaseLifecycle();
 	passed &= CheckEndPolicyDuration();
 	passed &= CheckEndPolicyPlaybackAndEndEvents();

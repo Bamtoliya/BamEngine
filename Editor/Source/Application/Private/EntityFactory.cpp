@@ -20,6 +20,7 @@
 #include "CameraComponent.h"
 #include "LandscapeComponent.h"
 #include "TerrainUtility.h"
+#include "TransformSystem.h"
 #include <stdexcept>
 
 Entity EntityFactory::CreateCanvasEntity(Scene* scene, const wstring& name)
@@ -462,13 +463,15 @@ Entity EntityFactory::CreatePostProcessVolumeEntity(Scene* scene, const wstring&
 	return entity;
 }
 
-Entity EntityFactory::InstantiateModelEntity(Scene* scene, const ResourceHandle<Model>& modelHandle)
+Entity EntityFactory::InstantiateModelEntity(Scene* scene, const ResourceHandle<Model>& modelHandle, bool expandHierarchy)
 {
 	if (!scene || !modelHandle.IsValid())
 		return Entity::Null();
+    auto* model = modelHandle.Get();
+    if (!model || IsFailure(model->EnsureResident())) return Entity::Null();
 
 	auto& rm = ResourceManager::Get();
-	const wchar_t* defaultMatUri = modelHandle->GetSkeleton().IsValid()
+	const wchar_t* defaultMatUri = model->GetSkeleton().IsValid()
 		? Editor::AssetFactory::SkinningMaterialUri
 		: Editor::AssetFactory::DefaultMaterialUri;
 	const ResourceHandle<MaterialInterface> material(rm.LoadFile(defaultMatUri));
@@ -478,7 +481,55 @@ Entity EntityFactory::InstantiateModelEntity(Scene* scene, const ResourceHandle<
 		return Entity::Null();
 	}
 
-	Entity root = Entity::Null();
+	if (!expandHierarchy)
+    {
+        ModelRendererComponent renderer;
+        renderer.modelHandle = modelHandle;
+        renderer.fallbackMaterial = material;
+        std::vector<ModelRenderPart> parts;
+        if (renderer.BuildRenderParts(parts) != EResult::Success || parts.empty())
+        {
+            EDITOR_LOG_ERROR("Compact model has no valid render parts.");
+            return Entity::Null();
+        }
+
+        // The caller records one scene-history snapshot for the placement.
+        const Entity root = scene->CreateEntity();
+        scene->AddComponent<HierarchyComponent>(root);
+        scene->AddComponent<NameComponent>(root, Editor::AssetFactory::StripCompoundExtension(
+            std::filesystem::path(model->GetPath().empty() ? model->GetKey() : model->GetPath())));
+        scene->AddComponent<FlagComponent>(root, EEntityFlag::Default);
+        scene->AddComponent<TransformComponent>(root);
+        scene->AddComponent<WorldTransformComponent>(root);
+        scene->AddComponent<ModelRendererComponent>(root) = std::move(renderer);
+        const auto animations = model->GetAnimations();
+        if (model->GetSkeleton().IsValid() || !animations.empty())
+        {
+            auto& animator = scene->AddComponent<AnimatorComponent>(root);
+            if (!animations.empty()) animator.currentClip = animations.front();
+        }
+        auto& prefabMode = PrefabModeManager::Get();
+        if (prefabMode.IsInPrefabMode() && prefabMode.GetPrefabScene() == scene)
+        {
+            const Entity parent = prefabMode.GetRootEntity();
+            const auto result = parent ? scene->ReparentEntity(root, parent) : EntityReparentResult::InvalidEntity;
+            if (result != EntityReparentResult::Success && result != EntityReparentResult::Unchanged)
+            {
+                static_cast<void>(scene->DestroyEntity(root));
+                return Entity::Null();
+            }
+            prefabMode.MarkDirty();
+        }
+        if (!TransformSystem::UpdateHierarchy(scene->GetRegistry()))
+        {
+            static_cast<void>(scene->DestroyEntity(root));
+            return Entity::Null();
+        }
+        scene->UpdateHierarchyFlags();
+        return root;
+    }
+
+    Entity root = Entity::Null();
 	const EResult result = Engine::ModelInstance::InstantiateLinked(*scene, modelHandle, material, root);
 	if (result != EResult::Success)
 	{

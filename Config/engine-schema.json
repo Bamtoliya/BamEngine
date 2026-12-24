@@ -23728,6 +23728,22 @@
           }
         },
         {
+          "name": "modelNodeKey",
+          "qualifiedName": "Engine::SocketAttachmentComponent::modelNodeKey",
+          "access": "public",
+          "type": "std::string",
+          "canonicalType": "class std::basic_string<char>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_NOTIFY_SOCKET",
+            "DisplayName": "PROP_MODEL_NODE_KEY",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
           "name": "offsetPosition",
           "qualifiedName": "Engine::SocketAttachmentComponent::offsetPosition",
           "access": "public",
