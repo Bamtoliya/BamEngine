@@ -45,6 +45,29 @@ namespace Engine
 	}
 
 	// 뷰(Geometry 패스 ID)별로 마지막에 고른 LOD. 저장하지 않는 런타임 상태다.
+    // A model selects one requested stage. A part without that authored stage
+    // retains the nearest finer mesh (or coarser if no finer mesh exists).
+    inline std::int32_t ResolveAuthoredModelLOD(std::int32_t stage, std::uint32_t authoredMask)
+    {
+        stage = std::clamp(stage, 0, 2);
+        for (std::int32_t i = stage; i >= 0; --i)
+            if (authoredMask & (1u << i)) return i;
+        return ResolveResidentLOD(stage, authoredMask);
+    }
+
+    // Stage readiness is evaluated against each part's authored fallback.
+    // Intersect these masks over the whole model to avoid mixed streaming transitions.
+    inline std::uint32_t ModelLODReadyMask(std::uint32_t authoredMask, std::uint32_t residentMask)
+    {
+        std::uint32_t ready = 0;
+        for (std::int32_t stage = 0; stage < 3; ++stage)
+        {
+            const auto partLOD = ResolveAuthoredModelLOD(stage, authoredMask);
+            if (partLOD >= 0 && (residentMask & (1u << partLOD))) ready |= 1u << stage;
+        }
+        return ready;
+    }
+
 	class ViewLODState
 	{
 	public:

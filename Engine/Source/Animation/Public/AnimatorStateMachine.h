@@ -241,12 +241,26 @@ public:
 class ENGINE_API AnimatorRuntimeState
 {
 public:
+    // Keep the exported special members in one translation unit so all consumers
+    // use the same runtime-state layout, including added motion sample vectors.
+    AnimatorRuntimeState();
+    ~AnimatorRuntimeState();
+    AnimatorRuntimeState(const AnimatorRuntimeState&);
+    AnimatorRuntimeState(AnimatorRuntimeState&&) noexcept;
+    AnimatorRuntimeState& operator=(const AnimatorRuntimeState&);
+    AnimatorRuntimeState& operator=(AnimatorRuntimeState&&) noexcept;
+
 	void BindStateMachine(const std::shared_ptr<AnimatorStateMachine>& sm);
 	void Reset();
 	bool HasStateMachine() const { return m_stateMachine != nullptr; }
 	const std::shared_ptr<AnimatorStateMachine>& GetStateMachine() const { return m_stateMachine; }
 
 	void UpdateLocalPose(float dt, const Skeleton& skeleton, std::vector<BoneLocalPose>& outLocalPose);
+    // Advance the same state machine without requiring skin data.
+    void UpdateModelMotion(float dt);
+    const std::vector<ModelMotionSample>& GetModelCurrentSamples() const { return m_modelCurrentSamples; }
+    const std::vector<ModelMotionSample>& GetModelTargetSamples() const { return m_modelTargetSamples; }
+    float GetModelTransitionAlpha() const { return m_modelTransitionAlpha; }
 
 	void SetFloat(const std::string& name, float value) { m_parameters.SetFloat(name, value); }
 	void SetInt(const std::string& name, int32 value) { m_parameters.SetInt(name, value); }
@@ -295,6 +309,9 @@ private:
 	std::vector<BoneLocalPose> m_blendSamplePose;
 	std::optional<vec2> m_currentBlendInput;
 	std::optional<vec2> m_targetBlendInput;
+    std::vector<ModelMotionSample> m_modelCurrentSamples, m_modelTargetSamples;
+    float m_modelTransitionAlpha = 0.f;
+    void UpdatePoseInternal(float dt, const Skeleton* skeleton, std::vector<BoneLocalPose>& outLocalPose);
 	void CheckAndTriggerNotifies(const AnimState& state, float prevTime, float newTime, float duration, bool isLooping);
 };
 

@@ -3541,6 +3541,38 @@ namespace
 
         const auto rootId = world.get<Engine::IDComponent>(charRoot.GetEntityHandle()).id;
 
+        // Compact instances share the same source asset but keep independent
+        // sparse material overrides and model-wide LOD settings across archives.
+        const auto makeCompact = [&](const wchar_t* name)
+        {
+            auto entity = scene->CreateEntity();
+            const auto handle = entity.GetEntityHandle();
+            world.emplace<Engine::HierarchyComponent>(handle);
+            world.emplace<Engine::NameComponent>(handle, name);
+            world.emplace<Engine::FlagComponent>(handle, Engine::EEntityFlag::Default);
+            world.emplace<Engine::TransformComponent>(handle);
+            world.emplace<Engine::WorldTransformComponent>(handle);
+            auto& renderer = world.emplace<Engine::ModelRendererComponent>(handle);
+            renderer.modelHandle = charModel;
+            renderer.fallbackMaterial = headMat;
+            return entity;
+        };
+        const auto compactA = makeCompact(L"CompactOverride");
+        const auto compactB = makeCompact(L"CompactInherited");
+        const auto compactAId = world.get<Engine::IDComponent>(compactA.GetEntityHandle()).id;
+        const auto compactBId = world.get<Engine::IDComponent>(compactB.GetEntityHandle()).id;
+        auto& compactRenderer = world.get<Engine::ModelRendererComponent>(compactA.GetEntityHandle());
+        compactRenderer.autoLOD = false;
+        compactRenderer.lod1ScreenCoverage = 0.35f;
+        compactRenderer.lod2ScreenCoverage = 0.12f;
+        compactRenderer.lodHysteresisMargin = 0.04f;
+        compactRenderer.modelViewLODs.Set(123u, 2);
+        if (!compactRenderer.SetMaterialOverride(1u, armorMat))
+        {
+            cleanup();
+            return Fail("Could not author compact per-model material override.");
+        }
+
         // 8. 씬 직렬화 및 역직렬화 (라운드트립 검증)
         archive::JsonArchive sceneArchive;
         if (!scene->WriteArchive(sceneArchive))
@@ -3573,6 +3605,31 @@ namespace
         }
 
         auto& loadedWorld = loaded->GetRegistry();
+        const auto loadedCompactA = loaded->FindEntityById(compactAId);
+        const auto loadedCompactB = loaded->FindEntityById(compactBId);
+        if (!loadedCompactA || !loadedCompactB)
+        {
+            cleanup();
+            return Fail("Compact model roots were lost across scene archive round trip.");
+        }
+        const auto ca = loadedCompactA.GetEntityHandle(), cb = loadedCompactB.GetEntityHandle();
+        auto* loadedCompactRenderer = loadedWorld.try_get<Engine::ModelRendererComponent>(ca);
+        auto* inheritedCompactRenderer = loadedWorld.try_get<Engine::ModelRendererComponent>(cb);
+        if (!loadedCompactRenderer || !inheritedCompactRenderer ||
+            loadedCompactRenderer->modelHandle != charModel || inheritedCompactRenderer->modelHandle != charModel ||
+            !loadedWorld.get<Engine::HierarchyComponent>(ca).children.empty() ||
+            !loadedWorld.get<Engine::HierarchyComponent>(cb).children.empty() ||
+            loadedCompactRenderer->autoLOD || !inheritedCompactRenderer->autoLOD ||
+            std::abs(loadedCompactRenderer->lod1ScreenCoverage - 0.35f) > 0.0001f ||
+            std::abs(loadedCompactRenderer->lod2ScreenCoverage - 0.12f) > 0.0001f ||
+            std::abs(loadedCompactRenderer->lodHysteresisMargin - 0.04f) > 0.0001f ||
+            loadedCompactRenderer->modelViewLODs.Get(123u) != 0 ||
+            loadedCompactRenderer->ResolveMaterialSlot(1u) != armorMat ||
+            inheritedCompactRenderer->ResolveMaterialSlot(1u) != bodyMat)
+        {
+            cleanup();
+            return Fail("Compact hierarchy, LOD properties or material override failed archive round trip.");
+        }
         const auto& loadedHeadRenderer = loadedWorld.get<Engine::SkinnedMeshRendererComponent>(loadedHead);
         const auto& loadedHeadSource = loadedWorld.get<Engine::ModelSourceComponent>(loadedHead);
         const auto& loadedBodyRenderer = loadedWorld.get<Engine::SkinnedMeshRendererComponent>(loadedBody);
@@ -3647,6 +3704,18 @@ namespace
         {
             cleanup();
             return Fail("Head identity was corrupted after model node/mesh reordering.");
+        }
+
+        // The same shared asset was reloaded with a different slot order.
+        // Compact overrides follow the original material identity, not the old index.
+        if (loadedCompactRenderer->ResolveMaterialSlot(0u) != armorMat ||
+            loadedCompactRenderer->ResolveMaterialSlot(1u) != headMat ||
+            inheritedCompactRenderer->ResolveMaterialSlot(0u) != bodyMat ||
+            !loadedCompactRenderer->SetMaterialOverride(0u, {}) ||
+            loadedCompactRenderer->ResolveMaterialSlot(0u) != bodyMat)
+        {
+            cleanup();
+            return Fail("Compact override was not preserved or reset after source material reordering.");
         }
 
         // 10. 모델 원본 메시 및 머티리얼로 복원

@@ -15283,6 +15283,92 @@
       "functions": []
     },
     {
+      "name": "ModelMaterialSlotOverride",
+      "qualifiedName": "Engine::ModelMaterialSlotOverride",
+      "kind": "struct",
+      "access": "none",
+      "isAbstract": false,
+      "bases": [],
+      "metadata": {},
+      "properties": [
+        {
+          "name": "model",
+          "qualifiedName": "Engine::ModelMaterialSlotOverride::model",
+          "access": "public",
+          "type": "ResourceHandle<Model>",
+          "canonicalType": "class Engine::ResourceHandle<class Engine::Model>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {}
+        },
+        {
+          "name": "source",
+          "qualifiedName": "Engine::ModelMaterialSlotOverride::source",
+          "access": "public",
+          "type": "ResourceHandle<MaterialInterface>",
+          "canonicalType": "class Engine::ResourceHandle<class Engine::MaterialInterface>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Optional": true
+          }
+        },
+        {
+          "name": "anchorMesh",
+          "qualifiedName": "Engine::ModelMaterialSlotOverride::anchorMesh",
+          "access": "public",
+          "type": "ResourceHandle<Mesh>",
+          "canonicalType": "class Engine::ResourceHandle<class Engine::Mesh>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Optional": true
+          }
+        },
+        {
+          "name": "hadSource",
+          "qualifiedName": "Engine::ModelMaterialSlotOverride::hadSource",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Optional": true
+          }
+        },
+        {
+          "name": "usesAnchor",
+          "qualifiedName": "Engine::ModelMaterialSlotOverride::usesAnchor",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Optional": true
+          }
+        },
+        {
+          "name": "material",
+          "qualifiedName": "Engine::ModelMaterialSlotOverride::material",
+          "access": "public",
+          "type": "ResourceHandle<MaterialInterface>",
+          "canonicalType": "class Engine::ResourceHandle<class Engine::MaterialInterface>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {}
+        }
+      ],
+      "functions": []
+    },
+    {
       "name": "ModelMeshLOD",
       "qualifiedName": "Engine::ModelMeshLOD",
       "kind": "struct",
@@ -15397,6 +15483,316 @@
           "isVolatile": false,
           "metadata": {
             "Optional": true
+          }
+        }
+      ],
+      "functions": []
+    },
+    {
+      "name": "ModelPartEquipmentOverride",
+      "qualifiedName": "Engine::ModelPartEquipmentOverride",
+      "kind": "struct",
+      "access": "none",
+      "isAbstract": false,
+      "bases": [],
+      "metadata": {},
+      "properties": [
+        {
+          "name": "model",
+          "qualifiedName": "Engine::ModelPartEquipmentOverride::model",
+          "access": "public",
+          "type": "ResourceHandle<Model>",
+          "canonicalType": "class Engine::ResourceHandle<class Engine::Model>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Editable": true
+          }
+        },
+        {
+          "name": "nodeKey",
+          "qualifiedName": "Engine::ModelPartEquipmentOverride::nodeKey",
+          "access": "public",
+          "type": "wstring",
+          "canonicalType": "class std::basic_string<wchar_t>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Editable": true
+          }
+        },
+        {
+          "name": "attachmentKey",
+          "qualifiedName": "Engine::ModelPartEquipmentOverride::attachmentKey",
+          "access": "public",
+          "type": "wstring",
+          "canonicalType": "class std::basic_string<wchar_t>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Editable": true
+          }
+        },
+        {
+          "name": "mesh",
+          "qualifiedName": "Engine::ModelPartEquipmentOverride::mesh",
+          "access": "public",
+          "type": "ResourceHandle<Mesh>",
+          "canonicalType": "class Engine::ResourceHandle<class Engine::Mesh>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Editable": true
+          }
+        },
+        {
+          "name": "material",
+          "qualifiedName": "Engine::ModelPartEquipmentOverride::material",
+          "access": "public",
+          "type": "ResourceHandle<MaterialInterface>",
+          "canonicalType": "class Engine::ResourceHandle<class Engine::MaterialInterface>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Editable": true,
+            "Optional": true
+          }
+        }
+      ],
+      "functions": []
+    },
+    {
+      "name": "ModelRendererComponent",
+      "qualifiedName": "Engine::ModelRendererComponent",
+      "kind": "struct",
+      "access": "none",
+      "isAbstract": false,
+      "bases": [],
+      "metadata": {
+        "Category": "CATEGORY_RENDER",
+        "Component": true,
+        "DisplayName": "STRUCT_MODEL_RENDERER"
+      },
+      "properties": [
+        {
+          "name": "modelHandle",
+          "qualifiedName": "Engine::ModelRendererComponent::modelHandle",
+          "access": "public",
+          "type": "ResourceHandle<Model>",
+          "canonicalType": "class Engine::ResourceHandle<class Engine::Model>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_ASSET_REFERENCES",
+            "DisplayName": "PROP_MODEL_HANDLE",
+            "Editable": true
+          }
+        },
+        {
+          "name": "fallbackMaterial",
+          "qualifiedName": "Engine::ModelRendererComponent::fallbackMaterial",
+          "access": "public",
+          "type": "ResourceHandle<MaterialInterface>",
+          "canonicalType": "class Engine::ResourceHandle<class Engine::MaterialInterface>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_ASSET_REFERENCES",
+            "DisplayName": "PROP_MODEL_FALLBACK_MATERIAL",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "castShadow",
+          "qualifiedName": "Engine::ModelRendererComponent::castShadow",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_CAST_SHADOW",
+            "Editable": true
+          }
+        },
+        {
+          "name": "receiveDecals",
+          "qualifiedName": "Engine::ModelRendererComponent::receiveDecals",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_RECEIVE_DECALS",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "customData",
+          "qualifiedName": "Engine::ModelRendererComponent::customData",
+          "access": "public",
+          "type": "vec4",
+          "canonicalType": "struct glm::vec<4, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_CUSTOM_DATA",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "contributeTranslucentDepth",
+          "qualifiedName": "Engine::ModelRendererComponent::contributeTranslucentDepth",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_RENDER",
+            "DisplayName": "PROP_CONTRIBUTE_TRANSLUCENT_DEPTH",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "materialOverrides",
+          "qualifiedName": "Engine::ModelRendererComponent::materialOverrides",
+          "access": "public",
+          "type": "std::vector<ModelMaterialSlotOverride>",
+          "canonicalType": "class std::vector<struct Engine::ModelMaterialSlotOverride>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Optional": true,
+            "Visible": false
+          }
+        },
+        {
+          "name": "partEquipmentOverrides",
+          "qualifiedName": "Engine::ModelRendererComponent::partEquipmentOverrides",
+          "access": "public",
+          "type": "std::vector<ModelPartEquipmentOverride>",
+          "canonicalType": "class std::vector<struct Engine::ModelPartEquipmentOverride>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_ASSET_REFERENCES",
+            "DisplayName": "PROP_MODEL_EQUIPMENT",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "morphWeights",
+          "qualifiedName": "Engine::ModelRendererComponent::morphWeights",
+          "access": "public",
+          "type": "std::unordered_map<std::string, f32>",
+          "canonicalType": "class std::unordered_map<class std::basic_string<char>, float>",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_ANIMATION",
+            "DisplayName": "PROP_MORPH_WEIGHTS",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "autoLOD",
+          "qualifiedName": "Engine::ModelRendererComponent::autoLOD",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_DETAIL_LOD",
+            "DisplayName": "PROP_MODEL_AUTO_LOD",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "lod1ScreenCoverage",
+          "qualifiedName": "Engine::ModelRendererComponent::lod1ScreenCoverage",
+          "access": "public",
+          "type": "float",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_DETAIL_LOD",
+            "DisplayName": "PROP_LOD1_SCREEN_COVERAGE",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.01f, 1.0f, 0.01f",
+            "RangeMax": 1,
+            "RangeMin": 0.01,
+            "Step": 0.01
+          }
+        },
+        {
+          "name": "lod2ScreenCoverage",
+          "qualifiedName": "Engine::ModelRendererComponent::lod2ScreenCoverage",
+          "access": "public",
+          "type": "float",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_DETAIL_LOD",
+            "DisplayName": "PROP_LOD2_SCREEN_COVERAGE",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.01f, 1.0f, 0.01f",
+            "RangeMax": 1,
+            "RangeMin": 0.01,
+            "Step": 0.01
+          }
+        },
+        {
+          "name": "lodHysteresisMargin",
+          "qualifiedName": "Engine::ModelRendererComponent::lodHysteresisMargin",
+          "access": "public",
+          "type": "float",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_DETAIL_LOD",
+            "DisplayName": "PROP_HYSTERESIS_MARGIN",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.005f, 0.1f, 0.005f",
+            "RangeMax": 0.10000000000000001,
+            "RangeMin": 0.0050000000000000001,
+            "Step": 0.0050000000000000001
           }
         }
       ],

@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "PickingManager.h"
 #include "EngineServiceSlot.h"
@@ -7,6 +7,7 @@
 #include "Scene.h"
 #include "WorldComponents.h"
 #include "StaticMeshRendererComponent.h"
+#include "ModelRendererComponent.h"
 #include "LODGroupComponent.h"
 #include "TransformSystem.h"
 #include "Mesh.h"
@@ -15,8 +16,86 @@
 #include "Collision.h"
 #include "RenderDomainHooks.h"
 #include <cmath>
+#include <cstring>
+#include "Vertex.h"
 
-namespace { Engine::EngineServiceSlot<PickingManager> s_PickingManagerSlot; }
+namespace
+{
+    Engine::EngineServiceSlot<PickingManager> s_PickingManagerSlot;
+
+    // CPU picking uses the same model-space skin palette as the draw. Missing raw
+    // geometry is not a bind-pose hit; GPU picking remains available in that case.
+    bool PickSkinnedMesh(const Ray& ray, const Mesh& mesh, const std::vector<mat4>& palette,
+        const mat4& world, bool testTriangles, HitResult& hit, f32 maxDistance)
+    {
+        if (!mesh.IsResident() || !mesh.IsSkinned() || palette.empty()) return false;
+        const auto& position = mesh.GetRawStreamData(EMeshStream::Position);
+        const auto& skin = mesh.GetRawStreamData(EMeshStream::SkinData);
+        const auto count = mesh.GetVertexCount();
+        const auto ps = mesh.GetStreamStride(EMeshStream::Position);
+        const auto ss = mesh.GetStreamStride(EMeshStream::SkinData);
+        if (count == 0 || ps < sizeof(VertexPosition) || ss < sizeof(VertexSkinData) ||
+            position.size() / ps < count || skin.size() / ss < count) return false;
+        std::vector<vec3> posed(count);
+        vec3 lo(FLT_MAX), hi(-FLT_MAX);
+        for (size_t i = 0; i < count; ++i)
+        {
+            VertexPosition v;
+            VertexSkinData weights;
+            std::memcpy(&v, position.data() + i * ps, sizeof(v));
+            std::memcpy(&weights, skin.data() + i * ss, sizeof(weights));
+            vec4 p(0.f);
+            float total = 0.f;
+            for (int j = 0; j < 4; ++j)
+            {
+                const float w = weights.weights[j];
+                if (!std::isfinite(w) || w < 0.f) return false;
+                if (w == 0.f) continue;
+                const auto id = glm::min(weights.boneIDs[j], 255u);
+                const auto bone = id < palette.size() ? palette[id] : mat4(1.f);
+                p += (bone * vec4(v.position, 1.f)) * w;
+                total += w;
+            }
+            if (total <= 0.0001f) p = vec4(v.position, 1.f);
+            const vec3 q(world * p);
+            if (!std::isfinite(q.x) || !std::isfinite(q.y) || !std::isfinite(q.z)) return false;
+            posed[i] = q;
+            lo = glm::min(lo, q);
+            hi = glm::max(hi, q);
+        }
+        HitResult bounds{};
+        if (!Collision::Raycast(ray, BoundingBox(lo, hi), bounds, maxDistance)) return false;
+        if (!testTriangles) { hit = bounds; return true; }
+        if (mesh.GetTopology() != ETopology::TriangleList) return false;
+        const auto& indices = mesh.GetRawIndexData();
+        const auto stride = mesh.GetIndexStride();
+        const auto indexCount = mesh.GetIndexCount();
+        if (indexCount && ((stride != 2 && stride != 4) || indices.size() / stride < indexCount)) return false;
+        auto index = [&](size_t i)
+        {
+            if (!indexCount) return static_cast<uint32>(i);
+            uint32 value = 0;
+            if (stride == 2) { uint16 temp; std::memcpy(&temp, indices.data() + i * stride, 2); value = temp; }
+            else std::memcpy(&value, indices.data() + i * stride, 4);
+            return value;
+        };
+        bool found = false;
+        const size_t n = indexCount ? indexCount : count;
+        for (size_t i = 0; i + 2 < n; i += 3)
+        {
+            const auto a = index(i), b = index(i + 1), c = index(i + 2);
+            if (a >= count || b >= count || c >= count) continue;
+            HitResult current{};
+            if (Collision::Raycast(ray, posed[a], posed[b], posed[c], current, maxDistance))
+            {
+                hit = current;
+                maxDistance = current.distance;
+                found = true;
+            }
+        }
+        return found;
+    }
+}
 
 PickingManager* PickingManager::CreateInstance(void* arg)
 {
@@ -250,6 +329,65 @@ Entity PickingManager::PickEntityByRay(const Ray& ray, f32 maxDistance, HitResul
 						// 읽는 중인 메시를 기다리지 않고 화면에 보이는 LOD로 판정한다.
 						const ResidentMeshLODs lodMeshes(mesh, TryGetEnabledComponent<LODGroupComponent>(world, entity));
 						testMesh(lodMeshes.Find(0), transform.worldMatrix);
+					}
+				}
+			}
+			if (const auto* compact = TryGetEnabledComponent<ModelRendererComponent>(world, entity))
+			{
+				std::vector<ModelRenderPart> parts;
+                const auto* animator = TryGetEnabledComponent<AnimatorComponent>(world, entity);
+                const auto* model = compact->modelHandle.Get();
+                const auto* skeleton = model ? model->GetSkeleton().Get() : nullptr;
+                std::vector<mat4> bindPalette;
+                const std::vector<mat4>* palette = nullptr;
+                if (skeleton && skeleton->IsResident())
+                {
+                    if (animator && animator->compactPoseSkeleton.Get() == skeleton &&
+                        animator->finalBoneMatrices.size() == skeleton->GetBones().size())
+                        palette = &animator->finalBoneMatrices;
+                    else
+                    {
+                        AnimationEvaluator::EvaluateBindPoseSkinningMatrices(*skeleton, bindPalette);
+                        palette = &bindPalette;
+                    }
+                }
+                if (compact->BuildRenderParts(parts, animator) == EResult::Success)
+				{
+					for (size_t partIndex = 0; partIndex < parts.size(); ++partIndex)
+                    {
+                        const auto& part = parts[partIndex];
+                        if (!part.MaterialHandle.Get()) continue;
+                        LODGroupComponent lod;
+                        lod.lod1Mesh = part.LOD1Mesh;
+                        lod.lod2Mesh = part.LOD2Mesh;
+                        const ResidentMeshLODs meshes(part.MeshHandle.Get(), &lod);
+                        const auto* mesh = meshes.Find(0);
+                        if (mesh && mesh->IsResident() && mesh->IsSkinned())
+                        {
+                            if (!palette || !skeleton || !mesh->IsSkinCompatibleWith(*skeleton)) continue;
+                            if (auto it = compact->morphRuntime.find(partIndex * 3);
+                                it != compact->morphRuntime.end() && it->second.sourceMesh == mesh &&
+                                it->second.morphedMesh && !it->second.appliedWeights.empty() &&
+                                std::any_of(it->second.appliedWeights.begin(), it->second.appliedWeights.end(),
+                                    [](float w) { return std::abs(w) > 1e-6f; }))
+                                mesh = it->second.morphedMesh.get();
+                            HitResult hit{};
+                            if (PickSkinnedMesh(ray, *mesh, *palette, transform.worldMatrix * part.ModelLocalTransform,
+                                testTriangles, hit, closestDistance) && (!closest || hit.distance < closestDistance))
+                            {
+                                closest = candidate;
+                                closestDistance = hit.distance;
+                                if (outHitResult) { *outHitResult = hit; outHitResult->userData = nullptr; }
+                            }
+                            continue;
+                        }
+
+                        if (auto it = compact->morphRuntime.find(partIndex * 3);
+                            mesh && it != compact->morphRuntime.end() && it->second.sourceMesh == mesh &&
+                            it->second.morphedMesh && std::any_of(it->second.appliedWeights.begin(), it->second.appliedWeights.end(),
+                                [](float w) { return std::abs(w) > 1e-6f; }))
+                            mesh = it->second.morphedMesh.get();
+                        testMesh(mesh, transform.worldMatrix * part.ModelLocalTransform);
 					}
 				}
 			}

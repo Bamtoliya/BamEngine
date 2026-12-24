@@ -107,6 +107,7 @@ struct StaticDrawCommand
 	const class Scene* raytracedScene = { nullptr };
 	uint32 raytracedViewID = 0;
 	uint32 raytracedEntityIndex = 0;
+    bool raytracedCastShadow = false; // compact geometry submissions only
 	// 월드 행렬이 감긴 방향을 뒤집는지. Renderer::SubmitStatic이 정한다.
 	bool mirrored = false;
 	// false면 G-Buffer 셰이더가 FLAG_RECEIVE_DECALS를 빼고 기록한다(InstanceData pickingData.y = 1).
@@ -146,8 +147,10 @@ struct SkinnedDrawCommand
 	const class Scene* raytracedScene = { nullptr };
 	uint32 raytracedViewID = 0;
 	uint32 raytracedEntityIndex = 0;
+    bool raytracedCastShadow = false; // compact geometry submissions only
 	// false면 G-Buffer 셰이더가 FLAG_RECEIVE_DECALS를 빼고 기록한다(SceneUBO pickingData.y = 1).
 	bool receiveDecals = true;
+	std::shared_ptr<Mesh> ownedMesh;
 };
 
 struct SpriteDrawCommand

@@ -191,9 +191,17 @@ std::vector<const AnimTransition*> AnimatorStateMachine::GetTransitionsFrom(cons
 	return result;
 }
 
+AnimatorRuntimeState::AnimatorRuntimeState() = default;
+AnimatorRuntimeState::~AnimatorRuntimeState() = default;
+AnimatorRuntimeState::AnimatorRuntimeState(const AnimatorRuntimeState&) = default;
+AnimatorRuntimeState::AnimatorRuntimeState(AnimatorRuntimeState&&) noexcept = default;
+AnimatorRuntimeState& AnimatorRuntimeState::operator=(const AnimatorRuntimeState&) = default;
+AnimatorRuntimeState& AnimatorRuntimeState::operator=(AnimatorRuntimeState&&) noexcept = default;
+
 void AnimatorRuntimeState::BindStateMachine(const std::shared_ptr<AnimatorStateMachine>& sm)
 {
 	m_stateMachine = sm;
+    m_modelCurrentSamples.clear(); m_modelTargetSamples.clear(); m_modelTransitionAlpha = 0.f;
 	if (!m_stateMachine) return;
 	m_currentStateName = sm->defaultState;
 	m_currentStateTime = 0.0f;
@@ -206,6 +214,7 @@ void AnimatorRuntimeState::BindStateMachine(const std::shared_ptr<AnimatorStateM
 }
 void AnimatorRuntimeState::Reset()
 {
+    m_modelCurrentSamples.clear(); m_modelTargetSamples.clear(); m_modelTransitionAlpha = 0.f;
 	m_currentStateTime = 0.0f;
 	m_previousStateTime = 0.0f;
 	m_targetStateTime = 0.0f;
@@ -337,6 +346,42 @@ namespace
 		return motion;
 	}
 
+    void CaptureModelMotion(const AnimState& state, const AnimatorMotion& motion, f32 time,
+        std::vector<ModelMotionSample>& samples)
+    {
+        samples.clear();
+        if (!motion.Primary) return;
+        const f32 phase = motion.Duration > 0.0 ? time / static_cast<f32>(motion.Duration) : 0.0f;
+        const auto timeFor = [&](const Animation& clip)
+        {
+            const f64 duration = AnimatorClipDuration(clip);
+            return duration > 0.0 ? phase * static_cast<f32>(duration) : time;
+        };
+        const auto retain = [&](const Animation* clip) -> ResourceHandle<Animation>
+        {
+            if (!clip) return {};
+            if (state.clip.Get() == clip) return state.clip;
+            for (const auto& sample : state.blendTree.samples) if (sample.clip.Get() == clip) return sample.clip;
+            for (const auto& sample : state.blendTree2D.samples) if (sample.clip.Get() == clip) return sample.clip;
+            const ResourceHandle<Animation>* corners[] = { &state.blendTree2D.clip00, &state.blendTree2D.clip10,
+                &state.blendTree2D.clip01, &state.blendTree2D.clip11 };
+            for (auto* corner : corners) if (corner->Get() == clip) return *corner;
+            return {};
+        };
+        if (state.IsBlendTree2D())
+        {
+            for (const auto& sample : motion.Samples)
+                if (sample.Clip && sample.Weight > 0.f)
+                    samples.push_back({ retain(sample.Clip), timeFor(*sample.Clip), sample.Weight, state.isLooping });
+        }
+        else if (motion.Secondary && motion.SecondaryWeight > 0.f)
+        {
+            samples.push_back({retain(motion.Primary), time, 1.f-motion.SecondaryWeight, state.isLooping});
+            samples.push_back({retain(motion.Secondary), timeFor(*motion.Secondary), motion.SecondaryWeight, state.isLooping});
+        }
+        else samples.push_back({retain(motion.Primary), time, 1.f, state.isLooping});
+    }
+
 	void EvaluateAnimatorMotion(const AnimState& state, const AnimatorMotion& motion, f32 time,
 		const Skeleton& skeleton, std::vector<BoneLocalPose>& pose, std::vector<BoneLocalPose>& scratch)
 	{
@@ -384,8 +429,21 @@ namespace
 }
 
 void AnimatorRuntimeState::UpdateLocalPose(float dt, const Skeleton& skeleton,
-	std::vector<BoneLocalPose>& outLocalPose)
+    std::vector<BoneLocalPose>& outLocalPose)
 {
+    UpdatePoseInternal(dt, &skeleton, outLocalPose);
+}
+
+void AnimatorRuntimeState::UpdateModelMotion(float dt)
+{
+    std::vector<BoneLocalPose> unused;
+    UpdatePoseInternal(dt, nullptr, unused);
+}
+
+void AnimatorRuntimeState::UpdatePoseInternal(float dt, const Skeleton* skeleton,
+    std::vector<BoneLocalPose>& outLocalPose)
+{
+    m_modelCurrentSamples.clear(); m_modelTargetSamples.clear(); m_modelTransitionAlpha = 0.f;
 	outLocalPose.clear();
 	if (!m_stateMachine) return;
 
@@ -477,8 +535,9 @@ void AnimatorRuntimeState::UpdateLocalPose(float dt, const Skeleton& skeleton,
 
 			if (alpha >= 1.0f)
 			{
-				EvaluateAnimatorMotion(*target, targetMotion, m_targetStateTime,
-					skeleton, outLocalPose, m_blendSamplePose);
+                CaptureModelMotion(*target, targetMotion, m_targetStateTime, m_modelCurrentSamples);
+                if (skeleton) EvaluateAnimatorMotion(*target, targetMotion, m_targetStateTime,
+                    *skeleton, outLocalPose, m_blendSamplePose);
 				m_currentStateName = m_targetStateName;
 				m_currentStateTime = m_targetStateTime;
 				m_currentBlendInput = m_targetBlendInput;
@@ -487,13 +546,16 @@ void AnimatorRuntimeState::UpdateLocalPose(float dt, const Skeleton& skeleton,
 				return;
 			}
 
-			EvaluateAnimatorMotion(*current, motion, m_currentStateTime,
-				skeleton, outLocalPose, m_blendSamplePose);
+            CaptureModelMotion(*current, motion, m_currentStateTime, m_modelCurrentSamples);
+            CaptureModelMotion(*target, targetMotion, m_targetStateTime, m_modelTargetSamples);
+            m_modelTransitionAlpha = alpha;
+            if (skeleton) EvaluateAnimatorMotion(*current, motion, m_currentStateTime,
+                *skeleton, outLocalPose, m_blendSamplePose);
 
-			if (alpha > 0.0f)
+			if (skeleton && alpha > 0.0f)
 			{
 				EvaluateAnimatorMotion(*target, targetMotion, m_targetStateTime,
-					skeleton, m_transitionTargetPose, m_blendSamplePose);
+					*skeleton, m_transitionTargetPose, m_blendSamplePose);
 
 				for (size_t i = 0; i < outLocalPose.size(); ++i)
 				{
@@ -507,7 +569,8 @@ void AnimatorRuntimeState::UpdateLocalPose(float dt, const Skeleton& skeleton,
 		m_isTransitioning = false;
 	}
 
-	EvaluateAnimatorMotion(*current, motion, m_currentStateTime, skeleton, outLocalPose, m_blendSamplePose);
+    CaptureModelMotion(*current, motion, m_currentStateTime, m_modelCurrentSamples);
+    if (skeleton) EvaluateAnimatorMotion(*current, motion, m_currentStateTime, *skeleton, outLocalPose, m_blendSamplePose);
 }
 
 void AnimatorRuntimeState::CheckAndTriggerNotifies(const AnimState& state, float prevTime, float newTime, float duration, bool isLooping)

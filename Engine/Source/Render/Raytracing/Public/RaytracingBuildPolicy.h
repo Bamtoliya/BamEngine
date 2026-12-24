@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <vector>
+#include <unordered_set>
 
 namespace Engine
 {
@@ -60,22 +61,30 @@ namespace Engine
 	class RaytracedCasterSet
 	{
 	public:
-		void Begin() { ++m_Generation; }
+		void Begin() { ++m_Generation; m_Parts.clear(); }
 
-		void Add(std::uint32_t entityIndex)
+		void Add(std::uint32_t entityIndex, std::uint32_t partId = 0)
 		{
+            if (partId != 0)
+            {
+                m_Parts.insert((static_cast<std::uint64_t>(entityIndex) << 32u) | partId);
+                return;
+            }
 			if (entityIndex >= m_Generations.size())
 				m_Generations.resize(static_cast<std::size_t>(entityIndex) + 1, 0);
 			m_Generations[entityIndex] = m_Generation;
 		}
 
-		bool Contains(std::uint32_t entityIndex) const
+		bool Contains(std::uint32_t entityIndex, std::uint32_t partId = 0) const
 		{
+            if (partId != 0)
+                return m_Parts.contains((static_cast<std::uint64_t>(entityIndex) << 32u) | partId);
 			return entityIndex < m_Generations.size() && m_Generation != 0 && m_Generations[entityIndex] == m_Generation;
 		}
 
 	private:
 		std::vector<std::uint64_t> m_Generations;
+        std::unordered_set<std::uint64_t> m_Parts;
 		std::uint64_t m_Generation = 0;
 	};
 }

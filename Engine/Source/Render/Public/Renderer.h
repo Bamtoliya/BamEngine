@@ -206,6 +206,7 @@ public: //Entity Submit
 	bool HasDrawCommands(RenderPassID passID) const;
 	// 이번 프레임 passID에 제출된 정적 메시. 패스의 커스텀 명령 안에서만 유효하다(프레임 끝에 비운다).
 	const std::vector<StaticDrawCommand>& GetStaticDrawCommands(RenderPassID passID) const;
+    const std::vector<SkinnedDrawCommand>& GetSkinnedDrawCommands(RenderPassID passID) const;
 
 #pragma endregion
 

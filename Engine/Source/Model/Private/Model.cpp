@@ -1,6 +1,10 @@
 ﻿#pragma once
 
 #include "Model.h"
+#include "AnimationEvaluator.h"
+#include "TransformSystem.h"
+#include "TransformComponent.h"
+#include <algorithm>
 #include "Logger.h"
 #include "ResourceManager.h"
 #include <cmath>
@@ -157,12 +161,17 @@ EResult Model::BuildRenderParts(vector<ModelRenderPart>& outParts) const
 
 EResult Model::BuildRenderParts(vector<ModelRenderPart>& outParts, std::wstring_view root) const
 {
+    return BuildRenderParts(outParts, root, false);
+}
+
+EResult Model::BuildRenderParts(vector<ModelRenderPart>& outParts, std::wstring_view root, bool includeSkeleton) const
+{
 	if (!IsResident())
 	{
 		ENGINE_LOG_ERROR("Model render parts require a resident model.");
 		return EResult::Fail;
 	}
-	if (m_Skeleton.GetRawHandle().IsValid())
+	if (!includeSkeleton && m_Skeleton.GetRawHandle().IsValid())
 	{
 		ENGINE_LOG_WARN("Model render parts do not support skeletons.");
 		return EResult::NotImplemented;
@@ -210,15 +219,16 @@ EResult Model::BuildRenderParts(vector<ModelRenderPart>& outParts, std::wstring_
 			}
 		}
 		transforms.push_back(transform);
-		for (const auto meshIndex : node.MeshIndices)
+		for (size_t attachmentIndex = 0; attachmentIndex < node.MeshIndices.size(); ++attachmentIndex)
 		{
+			const auto meshIndex = node.MeshIndices[attachmentIndex];
 			if (meshIndex >= m_Meshes.size() || !m_Meshes[meshIndex].IsValid())
 			{
 				ENGINE_LOG_ERROR("Invalid model node mesh: node={}, mesh={}", nodeIndex, meshIndex);
 				return EResult::InvalidArgument;
 			}
 			parts.push_back({ nodeIndex, meshIndex, m_Meshes[meshIndex],
-				GetMeshMaterial(meshIndex), GetMeshLOD(meshIndex, 1), GetMeshLOD(meshIndex, 2), transform, {} });
+				GetMeshMaterial(meshIndex), GetMeshLOD(meshIndex, 1), GetMeshLOD(meshIndex, 2), transform, {}, UINT32_MAX, attachmentIndex });
 		}
 	}
 
@@ -248,7 +258,10 @@ EResult Model::BuildRenderParts(vector<ModelRenderPart>& outParts, std::wstring_
 			}
 		}
 		if (authoredLod2 && !ambiguousLod2)
+		{
 			basePart.LOD2MaterialHandle = authoredLod2->MaterialHandle;
+			basePart.LOD2MaterialMeshIndex = authoredLod2->MeshIndex;
+		}
 	}
 
 	vector<bool> subtree;
@@ -363,4 +376,132 @@ archive::ArchiveResult Model::ReadArchive(const archive::IArchive& ar)
 EResult Model::Bind(uint32 slot)
 {
     return EResult();
+}
+
+// Model-dependent evaluation lives here, outside the isolated AnimationCore target.
+bool Engine::AnimationEvaluator::EvaluateModelLocalMatrices(const Animation& animation, const std::vector<ModelNode>& nodes,
+    f32 timeInSeconds, bool isLooping, std::vector<mat4>& outLocals)
+{
+    if (!std::isfinite(timeInSeconds)) return false;
+    const auto duration = animation.GetDuration();
+    const auto tps = animation.GetTicksPerSecond() > 0.0 ? animation.GetTicksPerSecond() : 25.0;
+    if (!std::isfinite(duration) || !std::isfinite(tps)) return false;
+    f64 ticks = static_cast<f64>(timeInSeconds) * tps;
+    if (duration > 0.0)
+    {
+        ticks = isLooping ? std::fmod(ticks, duration) : std::clamp(ticks, 0.0, duration);
+        if (isLooping && ticks < 0.0) ticks += duration;
+    }
+    std::unordered_map<wstring, const AnimationTrack*> tracks;
+    for (const auto& track : animation.GetTracks())
+    {
+        const auto [it, inserted] = tracks.emplace(track.TargetBoneName, &track);
+        if (!inserted) it->second = nullptr; // duplicate channel: never guess
+    }
+    std::unordered_map<wstring, size_t> nameCounts;
+    for (const auto& node : nodes) ++nameCounts[node.Name];
+
+    std::vector<mat4> matrices;
+    matrices.reserve(nodes.size());
+    for (size_t i = 0; i < nodes.size(); ++i)
+    {
+        const auto& node = nodes[i];
+        mat4 local = node.LocalTransform;
+        const auto it = tracks.find(node.Name);
+        if (!node.Name.empty() && nameCounts[node.Name] == 1 && it != tracks.end() && it->second)
+        {
+            const auto& track = *it->second;
+            if (!track.RotationKeyframes.empty() || !track.ScaleKeyframes.empty())
+            {
+                TransformComponent trs;
+                if (!TransformSystem::TryAssignLocalMatrix(trs, glm::dmat4(local))) return false;
+                if (!track.RotationKeyframes.empty())
+                    trs.rotation = InterpolateRotation(track.RotationKeyframes, ticks, duration, isLooping);
+                if (!track.ScaleKeyframes.empty())
+                    trs.scale = InterpolateScale(track.ScaleKeyframes, ticks, duration, isLooping);
+                local = mat4(trs.GetLocalMatrixDouble());
+            }
+            if (!track.PositionKeyframes.empty())
+                local[3] = vec4(InterpolatePosition(track.PositionKeyframes, ticks, duration, isLooping), 1.f);
+        }
+        if (node.ParentIndex < -1 || (node.ParentIndex >= 0 && static_cast<size_t>(node.ParentIndex) >= i)) return false;
+        for (int c = 0; c < 4; ++c)
+            for (int r = 0; r < 4; ++r)
+                if (!std::isfinite(local[c][r])) return false;
+        matrices.push_back(local);
+    }
+    outLocals = std::move(matrices);
+    return true;
+}
+
+namespace
+{
+    bool ComposeModelPose(const std::vector<Engine::ModelNode>& nodes, std::vector<Engine::mat4>& local)
+    {
+        if (nodes.size() != local.size()) return false;
+        for (size_t i = 0; i < nodes.size(); ++i)
+        {
+            const auto parent = nodes[i].ParentIndex;
+            if (parent < -1 || (parent >= 0 && static_cast<size_t>(parent) >= i)) return false;
+            if (parent >= 0) local[i] = local[parent] * local[i];
+            for (int c = 0; c < 4; ++c)
+                for (int r = 0; r < 4; ++r)
+                    if (!std::isfinite(local[i][c][r])) return false;
+        }
+        return true;
+    }
+
+    Engine::mat4 BlendModelLocal(const Engine::mat4& a, const Engine::mat4& b, float alpha)
+    {
+        if (alpha <= 0.f || a == b) return a;
+        if (alpha >= 1.f) return b;
+        Engine::TransformComponent first, second;
+        if (!Engine::TransformSystem::TryAssignLocalMatrix(first, glm::dmat4(a)) ||
+            !Engine::TransformSystem::TryAssignLocalMatrix(second, glm::dmat4(b)))
+            return alpha < .5f ? a : b;
+        Engine::BoneLocalPose from{first.position, first.rotation, first.scale};
+        Engine::BoneLocalPose to{second.position, second.rotation, second.scale};
+        const auto mixed = Engine::AnimationEvaluator::BlendBoneLocalPose(from, to, alpha);
+        first.position = mixed.Position; first.rotation = mixed.Rotation; first.scale = mixed.Scale;
+        return Engine::mat4(first.GetLocalMatrixDouble());
+    }
+}
+
+bool Engine::AnimationEvaluator::EvaluateModelNodeMatrices(const Animation& animation, const std::vector<ModelNode>& nodes,
+    f32 timeInSeconds, bool isLooping, std::vector<mat4>& outModelMatrices)
+{
+    std::vector<mat4> pose;
+    if (!EvaluateModelLocalMatrices(animation, nodes, timeInSeconds, isLooping, pose) || !ComposeModelPose(nodes, pose)) return false;
+    outModelMatrices = std::move(pose);
+    return true;
+}
+
+bool Engine::AnimationEvaluator::EvaluateBlendedModelNodeMatrices(const std::vector<ModelNode>& nodes,
+    const std::vector<ModelMotionSample>& current, const std::vector<ModelMotionSample>& target,
+    f32 transitionAlpha, std::vector<mat4>& outModelMatrices)
+{
+    const auto sampleMotion = [&](const std::vector<ModelMotionSample>& samples, std::vector<mat4>& pose)
+    {
+        float totalWeight = 0.f;
+        std::vector<mat4> samplePose;
+        for (const auto& sample : samples)
+        {
+            const auto* clip = sample.Clip.Get();
+            if (!clip || !clip->IsResident() || !std::isfinite(sample.Weight) || sample.Weight <= 0.f) continue;
+            if (!EvaluateModelLocalMatrices(*clip, nodes, sample.Time, sample.Looping, samplePose)) return false;
+            if (totalWeight <= 0.f) pose = samplePose;
+            else for (size_t i = 0; i < pose.size(); ++i)
+                pose[i] = BlendModelLocal(pose[i], samplePose[i], sample.Weight / (totalWeight + sample.Weight));
+            totalWeight += sample.Weight;
+        }
+        return totalWeight > 0.f;
+    };
+    std::vector<mat4> pose, next;
+    if (!sampleMotion(current, pose)) return false;
+    if (!target.empty() && transitionAlpha > 0.f && sampleMotion(target, next))
+        for (size_t i = 0; i < pose.size(); ++i)
+            pose[i] = BlendModelLocal(pose[i], next[i], transitionAlpha);
+    if (!ComposeModelPose(nodes, pose)) return false;
+    outModelMatrices = std::move(pose);
+    return true;
 }

@@ -1685,6 +1685,11 @@
 ,PROP_MIN_PITCH,Minimum Pitch Angle (°),최소 상하 회전 각도(도)
 ,PROP_MIN_PLAY_RATE,Min Play Rate,최소 재생 배속
 ,PROP_MIN_VERTEX_DISTANCE,Min Vertex Distance,최소 정점 거리
+,PROP_MODEL_AUTO_LOD,Automatic Model LOD,모델 자동 LOD
+,PROP_MODEL_EQUIPMENT,Part Equipment,부품 장비
+,PROP_MODEL_FALLBACK_MATERIAL,Missing-material Fallback,누락 머터리얼 대체용
+,PROP_MODEL_HANDLE,Model Handle,모델 핸들
+,PROP_MODEL_NODE_KEY,Model Node Key,모델 노드 키
 ,PROP_MOON_ANGULAR_RADIUS,Moon Angular Radius (degrees),달 원반 각반경 (도)
 ,PROP_MOON_DISC_INTENSITY,Moon Disc Intensity,달 원반 밝기
 ,PROP_MOON_HALO_INTENSITY,Moon Halo Intensity,달 후광 밝기
@@ -2308,6 +2313,7 @@
 ,STRUCT_LOCAL_FOG_VOLUME,Local Fog Volume,국소 안개 볼륨
 ,STRUCT_LOD_GROUP,LOD Group,LOD 그룹
 ,STRUCT_MESH_SHAPE,Mesh Shape,메시 형상
+,STRUCT_MODEL_RENDERER,Model Renderer,모델 렌더러
 ,STRUCT_NAME,Name,이름
 ,STRUCT_NATIVE_SCRIPT,Native Script,네이티브 스크립트
 ,STRUCT_NAV_AGENT,Nav Agent,내비게이션 에이전트

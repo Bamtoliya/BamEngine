@@ -213,7 +213,7 @@ EResult Renderer::RenderShadowJob(f32 dt, RenderPass* pass, RenderPassID pid, co
 		const Scene* casterScene = nullptr;
 		RenderPassID casterView = INVALID_PASS_ID;
 		const RaytracedCasterSet* tracedCasters = nullptr;
-		const auto isRasterOnly = [&](const Scene* scene, RenderPassID viewID, uint32 entityIndex)
+		const auto isRasterOnly = [&](const Scene* scene, RenderPassID viewID, uint32 entityIndex, uint32 partId)
 			{
 				if (!scene) return true;
 				if (scene != casterScene || viewID != casterView)
@@ -223,19 +223,19 @@ EResult Renderer::RenderShadowJob(f32 dt, RenderPass* pass, RenderPassID pid, co
 					tracedCasters = RaytracingSceneManager::IsCreated() ?
 						RaytracingSceneManager::Get().GetTopLevelCasters(casterScene, casterView) : nullptr;
 				}
-				return !tracedCasters || !tracedCasters->Contains(entityIndex);
+				return !tracedCasters || !tracedCasters->Contains(entityIndex, partId);
 			};
 		if (hasStaticCasters)
 		{
 			std::copy_if(meshIt->second.begin(), meshIt->second.end(), std::back_inserter(rasterOnlyCasters),
 				[&](const StaticDrawCommand& command)
-				{ return isRasterOnly(command.raytracedScene, command.raytracedViewID, command.raytracedEntityIndex); });
+				{ return isRasterOnly(command.raytracedScene, command.raytracedViewID, command.raytracedEntityIndex, command.objectId.subId); });
 		}
 		if (hasSkinnedCasters)
 		{
 			std::copy_if(skinnedIt->second.begin(), skinnedIt->second.end(), std::back_inserter(rasterOnlySkinnedCasters),
 				[&](const SkinnedDrawCommand& command)
-				{ return isRasterOnly(command.raytracedScene, command.raytracedViewID, command.raytracedEntityIndex); });
+				{ return isRasterOnly(command.raytracedScene, command.raytracedViewID, command.raytracedEntityIndex, command.objectId.subId); });
 		}
 	}
 	ProducedShadowOutput shadowOutput{};

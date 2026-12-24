@@ -67,6 +67,14 @@ int main()
     Expect(!casters.Contains(3), "a new build must drop the previous casters");
     casters.Add(0);
     Expect(casters.Contains(0) && !casters.Contains(3), "only casters of the current build must remain");
+    casters.Add(12, 1);
+    casters.Add(12, 3);
+    Expect(casters.Contains(12, 1) && casters.Contains(12, 3) && !casters.Contains(12, 2) &&
+        !casters.Contains(12), "compact parts require independent raster fallback membership");
+    casters.Add(8);
+    Expect(!casters.Contains(8, 1), "legacy caster must not hide compact parts");
+    casters.Begin();
+    Expect(!casters.Contains(12, 1) && !casters.Contains(12, 3), "new TLAS clears compact caster membership");
 
     return g_Failures == 0 ? 0 : 1;
 }

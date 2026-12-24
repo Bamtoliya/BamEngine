@@ -2,6 +2,7 @@
 #include "RuntimePathScope.h"
 #include "Mesh.h"
 #include "Model.h"
+#include "ModelRendererComponent.h"
 #include "TerrainUtility.h"
 #include "TerrainComponent.h"
 #include "FoliageTypeAsset.h"
@@ -2776,11 +2777,107 @@ static bool CheckModelRenderParts()
         parts[0].ModelLocalTransform[3][0] != 10.f || parts[2].ModelLocalTransform[3][0] != 16.f ||
         parts[2].ModelLocalTransform[1][0] != 0.5f)
         return false;
+    // Compact model renderer must use the same parts without expanding ECS children.
+    ModelRendererComponent renderer;
+    renderer.modelHandle = model;
+    renderer.fallbackMaterial = replacement;
+    std::vector<ModelRenderPart> compactParts;
+    if (renderer.BuildRenderParts(compactParts) != EResult::Success ||
+        compactParts.size() != parts.size() ||
+        compactParts[0].MaterialHandle.GetRawHandle() != parts[0].MaterialHandle.GetRawHandle() ||
+        compactParts[2].ModelLocalTransform != parts[2].ModelLocalTransform)
+        return false;
+
+    // Slot override must affect every part using that slot, not the shared model or other renderer.
+    ModelRendererComponent other;
+    other.modelHandle = model;
+    if (!renderer.SetMaterialOverride(1, replacement) ||
+        renderer.BuildRenderParts(compactParts) != EResult::Success ||
+        compactParts[0].MaterialHandle.GetRawHandle() != replacement.GetRawHandle() ||
+        compactParts[2].MaterialHandle.GetRawHandle() != replacement.GetRawHandle() ||
+        compactParts[1].MaterialHandle.GetRawHandle() != material0.GetRawHandle() ||
+        other.ResolveMaterialSlot(1).GetRawHandle() != material1.GetRawHandle() ||
+        model->GetMaterialHandles()[1].GetRawHandle() != material1.GetRawHandle() ||
+        !renderer.SetMaterialOverride(1, {}) ||
+        renderer.ResolveMaterialSlot(1).GetRawHandle() != material1.GetRawHandle())
+        return false;
+
+    if (!renderer.SetMaterialOverride(1, replacement) ||
+        model->SetMaterial(0, material1) != EResult::Success ||
+        renderer.GetMaterialOverride(0).IsValid() || renderer.GetMaterialOverride(1).IsValid() ||
+        model->SetMaterial(1, material0) != EResult::Success ||
+        renderer.GetMaterialOverride(0).GetRawHandle() != replacement.GetRawHandle() ||
+        renderer.GetMaterialOverride(1).IsValid() ||
+        !renderer.SetMaterialOverride(0, {}) ||
+        model->SetMaterial(1, material1) != EResult::Success ||
+        !renderer.SetMaterialOverride(1, replacement) ||
+        renderer.GetMaterialOverride(0).IsValid() ||
+        renderer.GetMaterialOverride(1).GetRawHandle() != replacement.GetRawHandle() ||
+        !renderer.SetMaterialOverride(1, {}) ||
+        model->SetMaterial(0, material0) != EResult::Success)
+        return false;
+
     if (model->SetMaterial(1, replacement) != EResult::Success ||
         model->BuildRenderParts(parts) != EResult::Success ||
         parts[0].MaterialHandle.GetRawHandle() != replacement.GetRawHandle() ||
         parts[2].MaterialHandle.GetRawHandle() != replacement.GetRawHandle())
         return false;
+
+    // Rigid animation on the root must propagate to its child without editing the model.
+    AnimationCreateDesc clipDesc;
+    clipDesc.Key = L"RenderParts.RigidClip";
+    clipDesc.Path = clipDesc.Key;
+    clipDesc.Duration = 2.0;
+    clipDesc.TicksPerSecond = 1.0;
+    AnimationTrack rootTrack;
+    rootTrack.TargetBoneName = L"Root";
+    VectorKeyframe a;
+    a.Time = 0.0;
+    a.Value = vec3(10.f, 0.f, 0.f);
+    VectorKeyframe b = a;
+    b.Time = 2.0;
+    b.Value = vec3(14.f, 0.f, 0.f);
+    rootTrack.PositionKeyframes = { a, b };
+    clipDesc.Tracks = { rootTrack };
+    const auto clip = manager.AddResource<Animation>(clipDesc.Key, Animation::Create(&clipDesc));
+    ModelCreateDesc animatedDesc = desc;
+    animatedDesc.Key = L"RenderParts.Animated";
+    animatedDesc.Path = animatedDesc.Key;
+    animatedDesc.Nodes[0].Name = L"Root";
+    animatedDesc.Nodes[0].LocalTransform = glm::translate(mat4(1.f), vec3(10.f, 0.f, 0.f));
+    animatedDesc.Nodes[1].Name = L"Child";
+    animatedDesc.Nodes[0].SourceNodeKey = L"root";
+    animatedDesc.Nodes[1].SourceNodeKey = L"root/child";
+    animatedDesc.Nodes[0].MeshAttachmentKeys.clear();
+    for (size_t i = 0; i < animatedDesc.Nodes[0].MeshIndices.size(); ++i)
+        animatedDesc.Nodes[0].MeshAttachmentKeys.push_back(L"root/part" + std::to_wstring(i));
+    animatedDesc.Nodes[1].MeshAttachmentKeys.clear();
+    for (size_t i = 0; i < animatedDesc.Nodes[1].MeshIndices.size(); ++i)
+        animatedDesc.Nodes[1].MeshAttachmentKeys.push_back(L"root/child/part" + std::to_wstring(i));
+    animatedDesc.Animations = { clip };
+    const auto animatedModel = manager.AddResource<Model>(animatedDesc.Key, Model::Create(&animatedDesc));
+    ModelRendererComponent animated;
+    animated.modelHandle = animatedModel;
+    AnimatorComponent animator;
+    animator.currentClip = clip;
+    animator.currentTime = 1.f;
+    animator.isLooping = false;
+    if (!clip || !animatedModel || animated.BuildRenderParts(compactParts, &animator) != EResult::Success ||
+        compactParts[0].ModelLocalTransform[3][0] != 12.f ||
+        compactParts[2].ModelLocalTransform[3][0] != 15.f ||
+        animatedModel->GetNodes()[0].LocalTransform[3][0] != 10.f)
+        return false;
+
+    // Blend local root tracks before composing the child; socket key uses the same pose.
+    std::vector<mat4> blended;
+    std::vector<ModelMotionSample> left{{clip, 0.f, 1.f, false}};
+    std::vector<ModelMotionSample> right{{clip, 2.f, 1.f, false}};
+    mat4 socket(1.f);
+    if (!AnimationEvaluator::EvaluateBlendedModelNodeMatrices(animatedModel->GetNodes(), left, right, .5f, blended) ||
+        std::abs(blended[0][3][0] - 12.f) > .001f || std::abs(blended[1][3][0] - 15.f) > .001f ||
+        !animated.TryGetModelNodeTransform(L"root/child", &animator, socket) ||
+        std::abs(socket[3][0] - 15.f) > .001f ||
+        animated.TryGetModelNodeTransform(L"missing", &animator, socket)) return false;
 
     ModelCreateDesc noMapping = desc;
     noMapping.Key = L"RenderParts.NoMapping";

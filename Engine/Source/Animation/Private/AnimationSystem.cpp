@@ -1,6 +1,7 @@
 ﻿#include "AnimationSystem.h"
 #include "ComponentEnable.h"
 #include "AnimatorComponent.h"
+#include "ModelRendererComponent.h"
 #include "FlagComponent.h"
 #include "HierarchyComponent.h"
 #include "AnimationEvaluator.h"
@@ -25,6 +26,44 @@
 #include <string_view>
 #include <unordered_set>
 #endif
+
+namespace
+{
+    void UpdateCompactMorphWeights(AnimatorComponent& animator)
+    {
+        auto& result = animator.evaluatedMorphWeights;
+        result.clear();
+        const auto& state = animator.runtimeState;
+        if (state.HasStateMachine())
+        {
+            auto evaluate = [](const auto& samples)
+            {
+                std::unordered_map<std::string, f32> weights;
+                f32 total = 0.f;
+                for (const auto& sample : samples)
+                {
+                    const auto* clip = sample.Clip.Get();
+                    if (!clip || !clip->IsResident() || !std::isfinite(sample.Weight) || sample.Weight <= 0.f) continue;
+                    std::unordered_map<std::string, f32> values;
+                    AnimationEvaluator::EvaluateMorphWeights(*clip, sample.Time, values, sample.Looping);
+                    for (const auto& [name, value] : values) weights[name] += value * sample.Weight;
+                    total += sample.Weight;
+                }
+                if (total > 0.f) for (auto& [name, value] : weights) value /= total;
+                return weights;
+            };
+            result = evaluate(state.GetModelCurrentSamples());
+            if (!state.GetModelTargetSamples().empty())
+            {
+                const auto alpha = std::clamp(state.GetModelTransitionAlpha(), 0.f, 1.f);
+                for (auto& [name, value] : result) value *= (1.f - alpha);
+                for (const auto& [name, value] : evaluate(state.GetModelTargetSamples())) result[name] += value * alpha;
+            }
+        }
+        else if (const auto* clip = animator.currentClip.Get(); clip && clip->IsResident() && clip->HasMorphTracks())
+            AnimationEvaluator::EvaluateMorphWeights(*clip, animator.currentTime, result, animator.isLooping);
+    }
+}
 
 AnimationSystem* AnimationSystem::Create(void* arg)
 {
@@ -84,6 +123,7 @@ ComponentAccessDesc AnimationSystem::GetAccessDesc() const
 		.Read<FlagComponent>()
 		.Read<HierarchyComponent>()
 		.Read<WorldTransformComponent>()
+		.Read<ModelRendererComponent>()
 		.Write<AnimatorComponent>()
 		.Write<AnimationIKComponent>()
 		.Write<TransformComponent>()
@@ -130,14 +170,63 @@ void AnimationSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& a
 			}
 
 			// 2. 스켈레톤과 재생 상태 확인
-			const auto* skeleton = FindEnabledSkeletonInHierarchy(world, entity);
-			if (!skeleton) continue;
+            const auto* compactRenderer = TryGetEnabledComponent<ModelRendererComponent>(world, entity);
+            const auto* compactModel = compactRenderer ? compactRenderer->modelHandle.Get() : nullptr;
+            const auto compactSkeleton = compactModel ? compactModel->GetSkeleton() : ResourceHandle<Skeleton>{};
+            if (animator.compactPoseSkeleton != compactSkeleton)
+            {
+                animator.compactPoseSkeleton = compactSkeleton;
+                animator.finalBoneMatrices.clear();
+                animator.localBonePose.clear();
+                animator.blendFromPose.clear();
+            }
+			const auto* skeleton = compactModel ? compactSkeleton.Get() : FindEnabledSkeletonInHierarchy(world, entity);
+            if (!skeleton)
+            {
+                const auto* model = compactModel;
+                if (!model || !model->IsResident() || model->GetSkeleton().GetRawHandle().IsValid()) continue;
+                if (!animator.isPlaying) { UpdateCompactMorphWeights(animator); continue; }
+                const f32 step = dt * CombatEffectService::GetEntityTimeScale(world, entity) * animator.playRate;
+                if (!std::isfinite(step) || step == 0.f) continue;
+                if (animator.runtimeState.HasStateMachine())
+                {
+                    animator.runtimeState.UpdateModelMotion(step);
+                    animator.currentTime = animator.runtimeState.GetStateTime();
+                    UpdateCompactMorphWeights(animator);
+                    for (const auto& event : animator.runtimeState.PopTriggeredNotifies())
+                        for (const auto& callback : animator.notifyCallbacks)
+                            if (callback) callback(entity, event);
+                    continue;
+                }
+                const auto* clip = animator.currentClip.Get();
+                if (!clip || !clip->IsResident()) continue;
+                const f64 tps = clip->GetTicksPerSecond() > 0.0 ? clip->GetTicksPerSecond() : 25.0;
+                const f32 duration = static_cast<f32>(clip->GetDuration() / tps);
+                if (!std::isfinite(step) || !std::isfinite(duration) || duration <= 0.f) continue;
+                animator.currentTime += step;
+                if (animator.isLooping)
+                {
+                    animator.currentTime = std::fmod(animator.currentTime, duration);
+                    if (animator.currentTime < 0.f) animator.currentTime += duration;
+                }
+                else if (animator.currentTime >= duration || animator.currentTime < 0.f)
+                {
+                    animator.currentTime = std::clamp(animator.currentTime, 0.f, duration);
+                    animator.isPlaying = false;
+                }
+                UpdateCompactMorphWeights(animator);
+                continue;
+            }
 
 			if (!animator.isPlaying)
 			{
+                if (compactModel) UpdateCompactMorphWeights(animator);
 				if (animator.finalBoneMatrices.empty())
 				{
-					Engine::AnimationEvaluator::EvaluateBindPoseSkinningMatrices(*skeleton, animator.finalBoneMatrices);
+					if (const auto* clip = animator.currentClip.Get(); compactModel && clip && !animator.runtimeState.HasStateMachine())
+                        Engine::AnimationEvaluator::EvaluateSkinningMatrices(*clip, *skeleton, animator.currentTime, animator.finalBoneMatrices, animator.isLooping);
+                    else
+                        Engine::AnimationEvaluator::EvaluateBindPoseSkinningMatrices(*skeleton, animator.finalBoneMatrices);
 				}
 				continue;
 			}
@@ -238,7 +327,8 @@ void AnimationSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& a
 				}
 			}
 
-			if (const Animation* activeClip = animator.currentClip.Get(); activeClip && activeClip->HasMorphTracks())
+			if (compactModel) UpdateCompactMorphWeights(animator);
+            else if (const Animation* activeClip = animator.currentClip.Get(); activeClip && activeClip->HasMorphTracks())
 			{
 				Engine::AnimationEvaluator::EvaluateMorphWeights(*activeClip, animator.currentTime, animator.evaluatedMorphWeights, animator.isLooping);
 			}

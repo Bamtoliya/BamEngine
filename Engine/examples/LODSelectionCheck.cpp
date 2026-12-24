@@ -25,6 +25,13 @@ int main()
     Expect(SelectLODIndex(0.2f, 0, thresholds) == 1, "medium objects must use LOD1");
     Expect(SelectLODIndex(0.05f, 0, thresholds) == 2, "small objects must use LOD2");
 
+    Expect(ResolveAuthoredModelLOD(1, 0b101) == 0, "missing model LOD1 keeps the finer part");
+    Expect(ResolveAuthoredModelLOD(2, 0b011) == 1, "missing model LOD2 falls back to LOD1");
+    Expect(ModelLODReadyMask(0b001, 0b001) == 0b111, "part without LODs must not block model stage");
+    Expect(ModelLODReadyMask(0b111, 0b101) == 0b101, "streaming LOD1 must not be treated ready");
+    Expect((ModelLODReadyMask(0b111, 0b011) & ModelLODReadyMask(0b111, 0b101)) == 0b001,
+        "model can select only a stage ready across all parts");
+
     // 경계 구간에서는 같은 뷰의 현재 LOD를 유지한다.
     Expect(SelectLODIndex(0.09f, 2, thresholds) == 2 && SelectLODIndex(0.09f, 1, thresholds) == 1, "LOD2 boundary must keep the current LOD");
     Expect(SelectLODIndex(0.26f, 1, thresholds) == 1 && SelectLODIndex(0.26f, 0, thresholds) == 0, "LOD1 boundary must keep the current LOD");

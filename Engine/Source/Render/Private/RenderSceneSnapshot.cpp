@@ -12,6 +12,7 @@
 #include "ResourceManager.h"
 #include "Scene.h"
 #include "StaticMeshRendererComponent.h"
+#include "ModelRendererComponent.h"
 #include "TransformComponent.h"
 #include "WorldTransformComponent.h"
 
@@ -254,25 +255,13 @@ void RenderSceneSnapshot::ExtractFromRegistry(const entt::registry& registry, ui
 
 	// 2. Static Meshes (ECS 요약 추출 — 헤드리스/멀티스레드 스냅샷 검증 및 메타데이터 제공)
 	const bool hasResourceManager = ResourceManager::IsCreated();
-	auto meshView = registry.view<const StaticMeshRendererComponent, const WorldTransformComponent>();
-	for (const entt::entity entity : meshView)
+	const auto appendSnapshotMesh = [&](entt::entity entity, const StaticMeshRendererComponent& meshComp,
+		const WorldTransformComponent& worldTransform, const mat4& modelLocal, uint32 partId)
 	{
-		const auto& meshComp = meshView.get<const StaticMeshRendererComponent>(entity);
-		const auto& worldTransform = meshView.get<const WorldTransformComponent>(entity);
-		if (!IsComponentEnabled(registry, entity, meshComp))
-			continue;
-		if (const auto* flag = registry.try_get<FlagComponent>(entity))
-		{
-			if (!flag->IsActiveInHierarchy() || !flag->IsVisibleInHierarchy() ||
-				HasFlag(flag->effectiveFlags, EEntityFlag::Dead))
-			{
-				continue;
-			}
-		}
-
 		SnapshotMeshItem meshItem{};
 		meshItem.SceneId = sceneId;
 		meshItem.EntityId = static_cast<uint32>(entt::to_integral(entity));
+		meshItem.PartId = partId;
 
 		const auto* lwp = registry.try_get<LargeWorldPositionComponent>(entity);
 		const bool useLwc = UseCameraRelativeRendering || (lwp != nullptr) || hasNonZeroOrigin;
@@ -312,6 +301,7 @@ void RenderSceneSnapshot::ExtractFromRegistry(const entt::registry& registry, ui
 		{
 			meshItem.WorldMatrix = worldTransform.worldMatrix;
 		}
+		meshItem.WorldMatrix *= modelLocal;
 		meshItem.MeshHandle = meshComp.meshHandle;
 		meshItem.MaterialHandle = meshComp.materialHandle;
 		meshItem.CustomData = meshComp.customData;
@@ -340,6 +330,47 @@ void RenderSceneSnapshot::ExtractFromRegistry(const entt::registry& registry, ui
 		}
 
 		ExtractedMeshes.push_back(std::move(meshItem));
+	};
+	auto meshView = registry.view<const StaticMeshRendererComponent, const WorldTransformComponent>();
+	for (const entt::entity entity : meshView)
+	{
+		const auto& meshComp = meshView.get<const StaticMeshRendererComponent>(entity);
+		const auto& worldTransform = meshView.get<const WorldTransformComponent>(entity);
+		if (!IsComponentEnabled(registry, entity, meshComp))
+			continue;
+		if (const auto* flag = registry.try_get<FlagComponent>(entity))
+		{
+			if (!flag->IsActiveInHierarchy() || !flag->IsVisibleInHierarchy() ||
+				HasFlag(flag->effectiveFlags, EEntityFlag::Dead))
+			{
+				continue;
+			}
+		}
+
+		appendSnapshotMesh(entity, meshComp, worldTransform, mat4(1.0f), 0u);
+	}
+
+	std::vector<ModelRenderPart> compactParts;
+	for (const auto [entity, compact, transform] : registry.view<const ModelRendererComponent, const WorldTransformComponent>().each())
+	{
+		if (!IsComponentEnabled(registry, entity, compact)) continue;
+		if (const auto* flag = registry.try_get<FlagComponent>(entity);
+			flag && (!flag->IsActiveInHierarchy() || !flag->IsVisibleInHierarchy() ||
+				HasFlag(flag->effectiveFlags, EEntityFlag::Dead))) continue;
+		if (compact.BuildRenderParts(compactParts, TryGetEnabledComponent<AnimatorComponent>(registry, entity)) != EResult::Success) continue;
+		StaticMeshRendererComponent settings;
+		settings.castShadow = compact.castShadow;
+		settings.receiveDecals = compact.receiveDecals;
+		settings.contributeTranslucentDepth = compact.contributeTranslucentDepth;
+		settings.customData = compact.customData;
+		for (size_t i = 0; i < compactParts.size(); ++i)
+		{
+			const auto& part = compactParts[i];
+			if (const auto* mesh = part.MeshHandle.Get(); mesh && mesh->IsSkinned()) continue;
+			settings.meshHandle = part.MeshHandle;
+			settings.materialHandle = part.MaterialHandle;
+			appendSnapshotMesh(entity, settings, transform, part.ModelLocalTransform, static_cast<uint32>(i) + 1u);
+		}
 	}
 
 	// 3. Atmosphere / Environment (컴포넌트 포인터를 값으로 복사하여 스레드 간 댕글링 제거)
@@ -475,6 +506,7 @@ uint64 RenderSceneSnapshot::ComputeContentHash() const noexcept
 	for (const auto& mesh : ExtractedMeshes)
 	{
 		h = SnapshotHashCombine64(h, mesh.EntityId);
+		if (mesh.PartId != 0u) h = SnapshotHashCombine64(h, mesh.PartId);
 		h = SnapshotHashCombine64(h, mesh.Flags);
 		h = SnapshotHashCombine64(h, SnapshotHashMat4(mesh.WorldMatrix));
 	}

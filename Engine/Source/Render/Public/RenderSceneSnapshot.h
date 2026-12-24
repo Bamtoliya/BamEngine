@@ -67,6 +67,7 @@ struct SnapshotMeshItem
 {
 	uint32 SceneId = 0u;
 	uint32 EntityId = 0u;
+	uint32 PartId = 0u;
 	mat4 WorldMatrix{ 1.0f };
 	Mesh* MeshPtr = nullptr;
 	MaterialInterface* MaterialPtr = nullptr;

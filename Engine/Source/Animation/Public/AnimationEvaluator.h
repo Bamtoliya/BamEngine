@@ -1,11 +1,21 @@
 #pragma once
 
 #include "Animation.h"
+#include "ResourceHandle.h"
 #include "Skeleton.h"
 #include <unordered_map>
 #include <vector>
 
 BEGIN(Engine)
+struct ModelNode;
+// Retain the sampled clip to keep paused and edited state-machine poses safe.
+struct ModelMotionSample
+{
+    ResourceHandle<Animation> Clip;
+    f32 Time = 0.f;
+    f32 Weight = 0.f;
+    bool Looping = true;
+};
 struct BoneLocalPose
 {
 	vec3 Position = vec3(0.0f);
@@ -32,6 +42,16 @@ public:
 	static void ApplyMaskedLocalPose(const Animation& layerClip, f32 layerTime, const std::vector<float>& boneMaskWeights, f32 layerAlpha, const Skeleton& skeleton, std::vector<BoneLocalPose>& inOutPose, bool isLoopingLayer = true);
 
 	static void BuildSkinningMatrices(const Skeleton& skeleton, const std::vector<BoneLocalPose>& localPose, std::vector<mat4>& outBoneMatrices);
+    // Evaluate direct node tracks, preserving untouched rest matrices (including shear).
+    static bool EvaluateModelNodeMatrices(const Animation& animation, const std::vector<ModelNode>& nodes,
+        f32 timeInSeconds, bool isLooping, std::vector<mat4>& outModelMatrices);
+    static bool EvaluateBlendedModelNodeMatrices(const std::vector<ModelNode>& nodes,
+        const std::vector<ModelMotionSample>& current, const std::vector<ModelMotionSample>& target,
+        f32 transitionAlpha, std::vector<mat4>& outModelMatrices);
+private:
+    static bool EvaluateModelLocalMatrices(const Animation& animation, const std::vector<ModelNode>& nodes,
+        f32 timeInSeconds, bool isLooping, std::vector<mat4>& outLocals);
+public:
 	static void EvaluateMorphWeights(const Animation& animation, f32 timeInSeconds, std::unordered_map<std::string, f32>& outWeights, bool isLooping = true);
 private:
 	static f32 InterpolateScalar(const std::vector<ScalarKeyframe>& keys, f64 animTime, f64 duration = 0.0, bool isLooping = false);

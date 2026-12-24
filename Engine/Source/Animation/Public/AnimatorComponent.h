@@ -242,5 +242,7 @@ namespace Engine
 		void SetInt(const std::string& name, int32 value) { runtimeState.SetInt(name, value); }
 		void SetBool(const std::string& name, bool value) { runtimeState.SetBool(name, value); }
 		void SetTrigger(const std::string& name) { runtimeState.SetTrigger(name); }
+
+        ResourceHandle<Skeleton> compactPoseSkeleton; // runtime only
 	};
 }

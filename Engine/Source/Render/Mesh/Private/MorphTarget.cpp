@@ -230,6 +230,7 @@ namespace Engine
 				desc.IndexStride = baseMesh->GetIndexStride();
 			}
 
+			desc.SkinBindingSignature = baseMesh->GetSkinBindingSignature();
 			desc.BoundingBoxMin = boundsMin;
 			desc.BoundingBoxMax = boundsMax;
 			desc.Flags = EMeshFlag::Dynamic | EMeshFlag::KeepRawData | EMeshFlag::HasPosition | EMeshFlag::HasNormal |

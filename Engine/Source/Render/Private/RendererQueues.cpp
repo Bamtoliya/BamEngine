@@ -290,6 +290,12 @@ const vector<StaticDrawCommand>& Renderer::GetStaticDrawCommands(RenderPassID pa
 	const auto it = m_StaticDrawCommands.find(passID);
 	return it != m_StaticDrawCommands.end() ? it->second : none;
 }
+const vector<SkinnedDrawCommand>& Renderer::GetSkinnedDrawCommands(RenderPassID passID) const
+{
+    static const vector<SkinnedDrawCommand> none;
+    const auto it = m_SkinnedDrawCommands.find(passID);
+    return it != m_SkinnedDrawCommands.end() ? it->second : none;
+}
 bool Renderer::HasDrawCommands(RenderPassID passID) const
 {
 	const auto nonEmpty = [passID](const auto& table)

@@ -76,6 +76,8 @@ struct ModelRenderPart
 	mat4 ModelLocalTransform{ 1.f };
 	// Only an unambiguous LOD2 attachment at the same transform supplies its own material.
 	ResourceHandle<MaterialInterface> LOD2MaterialHandle;
+	uint32 LOD2MaterialMeshIndex = UINT32_MAX;
+	size_t AttachmentIndex = 0;
 };
 
 CLASS()
@@ -119,6 +121,7 @@ public:
 	[[nodiscard]] EResult BuildRenderParts(std::vector<ModelRenderPart>& outParts) const;
 	// A non-empty root selects a subtree by source node key or unique node name and moves the root's model position to the origin.
 	[[nodiscard]] EResult BuildRenderParts(std::vector<ModelRenderPart>& outParts, std::wstring_view root) const;
+	[[nodiscard]] EResult BuildRenderParts(std::vector<ModelRenderPart>& outParts, std::wstring_view root, bool includeSkeleton) const;
 	const std::vector<ModelMeshLOD>& GetMeshLODs() const { return m_MeshLODs; }
 	ResourceHandle<Mesh> GetMeshLOD(uint32 meshIndex, uint32 lodLevel) const
 	{

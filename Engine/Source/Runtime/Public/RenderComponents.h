@@ -5,6 +5,7 @@
 #include "LightComponent.h"
 #include "SpriteRendererComponent.h"
 #include "StaticMeshRendererComponent.h"
+#include "ModelRendererComponent.h"
 #include "SkinnedMeshRendererComponent.h"
 #include "SkyAtmosphereComponent.h"
 #include "WindComponent.h"

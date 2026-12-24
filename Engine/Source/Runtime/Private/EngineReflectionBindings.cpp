@@ -278,6 +278,8 @@ bool ReflectionRegistry::RegisterComponentOperations()
     append.template operator()<LightComponent>("STRUCT_LIGHT", "CATEGORY_RENDER", &AddSpatialComponent<LightComponent>);
     append.template operator()<StaticMeshRendererComponent>("STRUCT_STATIC_MESH_RENDERER", "CATEGORY_RENDER",
         &AddSpatialComponent<StaticMeshRendererComponent>);
+    append.template operator()<ModelRendererComponent>("STRUCT_MODEL_RENDERER", "CATEGORY_RENDER",
+        &AddSpatialComponent<ModelRendererComponent>);
     append.template operator()<LODGroupComponent>("STRUCT_LOD_GROUP", "CATEGORY_RENDER",
         &AddSpatialComponent<LODGroupComponent>);
     append.template operator()<SpriteRendererComponent>("STRUCT_SPRITE_RENDERER", "CATEGORY_RENDER",

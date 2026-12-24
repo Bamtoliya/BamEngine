@@ -185,6 +185,8 @@ private:
 	{
 		const Scene* Source = nullptr;
 		uint32 Entity = 0;
+        uint32 Part = 0;
+        uint32 View = 0;
 		bool operator==(const SkinnedKey&) const = default;
 	};
 	struct SkinnedKeyHash
@@ -192,7 +194,11 @@ private:
 		size_t operator()(const SkinnedKey& key) const
 		{
 			const size_t seed = std::hash<const void*>()(key.Source);
-			return seed ^ (std::hash<uint32>()(key.Entity) + 0x9e3779b97f4a7c15ull + (seed << 6) + (seed >> 2));
+			auto hash = seed;
+            const auto combine = [&hash](uint32 value)
+            { hash ^= std::hash<uint32>{}(value) + 0x9e3779b97f4a7c15ull + (hash << 6u) + (hash >> 2u); };
+            combine(key.Entity); combine(key.Part); combine(key.View);
+            return hash;
 		}
 	};
 	// Unavailable: 이번 프레임에 스키닝하지 않았다(반사·바인드리스 미지원, 스키닝 셰이더 없음 등).
@@ -240,7 +246,7 @@ private:
 	bool CollectSkinnedJobs(Stats& stats);
 	bool EnsureSkinnedOutputs(SkinnedEntry& entry, const Mesh& mesh);
 	void UpdateSkinnedBottomLevel(SkinnedEntry& entry, const Mesh& mesh, Stats& stats);
-	const SkinnedEntry* FindReadySkinned(const Scene* scene, uint32 entity, ESkinnedState& state) const;
+	const SkinnedEntry* FindReadySkinned(const Scene* scene, uint32 entity, ESkinnedState& state, uint32 part = 0, uint32 view = 0) const;
 	RHIPipeline* GetSkinningPipeline();
 	void ReleaseSkinned(SkinnedEntry& entry);
 	void PruneSkinned();

@@ -654,6 +654,106 @@ EResult RaytracingSceneManager::BuildScene(Scene& scene, uint32 viewID, bool ref
 	}
 
 	// 사라진 엔티티의 LOD 상태는 버린다.
+    // Compact renderers already resolved the model-wide LOD and effective
+    // material for this view. Reuse their geometry submissions instead of
+    // rebuilding the model hierarchy or selecting a different LOD for RT.
+    // Only successfully built individual parts may suppress raster shadows.
+    if (Renderer::IsCreated())
+    {
+        const auto& renderer = Renderer::Get();
+        const auto appendPart = [&](Mesh* mesh, MaterialInterface* material, const MaterialConstants* constants,
+            const mat4& worldMatrix, uint32 entityIndex, uint32 partId, bool castsShadow, bool skinned)
+        {
+            if (!mesh || !material || partId == 0u) return;
+            const bool geometrySupported = skinned ? IsSkinningSupported(mesh) : !mesh->IsSkinned();
+            const bool masked = material->GetBlendMode() == EBlendMode::Masked;
+            bool shadowSupported = castsShadow && geometrySupported && IsShadowCasterSupported(mesh, material, allowBindless);
+            const bool reflectionWanted = reflections && geometrySupported && IsReflectionSupported(mesh, material);
+            if (castsShadow && !shadowSupported) ++entry.UnsupportedCasterCount;
+            if (!shadowSupported && !reflectionWanted) return;
+
+            RHIAccelerationStructure* bottomLevel = nullptr;
+            const SkinnedEntry* skinnedEntry = nullptr;
+            if (skinned)
+            {
+                ESkinnedState state = ESkinnedState::Unavailable;
+                skinnedEntry = FindReadySkinned(&scene, entityIndex, state, partId, viewID);
+                if (!skinnedEntry)
+                {
+                    if (shadowSupported)
+                    {
+                        if (state == ESkinnedState::Failed) ++entry.FailedCasterCount;
+                        else if (state == ESkinnedState::Pending) ++entry.PendingCasterCount;
+                        else ++entry.UnsupportedCasterCount;
+                    }
+                    return;
+                }
+                bottomLevel = skinnedEntry->BottomLevel;
+            }
+            else
+            {
+                const auto state = GetOrBuildBottomLevel(*mesh, stats, bottomLevel);
+                if (state != EBottomLevelState::Ready)
+                {
+                    if (shadowSupported)
+                        ++(state == EBottomLevelState::Pending ? entry.PendingCasterCount : entry.FailedCasterCount);
+                    return;
+                }
+            }
+
+            RaytracingInstanceData instanceData{};
+            const bool needInstanceData = reflectionWanted || (shadowSupported && masked);
+            bool hasInstanceData = needInstanceData && BuildInstanceData(*mesh, *material, constants, instanceData);
+            if (hasInstanceData && skinnedEntry)
+            {
+                instanceData.PositionBuffer = m_RHI->GetBindlessIndex(skinnedEntry->Positions);
+                instanceData.PositionStride = SkinnedPositionStride;
+                instanceData.MaterialBuffer = m_RHI->GetBindlessIndex(skinnedEntry->Materials);
+                instanceData.MaterialStride = skinnedEntry->MaterialStride;
+                hasInstanceData = instanceData.PositionBuffer != RHI::INVALID_BINDLESS_INDEX &&
+                    instanceData.MaterialBuffer != RHI::INVALID_BINDLESS_INDEX;
+            }
+            const bool reflectionSupported = reflectionWanted && hasInstanceData;
+            if (shadowSupported && masked && !hasInstanceData)
+            {
+                shadowSupported = false;
+                ++entry.UnsupportedCasterCount;
+            }
+            if (!shadowSupported && !reflectionSupported) return;
+
+            RHIRaytracingInstanceDesc instance{};
+            instance.worldMatrix = worldMatrix;
+            instance.bottomLevel = bottomLevel;
+            instance.instanceMask = 0;
+            if (shadowSupported) instance.instanceMask |= RAYTRACING_MASK_SHADOW;
+            if (reflectionSupported)
+            {
+                instance.instanceMask |= RAYTRACING_MASK_REFLECTION;
+                if (castsShadow) instance.instanceMask |= RAYTRACING_MASK_REFLECTION_SHADOW;
+            }
+            if (hasInstanceData)
+            {
+                instance.forceNonOpaque = masked;
+                instance.instanceID = static_cast<uint32>(m_InstanceDataScratch.size());
+                m_InstanceDataScratch.push_back(instanceData);
+            }
+            m_InstanceScratch.push_back(instance);
+            if (shadowSupported) entry.Casters.Add(entityIndex, partId);
+        };
+        for (const auto& command : renderer.GetStaticDrawCommands(viewID))
+        {
+            if (command.raytracedScene != &scene || command.raytracedViewID != viewID || command.objectId.subId == 0u) continue;
+            appendPart(command.mesh, command.material, nullptr, command.worldMatrix, command.raytracedEntityIndex,
+                command.objectId.subId, command.raytracedCastShadow, false);
+        }
+        for (const auto& command : renderer.GetSkinnedDrawCommands(viewID))
+        {
+            if (command.raytracedScene != &scene || command.raytracedViewID != viewID || command.objectId.subId == 0u) continue;
+            appendPart(command.mesh, command.material, &command.materialConstants, command.worldMatrix, command.raytracedEntityIndex,
+                command.objectId.subId, command.raytracedCastShadow, true);
+        }
+    }
+
 	std::erase_if(entry.StableLODs, [this](const auto& pair) { return pair.second.LastSeenFrame != m_FrameCounter; });
 
 	const EResult result = m_RHI->BuildTopLevelAS(entry.AccelerationStructure, m_InstanceScratch.data(),
@@ -909,6 +1009,8 @@ bool RaytracingSceneManager::CollectSkinnedJobs(Stats& stats)
 		mat4 WorldMatrix{ 1.0f };
 		const std::vector<mat4>* Bones = nullptr;
 		float DistanceSquared = 0.0f;
+        uint32 Part = 0;
+        uint32 View = 0;
 	};
 	std::vector<SkinnedCandidate> candidates;
 	std::vector<RaytracingSkinnedPriority> priorities;
@@ -970,13 +1072,41 @@ bool RaytracingSceneManager::CollectSkinnedJobs(Stats& stats)
 		}
 	}
 
+    // Compact models use the exact per-view raster submission (selected LOD,
+    // material overrides, model-space skin palette and world transform).
+    if (Renderer::IsCreated())
+    {
+        const auto& renderer = Renderer::Get();
+        for (const auto& request : m_RequestedScenes)
+        {
+            for (const auto& command : renderer.GetSkinnedDrawCommands(request.ViewID))
+            {
+                if (command.raytracedScene != request.Source || command.raytracedViewID != request.ViewID ||
+                    command.objectId.subId == 0u || !command.mesh || !command.material ||
+                    !IsSkinningSupported(command.mesh)) continue;
+                if (!(command.raytracedCastShadow && IsShadowCasterSupported(command.mesh, command.material, allowMaskedShadow)) &&
+                    !(request.Reflections && IsReflectionSupported(command.mesh, command.material))) continue;
+                float distanceSquared = std::numeric_limits<float>::max();
+                if (request.HasCameraPosition)
+                {
+                    sortByDistance = true;
+                    const vec3 delta = vec3(command.worldMatrix[3]) - request.CameraPosition;
+                    distanceSquared = glm::dot(delta, delta);
+                }
+                const auto order = static_cast<uint32>(candidates.size());
+                candidates.push_back({ request.Source, command.raytracedEntityIndex, command.mesh,
+                    command.worldMatrix, command.boneMatrices, distanceSquared, command.objectId.subId, request.ViewID });
+                priorities.push_back({ distanceSquared, order });
+            }
+        }
+    }
 	if (sortByDistance)
 		SortSkinnedByDistance(priorities);
 
 	for (const RaytracingSkinnedPriority& priority : priorities)
 	{
 		const SkinnedCandidate& candidate = candidates[priority.Order];
-		const SkinnedKey key{ candidate.Source, candidate.EntityIndex };
+		const SkinnedKey key{ candidate.Source, candidate.EntityIndex, candidate.Part, candidate.View };
 		if (!m_SkinnedLimit.TryAcquire())
 		{
 			if (const auto it = m_Skinned.find(key); it != m_Skinned.end())
@@ -1127,9 +1257,9 @@ void RaytracingSceneManager::UpdateSkinnedBottomLevel(SkinnedEntry& entry, const
 	markReady();
 }
 
-const RaytracingSceneManager::SkinnedEntry* RaytracingSceneManager::FindReadySkinned(const Scene* scene, uint32 entity, ESkinnedState& state) const
+const RaytracingSceneManager::SkinnedEntry* RaytracingSceneManager::FindReadySkinned(const Scene* scene, uint32 entity, ESkinnedState& state, uint32 part, uint32 view) const
 {
-	const auto it = m_Skinned.find(SkinnedKey{ scene, entity });
+	const auto it = m_Skinned.find(SkinnedKey{ scene, entity, part, view });
 	if (it == m_Skinned.end() || it->second.StateFrame != m_FrameCounter)
 	{
 		state = ESkinnedState::Unavailable;

@@ -148,6 +148,8 @@ public:
 public:
 	[[nodiscard]] bool IsSkinned() const { return GetStreamBuffer(EMeshStream::SkinData) != nullptr; }
 	[[nodiscard]] bool IsSkinCompatibleWith(const Skeleton& skeleton) const;
+    // Retained across mesh streaming eviction; safe to inspect without forcing residency.
+    [[nodiscard]] uint64 GetSkinBindingSignature() const { return m_SkinBindingSignature; }
 	[[nodiscard]] bool HasMorphTargets() const { RequireResident(); return !m_MorphTargets.empty(); }
 	[[nodiscard]] uint32 GetMorphTargetCount() const { RequireResident(); return static_cast<uint32>(m_MorphTargets.size()); }
 	[[nodiscard]] const std::vector<MorphTargetData>& GetMorphTargets() const { RequireResident(); return m_MorphTargets; }
