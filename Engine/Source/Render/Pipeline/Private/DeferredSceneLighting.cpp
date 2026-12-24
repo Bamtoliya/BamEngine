@@ -3,8 +3,13 @@
 #include "ComponentEnable.h"
 #include "ConsoleRegistry.h"
 #include "PipelineManager.h"
+#include "PlatformPath.h"
+#include "PakArchive.h"
 #include "RenderTarget.h"
 #include "RHI.h"
+#if defined(_WIN32)
+#include "DirectX12RHI.h"
+#endif
 #include "Shader.h"
 #include "RHIBuffer.h"
 #include "RHIPipeline.h"
@@ -385,12 +390,51 @@ namespace
 	constexpr Engine::uint32 AmbientOcclusionSlot = MAX_MATERIAL_TEXTURE_SLOTS + 13;
 }
 
+namespace
+{
+    bool WantsDiagnosticDxcLighting()
+    {
+#if !BAM_SHIPPING
+        return Engine::Renderer::IsCreated() &&
+            Engine::Renderer::Get().GetRHIType() == Engine::ERHIType::DirectX12 &&
+            Engine::ConsoleRegistry::Get().GetBool("r.LightingAltDXC", false);
+#else
+        return false;
+#endif
+    }
+}
+
 bool Engine::DeferredSceneRenderer::CreateLightingPipeline()
 {
 	m_LightingShaderGeneration = Engine::GetLightingPixelShaderGeneration();
 	auto& manager = Engine::ResourceManager::Get();
 	const auto vs = manager.GetResourceHandle<Engine::Shader>(L"FullscreenQuadVS");
-	const auto ps = Engine::GetLightingPixelShader();
+	auto ps = Engine::GetLightingPixelShader();
+    const bool previousRequest = m_LightingAltDxcRequested;
+    m_LightingAltDxcRequested = WantsDiagnosticDxcLighting();
+    if (m_LightingAltDxcRequested)
+    {
+        // Do not replace a project-specific lighting shader with the engine diagnostic.
+        if (ps.Get() && ps->GetKey() == L"LightingPS")
+        {
+            const std::wstring key = L"LightingPS_DXC_Diagnostic";
+            auto alternate = manager.GetResourceHandle<Engine::Shader>(key);
+            if (!alternate.Get())
+            {
+                ShaderDesc desc{};
+                desc.Key = key;
+                desc.shaderType = EShaderType::Fragment;
+                desc.dxilPath = PlatformPath::ResolveUri(L"Engine://Shader/bin/dxil/lightingPS_dxc_diagnostic.cso").wstring();
+                desc.Path = desc.dxilPath;
+                if (PakMountManager::Get().ExistsOrOnDisk(desc.Path))
+                    alternate = manager.LoadResource<Shader>(&desc);
+            }
+            if (alternate.Get() && alternate->GetRHIShader())
+                ps = alternate;
+        }
+        if (!ps.Get() || ps->GetKey() != L"LightingPS_DXC_Diagnostic")
+            ENGINE_LOG_ERROR("DXC lighting diagnostic unavailable; using normal lighting shader.");
+    }
 
 	if (!vs.IsValid() || !ps.IsValid() || !vs.Get() || !ps.Get())
 		return false;
@@ -414,7 +458,15 @@ bool Engine::DeferredSceneRenderer::CreateLightingPipeline()
 	pd.blendState = Engine::BlendState{};
 
 	m_LightingPipeline = Engine::PipelineManager::Get().GetOrCreatePipeline(pd);
-	return m_LightingPipeline && m_LightingPipeline->GetNativeHandle();
+    const bool success = m_LightingPipeline && m_LightingPipeline->GetNativeHandle();
+    if (m_LightingAltDxcRequested || previousRequest)
+    {
+        if (success)
+            ENGINE_LOG_INFO("Lighting compiler diagnostic: active={}", ps->GetKey() == L"LightingPS_DXC_Diagnostic" ? "DXC" : "normal");
+        else
+            ENGINE_LOG_ERROR("Lighting compiler diagnostic pipeline creation failed.");
+    }
+	return success;
 }
 
 void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& cameraBuffer, const CameraBuffer& sceneCamera, Scene* targetScene,
@@ -424,7 +476,8 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 {
 	using namespace Engine::DeferredSceneInputs;
 	// 프로젝트 조명 셰이더가 실행 중에 새로 생겼으면 재시작 없이 PS를 다시 고른다. 실패하면 이전 파이프라인을 유지한다.
-	if (m_LightingShaderGeneration != Engine::GetLightingPixelShaderGeneration())
+	if (m_LightingShaderGeneration != Engine::GetLightingPixelShaderGeneration() ||
+        m_LightingAltDxcRequested != WantsDiagnosticDxcLighting())
 	{
 		RHIPipeline* previous = m_LightingPipeline;
 		if (!CreateLightingPipeline())
@@ -556,7 +609,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			acceptSceneMeshes = passes.AcceptSceneMeshes, viewID = passes.Geometry, useRaytracedShadow, useRaytracedReflection,
 			raytracedOverrides = m_RaytracedShadowOverrides, ambientOcclusion, previousJitterNDC, useProbeGI,
 			jitterNDC = m_TemporalJitterNDC,
-			probeGIVolume = m_ProbeGIVolume, probeGIDebugView = m_ProbeGIDebugView, useSubsurface = m_SubsurfaceActive](f32, Engine::RenderPass*) -> Engine::EResult
+			probeGIVolume = m_ProbeGIVolume, probeGIDebugView = m_ProbeGIDebugView, useSubsurface = m_SubsurfaceActive](f32, Engine::RenderPass* lightingPass) -> Engine::EResult
 		{
 			// 실패로 일찍 끝난 프레임에 대기 패스가 지난 프레임의 텍스처 포인터를 쓰지 않도록 먼저 비운다.
 			m_WaterView = {};
@@ -1017,9 +1070,19 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			}
 			// Diagnostic modes modify only the final lighting draw; all producers and render passes keep running.
 			// In particular, no shader hot-reload or temporal-history reset is needed to compare modes.
-			const auto debugMode = static_cast<uint32>(std::clamp(ConsoleRegistry::Get().GetInt("r.LightingDebug", 0), 0, 26));
-			lightingData.DebugModeAndFrameSlot = (debugMode == 1u || debugMode >= 12u)
-				? debugMode | ((rhi->GetFrameResourceIndex() & 0xffu) << 8u) : 0u;
+			const auto debugMode = static_cast<uint32>(std::clamp(ConsoleRegistry::Get().GetInt("r.LightingDebug", 0), 0, 37));
+			const uint32 shaderDebugMode = debugMode == 36u ? 34u : (debugMode == 37u ? 0u : debugMode);
+            lightingData.DebugModeAndFrameSlot = (shaderDebugMode == 1u || shaderDebugMode >= 12u)
+                ? shaderDebugMode | ((rhi->GetFrameResourceIndex() & 0xffu) << 8u) : 0u;
+            // A second CBV witnesses the exact per-draw lighting word independently.
+            // High 16 bits identify stale data even if mode and frame-slot happen to match.
+            if (shaderDebugMode == 13u || shaderDebugMode == 32u || shaderDebugMode == 34u || shaderDebugMode == 35u)
+            {
+                static thread_local uint32 drawNonce = 0;
+                lightingData.DebugModeAndFrameSlot |= ((++drawNonce & 0xffffu) << 16u);
+                sceneCamBuf.worldStampPadding[0] = 0x42414D46u; // diagnostic magic, unused padding
+                sceneCamBuf.worldStampPadding[1] = lightingData.DebugModeAndFrameSlot;
+            }
 			// A matrix fingerprint is order-independent (GLM and shader matrix indexing can differ).
 			// Print each view/resource slot only when its CPU values change in diagnostic mode.
 			static thread_local std::unordered_map<uint64, std::array<uint32, 6>> lastFingerprints;
@@ -1069,42 +1132,54 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				lightingData.CascadeShadowLight = lightingData.SpotShadowLight = lightingData.PointShadowLight = INVALID_SHADOW_LIGHT;
 				lightingData.RaytracedShadowLights.fill(INVALID_SHADOW_LIGHT);
 				break;
-			case 9u:
+            case 27u: // CSM t5 only
+            case 28u: // G-buffer only
+            case 29u: // light/tile buffers only
+            case 30u: // fog CBV only
+            case 31u: // pass sampler only
+            case 9u:
 			{
+                const bool all = debugMode == 9u;
 				// Force the RHI to rebuild the base SRV bindings after all nested compute dispatches.
 				// Deliberately leave the optional results (reflection/IBL/GI/etc.) unchanged.
 				for (uint32 i = 0; i < sourceNames.size(); ++i)
 				{
 					auto* target = rtMgr.GetRenderTarget(sourceNames[i]);
 					if (!target || !target->GetTexture()) return Engine::EResult::Fail;
+                    const bool isCsm = i > 5u;
+                    if (!all && !((debugMode == 27u && isCsm) || (debugMode == 28u && !isCsm))) continue;
 					const uint32 slot = MAX_MATERIAL_TEXTURE_SLOTS + (i < 5 ? i : (i == 5 ? 17u : 5u));
 					if (Engine::IsFailure(rhi->BindTexture(nullptr, slot)) ||
 						Engine::IsFailure(rhi->BindTextureSampler(target->GetTexture(), sampler, slot)))
 						return Engine::EResult::Fail;
 				}
-				if (auto* target = rtMgr.GetRenderTarget(pointDepth); target && target->GetTexture())
+				if (auto* target = rtMgr.GetRenderTarget(pointDepth); all && target && target->GetTexture())
 				{
 					const uint32 slot = MAX_MATERIAL_TEXTURE_SLOTS + 7;
 					if (Engine::IsFailure(rhi->BindTexture(nullptr, slot)) ||
 						Engine::IsFailure(rhi->BindTextureSampler(target->GetTexture(), sampler, slot)))
 						return Engine::EResult::Fail;
 				}
-				if (Engine::IsFailure(rhi->BindStorageBuffer(nullptr, 0))) return Engine::EResult::Fail;
-				if (acceptSceneMeshes)
-				{
-					if (Engine::IsFailure(lightManager.Bind(0))) return Engine::EResult::Fail;
-				}
-				else if (Engine::IsFailure(rhi->BindStorageBuffer(m_LocalLightBuffer[rhi->GetFrameResourceIndex()], 0)))
-					return Engine::EResult::Fail;
-				if (lightingData.UseTiledCulling != 0u)
-				{
-					if (Engine::IsFailure(rhi->BindStorageBuffer(nullptr, 1)) ||
-						Engine::IsFailure(rhi->BindStorageBuffer(nullptr, 2)) ||
-						Engine::IsFailure(rhi->BindStorageBuffer(lightManager.GetTileLightGridBuffer(), 1)) ||
-						Engine::IsFailure(rhi->BindStorageBuffer(lightManager.GetTileLightIndexBuffer(), 2)))
+                if (all || debugMode == 29u)
+                {
+					if (Engine::IsFailure(rhi->BindStorageBuffer(nullptr, 0))) return Engine::EResult::Fail;
+					if (acceptSceneMeshes)
+					{
+						if (Engine::IsFailure(lightManager.Bind(0))) return Engine::EResult::Fail;
+					}
+					else if (Engine::IsFailure(rhi->BindStorageBuffer(m_LocalLightBuffer[rhi->GetFrameResourceIndex()], 0)))
 						return Engine::EResult::Fail;
-				}
-				if (Engine::IsFailure(rhi->BindConstantBuffer(&fogData, sizeof(fogData), 2))) return Engine::EResult::Fail;
+					if (lightingData.UseTiledCulling != 0u)
+					{
+						if (Engine::IsFailure(rhi->BindStorageBuffer(nullptr, 1)) ||
+							Engine::IsFailure(rhi->BindStorageBuffer(nullptr, 2)) ||
+							Engine::IsFailure(rhi->BindStorageBuffer(lightManager.GetTileLightGridBuffer(), 1)) ||
+							Engine::IsFailure(rhi->BindStorageBuffer(lightManager.GetTileLightIndexBuffer(), 2)))
+							return Engine::EResult::Fail;
+					}
+                }
+                if ((all || debugMode == 30u) && Engine::IsFailure(rhi->BindConstantBuffer(&fogData, sizeof(fogData), 2))) return Engine::EResult::Fail;
+                if (debugMode == 31u && Engine::IsFailure(rhi->BindSampler(sampler))) return Engine::EResult::Fail;
 				break;
 			}
 			case 10u:
@@ -1115,16 +1190,54 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				break;
 			}
 			case 11u: lightingData.HasIBLMaps = 0u; break;
+            case 34u:
+            case 36u:
+            {
+                // Independent descriptor table, but same expected native texture as pass t5.
+                // A direct per-texel comparison distinguishes wrong SRV from wrong atlas contents.
+                auto* atlas = rtMgr.GetRenderTarget(sourceNames.back());
+                if (!atlas || !atlas->GetTexture() || Engine::IsFailure(rhi->BindTexture(atlas->GetTexture(), 6u)))
+                    return Engine::EResult::Fail;
+                break;
+            }
 			default: break;
 			}
-			if (Engine::IsFailure(rhi->BindConstantBuffer(&lightingData, sizeof(lightingData), 3)))
-				return Engine::EResult::Fail;
+            if (lightingPass && lightingPass->GetName() == L"Scene View_LightingPass")
+            {
+                auto* atlas = rtMgr.GetRenderTarget(sourceNames.back());
+                Engine::Renderer::Get().TraceLightingInput(lightingPass, lightingData.CascadeShadowLight,
+                    lightingData.Shadow, atlas ? atlas->GetTexture() : nullptr);
+            }
+			EResult lightingBind = EResult::Fail;
+#if defined(_WIN32)
+            if ((debugMode == 36u || debugMode == 37u) && renderer.GetRHIType() == ERHIType::DirectX12)
+                lightingBind = static_cast<DirectX12RHI*>(rhi)->BindDiagnosticConstantFromInstanceRing(&lightingData, sizeof(lightingData), 3);
+            else
+#endif
+                lightingBind = rhi->BindConstantBuffer(&lightingData, sizeof(lightingData), 3);
+            if (Engine::IsFailure(lightingBind)) return Engine::EResult::Fail;
 			// 10. 조명은 접촉 그림자에서 G-Buffer 위치를 화면 좌표로 다시 찾으므로 G-Buffer를 그린 카메라로 바꾼다.
 			if (Engine::IsFailure(rhi->BindConstantBuffer(&sceneCamBuf, sizeof(CameraBuffer), 0)))
 				return Engine::EResult::Fail;
 			// 11. 풀스크린 쿼드 조명 합성 실행
+            if (debugMode == 35u)
+            {
+                if (!lightingPass || lightingPass->GetRenderTargetCount() != 2u) return Engine::EResult::Fail;
+                RHITexture* outputs[2]{};
+                for (uint32 i = 0; i < 2; ++i)
+                {
+                    auto* target = rtMgr.GetRenderTarget(lightingPass->GetRenderTargetName(i));
+                    if (!target || !target->GetTexture()) return Engine::EResult::Fail;
+                    outputs[i] = target->GetTexture();
+                }
+                if (Engine::IsFailure(rhi->BindRenderTargets(2u, outputs, nullptr))) return Engine::EResult::Fail;
+            }
 			if (Engine::IsFailure(rhi->Draw(3)))
 				return Engine::EResult::Fail;
+            Engine::Renderer::Get().TraceLightingDraw(lightingPass, lightingData.DebugModeAndFrameSlot,
+                static_cast<uint32>(offsetof(DeferredLightingPassData, DebugModeAndFrameSlot)), static_cast<uint32>(sizeof(lightingData)));
+            if (debugMode == 34u || debugMode == 36u)
+                (void)rhi->BindTexture(nullptr, 6u);
 			if (ssrCopy)
 			{
 				m_SsrCopyRevision = ssrCopy->GetPrePassCopyRevision();

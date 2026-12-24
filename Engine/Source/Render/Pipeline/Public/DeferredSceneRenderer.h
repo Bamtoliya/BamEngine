@@ -513,6 +513,7 @@ private:
 	double m_WeatherMapDriftLastTime = 0.0;
 	bool m_WeatherMapDriftInitialized = false;
 	const Scene* m_LastGlobalParamScene = nullptr;
+    bool m_LightingAltDxcRequested = false;
 };
 
 END

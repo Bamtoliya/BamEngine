@@ -114,20 +114,86 @@ namespace Engine
         // 5. r.RenderThread: Game Thread <-> Render Thread 1프레임 파이프라이닝 토글
         console.RegisterVariable({
             .Name = "r.LightingDebug",
-            .Description = "Deferred lighting isolation: 0 normal, 1 diagnostic strips, 2 no CSM, 3 no translucent shadow, 4 no cloud shadow, 5 untiled lights, 6 no aerial, 7 no reflection, 8 no raster/RT shadows, 9 rebind base inputs, 10 no distance fog, 11 no IBL maps, 12 depth/world/matrix fingerprints, 13 constant output, 14 albedo/coverage, 15 normals, 16 depth, 17 no contact, 18 no RT shadow, 19 no spot shadow, 20 no point shadow, 21 hard CSM, 22 all shadow factors off, 23 direct only, 24 ambient only, 25 directional visibility, 26 light buffer header check.",
+            .Description = "Deferred lighting isolation: 0 normal, 1 diagnostic strips, 2 no CSM, 3 no translucent shadow, 4 no cloud shadow, 5 untiled lights, 6 no aerial, 7 no reflection, 8 no raster/RT shadows, 9 rebind base inputs, 10 no distance fog, 11 no IBL maps, 12 depth/world/matrix fingerprints, 13 constant output, 14 albedo/coverage, 15 normals, 16 depth, 17 no contact, 18 no RT shadow, 19 no spot shadow, 20 no point shadow, 21 hard CSM, 22 all shadow factors off, 23 direct only, 24 ambient only, 25 directional visibility, 26 light buffer header check, 27 rebind CSM atlas only, 28 rebind G-buffer only, 29 rebind light buffers only, 30 rebind fog only, 31 rebind sampler only, 32 sampled CSM depth/receiver depth/visibility RGB, 33 CSM atlas UV/cascade RGB, 34 compare legacy t5 vs independent material t6 atlas depth/visibility RGB, 35 constant output with explicit MRT rebind, 36 dual atlas with separate DX12 upload allocator, 37 normal lighting with separate DX12 upload allocator.",
             .DefaultValue = std::int32_t{0},
             .Flags = ECVarFlags::Cheat,
             .MinValue = 0.0,
-            .MaxValue = 26.0,
+            .MaxValue = 37.0,
             .Owner = owner
         });
 
 #if !BAM_SHIPPING
         console.RegisterVariable({
+            .Name = "r.LightingAltDXC",
+            .Description = "Diagnostic: use separately compiled engine lighting DXIL when available (DX12 only).",
+            .DefaultValue = false,
+            .Flags = ECVarFlags::Cheat,
+            .Owner = owner
+        });
+        console.RegisterVariable({
+            .Name = "r.DX12LightingFullRebind",
+            .Description = "Diagnostic: force fresh native root/PSO and descriptor tables before DX12 lighting Draw.",
+            .DefaultValue = false,
+            .Flags = ECVarFlags::Cheat,
+            .Owner = owner
+        });
+        console.RegisterVariable({
             .Name = "r.DX12SerializeFrame",
             .Description = "Diagnostic: wait for the submitted DX12 frame fence at EndFrame (false = normal overlap).",
             .DefaultValue = false,
             .Flags = ECVarFlags::Cheat,
+            .Owner = owner
+        });
+#endif
+
+#if !BAM_SHIPPING
+        console.RegisterCommand({
+            .Name = "r.FlickerTraceStart",
+            .Usage = "r.FlickerTraceStart [frames=4096] [x=0.55] [y=0.77] [captureLevel=0]",
+            .Description = "Arm frame-tagged scene lighting ROI readback and CSM draw counters without waiting for GPU.",
+            .Flags = ECVarFlags::Cheat,
+            .Handler = [](const std::vector<std::string>& args) -> ConsoleCommandResult
+            {
+                try
+                {
+                    if (args.size() > 4 || !Renderer::IsCreated()) throw std::invalid_argument("args");
+                    const auto frames = args.empty() ? 4096u : static_cast<uint32>(std::stoul(args[0]));
+                    const float x = args.size() > 1 ? std::stof(args[1]) : 0.55f;
+                    const float y = args.size() > 2 ? std::stof(args[2]) : 0.77f;
+                    if (args.size() > 3 && args[3] != "0" && args[3] != "1" && args[3] != "2") throw std::invalid_argument("captureLevel");
+                    const uint32 captureLevel = args.size() > 3 ? static_cast<uint32>(std::stoul(args[3])) : 0u;
+                    if (!Renderer::Get().StartFlickerTrace(frames, x, y, captureLevel))
+                        return ConsoleCommandResult::Fail(EConsoleResultCode::ExecutionFailed, "Trace requires DX12, r.RenderThread=false, 1..20000 frames, finite normalized ROI, and no pending trace.");
+                    return ConsoleCommandResult::Ok(Renderer::Get().FlickerTraceStatus());
+                }
+                catch (const std::exception&)
+                {
+                    return ConsoleCommandResult::Fail(EConsoleResultCode::InvalidArguments, "Usage: r.FlickerTraceStart [frames=4096] [x=0.55] [y=0.77] [captureLevel=0]");
+                }
+            },
+            .Owner = owner
+        });
+        console.RegisterCommand({
+            .Name = "r.FlickerTraceStatus",
+            .Usage = "r.FlickerTraceStatus",
+            .Description = "Report trace progress without flushing the GPU.",
+            .Handler = [](const std::vector<std::string>&) -> ConsoleCommandResult
+            {
+                return Renderer::IsCreated() ? ConsoleCommandResult::Ok(Renderer::Get().FlickerTraceStatus()) :
+                    ConsoleCommandResult::Fail(EConsoleResultCode::ExecutionFailed, "Renderer unavailable.");
+            },
+            .Owner = owner
+        });
+        console.RegisterCommand({
+            .Name = "r.FlickerTraceDump",
+            .Usage = "r.FlickerTraceDump",
+            .Description = "Save completed trace CSV to Saved/Captures after all samples are ready.",
+            .Handler = [](const std::vector<std::string>&) -> ConsoleCommandResult
+            {
+                const auto result = Renderer::IsCreated() ? Renderer::Get().DumpFlickerTrace() : std::string{};
+                return result.empty() ? ConsoleCommandResult::Fail(EConsoleResultCode::ExecutionFailed, "Trace not ready; query r.FlickerTraceStatus.") :
+                    ConsoleCommandResult::Ok(result);
+            },
             .Owner = owner
         });
 #endif

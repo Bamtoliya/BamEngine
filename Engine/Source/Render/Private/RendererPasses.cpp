@@ -163,6 +163,7 @@ EResult Renderer::RenderPassJobs(f32 dt, RenderPass* pass, const std::vector<Vie
 
 		if (IsFailure(m_RHI->EndRenderPass()))
 			return EResult::Fail;
+		CaptureFlickerTraceRoi(pass);
 		if (passType == ERenderPassType::Geometry)
 			PickingManager::MarkPickingPassIfActive(pass->GetID());
 	}
@@ -346,8 +347,14 @@ EResult Renderer::RenderShadowJob(f32 dt, RenderPass* pass, RenderPassID pid, co
 					}
 
 					rasterOnly = filterCascades;
+                    if (m_FlickerTraceActive && pass->GetName() == L"Scene View_ShadowPass" && c < 3u)
+                    {
+                        m_FlickerTraceCascade = static_cast<int32>(c);
+                        m_FlickerTraceRow.candidates[c] += hasStaticCasters ? static_cast<uint32>(meshIt->second.size()) : 0u;
+                    }
 					// 최원거리 CSM 캐스케이드(c >= 2)는 식생 그림자 시인성이 낮아 GPU 비용 절감을 위해 생략한다.
 					const EResult result = renderShadowCasters(cascadeCam, c < 2u);
+					m_FlickerTraceCascade = -1;
 					if (IsFailure(result))
 					{
 						ENGINE_LOG_ERROR("Shadow mesh rendering failed for cascade: {}", c);
@@ -394,6 +401,7 @@ EResult Renderer::RenderShadowJob(f32 dt, RenderPass* pass, RenderPassID pid, co
 	{
 		shadowOutput.Data = LightManager::Get().GetShadowDataFromCascades(hasCascades ? &cascades : nullptr);
 		m_ProducedShadowOutputs[pid] = shadowOutput;
+		TraceShadowProducer(pass, shadowOutput, depthRT->GetTexture());
 	}
 	return EResult::Success;
 }

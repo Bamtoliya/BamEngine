@@ -98,6 +98,7 @@ void Renderer::Free()
 	Safe_Release(m_SceneColorMipsPipeline);
 	Safe_Release(m_TerrainColorBakePipeline);
 	m_PendingTerrainColorBakes.clear();
+	FreeFlickerTrace();
 	Safe_Release(m_GpuParticleEmptySurface);
 	m_GpuParticleVS = {};
 
@@ -133,6 +134,7 @@ EResult Renderer::BeginFrame()
 		{
 			m_GpuDrivenGeometry.BeginFrame();
 			CompleteTerrainColorBakes();
+			BeginFlickerTraceFrame();
 		}
 		return result;
 	}
@@ -302,6 +304,7 @@ void Renderer::MoveStagingToRenderQueues()
 
 void Renderer::SetRenderThreadEnabled(bool enabled)
 {
+	if (enabled && !IsRenderThreadEnabled()) m_FlickerTraceActive = false;
 #if defined(__EMSCRIPTEN__)
 	(void)enabled;
 	m_RenderThreadEnabled.store(false, std::memory_order_release);
@@ -559,6 +562,7 @@ EResult Renderer::EndFrame()
 			frameResult = m_RHI->EndFrame();
 	}
 
+	EndFlickerTraceFrame(IsSuccess(frameResult));
 	ClearFrameQueues();
 	return frameResult;
 }

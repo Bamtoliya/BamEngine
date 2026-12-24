@@ -780,6 +780,7 @@ EResult DirectX12RHI::BeginFrame()
 	m_LastPassTableWasLighting = false;
 	m_LastAppliedMaterialTableIndex = UINT32_MAX;
 	m_LastAppliedPassTableIndex = UINT32_MAX;
+    m_DiagnosticLastShadowTableResource = 0;
 	m_LastAppliedComputeUavTableIndex = UINT32_MAX;
 	m_LastAppliedWasCompute = false;
 	m_BindlessGraphicsTablesBound = false;
@@ -1044,6 +1045,15 @@ EResult DirectX12RHI::ReadTexturePixels(RHITexture* texture, void* dstBuffer, ui
     case ETextureFormat::R32G32B32A32_FLOAT:
         bytesPerPixel = 16;
         copyFormat = DXGI_FORMAT_R32G32B32A32_FLOAT;
+        break;
+    case ETextureFormat::R11G11B10_UFLOAT:
+        bytesPerPixel = 4;
+        copyFormat = DXGI_FORMAT_R11G11B10_FLOAT;
+        break;
+    case ETextureFormat::R32_FLOAT:
+    case ETextureFormat::D32_FLOAT:
+        bytesPerPixel = 4;
+        copyFormat = DXGI_FORMAT_R32_FLOAT;
         break;
     default:
         return EResult::InvalidArgument;
@@ -2039,6 +2049,9 @@ EResult DirectX12RHI::BindRenderTargets(uint32 count, RHITexture** renderTargets
 {
     if (!m_CommandList) return EResult::Fail;
     if (count > MAX_RENDER_TARGET_COUNT) return EResult::InvalidArgument;
+    for (uint32 i = 0; i < 2; ++i)
+        m_DiagnosticBoundColors[i] = renderTargets && i < count && renderTargets[i]
+            ? reinterpret_cast<uintptr_t>(renderTargets[i]->GetNativeHandle()) : 0;
     //Clear RenderTarget
     if (count == 0 || renderTargets == nullptr)
     {
@@ -3221,6 +3234,7 @@ EResult DirectX12RHI::ApplyShaderResources()
         }
 
         m_LastAppliedPassTableIndex = passTableIndex;
+        m_DiagnosticLastShadowTableResource = static_cast<uint64>(reinterpret_cast<uintptr_t>(passResources[5]));
         m_LastPassTableWasLighting = isLighting;
         m_PassSrvDirty = false;
     }
@@ -3362,6 +3376,28 @@ EResult DirectX12RHI::ApplyShaderResources()
 EResult DirectX12RHI::Draw(uint32 count)
 {
     if(!m_CommandList) return EResult::Fail;
+#if !BAM_SHIPPING
+    if (m_CurrentRenderPass && m_CurrentRenderPass->GetPassType() == ERenderPassType::Lighting &&
+        m_CurrentPipeline && m_CurrentPipeline->GetPipelineType() == EPipelineType::Graphics &&
+        Engine::ConsoleRegistry::Get().GetBool("r.DX12LightingFullRebind", false))
+    {
+        auto* pipeline = m_CurrentPipeline;
+        // Keep every previously recorded table intact. Invalidate only CPU lookups:
+        // ApplyShaderResources allocates new table ranges in the current fenced frame.
+        m_MaterialTableCache.fill({});
+        m_PassTableCache.fill({});
+        m_LastAppliedMaterialTableIndex = UINT32_MAX;
+        m_LastAppliedPassTableIndex = UINT32_MAX;
+        m_BindlessGraphicsTablesBound = false;
+        m_BindlessComputeTablesBound = false;
+        m_BindlessGraphicsConstantsDirty = true;
+        m_BindlessComputeConstantsDirty = true;
+        ID3D12DescriptorHeap* heaps[] = { m_SrvAllocator->GetHeap(), m_SamplerAllocator->GetHeap() };
+        m_CommandList->SetDescriptorHeaps(_countof(heaps), heaps);
+        m_CurrentPipeline = nullptr;
+        if (IsFailure(BindPipeline(pipeline))) return EResult::Fail;
+    }
+#endif
 
     if (m_VertexBuffers[0])
     {
@@ -4037,6 +4073,144 @@ EResult DirectX12RHI::TransitionBufferToIndirectArgument(RHIBuffer* buffer)
     m_CommandList->ResourceBarrier(1, &barrier);
     dxBuffer->SetCurrentState(readState);
     MarkBufferStateRecordedThisFrame(buffer);
+    return EResult::Success;
+}
+
+void DirectX12RHI::GetDiagnosticShadowBinding(uint64& boundAtlas, uint64& tableAtlas, uint32& tableIndex, uint32& resourceState) const
+{
+    const auto* texture = static_cast<const DirectX12Texture*>(m_CurrentTextures[MAX_MATERIAL_TEXTURE_SLOTS + 5u]);
+    // TableAtlas is CPU descriptor provenance, not a GPU-side read of the descriptor.
+    boundAtlas = texture ? static_cast<uint64>(reinterpret_cast<uintptr_t>(texture->GetNativeHandle())) : 0;
+    tableAtlas = m_DiagnosticLastShadowTableResource;
+    tableIndex = m_LastAppliedPassTableIndex;
+    resourceState = texture ? static_cast<uint32>(texture->GetCurrentState()) : 0u;
+}
+
+EResult DirectX12RHI::BindDiagnosticConstantFromInstanceRing(const void* data, uint32 size, uint32 slot)
+{
+    if (slot >= MAX_CONSTANT_BUFFER_SLOTS || !m_FrameRecording) return EResult::InvalidArgument;
+    RHIBuffer* buffer = nullptr;
+    uint32 offset = 0;
+    const auto result = CopyToDynamicRingBuffer(data, size, buffer, offset);
+    if (IsFailure(result)) return result;
+    if (!buffer || offset % D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT != 0) return EResult::Fail;
+    auto& state = m_ConstantBuffers[slot];
+    if (!state.isDynamic && state.buffer) Safe_Release(state.buffer);
+    state.buffer = buffer;
+    state.offset = offset;
+    state.isDynamic = true;
+    return EResult::Success;
+}
+
+void DirectX12RHI::ReadDiagnosticConstantBinding(uint32 slot, uint32 byteOffset, uint32& value,
+    uint64& address, uint64& pipelineId) const
+{
+    pipelineId = m_CurrentPipeline ? reinterpret_cast<uintptr_t>(m_CurrentPipeline->GetNativeHandle()) : 0;
+    if (slot >= MAX_CONSTANT_BUFFER_SLOTS) return;
+    const auto& cb = m_ConstantBuffers[slot];
+    if (!cb.buffer || !cb.buffer->GetNativeHandle()) return;
+    const auto offset = cb.isDynamic ? cb.offset : 0u;
+    auto* native = static_cast<ID3D12Resource*>(cb.buffer->GetNativeHandle());
+    address = native->GetGPUVirtualAddress() + offset;
+    const auto* data = static_cast<const uint8*>(cb.buffer->GetMappedPointer());
+    if (data && uint64(offset) + byteOffset + sizeof(value) <= cb.buffer->GetSize())
+        std::memcpy(&value, data + offset + byteOffset, sizeof(value));
+}
+
+EResult DirectX12RHI::CopyDiagnosticMappedBuffer(bool storage, uint32 slot, uint32 size,
+    RHIBuffer* readback, uint32 destinationOffset, uint64& cpuHash)
+{
+    if (!m_CommandList || !m_FrameRecording || !m_CurrentRenderPass ||
+        m_CurrentRenderPass->GetPassType() != ERenderPassType::Lighting || !readback ||
+        readback->GetBufferType() != ERHIBufferType::Readback || !readback->GetNativeHandle() ||
+        !size || uint64(destinationOffset) + size > readback->GetSize()) return EResult::InvalidArgument;
+    RHIBuffer* source = nullptr;
+    uint32 offset = 0;
+    if (storage)
+    {
+        if (slot >= MAX_STORAGE_BUFFERS) return EResult::InvalidArgument;
+        source = m_StorageBuffers[slot];
+    }
+    else
+    {
+        if (slot >= MAX_CONSTANT_BUFFER_SLOTS) return EResult::InvalidArgument;
+        const auto& binding = m_ConstantBuffers[slot];
+        source = binding.buffer;
+        offset = binding.isDynamic ? binding.offset : 0u;
+    }
+    if (!source || !source->GetNativeHandle() || !source->GetMappedPointer() ||
+        uint64(offset) + size > source->GetSize()) return EResult::InvalidArgument;
+    auto* resource = static_cast<ID3D12Resource*>(source->GetNativeHandle());
+    D3D12_HEAP_PROPERTIES heap{};
+    D3D12_HEAP_FLAGS flags{};
+    if (FAILED(resource->GetHeapProperties(&heap, &flags)) || heap.Type != D3D12_HEAP_TYPE_UPLOAD)
+        return EResult::NotImplemented;
+    const auto* sourceBytes = static_cast<const uint8*>(source->GetMappedPointer()) + offset;
+    cpuHash = 14695981039346656037ull;
+    for (uint32 i = 0; i < size; ++i) { cpuHash ^= sourceBytes[i]; cpuHash *= 1099511628211ull; }
+    // UPLOAD stays GENERIC_READ (includes COPY_SOURCE), READBACK stays COPY_DEST.
+    m_CommandList->CopyBufferRegion(static_cast<ID3D12Resource*>(readback->GetNativeHandle()),
+        destinationOffset, resource, offset, size);
+    return EResult::Success;
+}
+
+EResult DirectX12RHI::CopyDiagnosticColorRoi(RHITexture* texture, RHIBuffer* readback, uint32 x, uint32 y, uint32 readbackOffset, bool allowUnboundLightingPass)
+{
+    constexpr uint32 extent = 8u;
+    constexpr uint32 pitch = D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
+    // DX12 BeginRenderPass is a logical pass with OMSetRenderTargets, not a native
+    // D3D12 BeginRenderPass. Only the diagnostic draw capture may copy after unbinding.
+    const bool activePassAllowed = allowUnboundLightingPass && m_CurrentRenderPass &&
+        m_CurrentRenderPass->GetPassType() == ERenderPassType::Lighting &&
+        m_CurrentRenderPass->GetRenderTargetCount() == 2u &&
+        m_CurrentRenderPass->GetDepthStencilName().empty() &&
+        m_DiagnosticBoundColors[0] == 0 && m_DiagnosticBoundColors[1] == 0;
+    if (!m_CommandList || !m_FrameRecording || (m_CurrentRenderPass && !activePassAllowed) || !texture || !readback ||
+        readback->GetBufferType() != ERHIBufferType::Readback || readbackOffset % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT != 0 ||
+        uint64(readbackOffset) + extent * pitch > readback->GetSize() ||
+        !readback->GetNativeHandle() || !texture->GetNativeHandle() ||
+        texture->GetSampleCount() != ETextureSampleCount::TextureSampleCount1 ||
+        x > texture->GetWidth() || y > texture->GetHeight() ||
+        texture->GetWidth() - x < extent || texture->GetHeight() - y < extent)
+        return EResult::InvalidArgument;
+    DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
+    switch (texture->GetFormat())
+    {
+    case ETextureFormat::R8G8B8A8_UNORM: case ETextureFormat::R8G8B8A8_UNORM_SRGB: format = DXGI_FORMAT_R8G8B8A8_UNORM; break;
+    case ETextureFormat::B8G8R8A8_UNORM: case ETextureFormat::B8G8R8A8_UNORM_SRGB: format = DXGI_FORMAT_B8G8R8A8_UNORM; break;
+    case ETextureFormat::R16G16B16A16_FLOAT: format = DXGI_FORMAT_R16G16B16A16_FLOAT; break;
+    case ETextureFormat::R32G32B32A32_FLOAT: format = DXGI_FORMAT_R32G32B32A32_FLOAT; break;
+    case ETextureFormat::R11G11B10_UFLOAT: format = DXGI_FORMAT_R11G11B10_FLOAT; break;
+    case ETextureFormat::R32_FLOAT: format = DXGI_FORMAT_R32_FLOAT; break;
+    default: return EResult::NotImplemented;
+    }
+    auto* dxTexture = static_cast<DirectX12Texture*>(texture);
+    auto* resource = static_cast<ID3D12Resource*>(texture->GetNativeHandle());
+    if ((resource->GetDesc().Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) != 0)
+        return EResult::NotImplemented;
+    D3D12_RESOURCE_BARRIER barrier{};
+    barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barrier.Transition.pResource = resource;
+    barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    barrier.Transition.StateBefore = dxTexture->GetCurrentState();
+    barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+    const bool transition = barrier.Transition.StateBefore != barrier.Transition.StateAfter;
+    if (transition) m_CommandList->ResourceBarrier(1, &barrier);
+    D3D12_TEXTURE_COPY_LOCATION src{}, dst{};
+    src.pResource = resource;
+    src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    src.SubresourceIndex = 0;
+    dst.pResource = static_cast<ID3D12Resource*>(readback->GetNativeHandle());
+    dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    dst.PlacedFootprint.Offset = readbackOffset;
+    dst.PlacedFootprint.Footprint = { format, extent, extent, 1u, pitch };
+    const D3D12_BOX region{ x, y, 0, x + extent, y + extent, 1 };
+    m_CommandList->CopyTextureRegion(&dst, 0, 0, 0, &src, &region);
+    if (transition)
+    {
+        std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
+        m_CommandList->ResourceBarrier(1, &barrier);
+    }
     return EResult::Success;
 }
 

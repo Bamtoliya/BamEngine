@@ -219,6 +219,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 				if (bindResult != EResult::Success)
 				{
 					// [결함 격리]: 특정 머티리얼 오류로 전체 프레임 렌더링이 멈추지 않도록 해당 배치만 스킵
+					TraceShadowBatch(static_cast<uint32>(instanceBatch.size()), true);
 					instanceBatch.clear();
 					return EResult::Success;
 				}
@@ -230,6 +231,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 					needsShadowMaterial(batchMesh, batchMaterial);
 				if (needsMaterialBind && batchMaterial->Bind(2) != EResult::Success)
 				{
+					TraceShadowBatch(static_cast<uint32>(instanceBatch.size()), true);
 					instanceBatch.clear();
 					return EResult::Success;
 				}
@@ -252,6 +254,7 @@ EResult Renderer::RenderMeshes(const vector<StaticDrawCommand>& commands, Render
 				? m_RHI->DrawIndexedInstanced(batchMesh->GetIndexCount(), instanceCount)
 				: m_RHI->DrawInstanced(batchMesh->GetVertexCount(), instanceCount);
 
+			TraceShadowBatch(instanceCount, IsFailure(result));
 			drewSinceCopy = true;
 			instanceBatch.clear();
 			return result;

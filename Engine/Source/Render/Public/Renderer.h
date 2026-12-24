@@ -296,6 +296,11 @@ public:
 	bool HasProducedShadowPass(RenderPassID passID) const;
 	const ProducedShadowOutput* GetProducedShadowOutput(RenderPassID passID) const;
 	const ProducedShadowOutput* GetProducedDirectionalShadowDepth(const std::wstring& depthName) const;
+    bool StartFlickerTrace(uint32 frames, float x, float y, uint32 captureLevel = 0);
+    std::string FlickerTraceStatus() const;
+    std::string DumpFlickerTrace();
+    void TraceLightingInput(const RenderPass* pass, uint32 owner, const LightShadowData& shadow, RHITexture* atlas);
+    void TraceLightingDraw(const RenderPass* pass, uint32 expectedMode, uint32 debugOffset, uint32 lightingSize);
 	RenderDelegate& GetRenderPassDelegate(RenderPassID passID)
 	{
 		return m_RenderPassDelegates[passID];
@@ -444,5 +449,65 @@ private:
 	class RHIPipeline* m_TerrainColorBakePipeline = { nullptr };
 	bool m_TerrainColorBakeFailed = { false };
 #pragma endregion
+private:
+    struct FlickerTraceRow
+    {
+        uint64 frame = 0;
+        uint32 slot = 0;
+        uint32 owner = INVALID_SHADOW_LIGHT, producerOwner = INVALID_SHADOW_LIGHT;
+        uint64 producerAtlas = 0, consumerAtlas = 0;
+        uint64 producerMatrices = 0, consumerMatrices = 0;
+        uint32 candidates[3]{}, batches[3]{}, instances[3]{}, skipped[3]{};
+        uint32 roiX = 0, roiY = 0, format = 0, finitePixels = 0;
+        double luma = 0.0, meanR = 0.0, meanG = 0.0, meanB = 0.0, meanA = 0.0;
+        uint32 taggedPixels = 0, unequalRGPixels = 0, expectedDebugMode = 0, cpuDebugMode = UINT32_MAX;
+        uint64 cbvAddress = 0, pipelineId = 0;
+        uint64 boundColor = 0, boundScatter = 0, copiedColor = 0, copiedScatter = 0;
+        double scatterMeanA = 0.0;
+        uint32 scatterFormat = 0, scatterFinitePixels = 0, scatterTaggedPixels = 0;
+        uint32 gpuCBVMismatchPixels = 0, cameraWitnessMissingPixels = 0;
+        uint32 gpuObservedLightingWord = UINT32_MAX;
+        bool scatterCopied = false;
+        uint64 boundAtlas = 0, tableAtlas = 0;
+        uint32 tableIndex = UINT32_MAX, boundAtlasState = 0;
+        bool lightingSeen = false, copied = false;
+        bool drawCopied = false, drawScatterCopied = false;
+        uint32 lightingDrawCount = 0, drawFormat = 0, drawScatterFormat = 0;
+        uint32 drawRoiX = 0, drawRoiY = 0;
+        uint64 drawColor = 0, drawScatter = 0;
+        uint32 drawFinitePixels = 0, drawScatterFinitePixels = 0;
+        uint32 drawTaggedPixels = 0, drawScatterTaggedPixels = 0;
+        uint32 drawEndComparedPixels = 0, drawEndDifferentPixels = 0;
+        uint32 drawEndScatterComparedPixels = 0, drawEndScatterDifferentPixels = 0;
+        double drawMeanR = 0.0, drawMeanG = 0.0, drawMeanB = 0.0, drawMeanA = 0.0;
+        uint32 inputCopyMask = 0, bufferCopyMask = 0;
+        uint32 inputFormat[4]{}, inputFinite[4]{}, inputUnlitPixels = 0;
+        uint64 inputNative[4]{}, inputHash[4]{}, cpuBufferHash[3]{}, gpuBufferHash[3]{};
+        uint32 inputBufferSize[3]{}, gpuDebugWord = UINT32_MAX, gpuCameraMagic = 0, gpuCameraWord = UINT32_MAX, gpuLightCount = UINT32_MAX;
+        uint32 debugByteOffset = 0;
+        double inputMean[4][4]{};
+    };
+    struct FlickerTraceSlot
+    {
+        RHIBuffer* buffer = nullptr;
+        FlickerTraceRow row{};
+        bool pending = false;
+        bool submitted = false;
+    };
+    FlickerTraceSlot m_FlickerTraceSlots[MAX_SWAPCHAIN_BUFFERS]{};
+    FlickerTraceRow m_FlickerTraceRow{};
+    std::vector<FlickerTraceRow> m_FlickerTraceRows;
+    uint32 m_FlickerTraceFrames = 0, m_FlickerTraceCaptured = 0;
+    float m_FlickerTraceX = 0.55f, m_FlickerTraceY = 0.77f;
+    int32 m_FlickerTraceCascade = -1;
+    bool m_FlickerTraceActive = false;
+    uint32 m_FlickerTraceCaptureLevel = 0;
+    void BeginFlickerTraceFrame();
+    void CaptureFlickerTraceRoi(const RenderPass* pass);
+    void EndFlickerTraceFrame(bool submitted);
+    void FreeFlickerTrace();
+    void TraceShadowProducer(const RenderPass* pass, const ProducedShadowOutput& output, RHITexture* atlas);
+    void TraceShadowBatch(uint32 instances, bool skipped) noexcept;
+
 };
 END

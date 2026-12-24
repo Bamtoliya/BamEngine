@@ -172,6 +172,21 @@ public:
 	EResult TransitionBufferToIndirectArgument(RHIBuffer* buffer) override;
 	EResult TransitionStorageBufferToCopySource(RHIBuffer* buffer) override;
 	EResult CopyBufferToReadback(RHIBuffer* source, RHIBuffer* readback, uint32 size) override;
+	EResult CopyDiagnosticColorRoi(RHITexture* texture, RHIBuffer* readback, uint32 x, uint32 y, uint32 readbackOffset = 0, bool allowUnboundLightingPass = false);
+    RHITexture* GetDiagnosticBoundTexture(uint32 slot) const noexcept
+    {
+        return slot < MAX_TEXTURE_SLOTS ? m_CurrentTextures[slot] : nullptr;
+    }
+    EResult CopyDiagnosticMappedBuffer(bool storage, uint32 slot, uint32 size, RHIBuffer* readback, uint32 destinationOffset, uint64& cpuHash);
+    // Nonvirtual diagnostics: no RHI ABI/vtable changes.
+    void GetDiagnosticShadowBinding(uint64& boundAtlas, uint64& tableAtlas, uint32& tableIndex, uint32& resourceState) const;
+    void ReadDiagnosticConstantBinding(uint32 slot, uint32 byteOffset, uint32& value, uint64& address, uint64& pipelineId) const;
+    // Diagnostic-only CBV allocation using the independent fenced instance upload pages.
+    EResult BindDiagnosticConstantFromInstanceRing(const void* data, uint32 size, uint32 slot);
+    void GetDiagnosticColorBindings(uint64& color, uint64& scatter) const
+    {
+        color = m_DiagnosticBoundColors[0]; scatter = m_DiagnosticBoundColors[1];
+    }
 #pragma endregion
 
 #pragma region Raytracing
@@ -471,6 +486,8 @@ private:
 	static constexpr uint64 TIMESTAMP_RESULT_RETENTION = 600;
 	std::unordered_map<std::wstring, GPUTimestampResult> m_LastGPUTimestampResults;
 	uint64 m_TimestampReadbackIndex = 0;
+    uint64 m_DiagnosticLastShadowTableResource = 0;
+    uint64 m_DiagnosticBoundColors[2]{};
 #pragma endregion
 
 };
