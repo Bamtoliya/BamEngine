@@ -44,6 +44,8 @@ namespace Engine::DeferredSceneInputs
 	};
 	static_assert(sizeof(AerialPerspectiveData) == 32 && offsetof(AerialPerspectiveData, SunRadiance) == 16);
 
+	inline constexpr uint32 MaxWaterPointLights = 8;
+
 	struct WaterLightingData
 	{
 		Engine::FogData Fog;
@@ -74,8 +76,14 @@ namespace Engine::DeferredSceneInputs
 		vec4 FoamHistory{ 0.0f };
 		// 물체 항적 높이장(B1, t18): xy 버퍼 최소 월드 XZ(m), z 한 변 길이(m, 0이면 없음), w 예약.
 		vec4 WakeHeight{ 0.0f };
+		// 수면 동적 포인트 라이트(야간 발광 추, 케미라이트, 랜턴 등). 최대 8개.
+		uint32 PointLightCount = 0;
+		uint32 PointLightPad[3]{ 0u, 0u, 0u };
+		vec4 PointLightPosRange[MaxWaterPointLights]{};       // xyz = 월드 위치, w = 반경(m)
+		vec4 PointLightColorIntensity[MaxWaterPointLights]{}; // rgb = 색상, w = 세기
 	};
-	static_assert(sizeof(WaterLightingData) == 784 && offsetof(WaterLightingData, SunDirection) == 48);
+	static_assert(sizeof(WaterLightingData) == 1056 && offsetof(WaterLightingData, SunDirection) == 48);
+	static_assert(offsetof(WaterLightingData, PointLightCount) == 784 && offsetof(WaterLightingData, PointLightPosRange) == 800 && offsetof(WaterLightingData, PointLightColorIntensity) == 928);
 	static_assert(offsetof(WaterLightingData, FoamHistory) == 752 && offsetof(WaterLightingData, WakeHeight) == 768);
 	static_assert(offsetof(WaterLightingData, SkyViewSun) == 720 && offsetof(WaterLightingData, SkyViewRadiance) == 736);
 	static_assert(offsetof(WaterLightingData, OceanWaveCount) == 176 && offsetof(WaterLightingData, OceanWaveShape) == 192);

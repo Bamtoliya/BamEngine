@@ -855,8 +855,9 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
         ? EvaluateUnifiedWetFoamSpecular(N, foamGrad, V, waterLighting.SunDirection, waterLighting.SunColor, waterLighting.SunIntensity * foamSunVis, foamThickness)
         : 0.0f.xxx;
     const float3 foamLit = WaterFoamRadianceShadowed(N, foamThickness, foamHeight, extinction, legacyZenith, foamSunVis) + foamWetSpec;
-    const float3 color = lerp(lerp(bubbleBody, reflection, fresnel) + WaterSunSpecular(N, V, specRoughness),
-        foamLit, foam);
+    const float3 pointWaterLight = EvaluateWaterPointLights(input.WorldPos, N, V, specRoughness, max(gMaterial.scatterTint, 0.0f));
+    const float3 color = lerp(lerp(bubbleBody, reflection, fresnel) + WaterSunSpecular(N, V, specRoughness) + pointWaterLight,
+        foamLit + pointWaterLight * 0.45f, foam);
 
     float outAlpha = 1.0f;
     if (flowing)

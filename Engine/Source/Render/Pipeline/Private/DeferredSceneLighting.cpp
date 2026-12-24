@@ -297,6 +297,48 @@ namespace Engine::DeferredSceneInputs
 				data.SunIntensity = gpu->Intensity;
 			}
 		}
+
+		// 수면에 반사·산란될 동적 포인트 라이트(발광 추, 케미라이트, 부두 랜턴 등) 수집
+		if (scene)
+		{
+			struct WaterPointCandidate
+			{
+				f32 Score = 0.0f;
+				vec4 PosRange{ 0.0f };
+				vec4 ColorIntensity{ 0.0f };
+			};
+			std::vector<WaterPointCandidate> candidates;
+			const auto& reg = scene->GetRegistry();
+			auto ptView = reg.view<const Engine::LightComponent, const Engine::WorldTransformComponent, const Engine::FlagComponent>();
+			for (auto [entity, lt, wt, flag] : ptView.each())
+			{
+				if (lt.LightType != Engine::ELightType::Point) continue;
+				if (!Engine::IsComponentEnabled(reg, entity, lt)) continue;
+				if (!flag.IsActiveInHierarchy() || Engine::HasFlag(flag.effectiveFlags, Engine::EEntityFlag::Dead)) continue;
+				if (!std::isfinite(lt.Intensity) || lt.Intensity <= 0.001f || !std::isfinite(lt.Range) || lt.Range <= 0.05f) continue;
+
+				const vec3 pos = vec3(wt.worldMatrix[3]);
+				const f32 dist = glm::distance(pos, camera.cameraPosition);
+				if (dist > lt.Range + 220.0f) continue;
+				candidates.push_back({
+					dist / (std::max)(lt.Intensity, 0.25f),
+					vec4(pos, lt.Range),
+					vec4(glm::max(lt.Color, vec3(0.0f)), lt.Intensity)
+				});
+			}
+			const std::size_t ptCount = (std::min)(candidates.size(), static_cast<std::size_t>(MaxWaterPointLights));
+			if (ptCount > 0)
+			{
+				std::partial_sort(candidates.begin(), candidates.begin() + ptCount, candidates.end(),
+					[](const WaterPointCandidate& a, const WaterPointCandidate& b) { return a.Score < b.Score; });
+				data.PointLightCount = static_cast<uint32>(ptCount);
+				for (std::size_t i = 0; i < ptCount; ++i)
+				{
+					data.PointLightPosRange[i] = candidates[i].PosRange;
+					data.PointLightColorIntensity[i] = candidates[i].ColorIntensity;
+				}
+			}
+		}
 		return data;
 	}
 }

@@ -11,6 +11,7 @@
 
 // Engine::WaterSurface::kMaxOceanWaves와 같아야 한다.
 #define OCEAN_MAX_WAVES 16
+#define WATER_MAX_POINT_LIGHTS 8
 
 struct WaterLightingData
 {
@@ -30,6 +31,9 @@ struct WaterLightingData
     float4 SkyViewRadiance; // LUT 값에 곱할 태양 복사, w: 행성 중심~카메라 거리(m)
     float4 FoamHistory;     // 거품 지속성 버퍼(R5c-1, t15): xy 버퍼 최소 정지 XZ(m), z 한 변 길이(m, 0이면 없음), w 버퍼의 파도 시각
     float4 WakeHeight;      // 물체 항적 높이장(B1, t18): xy 버퍼 최소 월드 XZ(m), z 한 변 길이(m, 0이면 없음), w 예약
+    uint PointLightCount; uint3 PointLightPad;
+    float4 PointLightPosRange[WATER_MAX_POINT_LIGHTS];       // xyz = 월드 위치, w = 반경(m)
+    float4 PointLightColorIntensity[WATER_MAX_POINT_LIGHTS]; // rgb = 색상, w = 세기
 };
 ConstantBuffer<WaterLightingData> waterLighting : register(b1, space3);
 #if defined(_DX12_) || defined(__spirv__)
@@ -282,6 +286,44 @@ float3 WaterDirectGlints(float3 normal, float3 viewDirection, float power = 256.
     const float3 sunDirection = waterLighting.SunDirection;
     return waterLighting.SunColor * waterLighting.SunIntensity * WaterGlint(normal, viewDirection, sunDirection, power) +
         waterLighting.MoonColor * waterLighting.MoonIntensity * WaterGlint(normal, viewDirection, waterLighting.MoonDirection, power);
+}
+
+float3 EvaluateWaterPointLights(float3 worldPos, float3 normal, float3 viewDir, float roughness, float3 scatterTint)
+{
+    const uint count = min(waterLighting.PointLightCount, (uint)WATER_MAX_POINT_LIGHTS);
+    if (count == 0u)
+        return 0.0f.xxx;
+
+    const float specPower = lerp(220.0f, 18.0f, saturate(roughness));
+    const float specNorm = lerp(0.95f, 0.25f, saturate(roughness));
+    float3 total = 0.0f.xxx;
+
+    [loop]
+    for (uint i = 0u; i < count; ++i)
+    {
+        const float4 posRange = waterLighting.PointLightPosRange[i];
+        const float4 colInt = waterLighting.PointLightColorIntensity[i];
+        const float range = max(posRange.w, 0.05f);
+        const float3 toLight = posRange.xyz - worldPos;
+        const float distSq = dot(toLight, toLight);
+        const float dist = sqrt(max(distSq, 1.0e-5f));
+        if (dist >= range)
+            continue;
+
+        const float3 L = toLight / dist;
+        const float smoothFalloff = saturate(1.0f - (dist / range));
+        const float atten = (smoothFalloff * smoothFalloff) / (1.0f + 0.06f * distSq);
+        const float3 radiance = colInt.rgb * colInt.w * atten;
+
+        // 수면 위 물결 정반사(글린트) + 수중 산란 글로우
+        const float3 H = normalize(L + viewDir);
+        const float ndoth = saturate(dot(normal, H));
+        const float ndotl = saturate(dot(normal, L));
+        const float spec = pow(ndoth, specPower) * specNorm * (0.25f + 0.75f * ndotl);
+        const float glow = (0.16f + 0.34f * ndotl) * saturate(1.0f - abs(posRange.y - worldPos.y) / range);
+        total += radiance * (spec + glow * lerp(float3(0.45f, 0.85f, 0.90f), scatterTint, 0.5f));
+    }
+    return total;
 }
 
 float3 ApplyWaterAtmosphere(float3 color, float3 worldPosition, float3 cameraPosition, float surfaceWeight, float3 tintedRefraction)
