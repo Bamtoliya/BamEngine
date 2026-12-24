@@ -11,6 +11,11 @@
 #include "SelectionManager.h"
 #include "TerrainComponent.h"
 #include "TerrainUtility.h"
+#include "RenderComponents.h"
+#include "AudioComponents.h"
+#include "UIComponents.h"
+#include "IconsFontAwesome7.h"
+#include "ColliderComponent.h"
 #include <archive/JsonArchive.h>
 #include <iostream>
 #include <memory>
@@ -525,6 +530,34 @@ namespace
         return true;
     }
 
+    bool CheckRepresentativeIcons()
+    {
+        ScenePtr scene(Engine::Scene::Create());
+        auto& world = scene->GetRegistry();
+        const auto icon = [&](entt::entity entity, bool children = false)
+        { return Editor::GetEntityHierarchyIcon(*scene, entity, children); };
+        const auto model = Add(*scene).GetEntityHandle();
+        const auto mesh = Add(*scene).GetEntityHandle();
+        const auto linked = Add(*scene).GetEntityHandle();
+        const auto audio = Add(*scene).GetEntityHandle();
+        const auto ui = Add(*scene).GetEntityHandle();
+        const auto empty = Add(*scene).GetEntityHandle();
+        world.emplace<Engine::ModelRendererComponent>(model);
+        world.emplace<Engine::StaticMeshRendererComponent>(mesh);
+        world.emplace<Engine::ColliderComponent>(mesh);
+        world.emplace<Engine::ModelInstanceComponent>(linked);
+        world.emplace<Engine::AudioSourceComponent>(audio);
+        world.emplace<Engine::RectTransformComponent>(ui);
+        world.emplace<Engine::UIButtonComponent>(ui);
+        if (icon(model) != ICON_FA_CUBES_STACKED || icon(linked, true) != ICON_FA_CUBES_STACKED ||
+            icon(mesh) != ICON_FA_CUBE || icon(audio) != ICON_FA_VOLUME_HIGH ||
+            icon(ui) != ICON_FA_SQUARE_CHECK || icon(empty) != ICON_FA_CIRCLE ||
+            icon(empty, true) != ICON_FA_FOLDER)
+            return Fail("Representative hierarchy icon or role priority is incorrect.");
+        world.emplace<Engine::PrefabInstanceComponent>(model);
+        return icon(model) == ICON_FA_CUBES || Fail("Prefab root icon should retain priority.");
+    }
+
     bool CheckTree()
     {
         ScenePtr scene(Engine::Scene::Create());
@@ -582,7 +615,7 @@ int main()
     if (!Engine::LocalizationManager::Create() || !Engine::ReflectionRegistry::Create() ||
         !Engine::InputManager::Create()) return 1;
     const bool passed = CheckMoves() && CheckGroupMoves() && CheckInvalidAndDepth() && CheckSiblingOrder() && CheckTree() &&
-        CheckNameCache() && CheckTreeInput() && CheckFoliageSelection();
+        CheckNameCache() && CheckTreeInput() && CheckFoliageSelection() && CheckRepresentativeIcons();
     Engine::ReflectionRegistry::Destroy();
     Engine::LocalizationManager::Destroy();
     Engine::InputManager::Destroy();

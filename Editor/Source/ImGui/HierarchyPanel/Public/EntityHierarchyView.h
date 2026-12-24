@@ -67,6 +67,8 @@ namespace Editor
 
     // 반환 참조는 해당 이름 갱신, 캐시 정리 또는 registry 종료 시까지 유효합니다.
     const std::string& GetEntityHierarchyName(Engine::Scene& scene, entt::entity entity);
+    // Same representative glyph used by the hierarchy row; useful for previews and tests.
+    std::string_view GetEntityHierarchyIcon(Engine::Scene& scene, entt::entity entity, bool hasChildren = false);
 
     class EntityHierarchyView
     {

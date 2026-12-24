@@ -4,6 +4,29 @@
 #include "Scene.h"
 #include "WorldComponents.h"
 #include "RenderComponents.h"
+#include "UIComponents.h"
+#include "AudioComponents.h"
+#include "ColliderComponent.h"
+#include "Collider2DComponent.h"
+#include "RigidBodyComponent.h"
+#include "RigidBody2DComponent.h"
+#include "CharacterControllerComponent.h"
+#include "WorldTextComponent.h"
+#if BAM_WITH_TERRAIN_MODULE
+#include "LandscapeComponent.h"
+#include "WaterBodyComponent.h"
+#endif
+#if BAM_WITH_SPLINE_MODULE
+#include "SplineComponent.h"
+#include "SplineMeshComponent.h"
+#endif
+#if BAM_WITH_AI_MODULE
+#include "AIControllerComponent.h"
+#endif
+#if BAM_WITH_NAVIGATION_MODULE
+#include "NavAgentComponent.h"
+#include "NavMeshLinkComponent.h"
+#endif
 #include "UILayout.h"
 #include "LocalizationManager.h"
 #include "Functions.h"
@@ -131,16 +154,100 @@ namespace
             return { ICON_FA_CAMERA, ImVec4(0.45f, 0.75f, 1.0f, 1.0f) }; // 하늘색 (카메라)
         if (world.all_of<Engine::LightComponent>(entity))
             return { ICON_FA_LIGHTBULB, ImVec4(1.0f, 0.85f, 0.35f, 1.0f) }; // 밝은 노랑 (라이트)
-        if (world.all_of<Engine::StaticMeshRendererComponent>(entity))
-            return { ICON_FA_CUBE, ImVec4(0.35f, 0.85f, 0.85f, 1.0f) }; // 청록색 (3D 메시)
-        if (world.all_of<Engine::SkinnedMeshRendererComponent>(entity))
-            return { ICON_FA_USER, ImVec4(1.0f, 0.65f, 0.35f, 1.0f) }; // 주황색 (스킨드 메시)
-        if (world.all_of<Engine::SpriteRendererComponent>(entity))
-            return { ICON_FA_IMAGE, ImVec4(0.45f, 0.9f, 0.5f, 1.0f) }; // 녹색 (2D 스프라이트)
-        if (world.all_of<Engine::CanvasComponent>(entity) || world.all_of<Engine::RectTransformComponent>(entity))
-            return { ICON_FA_WINDOW_MAXIMIZE, ImVec4(0.85f, 0.55f, 1.0f, 1.0f) }; // 보라색 (UI 요소)
+        // A compact model and an expanded linked model root are both model assets.
+        // This is distinct from the prefab icon and the single-mesh cube.
+        if (world.any_of<Engine::ModelRendererComponent, Engine::ModelInstanceComponent>(entity))
+            return { ICON_FA_CUBES_STACKED, ImVec4(0.40f, 0.68f, 1.0f, 1.0f) };
+
+        // Specialized spatial assets take precedence over generic mesh/sprite renderers.
+#if BAM_WITH_TERRAIN_MODULE
+        if (world.all_of<Engine::WaterBodyComponent>(entity))
+            return { ICON_FA_WATER, ImVec4(0.30f, 0.75f, 1.0f, 1.0f) };
+        if (world.all_of<Engine::LandscapeComponent>(entity))
+            return { ICON_FA_MOUNTAIN_SUN, ImVec4(0.35f, 0.85f, 0.45f, 1.0f) };
+#endif
         if (world.all_of<Engine::TerrainComponent>(entity))
-            return { ICON_FA_MOUNTAIN, ImVec4(0.35f, 0.85f, 0.45f, 1.0f) }; // 연두색 (터레인/지형)
+            return { ICON_FA_MOUNTAIN, ImVec4(0.35f, 0.85f, 0.45f, 1.0f) };
+#if BAM_WITH_SPLINE_MODULE
+        if (world.any_of<Engine::SplineComponent, Engine::SplineMeshComponent>(entity))
+            return { ICON_FA_BEZIER_CURVE, ImVec4(0.70f, 0.85f, 0.45f, 1.0f) };
+#endif
+#if BAM_WITH_TILEMAP_MODULE
+        if (world.all_of<Engine::TilemapComponent>(entity))
+            return { ICON_FA_TABLE_CELLS, ImVec4(0.45f, 0.90f, 0.50f, 1.0f) };
+#endif
+        if (world.all_of<Engine::DecalComponent>(entity))
+            return { ICON_FA_PAINTBRUSH, ImVec4(0.35f, 0.85f, 0.85f, 1.0f) };
+        if (world.all_of<Engine::StaticMeshRendererComponent>(entity))
+            return { ICON_FA_CUBE, ImVec4(0.35f, 0.85f, 0.85f, 1.0f) };
+        if (world.all_of<Engine::SkinnedMeshRendererComponent>(entity))
+            return { ICON_FA_USER, ImVec4(1.0f, 0.65f, 0.35f, 1.0f) };
+        if (world.all_of<Engine::SpriteRendererComponent>(entity))
+            return { ICON_FA_IMAGE, ImVec4(0.45f, 0.90f, 0.50f, 1.0f) };
+        if (world.all_of<Engine::WorldTextComponent>(entity))
+            return { ICON_FA_FONT, ImVec4(0.45f, 0.90f, 0.50f, 1.0f) };
+
+        // Show widget roles before the generic rect-transform fallback.
+        if (world.all_of<Engine::CanvasComponent>(entity))
+            return { ICON_FA_WINDOW_MAXIMIZE, ImVec4(0.85f, 0.55f, 1.0f, 1.0f) };
+        if (world.all_of<Engine::UITextInputComponent>(entity))
+            return { ICON_FA_I_CURSOR, ImVec4(0.85f, 0.55f, 1.0f, 1.0f) };
+        if (world.all_of<Engine::UIButtonComponent>(entity))
+            return { ICON_FA_SQUARE_CHECK, ImVec4(0.85f, 0.55f, 1.0f, 1.0f) };
+        if (world.all_of<Engine::UIDropdownComponent>(entity))
+            return { ICON_FA_LIST, ImVec4(0.85f, 0.55f, 1.0f, 1.0f) };
+        if (world.all_of<Engine::UITextComponent>(entity))
+            return { ICON_FA_FONT, ImVec4(0.85f, 0.55f, 1.0f, 1.0f) };
+        if (world.all_of<Engine::UIImageComponent>(entity))
+            return { ICON_FA_IMAGE, ImVec4(0.85f, 0.55f, 1.0f, 1.0f) };
+        if (world.all_of<Engine::RectTransformComponent>(entity))
+            return { ICON_FA_WINDOW_MAXIMIZE, ImVec4(0.85f, 0.55f, 1.0f, 1.0f) };
+
+        // Non-mesh effects and environment entities.
+        if (world.all_of<Engine::ParticleFluidVolumeComponent>(entity))
+            return { ICON_FA_WATER, ImVec4(0.30f, 0.75f, 1.0f, 1.0f) };
+        if (world.any_of<Engine::ParticleEmitterComponent, Engine::ParticleEffectComponent, Engine::CompositeVFXComponent>(entity))
+            return { ICON_FA_BURST, ImVec4(1.0f, 0.55f, 0.70f, 1.0f) };
+        if (world.all_of<Engine::TrailComponent>(entity))
+            return { ICON_FA_WAVE_SQUARE, ImVec4(1.0f, 0.55f, 0.70f, 1.0f) };
+        if (world.all_of<Engine::SkyAtmosphereComponent>(entity))
+            return { ICON_FA_CLOUD_SUN, ImVec4(0.55f, 0.75f, 1.0f, 1.0f) };
+        if (world.all_of<Engine::VolumetricCloudComponent>(entity))
+            return { ICON_FA_CLOUD, ImVec4(0.70f, 0.80f, 0.95f, 1.0f) };
+        if (world.any_of<Engine::FogComponent, Engine::LocalFogVolumeComponent, Engine::FluidSmokeVolumeComponent>(entity))
+            return { ICON_FA_SMOG, ImVec4(0.70f, 0.80f, 0.95f, 1.0f) };
+        if (world.all_of<Engine::RainVolumeComponent>(entity))
+            return { ICON_FA_CLOUD_RAIN, ImVec4(0.55f, 0.75f, 1.0f, 1.0f) };
+        if (world.all_of<Engine::WindComponent>(entity))
+            return { ICON_FA_WIND, ImVec4(0.60f, 0.85f, 0.85f, 1.0f) };
+        if (world.all_of<Engine::ProbeGIVolumeComponent>(entity))
+            return { ICON_FA_CIRCLE_NODES, ImVec4(0.95f, 0.80f, 0.45f, 1.0f) };
+        if (world.all_of<Engine::PostProcessComponent>(entity))
+            return { ICON_FA_WAND_MAGIC_SPARKLES, ImVec4(0.85f, 0.55f, 1.0f, 1.0f) };
+
+        // Behavior/physics icons are fallback roles; a rendered object retains its visual identity.
+        if (world.all_of<Engine::AudioSourceComponent>(entity))
+            return { ICON_FA_VOLUME_HIGH, ImVec4(1.0f, 0.75f, 0.40f, 1.0f) };
+        if (world.all_of<Engine::AudioListenerComponent>(entity))
+            return { ICON_FA_HEADPHONES, ImVec4(1.0f, 0.75f, 0.40f, 1.0f) };
+#if BAM_WITH_AI_MODULE
+        if (world.all_of<Engine::AIControllerComponent>(entity))
+            return { ICON_FA_ROBOT, ImVec4(0.65f, 0.82f, 1.0f, 1.0f) };
+#endif
+#if BAM_WITH_NAVIGATION_MODULE
+        if (world.all_of<Engine::NavAgentComponent>(entity))
+            return { ICON_FA_ROUTE, ImVec4(0.65f, 0.82f, 1.0f, 1.0f) };
+        if (world.all_of<Engine::NavMeshLinkComponent>(entity))
+            return { ICON_FA_LINK, ImVec4(0.65f, 0.82f, 1.0f, 1.0f) };
+#endif
+        if (world.all_of<Engine::AnimatorComponent>(entity))
+            return { ICON_FA_FILM, ImVec4(1.0f, 0.65f, 0.35f, 1.0f) };
+        if (world.all_of<Engine::CharacterControllerComponent>(entity))
+            return { ICON_FA_PERSON_RUNNING, ImVec4(0.90f, 0.75f, 0.45f, 1.0f) };
+        if (world.any_of<Engine::ColliderComponent, Engine::Collider2DComponent>(entity))
+            return { ICON_FA_SHAPES, ImVec4(0.90f, 0.75f, 0.45f, 1.0f) };
+        if (world.any_of<Engine::RigidBodyComponent, Engine::RigidBody2DComponent>(entity))
+            return { ICON_FA_WEIGHT_HANGING, ImVec4(0.90f, 0.75f, 0.45f, 1.0f) };
         if (hasChildren)
             return { ICON_FA_FOLDER, ImVec4(0.92f, 0.82f, 0.55f, 1.0f) }; // 따뜻한 베이지 (폴더/그룹)
         return { ICON_FA_CIRCLE, ImVec4(0.65f, 0.65f, 0.65f, 0.8f) }; // 회색 (기본 빈 엔티티)
@@ -173,6 +280,13 @@ namespace
     }
 }
 
+
+std::string_view Editor::GetEntityHierarchyIcon(Engine::Scene& scene, entt::entity entity, bool hasChildren)
+{
+    const auto& world = scene.GetRegistry();
+    if (!world.valid(entity)) return {};
+    return GetEntityVisual(world, entity, hasChildren).Icon;
+}
 
 const std::string& Editor::GetEntityHierarchyName(Engine::Scene& scene, entt::entity entity)
 {
