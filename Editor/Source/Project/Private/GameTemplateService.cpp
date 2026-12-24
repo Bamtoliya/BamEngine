@@ -450,7 +450,7 @@ namespace Editor
 
             const std::string headerContent =
                 "#pragma once\n\n"
-                "#include <reflection/Annotations.h>\n\n"
+                "#include \"ComponentAnnotations.h\"\n\n"
                 "namespace " + moduleName + "Namespace\n"
                 "{\n"
                 "    STRUCT(COMPONENT)\n"

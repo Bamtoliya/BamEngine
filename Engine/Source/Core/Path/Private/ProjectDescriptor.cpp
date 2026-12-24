@@ -648,7 +648,7 @@ namespace Engine
             return false;
         }
 
-        // 4. Optional Phase 5 C++ module scaffolding (Source/CMakeLists.txt + Source/<ModuleName>/...)
+        // 4. Optional Phase 5 C++ module scaffolding (Source/CMakeLists.txt + Source/CMakeSettings.json + Source/<ModuleName>/...)
         if (createCppModule)
         {
             const std::filesystem::path sourceDir = normDir / "Source";
@@ -657,21 +657,74 @@ namespace Engine
             const std::string rootCMake =
                 "cmake_minimum_required(VERSION 3.24)\n"
                 "project(" + moduleName + "Project LANGUAGES CXX)\n"
-                "set(CMAKE_CXX_STANDARD 20)\n"
+                "set(CMAKE_CXX_STANDARD 23)\n"
                 "set(CMAKE_CXX_STANDARD_REQUIRED ON)\n\n"
-                "if(NOT DEFINED BAMENGINE_ROOT AND DEFINED ENV{BAMENGINE_ROOT})\n"
-                "    set(BAMENGINE_ROOT \"$ENV{BAMENGINE_ROOT}\")\n"
+                "if(NOT DEFINED BAMENGINE_ROOT OR BAMENGINE_ROOT STREQUAL \"\")\n"
+                "    if(DEFINED ENV{BAMENGINE_ROOT} AND NOT \"$ENV{BAMENGINE_ROOT}\" STREQUAL \"\")\n"
+                "        set(BAMENGINE_ROOT \"$ENV{BAMENGINE_ROOT}\")\n"
+                "    else()\n"
+                "        get_filename_component(_sibling_engine \"${CMAKE_CURRENT_SOURCE_DIR}/../../../BamEngine\" ABSOLUTE)\n"
+                "        if(EXISTS \"${_sibling_engine}/Engine/CMake/BamEngineConfig.cmake\")\n"
+                "            set(BAMENGINE_ROOT \"${_sibling_engine}\")\n"
+                "        endif()\n"
+                "    endif()\n"
+                "endif()\n"
+                "if(DEFINED BAMENGINE_ROOT AND NOT BAMENGINE_ROOT STREQUAL \"\")\n"
+                "    file(TO_CMAKE_PATH \"${BAMENGINE_ROOT}\" BAMENGINE_ROOT)\n"
                 "endif()\n\n"
                 "find_package(BamEngine REQUIRED PATHS \"${BAMENGINE_ROOT}/Engine/CMake\")\n"
-                "add_subdirectory(" + moduleName + ")\n";
+                "add_subdirectory(" + moduleName + ")\n\n"
+                "option(BAM_HOTRELOAD_BUILD \"Set by BamEngine Editor during hot-reload builds\" OFF)\n"
+                "option(BAM_BUILD_ENGINE_FIRST \"Build the BamEngine Engine target before the game module\" ON)\n"
+                "if(BAM_BUILD_ENGINE_FIRST AND NOT BAM_HOTRELOAD_BUILD AND _bam_engine_editor AND EXISTS \"${BAMENGINE_BUILD_DIR}/CMakeCache.txt\")\n"
+                "    add_custom_target(" + moduleName + "BuildEngine\n"
+                "        COMMAND \"${CMAKE_COMMAND}\" --build \"${BAMENGINE_BUILD_DIR}\" --config \"$<CONFIG>\" --target Engine\n"
+                "        COMMENT \"Building BamEngine Engine target first\"\n"
+                "        VERBATIM)\n"
+                "    add_dependencies(" + moduleName + " " + moduleName + "BuildEngine)\n"
+                "endif()\n";
 
             if (!ProjectDescriptorDetail::WriteUtf8File(sourceDir / "CMakeLists.txt", rootCMake, outError))
+                return false;
+
+            const std::string cmakeSettings =
+                "{\n"
+                "  \"configurations\": [\n"
+                "    {\n"
+                "      \"name\": \"x64-Debug\",\n"
+                "      \"generator\": \"Ninja\",\n"
+                "      \"configurationType\": \"Debug\",\n"
+                "      \"inheritEnvironments\": [ \"msvc_x64_x64\" ],\n"
+                "      \"buildRoot\": \"${projectDir}\\\\out\\\\build\\\\${name}\",\n"
+                "      \"installRoot\": \"${projectDir}\\\\out\\\\install\\\\${name}\",\n"
+                "      \"cmakeCommandArgs\": \"\",\n"
+                "      \"buildCommandArgs\": \"\",\n"
+                "      \"ctestCommandArgs\": \"\"\n"
+                "    },\n"
+                "    {\n"
+                "      \"name\": \"x64-Release\",\n"
+                "      \"generator\": \"Ninja\",\n"
+                "      \"configurationType\": \"Release\",\n"
+                "      \"inheritEnvironments\": [ \"msvc_x64_x64\" ],\n"
+                "      \"buildRoot\": \"${projectDir}\\\\out\\\\build\\\\${name}\",\n"
+                "      \"installRoot\": \"${projectDir}\\\\out\\\\install\\\\${name}\",\n"
+                "      \"cmakeCommandArgs\": \"\",\n"
+                "      \"buildCommandArgs\": \"\",\n"
+                "      \"ctestCommandArgs\": \"\"\n"
+                "    }\n"
+                "  ]\n"
+                "}\n";
+
+            if (!ProjectDescriptorDetail::WriteUtf8File(sourceDir / "CMakeSettings.json", cmakeSettings, outError))
                 return false;
 
             // 이 폴더 아래 .h/.cpp는 자동으로 모이고, 리플렉션 어노테이션(CLASS/STRUCT/ENUM/PROPERTY/FUNCTION)이 있는 헤더는 생성 대상이 된다.
             const std::string moduleCMake =
                 "# Sources and reflection headers under this folder are collected automatically (see bamengine_add_game_module).\n"
-                "bamengine_add_game_module(" + moduleName + " \"${CMAKE_CURRENT_SOURCE_DIR}/../..\")\n";
+                "bamengine_add_game_module(" + moduleName + " \"${CMAKE_CURRENT_SOURCE_DIR}/../..\")\n\n"
+                "if(MSVC)\n"
+                "    target_compile_options(" + moduleName + " PRIVATE /MP)\n"
+                "endif()\n";
 
             if (!ProjectDescriptorDetail::WriteUtf8File(moduleDir / "CMakeLists.txt", moduleCMake, outError))
                 return false;
@@ -697,7 +750,41 @@ namespace Engine
                 return false;
         }
 
-        // 5. Game-project AI context package (AGENTS.md, Docs/GameQuickReference.md, optional Config/engine-schema.json)
+        // 5. Default .gitignore for clean version control
+        constexpr std::string_view kDefaultGitIgnore =
+            "# BamEngine local cache and runtime outputs\n"
+            ".bam/\n"
+            "Logs/\n"
+            "Saved/\n"
+            "Temp/\n\n"
+            "# Build outputs\n"
+            "Build/\n"
+            "build/\n"
+            "out/\n"
+            "Source/out/\n"
+            "Binaries/\n"
+            "Intermediate/\n"
+            "*.obj\n"
+            "*.pdb\n"
+            "*.ilk\n"
+            "*.exp\n"
+            "*.lib\n"
+            "*.dll\n"
+            "*.exe\n\n"
+            "# IDE / OS\n"
+            ".vs/\n"
+            ".vscode/\n"
+            ".idea/\n"
+            "*.user\n"
+            "*.suo\n"
+            ".DS_Store\n"
+            "Thumbs.db\n";
+        if (!ProjectDescriptorDetail::WriteUtf8File(normDir / ".gitignore", kDefaultGitIgnore, outError))
+        {
+            return false;
+        }
+
+        // 6. Game-project AI context package (AGENTS.md, Docs/GameQuickReference.md, optional Config/engine-schema.json)
         if (!ProjectDescriptorDetail::WriteUtf8File(
                 normDir / "AGENTS.md",
                 ProjectDescriptorDetail::BuildGameProjectAgentsMd(trimmedName, moduleName),

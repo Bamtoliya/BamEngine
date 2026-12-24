@@ -790,7 +790,7 @@ void BuildProfilePanel::DrawBuildLogCategory()
             const ImGuiID textId = ImGui::GetID(logId);
             const auto& children = ImGui::GetCurrentWindow()->DC.ChildWindows;
             ImGui::InputTextMultiline(logId, &m_BuildLogText, ImGui::GetContentRegionAvail(),
-                ImGuiInputTextFlags_ReadOnly);
+                ImGuiInputTextFlags_ReadOnly | ImGuiInputTextFlags_WordWrap);
 
             if (m_ScrollBuildLogToEnd && !ImGui::IsItemActive() && !children.empty() &&
                 children.back()->ChildId == textId)

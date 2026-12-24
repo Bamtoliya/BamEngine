@@ -57,6 +57,7 @@ private:
     void StartWatching(const std::filesystem::path& sourceDir);
     void StopWatching();
     void ExecuteBuildAsync();
+    void MarkNeedsConfigure() { m_NeedsConfigure.store(true); }
 
     friend class ModuleSourceFileListener;
 
@@ -70,6 +71,7 @@ private:
     bool m_TriggersGameModuleReload = false;
 
     std::atomic<EModuleBuildStatus> m_Status = EModuleBuildStatus::Idle;
+    std::atomic<bool> m_NeedsConfigure = true;
 
     // 비동기 빌드 스레드 및 결과
     std::thread m_BuildThread;

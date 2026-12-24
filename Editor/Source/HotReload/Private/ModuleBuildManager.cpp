@@ -10,6 +10,7 @@
 #include <windows.h>
 #include <fstream>
 #include <algorithm>
+#include <cctype>
 #include <string_view>
 
 BEGIN(Editor)
@@ -90,6 +91,50 @@ namespace
         return L"call \"" + devCmd.wstring() + L"\" -arch=" + targetArch + L" -host_arch=" + hostArch +
             L" -vcvars_ver=" + Engine::Unicode::Utf8ToWide(toolsVersion) + L" -no_logo";
     }
+
+    std::string NormalizeCachePath(std::string value)
+    {
+        std::ranges::replace(value, '\\', '/');
+        while (value.size() > 1 && value.back() == '/')
+            value.pop_back();
+        std::ranges::transform(value, value.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return value;
+    }
+
+    // 기존 외부 프로젝트 CMakeCache가 현재 에디터의 엔진 빌드·구성·핫리로드 플래그와 일치하는지 검사한다.
+    bool IsExternalCacheReady(const std::filesystem::path& buildDir, const std::filesystem::path& engineBuildDir, std::wstring_view config)
+    {
+        std::error_code ec;
+        const auto cachePath = buildDir / "CMakeCache.txt";
+        if (!std::filesystem::is_regular_file(cachePath, ec)) return false;
+
+        std::ifstream cache(cachePath);
+        if (!cache.is_open()) return false;
+
+        const std::string expectedEngineDir = NormalizeCachePath(Engine::Unicode::WideToUtf8(engineBuildDir.wstring()));
+        const std::string expectedConfig = Engine::Unicode::WideToUtf8(std::wstring(config));
+        bool engineDirMatches = false;
+        bool hotReloadEnabled = false;
+        bool configMatches = false;
+
+        for (std::string line; std::getline(cache, line);)
+        {
+            const size_t eq = line.find('=');
+            if (eq == std::string::npos) continue;
+            const std::string_view key(line.data(), eq);
+            const std::string val = line.substr(eq + 1);
+
+            if (key.starts_with("BAMENGINE_BUILD_DIR:"))
+                engineDirMatches = (NormalizeCachePath(val) == expectedEngineDir);
+            else if (key.starts_with("BAM_HOTRELOAD_BUILD:"))
+                hotReloadEnabled = (val == "ON" || val == "1" || val == "TRUE");
+            else if (key.starts_with("CMAKE_CONFIGURATION_TYPES:") || key.starts_with("CMAKE_BUILD_TYPE:"))
+            {
+                if (val == expectedConfig) configMatches = true;
+            }
+        }
+        return engineDirMatches && hotReloadEnabled && configMatches;
+    }
 }
 
 class ModuleSourceFileListener final : public efsw::FileWatchListener
@@ -111,7 +156,12 @@ public:
             {
                 EDITOR_LOG_INFO("[ModuleBuildManager] Source modified detected: {} (action: {})",
                     filename, static_cast<int>(action));
-                if (m_Manager) m_Manager->NotifyFileModified(fullPath);
+                if (m_Manager)
+                {
+                    if (action == efsw::Actions::Add || action == efsw::Actions::Moved || filename == "CMakeLists.txt")
+                        m_Manager->MarkNeedsConfigure();
+                    m_Manager->NotifyFileModified(fullPath);
+                }
             }
         }
         catch (const std::exception& error)
@@ -158,6 +208,7 @@ void ModuleBuildManager::Reconfigure(const std::filesystem::path& projectRoot, c
     m_CMakeSourceDir = cmakeSourceDir;
     m_OutputBinDir = outputBinDir;
     m_TargetName = targetName;
+    m_NeedsConfigure.store(true);
 
     std::error_code ec;
     if (!m_SourceDir.empty() && std::filesystem::exists(m_SourceDir, ec))
@@ -387,66 +438,69 @@ void ModuleBuildManager::ExecuteBuildAsync()
             return;
         }
 
-        std::wstring cfgCmd = L"\"";
-        cfgCmd += BAM_EDITOR_CMAKE_COMMAND;
-
-        cfgCmd += L"\" -S \"" + m_CMakeSourceDir.wstring() +
-            L"\" -B \"" + m_BuildDir.wstring() + L"\"";
-        cfgCmd += L" -G \"Visual Studio 18 2026\" -A x64";
-
-        cfgCmd += L" -DCMAKE_BUILD_TYPE=";
-        cfgCmd += config;
-
-        cfgCmd += L" -DCMAKE_CONFIGURATION_TYPES=";
-        cfgCmd += config;
-
-        const auto engineRoot = Engine::PlatformPath::GetEngineRoot();
-
-        if (!engineRoot.empty())
-            cfgCmd += L" -DBAMENGINE_ROOT=\"" + engineRoot.wstring() + L"\"";
-
         const auto exeDir = Engine::PlatformPath::GetExecutableDirectory();
-
         std::filesystem::path engineBuildDir;
 
         // Ninja: Build/bin/Editor.exe
-        if (std::filesystem::is_regular_file(
-            exeDir.parent_path() / "CMakeCache.txt", cacheEc))
-        {
+        if (std::filesystem::is_regular_file(exeDir.parent_path() / "CMakeCache.txt", cacheEc))
             engineBuildDir = exeDir.parent_path();
-        }
         // Visual Studio: Build/bin/Debug/Editor.exe
-        else if (std::filesystem::is_regular_file(
-            exeDir.parent_path().parent_path() / "CMakeCache.txt", cacheEc))
-        {
+        else if (std::filesystem::is_regular_file(exeDir.parent_path().parent_path() / "CMakeCache.txt", cacheEc))
             engineBuildDir = exeDir.parent_path().parent_path();
-        }
 
         if (engineBuildDir.empty())
         {
-            m_PendingBuildOutput =
-                "Could not locate the engine build directory of the running editor.";
-
+            m_PendingBuildOutput = "Could not locate the engine build directory of the running editor.";
             m_PendingBuildSuccess = false;
             m_HasNewResult = true;
             return;
         }
 
-        cfgCmd += L" -DBAMENGINE_BUILD_DIR=\"" + engineBuildDir.wstring() + L"\"";
-
-        DWORD cfgExitCode = 1;
-        const auto configureStart = std::chrono::steady_clock::now();
-        const bool configureLaunched = runCommand(BAM_EDITOR_CMAKE_COMMAND, cfgCmd, capturedOutput, cfgExitCode);
-        const auto configureElapsed = std::chrono::steady_clock::now() - configureStart;
-        EDITOR_LOG_INFO("[ModuleBuildManager] {} CMake configure took {} ms (exit code: {})",
-            targetName, std::chrono::duration_cast<std::chrono::milliseconds>(configureElapsed).count(), cfgExitCode);
-
-        if (!configureLaunched || cfgExitCode != 0)
+        const bool needsConfigure = m_NeedsConfigure.load() || !IsExternalCacheReady(m_BuildDir, engineBuildDir, config);
+        if (needsConfigure)
         {
-            m_PendingBuildOutput = std::move(capturedOutput);
-            m_PendingBuildSuccess = false;
-            m_HasNewResult = true;
-            return;
+            std::wstring cfgCmd = L"\"";
+            cfgCmd += BAM_EDITOR_CMAKE_COMMAND;
+
+            cfgCmd += L"\" -S \"" + m_CMakeSourceDir.wstring() +
+                L"\" -B \"" + m_BuildDir.wstring() + L"\"";
+            cfgCmd += L" -G \"Visual Studio 18 2026\" -A x64";
+
+            cfgCmd += L" -DCMAKE_BUILD_TYPE=";
+            cfgCmd += config;
+
+            cfgCmd += L" -DCMAKE_CONFIGURATION_TYPES=";
+            cfgCmd += config;
+
+            cfgCmd += L" -DBAM_HOTRELOAD_BUILD=ON";
+
+            const auto engineRoot = Engine::PlatformPath::GetEngineRoot();
+
+            if (!engineRoot.empty())
+                cfgCmd += L" -DBAMENGINE_ROOT=\"" + engineRoot.wstring() + L"\"";
+
+            cfgCmd += L" -DBAMENGINE_BUILD_DIR=\"" + engineBuildDir.wstring() + L"\"";
+
+            DWORD cfgExitCode = 1;
+            const auto configureStart = std::chrono::steady_clock::now();
+            const bool configureLaunched = runCommand(BAM_EDITOR_CMAKE_COMMAND, cfgCmd, capturedOutput, cfgExitCode);
+            const auto configureElapsed = std::chrono::steady_clock::now() - configureStart;
+            EDITOR_LOG_INFO("[ModuleBuildManager] {} CMake configure took {} ms (exit code: {})",
+                targetName, std::chrono::duration_cast<std::chrono::milliseconds>(configureElapsed).count(), cfgExitCode);
+
+            if (!configureLaunched || cfgExitCode != 0)
+            {
+                m_NeedsConfigure.store(true);
+                m_PendingBuildOutput = std::move(capturedOutput);
+                m_PendingBuildSuccess = false;
+                m_HasNewResult = true;
+                return;
+            }
+            m_NeedsConfigure.store(false);
+        }
+        else
+        {
+            EDITOR_LOG_INFO("[ModuleBuildManager] {} skipping CMake configure (cache valid)", targetName);
         }
     }
 
@@ -455,7 +509,12 @@ void ModuleBuildManager::ExecuteBuildAsync()
     cmd += BAM_EDITOR_CMAKE_COMMAND;
     cmd += L"\" --build \"" + m_BuildDir.wstring() + L"\" --target " + m_TargetName + L" --config " + config;
 
-    if (!externalProject)
+    if (externalProject)
+    {
+        // 외부 게임 모듈은 VS MSBuild 병렬 빌드(/m)와 불필요한 참조 타깃 생략으로 핫리로드 지연을 줄인다.
+        cmd += L" -- /m /p:BuildProjectReferences=false /nologo";
+    }
+    else
     {
 #if defined(BAM_EDITOR_MSBUILD)
         // The loaded host already has the dependencies for a plugin-only build.
@@ -487,6 +546,7 @@ void ModuleBuildManager::ExecuteBuildAsync()
         targetName, std::chrono::duration_cast<std::chrono::milliseconds>(buildElapsed).count(), buildExitCode);
 
     m_PendingBuildSuccess = launched && (buildExitCode == 0);
+    if (!m_PendingBuildSuccess) m_NeedsConfigure.store(true);
     m_PendingBuildOutput = std::move(capturedOutput);
     m_HasNewResult = true;
 }
