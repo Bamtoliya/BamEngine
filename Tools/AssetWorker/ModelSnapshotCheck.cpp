@@ -12,6 +12,39 @@ int wmain(int argc, wchar_t* argv[])
         return 2;
     }
 
+    const std::wstring mode = argc == 3 ? argv[2] : L"";
+    if (mode == L"--convert-rigid-animation" || mode == L"--convert-mixed-animation")
+    {
+        Tools::ModelConversion::Options options;
+        options.GenerateLODs = false;
+        const auto converted = Tools::ModelConversion::ConvertStaticModel(std::filesystem::path(argv[1]), options);
+        if (!converted)
+        {
+            std::cerr << "Animated model conversion failed: " << converted.Message << '\n';
+            return 1;
+        }
+        const auto& model = *converted.Model;
+        bool hasRigid = false, hasSkin = false, hasNodeTrack = false;
+        for (const auto& mesh : model.Meshes)
+        {
+            hasSkin |= mesh.HasSkinning;
+            hasRigid |= !mesh.HasSkinning;
+        }
+        for (const auto& clip : model.Animations)
+            for (const auto& track : clip.Tracks)
+                hasNodeTrack |= !track.BoneName.empty() &&
+                    (!track.PositionKeys.empty() || !track.RotationKeys.empty() || !track.ScaleKeys.empty());
+        const bool expectSkin = mode == L"--convert-mixed-animation";
+        if (!hasRigid || hasSkin != expectSkin || model.Bones.empty() == expectSkin || !hasNodeTrack)
+        {
+            std::cerr << "Rigid/skin classification failed: bones=" << model.Bones.size()
+                      << " rigid=" << hasRigid << " skinned=" << hasSkin
+                      << " animationTrack=" << hasNodeTrack << '\n';
+            return 1;
+        }
+        return 0;
+    }
+
     const auto result = Tools::ModelConversion::ReadModelSnapshot(std::filesystem::path(argv[1]));
     if (!result)
     {

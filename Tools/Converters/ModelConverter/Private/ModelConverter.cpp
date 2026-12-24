@@ -940,7 +940,7 @@ namespace Tools::ModelConversion
         }
 
         std::unordered_map<std::string, std::uint32_t> boneNameToIndex;
-        if (!boneOffsetMap.empty() || scene->mNumAnimations > 0)
+        if (!boneOffsetMap.empty()) // Node animation alone does not create a skin binding.
         {
             model.Bones.reserve(model.Nodes.size());
             for (std::size_t nodeIdx = 0; nodeIdx < model.Nodes.size(); ++nodeIdx)

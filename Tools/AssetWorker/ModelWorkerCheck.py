@@ -26,6 +26,45 @@ def assert_packed_pbr(path):
         raise RuntimeError(f"Unexpected glTF PBR channels in {path.name}: expected {expected}, got {actual}")
 
 
+def animated_fixture(path, mixed):
+    """A moving rigid mesh; optional second genuinely weighted mesh and one bone."""
+    data = bytearray()
+    views, accessors = [], []
+    def add(values, fmt, component, count, kind, **bounds):
+        data.extend(bytes(-len(data) % 4))
+        offset = len(data)
+        chunk = struct.pack("<" + fmt, *values)
+        data.extend(chunk)
+        views.append({"buffer": 0, "byteOffset": offset, "byteLength": len(chunk)})
+        accessors.append({"bufferView": len(views)-1, "componentType": component,
+                          "count": count, "type": kind, **bounds})
+        return len(accessors)-1
+    pos = add([0,0,0, 1,0,0, 0,1,0], "9f", 5126, 3, "VEC3",
+              min=[0,0,0], max=[1,1,0])
+    idx = add([0,1,2], "3H", 5123, 3, "SCALAR")
+    time = add([0,1], "2f", 5126, 2, "SCALAR", min=[0], max=[1])
+    move = add([1,0,0, 1,1,0], "6f", 5126, 2, "VEC3")
+    meshes = [{"primitives": [{"attributes": {"POSITION": pos}, "indices": idx}]}]
+    nodes = [{"name": "RigidPart", "mesh": 0, "translation": [1,0,0]}]
+    anim = {"samplers": [{"input": time, "output": move, "interpolation": "LINEAR"}],
+            "channels": [{"sampler": 0, "target": {"node": 0, "path": "translation"}}]}
+    gltf = {"asset": {"version":"2.0"}, "meshes":meshes, "nodes":nodes,
+            "animations":[anim], "scenes":[{"nodes":[0]}], "scene":0}
+    if mixed:
+        joints = add([0]*12, "12H", 5123, 3, "VEC4")
+        weights = add([1,0,0,0]*3, "12f", 5126, 3, "VEC4")
+        invbind = add([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1], "16f", 5126, 1, "MAT4")
+        meshes.append({"primitives":[{"attributes":{"POSITION":pos, "JOINTS_0":joints,
+                        "WEIGHTS_0":weights}, "indices":idx}]})
+        nodes.extend([{"name":"WeightedPart", "mesh":1, "skin":0}, {"name":"Joint"}])
+        gltf["skins"] = [{"joints":[2], "skeleton":2, "inverseBindMatrices":invbind}]
+        gltf["scenes"][0]["nodes"] = [0,1,2]
+    gltf.update(buffers=[{"byteLength":len(data),
+                         "uri":"data:application/octet-stream;base64,"+base64.b64encode(data).decode("ascii")}],
+                bufferViews=views,accessors=accessors)
+    path.write_text(json.dumps(gltf),encoding="utf-8")
+
+
 def main():
     worker = Path(sys.argv[1]).resolve()
     snapshot_check = Path(sys.argv[2]).resolve()
@@ -79,6 +118,15 @@ def main():
         glb_source.write_bytes(struct.pack("<4sII", b"glTF", 2, 28 + len(glb_json) + len(payload))
                                + struct.pack("<I4s", len(glb_json), b"JSON") + glb_json
                                + struct.pack("<I4s", len(payload), b"BIN\0") + payload)
+        for mixed in (False, True):
+            animated = root / ("mixed_animation.gltf" if mixed else "rigid_animation.gltf")
+            animated_fixture(animated, mixed)
+            mode = "--convert-mixed-animation" if mixed else "--convert-rigid-animation"
+            check = subprocess.run([str(snapshot_check), str(animated), mode],
+                                   cwd=root, capture_output=True, timeout=30)
+            if check.returncode != 0:
+                raise RuntimeError(check.stderr.decode(errors="replace"))
+
         options = "1 0 1 0 0 0 0 1 0.02 0.5 0.25"
         commands = [
             "MODEL_WORKER_VERSION\t1",
