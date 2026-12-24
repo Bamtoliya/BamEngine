@@ -3,6 +3,7 @@
 #include "AvatarSystem.h"
 #include "Mesh.h"
 #include "MorphTarget.h"
+#include "ModelRendererComponent.h"
 #include "OscPacket.h"
 #include "ResourceManager.h"
 #include "Scene.h"
@@ -148,6 +149,36 @@ int main()
 	system->OnLateUpdate(reg, activeScenes, 1.0f / 60.0f);
 	ok &= Expect(!avatar.runtimeVmcListening && system->FindRuntime(*scene, e) == nullptr,
 		"Disabling AvatarControllerComponent shuts down UDP receiver cleanly");
+
+
+	// The same avatar controller must work when the authored face is inside a compact model.
+	ModelCreateDesc modelDesc{};
+	modelDesc.Key = L"AvatarSystemEcsCheck_CompactModel";
+	modelDesc.Meshes = { meshHandle };
+	modelDesc.Skeleton = skelHandle;
+	ModelNode faceNode;
+	faceNode.Name = L"Face";
+	faceNode.MeshIndices = { 0u };
+	modelDesc.Nodes.push_back(faceNode);
+	auto modelHandle = rm.AddResource<Model>(modelDesc.Key, Model::Create(&modelDesc));
+	reg.remove<SkinnedMeshRendererComponent>(e);
+	auto& compact = reg.emplace<ModelRendererComponent>(e);
+	compact.modelHandle = modelHandle;
+	avatar.Enabled = true;
+	ok &= Expect(compact.GetMorphTargetNames() == std::vector<std::string>{ "eyeBlinkLeft", "jawOpen" },
+		"Compact model exposes authored morph parameter names");
+	system->OnLateUpdate(reg, activeScenes, 1.0f / 60.0f);
+	ok &= Expect(avatar.runtimeVmcListening && avatar.runtimeMappedHumanoidBones >= 3u && avatar.runtimeMappedBlendshapes > 0u,
+		"Compact model supplies the AvatarController skeleton without a legacy mesh component");
+	(void)sender.SendTo(datagram.data(), datagram.size(), Network::NetworkAddress::Loopback(avatar.runtimeBoundPort), sent);
+	for (int i = 0; i < 10 && !avatar.runtimeTrackingActive; ++i)
+		system->OnLateUpdate(reg, activeScenes, 1.0f / 60.0f);
+	ok &= Expect(compact.GetMorphWeight("eyeBlinkLeft") > 0.9f && compact.GetMorphWeight("jawOpen") > 0.45f,
+		"AvatarSystem writes tracked blendshapes to compact ModelRendererComponent");
+	Mesh* compactMorphed = compact.morphRuntime[0].Resolve(baseMesh, compact.morphWeights);
+	ok &= Expect(compactMorphed && compactMorphed != baseMesh &&
+		std::abs(ReadPos(*compactMorphed, 1u).y - (-0.25f)) < 1.0e-4f,
+		"Compact avatar uses its own morph state to deform the face mesh");
 
 	sender.Close();
 	sender.Shutdown();

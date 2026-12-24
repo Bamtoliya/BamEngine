@@ -19,6 +19,7 @@
 #include "Scene.h"
 #include "Skeleton.h"
 #include "SkinnedMeshRendererComponent.h"
+#include "ModelRendererComponent.h"
 #include "Texture.h"
 #include "Unicode.h"
 #include "WorldTransformComponent.h"
@@ -30,15 +31,19 @@ namespace Engine
 {
 	namespace
 	{
-		void CollectSkinnedMeshesInSubtree(entt::registry& world, entt::entity root, std::vector<SkinnedMeshRendererComponent*>& out)
+		void CollectSkinnedMeshesInSubtree(entt::registry& world, entt::entity root, std::vector<SkinnedMeshRendererComponent*>& out,
+			std::vector<ModelRendererComponent*>* compact = nullptr)
 		{
 			if (!world.valid(root)) return;
 			if (auto* sr = TryGetEnabledComponent<SkinnedMeshRendererComponent>(world, root))
 				out.push_back(sr);
+			if (compact)
+				if (auto* renderer = TryGetEnabledComponent<ModelRendererComponent>(world, root))
+					compact->push_back(renderer);
 			if (const auto* hier = world.try_get<HierarchyComponent>(root))
 			{
 				for (entt::entity child : hier->children)
-					CollectSkinnedMeshesInSubtree(world, child, out);
+					CollectSkinnedMeshesInSubtree(world, child, out, compact);
 			}
 		}
 
@@ -379,11 +384,23 @@ namespace Engine
 				}
 
 				std::vector<SkinnedMeshRendererComponent*> skinnedMeshes;
-				CollectSkinnedMeshesInSubtree(world, entity, skinnedMeshes);
+				std::vector<ModelRendererComponent*> compactModels;
+				CollectSkinnedMeshesInSubtree(world, entity, skinnedMeshes, &compactModels);
 				auto* animator = FindAnimatorOnOrAbove(world, entity);
 				const Skeleton* skeleton = nullptr;
+				for (auto* renderer : compactModels)
+				{
+					const auto* model = renderer->modelHandle.Get();
+					if (!model || !model->IsResident()) continue;
+					if (const auto* sk = model->GetSkeleton().Get(); sk && sk->IsResident() && !sk->GetBones().empty())
+					{
+						skeleton = sk;
+						break;
+					}
+				}
 				for (auto* sr : skinnedMeshes)
 				{
+					if (skeleton) break;
 					if (const Skeleton* sk = sr ? sr->skeletonHandle.Get() : nullptr; sk && !sk->GetBones().empty())
 					{
 						skeleton = sk;
@@ -407,6 +424,21 @@ namespace Engine
 
 				const int32 clampedPort = std::clamp(controller.vmcPort, 0, 65535);
 				const bool usePrivateEphemeralVmc = controller.enableVmcReceiver && (clampedPort == 0);
+				// Cache the resolved set, not just the skeleton pointer, because mesh assets may stream later.
+				std::vector<std::vector<std::string>> compactMorphNames;
+				compactMorphNames.reserve(compactModels.size());
+				for (auto* renderer : compactModels) compactMorphNames.push_back(renderer->GetMorphTargetNames());
+				std::vector<std::string> allMorphNames;
+				if (controller.autoMapBlendshapes)
+				{
+					for (auto* sr : skinnedMeshes)
+						if (const auto* mesh = sr->meshHandle.Get(); mesh && mesh->HasMorphTargets())
+							for (const auto& target : mesh->GetMorphTargets()) allMorphNames.push_back(target.name);
+					for (const auto& names : compactMorphNames)
+						allMorphNames.insert(allMorphNames.end(), names.begin(), names.end());
+					std::sort(allMorphNames.begin(), allMorphNames.end());
+					allMorphNames.erase(std::unique(allMorphNames.begin(), allMorphNames.end()), allMorphNames.end());
+				}
 				const bool needsReinit = !entry.runtime ||
 					entry.enableVmc != usePrivateEphemeralVmc ||
 					entry.bindIp != controller.vmcBindIp ||
@@ -416,6 +448,7 @@ namespace Engine
 					entry.enableSpringBone != controller.enableSpringBone ||
 					entry.vrmSpringBonePath != controller.vrmSpringBonePath ||
 					entry.userAliasCount != controller.blendshapeAliases.size() ||
+					entry.morphNames != allMorphNames ||
 					entry.skeletonPtr != skeleton;
 
 				const mat4 worldMat = world.all_of<WorldTransformComponent>(entity)
@@ -457,14 +490,6 @@ namespace Engine
 
 					if (controller.autoMapBlendshapes)
 					{
-						std::vector<std::string> allMorphNames;
-						for (auto* sr : skinnedMeshes)
-						{
-							const Mesh* m = sr ? sr->meshHandle.Get() : nullptr;
-							if (!m || !m->HasMorphTargets()) continue;
-							for (const auto& t : m->GetMorphTargets())
-								allMorphNames.push_back(t.name);
-						}
 						const auto autoAliases = Avatar::BlendshapePresetMap::BuildAutoAliases(allMorphNames);
 						for (const auto& [extKey, meshMorph] : autoAliases)
 						{
@@ -510,6 +535,7 @@ namespace Engine
 					entry.vrmSpringBonePath = controller.vrmSpringBonePath;
 					entry.springFromVrm = loadedFromVrm;
 					entry.userAliasCount = controller.blendshapeAliases.size();
+					entry.morphNames = std::move(allMorphNames);
 					entry.mappedBlendshapes = static_cast<uint32>(rCfg.trackingMapping.blendshapeAliases.size());
 					entry.skeletonPtr = skeleton;
 				}
@@ -598,6 +624,13 @@ namespace Engine
 							if (mesh->FindMorphTargetIndex(name) >= 0)
 								sr->SetMorphWeight(name, weight);
 						}
+					}
+					for (std::size_t i = 0; i < compactModels.size(); ++i)
+					{
+						const auto& names = compactMorphNames[i];
+						for (const auto& [name, weight] : mergedBlends)
+							if (std::binary_search(names.begin(), names.end(), name))
+								compactModels[i]->SetMorphWeight(name, weight);
 					}
 				}
 

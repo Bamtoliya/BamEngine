@@ -83,6 +83,7 @@ namespace Engine
 			std::size_t userAliasCount = 0u;
 			uint32 mappedBlendshapes = 0u;
 			const Skeleton* skeletonPtr = nullptr;
+			std::vector<std::string> morphNames;
 			uint64 lastExternalAudioTick = 0u;
 			uint64 seenTick = 0u;
 		};
