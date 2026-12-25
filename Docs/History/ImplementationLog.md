@@ -2,6 +2,29 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-25] 통합 수면·액체 파이프라인 Track A (`U1-1` Pre-TAA `LiquidSurfacePass` · `U1-3` `AppearanceProfile`/광택 복원 · `U1-2` DXR 수면 반사 3단 폴백, `e762848e`) (`Engine`, `Editor`, `Docs`)
+
+- **배경 및 목적**: `UnifiedWaterLiquidPipelinePlan` Phase U1의 핵심 3단계(TAA 이전 3D 액체 패스 적출, 폭포 편향 백화를 분리한 맑은 액체 광택 복원, 수면·3D 액체 DXR 레이트레이싱 반사 3단 폴백)를 `DeferredSceneRenderer` 실파이프라인에 통합하고, `DemoProject` `03_NatureAndWater` 라이브 에디터에서 빌드·CTest·MCP GPU 캡처까지 종단 검증을 완료했다.
+- **주요 변경 사항**:
+  1. **`U1-1` Pre-TAA `LiquidSurfacePass` 적출 (`DeferredSceneLiquid.cpp`, `liquidSurfaceCompositePS.hlsl`, `DeferredSceneRenderer.{h,cpp}`, `DeferredSceneSurfaces.cpp`, `DeferredProfileShaders.cpp`, `AtmosphereEffect.{h,cpp}`, `postProcessAtmospherePS.hlsl`)**:
+     - `AtmosphereEffect`에서 3D 입자 액체(SDF/SSFR/`pbfCoreSheet`/`pbfWhitewater`/커스텀 PostProcess 액체 그래프) 및 `ParticleFluidSimulationManager` 소유권을 제거(`AtmosphereParams` `1,472B → 1,216B`, `postProcessAtmospherePS.hlsl` 532줄 삭제)하고 `DeferredSceneRenderer` 내부의 Pre-TAA `LiquidSurfacePass`(`TranslucentDepth` → `LiquidSurfacePass` → `Distortion` → `TranslucentMotion(ReactiveMask)` → `TAA`)로 이관했다.
+     - `m_TranslucentDepthPassID`·`m_LiquidSurfacePassID`를 선등록해 실행 순서를 고정하고, 전용 `_LiquidSceneCopy` `PrePassCopy` 타깃으로 불투명 `ReactiveMask` 기준 복사본을 보존했다. 볼류메트릭 포그 이중 적용 방지를 위해 `CoreSheet`/`Whitewater`는 `FogSettings=0`으로, `liquidSurfaceCompositePS`는 `ApplyWaterAtmosphere`(`t11/t14/t16, space3`)와 `EvaluateWaterPointLights`를 수면과 공유한다.
+  2. **`U1-3` `AppearanceProfile` 분리·맑은 액체 광택 복원·폭포 화질 보정 (`ParticleFluidVolumeComponent.h`, `ParticleFluidSimulationManager.{h,cpp}`, `Engine.csv`, `liquidSurfaceCompositePS.hlsl`, `pbfCoreSheetPS.hlsl`, `pbfWhitewaterSimCS.hlsl`, `pbfWhitewaterPS.hlsl`, `generateReactiveMaskCS.hlsl`, `ParticleFluidCheck.cpp`)**:
+     - `EParticleFluidAppearanceProfile`(`ClearLiquid`/`AeratedWaterfall`/`Custom`)과 `AerationStrength`(`ALLOW_MISSING`, 기본 `0.62`, `Engine.csv` 로캘 원본 6행)를 추가하고 `LiquidSurfaceParams`(512B, `SsfrAppearance` + 볼륨별 `ColorAndAeration.w`)로 전달했다.
+     - `ClearLiquid` 모드에서 강제 공기 혼입·백화를 제거해 낮은 러프니스(`0.02~0.08`)·풀 프레넬·날카로운 GGX 스페큘러·전경 깊이 가드 유리 굴절·에메랄드 역광 SSS를 복원했다.
+     - `pbfCoreSheetPS` 최소 거품 바닥(`0.42 → 0.18`)·스페큘러 복원, `pbfWhitewaterSimCS/PS`의 Mist 과대 성장/누적 완화(최대 반경 `1.69m → ~0.8m`, 알파 하향, Splash 상향), `generateReactiveMaskCS` 반응 곡선(`(maxDiff - 0.025) * 4.5`) 보정으로 TAA 폭포 결 뭉개짐을 완화했다.
+  3. **`U1-2` 반해상도 DXR 수면 반사 & RT → SSR → Sky 3단 폴백 (`waterRaytracedReflectionRTCS.hlsl`, `DeferredSceneInputs.h`, `SceneEnvironment.h`, `DeferredSceneRaytracing.cpp`, `DeferredSceneLighting.cpp`, `DeferredSceneLiquid.cpp`, `waterLighting.hlsli`, `waterSurfacePS.hlsl`, `liquidSurfaceCompositePS.hlsl`, `ShaderLayoutCheck.cpp`, `BINDING_LAYOUT.md`)**:
+     - 수면 평면(`sceneCamBuf.environmentPadding.x`) 교차점에서 TLAS 인라인 RayQuery(`cs_6_5`)를 수행하는 반해상도(`W/2×H/2`, `RGBA16F`) `waterRaytracedReflectionRTCS`를 추가해 `t19, space3`(`WaterRaytracedReflectionSlot`)와 `WaterLightingData::HasWaterRaytracedReflection`(오프셋 184, 1,056B 유지)으로 수면·3D 액체에 공유했다.
+     - `waterLighting.hlsli`에 알파 가중 2×2 보간 `SampleWaterRaytracedReflection`을 구현하고, `waterSurfacePS`(파도 법선 델타 워프) 및 `liquidSurfaceCompositePS`(고속 16-스텝 3D 액체 SSR 신규 추가)에 **1순위 DXR RT → 2순위 SSR → 3순위 SkyView/IBL** 3단 폴백을 연결했다.
+     - 라이브 MCP 검증 중 `DeferredSceneLighting.cpp`의 수면 반사 활성 판정이 `sceneCamBuf` 대신 미채움 `camBuf.environmentPadding[1]`을 참조하던 버그를 포착·수정했다.
+- **검증 현황**:
+  - **통과 (사용자 빌드 & CTest 완료)**: `GenerateLocalization`·`CompileShaders`·`Engine`·`Editor`·`Client` 빌드 및 `ParticleFluidCheck`, `ShaderLayoutCheck`(`liquidSurfaceCompositePS` 512B + `waterRaytracedReflectionRTCS` 144B/앵커 포함), `WaterSurfaceCheck`, `UnifiedWaterCheck`, `ReflectionInspectorCheck` 전부 통과.
+  - **통과 (MCP 라이브 실환경 GPU 검증, `DemoProject` `03_NatureAndWater`, DX12 Debug, 1920×1080 TAA ON)**:
+    - `Scene View_Depth_WaterRaytracedReflection`: GPU **`0.084 ms`** / CPU `0.006 ms` (`960×540`), RT OFF 시 패스 제거(`0 ms`) 및 SSR/Sky 폴백 확인.
+    - `Scene View_LightingColor_LiquidSurfacePass`: GPU `0.459 ~ 1.08 ms` (`ParticleFluidPBF` `0.30 ms` + `ParticleFluidSSFR` `0.07 ms`), `TranslucentDepth` 뒤·`TranslucentMotion`/`TAA` 앞 실행 확인.
+    - `get_recent_logs(Warn 이상)` RT ON → OFF → ON 전환 전 구간 **0건**, 좌측 대형 암벽·알파 테스트 나뭇잎·화면 상단 밖 중턱 바위·우측 수목의 파도 일렁임 반사 시각 확인(`Saved/Screenshots/u1_verify_rt_on.png`, `u1_verify_water_rt_raw.png`, `u1_verify_rt_off.png`).
+  - **잔여 미세 개선 후보 (낮음)**: 원거리 안개 씬에서 RT 반사체 `hit.Distance` 구간 대기 감쇠 옵션, `ClearLiquid` 전용 수조 테스트 씬 시각 캡처, `SSFR` 돌출 경계 1프레임 스페큘러 피크 미세 클램핑.
+
 ### [2026-12-25] MLS-MPM 외부 후처리 훅 이관(`df94f509`) · VFX 타임라인/카메라 부착 필터(`1bd716c7`) · 수면 동적 포인트 라이트(`9f38b8b0`) (`Engine`, `Editor`)
 
 - **배경 및 목적**: 실험적 MLS-MPM 점탄성 시뮬레이션·SSFR 코드를 엔진 코어에서 제거하고 프로젝트/플러그인 모듈이 범용 `PostProcessPipeline` 확장 지점으로 연결할 수 있도록 경계를 분리했으며, 동반 런타임 DLL 로딩 안정성을 보강했다. 아울러 비활성 VFX 타임라인·카메라 부착 제출 경계 수정과 수면 동적 포인트 라이트 반사·산란을 논리 단위별 로컬 커밋으로 정리했다.
