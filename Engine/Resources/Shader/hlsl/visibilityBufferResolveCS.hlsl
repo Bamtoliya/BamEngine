@@ -7,14 +7,12 @@
 #include "visibilityBuffer.hlsli"
 
 ConstantBuffer<VisibilityResolveParams> gResolveParams : register(b0, space3);
+ConstantBuffer<VisSceneBufferLayout> gVisLayout : register(b1, space3);
 
 Texture2D<uint> gVisibilityBuffer : register(t0, space3);
-StructuredBuffer<GpuVisibilityInstance> gInstances : register(t1, space3);
-StructuredBuffer<MeshletDesc> gMeshlets : register(t2, space3);
-StructuredBuffer<uint> gMeshletVertices : register(t3, space3);
-ByteAddressBuffer gMeshletTriangles : register(t4, space3);
-StructuredBuffer<GpuVisibilityVertex> gVertices : register(t5, space3);
-StructuredBuffer<GpuVisibilityMaterial> gMaterials : register(t6, space3);
+ByteAddressBuffer gVisGeomData : register(t6, space3);
+StructuredBuffer<GpuVisibilityInstance> gInstances : register(t8, space3);
+StructuredBuffer<GpuVisibilityMaterial> gMaterials : register(t9, space3);
 
 [[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gOutDiffuse : register(u2, space3);
@@ -24,13 +22,6 @@ RWTexture2D<float4> gOutNormal : register(u3, space3);
 RWTexture2D<float4> gOutPBR : register(u4, space3);
 [[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gOutEmission : register(u5, space3);
-
-uint LoadMicroIndexByte(uint byteOffset)
-{
-    const uint alignedOffset = byteOffset & ~3u;
-    const uint shift = (byteOffset & 3u) * 8u;
-    return (gMeshletTriangles.Load(alignedOffset) >> shift) & 0xFFu;
-}
 
 float3 ComputePerspectiveBarycentrics(float4 clip0, float4 clip1, float4 clip2, float2 pixelNdc)
 {
@@ -89,29 +80,32 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     if (!UnpackVisibilityId(packedVisId, instanceId, meshletId, triangleId) ||
         instanceId >= gResolveParams.ScreenInfo.z)
     {
-        gOutDiffuse[dispatchId.xy] = gResolveParams.ClearColor;
-        gOutNormal[dispatchId.xy] = float4(0.0f, 0.0f, 0.0f, 0.0f);
-        gOutPBR[dispatchId.xy] = float4(0.5f, 0.0f, 1.0f, 0.0f);
-        gOutEmission[dispatchId.xy] = float4(0.0f, 0.0f, 0.0f, 0.0f);
+        gOutDiffuse[dispatchId.xy] = float4(gResolveParams.ClearColor.rgb, 0.0f);
+        if (gVisLayout.DebugViewMode == 0u)
+        {
+            gOutNormal[dispatchId.xy] = float4(0.0f, 0.0f, 0.0f, 0.0f);
+            gOutPBR[dispatchId.xy] = float4(0.5f, 0.0f, 1.0f, 0.0f);
+            gOutEmission[dispatchId.xy] = float4(0.0f, 0.0f, 0.0f, 0.0f);
+        }
         return;
     }
 
     const GpuVisibilityInstance inst = gInstances[instanceId];
-    const MeshletDesc meshlet = gMeshlets[inst.MeshletOffset + meshletId];
+    const MeshletDesc meshlet = LoadVisMeshlet(gVisGeomData, gVisLayout.MeshletsByteOffset, inst.MeshletOffset + meshletId);
     const uint triByteBase = inst.MeshletTriangleBaseOffset + meshlet.TriangleOffset + triangleId * 3u;
 
-    const uint lv0 = LoadMicroIndexByte(triByteBase + 0u);
-    const uint lv1 = LoadMicroIndexByte(triByteBase + 1u);
-    const uint lv2 = LoadMicroIndexByte(triByteBase + 2u);
+    const uint lv0 = LoadVisMicroIndexByte(gVisGeomData, gVisLayout.MeshletTrisByteOffset, triByteBase + 0u);
+    const uint lv1 = LoadVisMicroIndexByte(gVisGeomData, gVisLayout.MeshletTrisByteOffset, triByteBase + 1u);
+    const uint lv2 = LoadVisMicroIndexByte(gVisGeomData, gVisLayout.MeshletTrisByteOffset, triByteBase + 2u);
 
     const uint vBase = inst.MeshletVertexBaseOffset + meshlet.VertexOffset;
-    const uint gv0 = inst.VertexBaseOffset + gMeshletVertices[vBase + lv0];
-    const uint gv1 = inst.VertexBaseOffset + gMeshletVertices[vBase + lv1];
-    const uint gv2 = inst.VertexBaseOffset + gMeshletVertices[vBase + lv2];
+    const uint gv0 = inst.VertexBaseOffset + LoadVisMeshletVertexIndex(gVisGeomData, gVisLayout.MeshletVertsByteOffset, vBase + lv0);
+    const uint gv1 = inst.VertexBaseOffset + LoadVisMeshletVertexIndex(gVisGeomData, gVisLayout.MeshletVertsByteOffset, vBase + lv1);
+    const uint gv2 = inst.VertexBaseOffset + LoadVisMeshletVertexIndex(gVisGeomData, gVisLayout.MeshletVertsByteOffset, vBase + lv2);
 
-    const GpuVisibilityVertex vert0 = gVertices[gv0];
-    const GpuVisibilityVertex vert1 = gVertices[gv1];
-    const GpuVisibilityVertex vert2 = gVertices[gv2];
+    const GpuVisibilityVertex vert0 = LoadVisVertex(gVisGeomData, gVisLayout.VerticesByteOffset, gv0);
+    const GpuVisibilityVertex vert1 = LoadVisVertex(gVisGeomData, gVisLayout.VerticesByteOffset, gv1);
+    const GpuVisibilityVertex vert2 = LoadVisVertex(gVisGeomData, gVisLayout.VerticesByteOffset, gv2);
 
     const float4 wp0 = mul(inst.WorldMatrix, float4(vert0.PositionAndU.xyz, 1.0f));
     const float4 wp1 = mul(inst.WorldMatrix, float4(vert1.PositionAndU.xyz, 1.0f));
@@ -150,7 +144,33 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     const uint safeMatIdx = min(inst.MaterialIndex, max(gResolveParams.ScreenInfo.w, 1u) - 1u);
     const GpuVisibilityMaterial mat = gMaterials[safeMatIdx];
 
-    gOutDiffuse[dispatchId.xy] = mat.BaseColor * vertexColor;
+    if (gVisLayout.DebugViewMode == 1u)
+    {
+        const float shade = 0.45f + 0.55f * saturate(dot(worldNormal, normalize(float3(0.35f, 0.85f, -0.40f))) * 0.5f + 0.5f);
+        gOutDiffuse[dispatchId.xy] = float4(VisHashColor(inst.MeshletOffset + meshletId + 1u) * shade, 1.0f);
+        return;
+    }
+    if (gVisLayout.DebugViewMode == 2u)
+    {
+        const uint triHash = ((inst.MeshletOffset + meshletId) * 127u) ^ (triangleId * 37u + 11u);
+        gOutDiffuse[dispatchId.xy] = float4(VisHashColor(triHash), 1.0f);
+        return;
+    }
+    if (gVisLayout.DebugViewMode == 3u)
+    {
+        const float shade = 0.45f + 0.55f * saturate(dot(worldNormal, normalize(float3(0.35f, 0.85f, -0.40f))) * 0.5f + 0.5f);
+        gOutDiffuse[dispatchId.xy] = float4(VisHashColor(instanceId + 1u) * shade, 1.0f);
+        return;
+    }
+    if (gVisLayout.DebugViewMode == 4u)
+    {
+        const float ndl = saturate(dot(worldNormal, normalize(float3(0.40f, 0.80f, -0.45f))));
+        const float3 lit = (mat.BaseColor.rgb * vertexColor.rgb) * (0.22f + 0.78f * ndl) + mat.EmissiveAndRoughness.xyz;
+        gOutDiffuse[dispatchId.xy] = float4(lit, 1.0f);
+        return;
+    }
+
+    gOutDiffuse[dispatchId.xy] = float4((mat.BaseColor * vertexColor).rgb, 1.0f);
     gOutNormal[dispatchId.xy] = float4(worldNormal * 0.5f + 0.5f, 1.0f);
     gOutPBR[dispatchId.xy] = float4(
         saturate(mat.EmissiveAndRoughness.w),

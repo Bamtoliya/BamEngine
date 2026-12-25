@@ -7,12 +7,12 @@
 #include "visibilityBuffer.hlsli"
 
 ConstantBuffer<MeshletCullParams> gCullParams : register(b0, space3);
+ConstantBuffer<VisSceneBufferLayout> gVisLayout : register(b1, space3);
 
 Texture2D<float> gHiZPyramid : register(t0, space3);
-StructuredBuffer<GpuVisibilityInstance> gInstances : register(t1, space3);
-StructuredBuffer<MeshletDesc> gMeshlets : register(t2, space3);
-StructuredBuffer<MeshletCullCandidate> gCandidates : register(t3, space3);
-StructuredBuffer<uint> gCandidateCountBuffer : register(t4, space3);
+ByteAddressBuffer gVisGeomData : register(t6, space3);
+StructuredBuffer<GpuVisibilityInstance> gInstances : register(t8, space3);
+StructuredBuffer<MeshletCullCandidate> gCandidates : register(t9, space3);
 
 // u0: [0..MaxVisible) = compacted visible meshlets; [Pass2QueueOffset..) = Pass-2 disoccluded candidates.
 RWStructuredBuffer<VisibleMeshletCommand> gOutputQueue : register(u0, space3);
@@ -68,13 +68,13 @@ bool IsSphereOccludedByHiZ(float3 worldCenter, float worldRadius, float4x4 viewP
 void main(uint3 dispatchId : SV_DispatchThreadID)
 {
     const uint passIndex = gCullParams.Control.x;
-    const uint candidateCount = (passIndex == 0u) ? gCullParams.Control.y : gCandidateCountBuffer[0];
+    const uint candidateCount = (passIndex == 0u) ? gCullParams.Control.y : gIndirectArgs[VIS_COUNTER_PASS2_COUNT];
     if (dispatchId.x >= candidateCount)
         return;
 
     const MeshletCullCandidate cand = gCandidates[dispatchId.x];
     const GpuVisibilityInstance inst = gInstances[cand.InstanceId];
-    const MeshletDesc meshlet = gMeshlets[inst.MeshletOffset + cand.MeshletId];
+    const MeshletDesc meshlet = LoadVisMeshlet(gVisGeomData, gVisLayout.MeshletsByteOffset, inst.MeshletOffset + cand.MeshletId);
 
     const float3 worldCenter = mul(inst.WorldMatrix, float4(meshlet.BoundsCenter, 1.0f)).xyz;
     const float worldRadius = meshlet.BoundsRadius * ComputeWorldMaxScale(inst.WorldMatrix);

@@ -3,20 +3,28 @@
 #include "Engine_API.h"
 #include "FrustumCuller.h"
 #include "MeshletBuilder.h"
+#include "RenderCommands.h"
 #include "RenderGraph.h"
+#include "RenderTypes.h"
 #include "Result.h"
 #include "Types.h"
 
+#include <array>
 #include <cstdint>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <vector>
+
+struct CameraBuffer;
 
 namespace Engine
 {
     class RHI;
     class RHIBuffer;
     class RHIPipeline;
+    class RHITexture;
+    class Mesh;
 
     // -------------------------------------------------------------------------
     // Visibility Buffer Bit-Packing Constants (matches visibilityBuffer.hlsli)
@@ -206,6 +214,42 @@ namespace Engine
     };
     static_assert(sizeof(GpuVisibilityMaterial) == 48, "GpuVisibilityMaterial must match visibilityBuffer.hlsli (48B)");
 
+    struct alignas(16) VisSceneBufferLayout
+    {
+        uint32 MeshletsByteOffset = 0u;
+        uint32 MeshletVertsByteOffset = 0u;
+        uint32 MeshletTrisByteOffset = 0u;
+        uint32 VerticesByteOffset = 0u;
+        uint32 GeomBufferBindlessIndex = 0xFFFFFFFFu;
+        uint32 InstancesBufferBindlessIndex = 0xFFFFFFFFu;
+        uint32 DebugViewMode = 0u;
+        uint32 Pad0 = 0u;
+    };
+    static_assert(sizeof(VisSceneBufferLayout) == 32, "VisSceneBufferLayout must match visibilityBuffer.hlsli (32B)");
+
+    struct VisibilityBufferGpuFrameInputs
+    {
+        mat4 ViewProj{ 1.0f };
+        mat4 InvViewProj{ 1.0f };
+        mat4 PrevViewProj{ 1.0f };
+        vec3 CameraPos{ 0.0f };
+        uint32 ScreenWidth = 0u;
+        uint32 ScreenHeight = 0u;
+        uint32 DebugView = 0u;
+        bool EnableConeCulling = true;
+        bool EnableHiZCulling = true;
+        RHITexture* PrevHiZTexture = nullptr;
+    };
+
+    struct VisibilityBufferGpuOutputs
+    {
+        uint32 OverlayBindlessIndex = 0xFFFFFFFFu;
+        bool Active = false;
+        uint32 DebugView = 0u;
+        uint32 InstanceCount = 0u;
+        uint32 CandidateCount = 0u;
+    };
+
     // -------------------------------------------------------------------------
     // Conservative Max-Depth Hi-Z Pyramid (Standard-Z: 0=Near, 1=Far)
     // Mirrors hizDownsampleCS.hlsl & meshletCullCS.hlsl 1:1.
@@ -281,6 +325,37 @@ namespace Engine
         void Free();
         [[nodiscard]] bool CanUse();
 
+        // Global runtime toggle (wired to r.VisibilityBuffer.Enabled CVar, default false for zero cost when OFF)
+        static void SetGlobalEnabled(bool enabled) noexcept;
+        [[nodiscard]] static bool IsGlobalEnabled() noexcept;
+
+        // Live GPU execution lifecycle (called from DeferredSceneRenderer VisibilityBuffer & Lighting passes)
+        [[nodiscard]] bool HasGpuResources() const noexcept;
+        [[nodiscard]] uint32 GetGpuScreenWidth() const noexcept { return m_GpuScreenWidth; }
+        [[nodiscard]] uint32 GetGpuScreenHeight() const noexcept { return m_GpuScreenHeight; }
+        void ShutdownGPU();
+        void ResetSceneCache();
+        [[nodiscard]] bool EnsureGpuResources(RHI* rhi, uint32 screenWidth, uint32 screenHeight);
+
+        bool CullAndDrawVisibilityBufferGPU(
+            RHI* rhi,
+            const std::vector<StaticDrawCommand>& staticCommands,
+            const CameraBuffer& sceneCamera,
+            const VisibilityBufferGpuFrameInputs& inputs,
+            uint32& outInstanceCount,
+            uint32& outMaterialCount,
+            uint32& outCandidateCount,
+            VisSceneBufferLayout& outLayout);
+
+        bool DispatchResolveGPU(
+            RHI* rhi,
+            RHITexture* visibilityBufferTex,
+            const VisibilityBufferGpuFrameInputs& inputs,
+            uint32 instanceCount,
+            uint32 materialCount,
+            const VisSceneBufferLayout& layout,
+            VisibilityBufferGpuOutputs& outOutputs);
+
         [[nodiscard]] static f32 ComputeWorldMaxScale(const mat4& worldMatrix) noexcept;
 
         [[nodiscard]] static GpuVisibilityInstance MakeInstance(
@@ -321,13 +396,59 @@ namespace Engine
             f32 depthBias = 1.0e-5f) const;
 
     private:
+        struct CachedMeshEntry
+        {
+            uint64 GeometryVersion = 0u;
+            uint32 MeshletOffset = 0u;
+            uint32 MeshletCount = 0u;
+            uint32 VertexBaseOffset = 0u;
+            uint32 MeshletVertexBaseOffset = 0u;
+            uint32 MeshletTriangleBaseOffset = 0u;
+            bool Valid = false;
+        };
+
         EResult EnsurePipelines();
+        bool EnsureLiveGpuPipelines(RHI* rhi);
+        bool EnsureStaticGeomBuffer(RHI* rhi);
+        bool EnsureFrameBuffers(RHI* rhi, uint32 slot, uint32 instanceCap, uint32 materialCap, uint32 candidateCap);
 
         RHI* m_RHI = nullptr;
         RHIPipeline* m_HiZDownsamplePipeline = nullptr;
+        RHIPipeline* m_ArgsInitPipeline = nullptr;
         RHIPipeline* m_MeshletCullPipeline = nullptr;
+        RHIPipeline* m_RasterPipeline = nullptr;
         RHIPipeline* m_ResolvePipeline = nullptr;
         bool m_PipelineFailed = false;
+        bool m_LivePipelinesFailed = false;
+
+        // Live GPU resources (allocated lazily only when r.VisibilityBuffer.Enabled == true)
+        RHITexture* m_ResolvedOverlayTex = nullptr;
+        RHIBuffer* m_UnitMeshletIndexBuffer = nullptr;
+        RHIBuffer* m_StaticGeomBuffer = nullptr;
+        RHIBuffer* m_VisibleQueueBuffer = nullptr;
+        RHIBuffer* m_IndirectArgsBuffer = nullptr;
+        std::array<RHIBuffer*, MAX_SWAPCHAIN_BUFFERS> m_InstancesBuffers{};
+        std::array<RHIBuffer*, MAX_SWAPCHAIN_BUFFERS> m_MaterialsBuffers{};
+        std::array<RHIBuffer*, MAX_SWAPCHAIN_BUFFERS> m_CandidatesBuffers{};
+        uint32 m_GpuScreenWidth = 0u;
+        uint32 m_GpuScreenHeight = 0u;
+        uint32 m_VisibleQueueCapacity = 0u;
+        uint32 m_StaticGeomBufferSize = 0u;
+
+        // Cached static meshlet pool (rebuilt only when a new Mesh* or changed GeometryVersion is seen)
+        std::unordered_map<const Mesh*, CachedMeshEntry> m_MeshCache;
+        std::vector<MeshletDesc> m_CachedMeshlets;
+        std::vector<uint32> m_CachedMeshletVertices;
+        std::vector<uint8> m_CachedMeshletTriangles;
+        std::vector<GpuVisibilityVertex> m_CachedVertices;
+        std::vector<uint8> m_StaticGeomStaging;
+        VisSceneBufferLayout m_StaticLayout{};
+        bool m_StaticGeomDirty = false;
+
+        // Per-frame scratch staging vectors
+        std::vector<GpuVisibilityInstance> m_FrameInstances;
+        std::vector<GpuVisibilityMaterial> m_FrameMaterials;
+        std::vector<MeshletCullCandidate> m_FrameCandidates;
     };
 
     // -------------------------------------------------------------------------

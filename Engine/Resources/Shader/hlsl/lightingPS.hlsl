@@ -74,7 +74,9 @@ struct LightingPassData
     // Q6-B Virtual Shadow Maps 출력(space4 Bindless, 0xFFFFFFFF이면 비활성)
     uint VSMShadowMaskTex;
     uint VSMFlagsAndDebug; // bit 0=Active, [19:16]=DebugView(0=Off,1=DirMask,2=ClipmapHeatmap,3=Combined)
-    uint2 VSMPadding;
+    // Q6-A Meshlet / VisibilityBuffer 디버그·리졸브 출력(space4 Bindless, 0xFFFFFFFF이면 비활성)
+    uint VisBufOverlayTex;
+    uint VisBufFlagsAndDebug; // bit 0=Active, [19:16]=DebugView(0=Off,1=MeshletID,2=TriangleID,3=InstanceID,4=ResolvedLit)
 };
 
 Texture2D gDiffuse : register(t0, space3);
@@ -1269,6 +1271,16 @@ PS_OUTPUT main(PS_INPUT input)
     }
     if (vsmDebugView == 3u)
         return MakeOutput(float4(saturate(vsmShadowSample.r), saturate(vsmShadowSample.g), saturate(vsmShadowSample.a), diffuseSample.a));
+#if !defined(_WEBGPU_)
+    const uint visBufDebugView = (lightingDiagnosticMode == 0u && gLightingData.VisBufOverlayTex != 0xFFFFFFFFu &&
+        (gLightingData.VisBufFlagsAndDebug & 1u) != 0u) ? ((gLightingData.VisBufFlagsAndDebug >> 16u) & 0xFu) : 0u;
+    if (visBufDebugView > 0u)
+    {
+        const float4 visSample = g_BindlessTextures2D[NonUniformResourceIndex(gLightingData.VisBufOverlayTex)].Load(pixelCoord);
+        if (visSample.a > 0.5f)
+            return MakeOutput(float4(visSample.rgb, diffuseSample.a));
+    }
+#endif
     uint numLights = gLightBuffer.Load(0u);
     if (lightingDiagnosticMode == 26u)
     {

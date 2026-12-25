@@ -141,6 +141,106 @@ struct GpuVisibilityMaterial
     float4 MetallicAoSpecFlags;  // x: metallic, y: ao, z: specularLevel, w: flags (as float/uint)
 };
 
+// 32 bytes; matches Engine::VisSceneBufferLayout (b1, space3 in Compute; b0, space3 in visibilityBufferVS).
+struct VisSceneBufferLayout
+{
+    uint MeshletsByteOffset;
+    uint MeshletVertsByteOffset;
+    uint MeshletTrisByteOffset;
+    uint VerticesByteOffset;
+    uint GeomBufferBindlessIndex;
+    uint InstancesBufferBindlessIndex;
+    uint DebugViewMode; // 0=Off/Resolved, 1=MeshletID, 2=TriangleID, 3=InstanceID, 4=ResolvedLit
+    uint Pad0;
+};
+
+static const uint VIS_MESHLET_STRIDE_BYTES  = 64u;
+static const uint VIS_INSTANCE_STRIDE_BYTES = 160u;
+static const uint VIS_VERTEX_STRIDE_BYTES   = 48u;
+
+float4x4 LoadVisMatrix(ByteAddressBuffer buf, uint byteOffset)
+{
+    const float4 c0 = asfloat(buf.Load4(byteOffset + 0u));
+    const float4 c1 = asfloat(buf.Load4(byteOffset + 16u));
+    const float4 c2 = asfloat(buf.Load4(byteOffset + 32u));
+    const float4 c3 = asfloat(buf.Load4(byteOffset + 48u));
+    return transpose(float4x4(c0, c1, c2, c3));
+}
+
+MeshletDesc LoadVisMeshlet(ByteAddressBuffer geomBuf, uint meshletsBaseByte, uint globalMeshletIdx)
+{
+    const uint base = meshletsBaseByte + globalMeshletIdx * VIS_MESHLET_STRIDE_BYTES;
+    MeshletDesc m;
+    const uint4 h = geomBuf.Load4(base + 0u);
+    m.VertexOffset = h.x;
+    m.VertexCount = h.y;
+    m.TriangleOffset = h.z;
+    m.TriangleCount = h.w;
+    const float4 b = asfloat(geomBuf.Load4(base + 16u));
+    m.BoundsCenter = b.xyz;
+    m.BoundsRadius = b.w;
+    const float4 ca = asfloat(geomBuf.Load4(base + 32u));
+    m.ConeApex = ca.xyz;
+    m.ConeCutoff = ca.w;
+    const uint4 cx = geomBuf.Load4(base + 48u);
+    m.ConeAxis = asfloat(cx.xyz);
+    m.PackedConeS8 = cx.w;
+    return m;
+}
+
+GpuVisibilityInstance LoadVisInstance(ByteAddressBuffer instBuf, uint instanceIdx)
+{
+    const uint base = instanceIdx * VIS_INSTANCE_STRIDE_BYTES;
+    GpuVisibilityInstance inst;
+    inst.WorldMatrix = LoadVisMatrix(instBuf, base + 0u);
+    inst.InvWorldMatrix = LoadVisMatrix(instBuf, base + 64u);
+    const uint4 t0 = instBuf.Load4(base + 128u);
+    const uint4 t1 = instBuf.Load4(base + 144u);
+    inst.MaterialIndex = t0.x;
+    inst.MeshletOffset = t0.y;
+    inst.MeshletCount = t0.z;
+    inst.Flags = t0.w;
+    inst.VertexBaseOffset = t1.x;
+    inst.MeshletVertexBaseOffset = t1.y;
+    inst.MeshletTriangleBaseOffset = t1.z;
+    inst.Pad0 = t1.w;
+    return inst;
+}
+
+GpuVisibilityVertex LoadVisVertex(ByteAddressBuffer geomBuf, uint verticesBaseByte, uint globalVertexIdx)
+{
+    const uint base = verticesBaseByte + globalVertexIdx * VIS_VERTEX_STRIDE_BYTES;
+    GpuVisibilityVertex v;
+    v.PositionAndU = asfloat(geomBuf.Load4(base + 0u));
+    v.NormalAndV = asfloat(geomBuf.Load4(base + 16u));
+    v.Color = asfloat(geomBuf.Load4(base + 32u));
+    return v;
+}
+
+uint LoadVisMeshletVertexIndex(ByteAddressBuffer geomBuf, uint meshletVertsBaseByte, uint index)
+{
+    return geomBuf.Load(meshletVertsBaseByte + index * 4u);
+}
+
+uint LoadVisMicroIndexByte(ByteAddressBuffer geomBuf, uint meshletTrisBaseByte, uint byteOffset)
+{
+    const uint totalByte = meshletTrisBaseByte + byteOffset;
+    const uint alignedOffset = totalByte & ~3u;
+    const uint shift = (totalByte & 3u) * 8u;
+    return (geomBuf.Load(alignedOffset) >> shift) & 0xFFu;
+}
+
+float3 VisHashColor(uint id)
+{
+    uint h = id * 747796405u + 2891336453u;
+    h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
+    h = (h >> 22u) ^ h;
+    const float r = float((h >> 0u) & 255u) / 255.0f;
+    const float g = float((h >> 8u) & 255u) / 255.0f;
+    const float b = float((h >> 16u) & 255u) / 255.0f;
+    return saturate(0.22f + 0.72f * float3(r, g, b));
+}
+
 // -----------------------------------------------------------------------------
 // Visibility ID Pack / Unpack (32-bit and 64-bit uint2)
 // -----------------------------------------------------------------------------

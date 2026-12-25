@@ -1,22 +1,90 @@
 #include "VisibilityBufferRenderer.h"
 
+#include "CameraBuffer.h"
+#include "MaterialInterface.h"
+#include "Mesh.h"
+#include "PipelineManager.h"
+#include "PlatformPath.h"
 #include "RHI.h"
+#include "RHIBuffer.h"
 #include "RHIPipeline.h"
+#include "RHITexture.h"
+#include "RenderTargetTypes.h"
+#include "Renderer.h"
 #include "ResourceManager.h"
 #include "Shader.h"
 #include "Unicode.h"
+#include "Vertex.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstring>
 
 namespace Engine
 {
     namespace
     {
+        std::atomic<bool> g_VisBufGlobalEnabled{ false };
+
         constexpr uint32 kVisBufFormatR32Uint = 10u;
         constexpr uint32 kVisBufFormatD32Float = 11u;
         constexpr uint32 kVisBufFormatR32Float = 12u;
         constexpr uint32 kVisBufFormatRGBA16Float = 13u;
+        constexpr uint32 kVisBufMaxInstances = 8191u;
+        constexpr uint32 kVisBufMaxLocalMeshlets = 2047u;
+        constexpr uint32 kVisBufMaxCandidates = 262144u;
+        constexpr uint32 kVisBufMaxTrianglesPerMeshlet = 124u;
+
+        Shader* VisBufEnsureShader(const wchar_t* key, const wchar_t* file, EShaderType stage)
+        {
+            auto& resources = ResourceManager::Get();
+            auto handle = resources.GetResourceHandle<Shader>(key);
+            if (!handle.Get())
+            {
+                const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : DefaultHostRHIType();
+                ShaderDesc desc{};
+                desc.Key = key;
+                PopulateShaderDescBinaryPaths(desc, PlatformPath::GetEngineResourceRoot() / "Shader" / "bin", file, rhiType);
+                desc.shaderType = stage;
+                handle = resources.LoadResource<Shader>(&desc);
+            }
+            Shader* shader = handle.Get();
+            if (!shader || !shader->GetRHIShader())
+            {
+                ENGINE_LOG_WARN("VisibilityBuffer shader unavailable: {}", Unicode::WideToUtf8(key));
+                return nullptr;
+            }
+            return shader;
+        }
+
+        EResult VisBufEnsureManagedComputePipeline(const wchar_t* key, const wchar_t* file, RHIPipeline*& pipeline)
+        {
+            if (pipeline)
+                return EResult::Success;
+            if (!PipelineManager::IsCreated())
+                return EResult::Fail;
+
+            Shader* shader = VisBufEnsureShader(key, file, EShaderType::Compute);
+            if (!shader)
+                return EResult::Fail;
+
+            RHIPipelineDesc desc{};
+            desc.pipelineType = EPipelineType::Compute;
+            desc.computeShader = shader->GetRHIShader();
+            pipeline = PipelineManager::Get().GetOrCreatePipeline(desc);
+            if (!pipeline)
+            {
+                ENGINE_LOG_WARN("VisibilityBuffer compute pipeline creation failed: {}", Unicode::WideToUtf8(key));
+                return EResult::Fail;
+            }
+            return EResult::Success;
+        }
+
+        constexpr uint32 VisBufAlign16(uint32 v) noexcept
+        {
+            return (v + 15u) & ~15u;
+        }
 
         EResult VisBufEnsureComputePipeline(RHI* rhi, const wchar_t* key, RHIPipeline*& pipeline)
         {
@@ -287,13 +355,577 @@ namespace Engine
         return EResult::Success;
     }
 
+    void VisibilityBufferRenderer::SetGlobalEnabled(bool enabled) noexcept
+    {
+        g_VisBufGlobalEnabled.store(enabled, std::memory_order_release);
+    }
+
+    bool VisibilityBufferRenderer::IsGlobalEnabled() noexcept
+    {
+        return g_VisBufGlobalEnabled.load(std::memory_order_acquire);
+    }
+
+    bool VisibilityBufferRenderer::HasGpuResources() const noexcept
+    {
+        return m_ResolvedOverlayTex != nullptr || m_UnitMeshletIndexBuffer != nullptr ||
+            m_StaticGeomBuffer != nullptr || m_VisibleQueueBuffer != nullptr || m_IndirectArgsBuffer != nullptr;
+    }
+
+    void VisibilityBufferRenderer::ResetSceneCache()
+    {
+        m_MeshCache.clear();
+        m_CachedMeshlets.clear();
+        m_CachedMeshletVertices.clear();
+        m_CachedMeshletTriangles.clear();
+        m_CachedVertices.clear();
+        m_StaticGeomStaging.clear();
+        m_StaticLayout = {};
+        m_StaticGeomDirty = false;
+    }
+
+    void VisibilityBufferRenderer::ShutdownGPU()
+    {
+        Safe_Release(m_ResolvedOverlayTex);
+        Safe_Release(m_UnitMeshletIndexBuffer);
+        Safe_Release(m_StaticGeomBuffer);
+        Safe_Release(m_VisibleQueueBuffer);
+        Safe_Release(m_IndirectArgsBuffer);
+        for (RHIBuffer*& buf : m_InstancesBuffers)
+            Safe_Release(buf);
+        for (RHIBuffer*& buf : m_MaterialsBuffers)
+            Safe_Release(buf);
+        for (RHIBuffer*& buf : m_CandidatesBuffers)
+            Safe_Release(buf);
+
+        m_ArgsInitPipeline = nullptr;
+        m_RasterPipeline = nullptr;
+        m_MeshletCullPipeline = nullptr;
+        m_ResolvePipeline = nullptr;
+        m_LivePipelinesFailed = false;
+        m_GpuScreenWidth = 0u;
+        m_GpuScreenHeight = 0u;
+        m_VisibleQueueCapacity = 0u;
+        m_StaticGeomBufferSize = 0u;
+        ResetSceneCache();
+    }
+
     void VisibilityBufferRenderer::Free()
     {
+        ShutdownGPU();
         Safe_Release(m_HiZDownsamplePipeline);
-        Safe_Release(m_MeshletCullPipeline);
-        Safe_Release(m_ResolvePipeline);
         m_PipelineFailed = false;
         m_RHI = nullptr;
+    }
+
+    bool VisibilityBufferRenderer::EnsureLiveGpuPipelines(RHI* rhi)
+    {
+        if (m_LivePipelinesFailed || !rhi || !PipelineManager::IsCreated())
+            return false;
+
+        if (!IsSuccess(VisBufEnsureManagedComputePipeline(L"Resources/Shader/visibilityBufferArgsInitCS", L"visibilityBufferArgsInitCS.cso", m_ArgsInitPipeline)) ||
+            !IsSuccess(VisBufEnsureManagedComputePipeline(L"Resources/Shader/meshletCullCS", L"meshletCullCS.cso", m_MeshletCullPipeline)) ||
+            !IsSuccess(VisBufEnsureManagedComputePipeline(L"Resources/Shader/visibilityBufferResolveCS", L"visibilityBufferResolveCS.cso", m_ResolvePipeline)))
+        {
+            m_LivePipelinesFailed = true;
+            return false;
+        }
+
+        if (!m_RasterPipeline)
+        {
+            Shader* vs = VisBufEnsureShader(L"Resources/Shader/visibilityBufferVS", L"visibilityBufferVS.cso", EShaderType::Vertex);
+            Shader* ps = VisBufEnsureShader(L"Resources/Shader/visibilityBufferPS", L"visibilityBufferPS.cso", EShaderType::Fragment);
+            if (!vs || !ps)
+            {
+                m_LivePipelinesFailed = true;
+                return false;
+            }
+            RHIPipelineDesc desc{};
+            desc.pipelineType = EPipelineType::Graphics;
+            desc.vertexShader = vs->GetRHIShader();
+            desc.pixelShader = ps->GetRHIShader();
+            desc.topology = ETopology::TriangleList;
+            desc.cullMode = ECullMode::None; // Backface cone culling runs in meshletCullCS; None safely handles mirrored & two-sided meshes.
+            desc.fillMode = EFillMode::Solid;
+            desc.colorAttachmentCount = 1;
+            desc.colorAttachmentFormats[0] = ETextureFormat::R32_UINT;
+            desc.depthStencilAttachmentFormat = ETextureFormat::D32_FLOAT;
+            desc.depthStencilState.depthTestEnable = true;
+            desc.depthStencilState.depthWriteEnable = true;
+            desc.depthStencilState.depthCompareOp = ECompareOp::LessOrEqual;
+            m_RasterPipeline = PipelineManager::Get().GetOrCreatePipeline(desc);
+            if (!m_RasterPipeline)
+            {
+                m_LivePipelinesFailed = true;
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool VisibilityBufferRenderer::EnsureGpuResources(RHI* rhi, uint32 screenWidth, uint32 screenHeight)
+    {
+        if (!rhi || screenWidth == 0u || screenHeight == 0u)
+            return false;
+        const RHICapabilities& caps = rhi->GetCapabilities();
+        if (!caps.SupportsCompute || !caps.SupportsIndirectDraw || !caps.SupportsBindlessResources)
+            return false;
+
+        m_RHI = rhi;
+        if (!EnsureLiveGpuPipelines(rhi))
+            return false;
+
+        if (!m_ResolvedOverlayTex || m_GpuScreenWidth != screenWidth || m_GpuScreenHeight != screenHeight)
+        {
+            Safe_Release(m_ResolvedOverlayTex);
+            RHITextureDesc desc{};
+            desc.width = screenWidth;
+            desc.height = screenHeight;
+            desc.format = ETextureFormat::R16G16B16A16_FLOAT;
+            desc.dimension = ETextureDimension::Texture2D;
+            desc.usage = ETextureUsage::Sampler | ETextureUsage::ComputeReadWrite;
+            m_ResolvedOverlayTex = rhi->CreateTexture(desc);
+            if (!m_ResolvedOverlayTex)
+            {
+                ShutdownGPU();
+                return false;
+            }
+            m_GpuScreenWidth = screenWidth;
+            m_GpuScreenHeight = screenHeight;
+        }
+
+        if (!m_UnitMeshletIndexBuffer)
+        {
+            std::array<uint32, kVisBufMaxTrianglesPerMeshlet * 3u> unitIndices{};
+            for (uint32 i = 0u; i < unitIndices.size(); ++i)
+                unitIndices[i] = i;
+            m_UnitMeshletIndexBuffer = rhi->CreateIndexBuffer(
+                unitIndices.data(),
+                static_cast<uint32>(unitIndices.size() * sizeof(uint32)),
+                sizeof(uint32));
+            if (!m_UnitMeshletIndexBuffer)
+            {
+                ShutdownGPU();
+                return false;
+            }
+        }
+
+        if (!m_IndirectArgsBuffer)
+        {
+            m_IndirectArgsBuffer = rhi->CreateBuffer(nullptr, 64u, sizeof(uint32), ERHIBufferType::IndirectArgs);
+            if (!m_IndirectArgsBuffer)
+            {
+                ShutdownGPU();
+                return false;
+            }
+        }
+
+        if (!m_VisibleQueueBuffer)
+        {
+            m_VisibleQueueCapacity = kVisBufMaxCandidates;
+            m_VisibleQueueBuffer = rhi->CreateBuffer(
+                nullptr,
+                m_VisibleQueueCapacity * static_cast<uint32>(sizeof(VisibleMeshletCommand)),
+                sizeof(VisibleMeshletCommand),
+                ERHIBufferType::Storage);
+            if (!m_VisibleQueueBuffer)
+            {
+                ShutdownGPU();
+                return false;
+            }
+        }
+
+        const uint32 frameSlots = (std::min)(rhi->GetFrameResourceCount(), static_cast<uint32>(MAX_SWAPCHAIN_BUFFERS));
+        for (uint32 i = 0u; i < frameSlots; ++i)
+        {
+            if (!EnsureFrameBuffers(rhi, i, 2048u, 2048u, 65536u))
+            {
+                ShutdownGPU();
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    bool VisibilityBufferRenderer::EnsureFrameBuffers(RHI* rhi, uint32 slot, uint32 instanceCap, uint32 materialCap, uint32 candidateCap)
+    {
+        if (!rhi || slot >= MAX_SWAPCHAIN_BUFFERS)
+            return false;
+
+        const uint32 instBytes = (std::max)(instanceCap, 256u) * static_cast<uint32>(sizeof(GpuVisibilityInstance));
+        if (!m_InstancesBuffers[slot] || m_InstancesBuffers[slot]->GetSize() < instBytes)
+        {
+            Safe_Release(m_InstancesBuffers[slot]);
+            m_InstancesBuffers[slot] = rhi->CreateBuffer(nullptr, instBytes, sizeof(GpuVisibilityInstance), ERHIBufferType::Structured);
+            if (!m_InstancesBuffers[slot])
+                return false;
+        }
+
+        const uint32 matBytes = (std::max)(materialCap, 256u) * static_cast<uint32>(sizeof(GpuVisibilityMaterial));
+        if (!m_MaterialsBuffers[slot] || m_MaterialsBuffers[slot]->GetSize() < matBytes)
+        {
+            Safe_Release(m_MaterialsBuffers[slot]);
+            m_MaterialsBuffers[slot] = rhi->CreateBuffer(nullptr, matBytes, sizeof(GpuVisibilityMaterial), ERHIBufferType::Structured);
+            if (!m_MaterialsBuffers[slot])
+                return false;
+        }
+
+        const uint32 candBytes = (std::max)(candidateCap, 4096u) * static_cast<uint32>(sizeof(MeshletCullCandidate));
+        if (!m_CandidatesBuffers[slot] || m_CandidatesBuffers[slot]->GetSize() < candBytes)
+        {
+            Safe_Release(m_CandidatesBuffers[slot]);
+            m_CandidatesBuffers[slot] = rhi->CreateBuffer(nullptr, candBytes, sizeof(MeshletCullCandidate), ERHIBufferType::Structured);
+            if (!m_CandidatesBuffers[slot])
+                return false;
+        }
+
+        return true;
+    }
+
+    bool VisibilityBufferRenderer::EnsureStaticGeomBuffer(RHI* rhi)
+    {
+        if (!m_StaticGeomDirty && m_StaticGeomBuffer)
+            return true;
+        if (!rhi || m_CachedMeshlets.empty() || m_CachedVertices.empty())
+            return false;
+
+        const uint32 meshletsBytes = static_cast<uint32>(m_CachedMeshlets.size() * sizeof(MeshletDesc));
+        const uint32 meshletVertsBytes = static_cast<uint32>(m_CachedMeshletVertices.size() * sizeof(uint32));
+        const uint32 meshletTrisBytes = static_cast<uint32>(m_CachedMeshletTriangles.size());
+        const uint32 verticesBytes = static_cast<uint32>(m_CachedVertices.size() * sizeof(GpuVisibilityVertex));
+
+        const uint32 offMeshlets = 0u;
+        const uint32 offMeshletVerts = VisBufAlign16(offMeshlets + meshletsBytes);
+        const uint32 offMeshletTris = VisBufAlign16(offMeshletVerts + meshletVertsBytes);
+        const uint32 offVertices = VisBufAlign16(offMeshletTris + meshletTrisBytes);
+        const uint32 totalBytes = VisBufAlign16(offVertices + verticesBytes);
+        if (totalBytes == 0u)
+            return false;
+
+        m_StaticGeomStaging.assign(totalBytes, 0u);
+        std::memcpy(m_StaticGeomStaging.data() + offMeshlets, m_CachedMeshlets.data(), meshletsBytes);
+        if (meshletVertsBytes > 0u)
+            std::memcpy(m_StaticGeomStaging.data() + offMeshletVerts, m_CachedMeshletVertices.data(), meshletVertsBytes);
+        if (meshletTrisBytes > 0u)
+            std::memcpy(m_StaticGeomStaging.data() + offMeshletTris, m_CachedMeshletTriangles.data(), meshletTrisBytes);
+        std::memcpy(m_StaticGeomStaging.data() + offVertices, m_CachedVertices.data(), verticesBytes);
+
+        // Recreate on dirty so prior in-flight GPU frames never see shifted section offsets in-place.
+        // DirectX12Buffer::Free defers D3D12 resource release until the owning GPU frame completes.
+        Safe_Release(m_StaticGeomBuffer);
+        m_StaticGeomBuffer = rhi->CreateBuffer(nullptr, totalBytes, sizeof(uint32), ERHIBufferType::Structured);
+        if (!m_StaticGeomBuffer)
+            return false;
+        m_StaticGeomBufferSize = totalBytes;
+        m_StaticGeomBuffer->SetData(m_StaticGeomStaging.data(), totalBytes);
+
+        m_StaticLayout.MeshletsByteOffset = offMeshlets;
+        m_StaticLayout.MeshletVertsByteOffset = offMeshletVerts;
+        m_StaticLayout.MeshletTrisByteOffset = offMeshletTris;
+        m_StaticLayout.VerticesByteOffset = offVertices;
+        m_StaticGeomDirty = false;
+        return true;
+    }
+
+    bool VisibilityBufferRenderer::CullAndDrawVisibilityBufferGPU(
+        RHI* rhi,
+        const std::vector<StaticDrawCommand>& staticCommands,
+        const CameraBuffer& sceneCamera,
+        const VisibilityBufferGpuFrameInputs& inputs,
+        uint32& outInstanceCount,
+        uint32& outMaterialCount,
+        uint32& outCandidateCount,
+        VisSceneBufferLayout& outLayout)
+    {
+        outInstanceCount = 0u;
+        outMaterialCount = 0u;
+        outCandidateCount = 0u;
+        outLayout = {};
+
+        if (!rhi || !m_UnitMeshletIndexBuffer || !m_VisibleQueueBuffer || !m_IndirectArgsBuffer ||
+            !m_ArgsInitPipeline || !m_MeshletCullPipeline || !m_RasterPipeline)
+            return false;
+        if (staticCommands.empty() || inputs.ScreenWidth == 0u || inputs.ScreenHeight == 0u)
+            return false;
+
+        m_FrameInstances.clear();
+        m_FrameMaterials.clear();
+        m_FrameCandidates.clear();
+
+        // 1. Lazily cache per-mesh MeshletData + GpuVisibilityVertex into the static geometry pool and build per-frame instances/candidates.
+        for (const StaticDrawCommand& cmd : staticCommands)
+        {
+            if (m_FrameInstances.size() >= kVisBufMaxInstances || m_FrameCandidates.size() >= kVisBufMaxCandidates)
+                break;
+            if (!cmd.mesh || cmd.heightfield.has_value() || cmd.mesh->IsSkinned() || cmd.mesh->GetTopology() != ETopology::TriangleList)
+                continue;
+
+            const Mesh* mesh = cmd.mesh;
+            const uint64 version = mesh->GetGeometryVersion();
+            auto cacheIt = m_MeshCache.find(mesh);
+            if (cacheIt == m_MeshCache.end() || cacheIt->second.GeometryVersion != version)
+            {
+                CachedMeshEntry entry{};
+                entry.GeometryVersion = version;
+                const MeshletData& mdata = mesh->GetMeshletData();
+                const uint32 vCount = mesh->GetStreamCount(EMeshStream::Position);
+                const uint32 posStride = mesh->GetStreamStride(EMeshStream::Position);
+                const auto& posRaw = mesh->GetRawStreamData(EMeshStream::Position);
+                if (mdata.IsValid() && vCount >= 3u && posStride >= sizeof(vec3) &&
+                    posRaw.size() >= static_cast<sizet>(vCount) * posStride)
+                {
+                    entry.MeshletOffset = static_cast<uint32>(m_CachedMeshlets.size());
+                    entry.MeshletCount = static_cast<uint32>(mdata.Meshlets.size());
+                    entry.VertexBaseOffset = static_cast<uint32>(m_CachedVertices.size());
+                    entry.MeshletVertexBaseOffset = static_cast<uint32>(m_CachedMeshletVertices.size());
+                    entry.MeshletTriangleBaseOffset = static_cast<uint32>(m_CachedMeshletTriangles.size());
+
+                    m_CachedMeshlets.insert(m_CachedMeshlets.end(), mdata.Meshlets.begin(), mdata.Meshlets.end());
+                    m_CachedMeshletVertices.insert(m_CachedMeshletVertices.end(), mdata.MeshletVertices.begin(), mdata.MeshletVertices.end());
+                    m_CachedMeshletTriangles.insert(m_CachedMeshletTriangles.end(), mdata.MeshletTriangles.begin(), mdata.MeshletTriangles.end());
+                    while ((m_CachedMeshletTriangles.size() & 3u) != 0u)
+                        m_CachedMeshletTriangles.push_back(0u);
+
+                    const uint32 matCount = mesh->GetStreamCount(EMeshStream::Material);
+                    const uint32 matStride = mesh->GetStreamStride(EMeshStream::Material);
+                    const auto& matRaw = mesh->GetRawStreamData(EMeshStream::Material);
+                    const bool hasMatStream = (matCount >= vCount) && (matStride >= sizeof(VertexMaterial)) &&
+                        (matRaw.size() >= static_cast<sizet>(vCount) * matStride);
+
+                    m_CachedVertices.reserve(m_CachedVertices.size() + vCount);
+                    for (uint32 vi = 0u; vi < vCount; ++vi)
+                    {
+                        vec3 pos{ 0.0f };
+                        std::memcpy(&pos, posRaw.data() + static_cast<sizet>(vi) * posStride, sizeof(vec3));
+                        GpuVisibilityVertex v{};
+                        v.PositionAndU = vec4(pos, 0.0f);
+                        v.NormalAndV = vec4(0.0f, 1.0f, 0.0f, 0.0f);
+                        v.Color = vec4(1.0f);
+                        if (hasMatStream)
+                        {
+                            VertexMaterial vm{};
+                            std::memcpy(&vm, matRaw.data() + static_cast<sizet>(vi) * matStride, sizeof(VertexMaterial));
+                            v.PositionAndU.w = vm.texCoord.x;
+                            v.NormalAndV = vec4(vm.normal, vm.texCoord.y);
+                            v.Color = vm.color;
+                        }
+                        m_CachedVertices.push_back(v);
+                    }
+
+                    entry.Valid = true;
+                    m_StaticGeomDirty = true;
+                }
+                cacheIt = m_MeshCache.insert_or_assign(mesh, entry).first;
+            }
+
+            const CachedMeshEntry& entry = cacheIt->second;
+            if (!entry.Valid || entry.MeshletCount == 0u)
+                continue;
+
+            const uint32 localMeshlets = (std::min)(entry.MeshletCount, kVisBufMaxLocalMeshlets);
+            if (m_FrameCandidates.size() + localMeshlets > kVisBufMaxCandidates)
+                continue;
+
+            GpuVisibilityMaterial gpuMat{};
+            uint32 instFlags = 0u;
+            if (cmd.material)
+            {
+                MaterialConstants mc{};
+                cmd.material->BuildMaterialConstants(mc);
+                gpuMat.BaseColor = mc.baseColor;
+                gpuMat.EmissiveAndRoughness = vec4(mc.emissiveColor, mc.roughness);
+                gpuMat.MetallicAoSpecFlags = vec4(mc.metallic, mc.ao, mc.specularLevel, 0.0f);
+                if (cmd.material->GetCullMode() == ECullMode::None)
+                    instFlags |= kVisibilityInstanceFlagTwoSided;
+            }
+
+            const uint32 instIdx = static_cast<uint32>(m_FrameInstances.size());
+            const uint32 matIdx = static_cast<uint32>(m_FrameMaterials.size());
+            m_FrameMaterials.push_back(gpuMat);
+            m_FrameInstances.push_back(MakeInstance(
+                cmd.worldMatrix,
+                matIdx,
+                entry.MeshletOffset,
+                localMeshlets,
+                instFlags,
+                entry.VertexBaseOffset,
+                entry.MeshletVertexBaseOffset,
+                entry.MeshletTriangleBaseOffset));
+
+            for (uint32 m = 0u; m < localMeshlets; ++m)
+                m_FrameCandidates.push_back(MeshletCullCandidate{ instIdx, m, instFlags, 0u });
+        }
+
+        if (m_FrameInstances.empty() || m_FrameCandidates.empty())
+            return false;
+
+        if (!EnsureStaticGeomBuffer(rhi))
+            return false;
+
+        const uint32 slot = rhi->GetFrameResourceIndex() % MAX_SWAPCHAIN_BUFFERS;
+        if (!EnsureFrameBuffers(
+                rhi,
+                slot,
+                static_cast<uint32>(m_FrameInstances.size()),
+                static_cast<uint32>(m_FrameMaterials.size()),
+                static_cast<uint32>(m_FrameCandidates.size())))
+            return false;
+
+        RHIBuffer* instBuf = m_InstancesBuffers[slot];
+        RHIBuffer* matBuf = m_MaterialsBuffers[slot];
+        RHIBuffer* candBuf = m_CandidatesBuffers[slot];
+        instBuf->SetData(m_FrameInstances.data(), static_cast<uint32>(m_FrameInstances.size() * sizeof(GpuVisibilityInstance)));
+        matBuf->SetData(m_FrameMaterials.data(), static_cast<uint32>(m_FrameMaterials.size() * sizeof(GpuVisibilityMaterial)));
+        candBuf->SetData(m_FrameCandidates.data(), static_cast<uint32>(m_FrameCandidates.size() * sizeof(MeshletCullCandidate)));
+
+        const uint32 geomBindless = rhi->GetBindlessIndex(m_StaticGeomBuffer);
+        const uint32 instBindless = rhi->GetBindlessIndex(instBuf);
+        if (geomBindless == RHI::INVALID_BINDLESS_INDEX || instBindless == RHI::INVALID_BINDLESS_INDEX)
+            return false;
+
+        VisSceneBufferLayout layout = m_StaticLayout;
+        layout.GeomBufferBindlessIndex = geomBindless;
+        layout.InstancesBufferBindlessIndex = instBindless;
+        layout.DebugViewMode = inputs.DebugView;
+
+        // 2. GPU Meshlet Frustum + Normal-Cone + Optional Prev-Frame Hi-Z Culling.
+        MeshletCullParams cullParams{};
+        cullParams.ViewProj = inputs.ViewProj;
+        cullParams.PrevViewProj = inputs.PrevViewProj;
+        const Frustum frustum = FrustumCuller::ExtractFrustum(inputs.ViewProj);
+        for (uint32 i = 0u; i < 6u; ++i)
+            cullParams.FrustumPlanes[i] = vec4(frustum.Planes[i].Normal, frustum.Planes[i].Distance);
+        cullParams.CameraPosAndBias = vec4(inputs.CameraPos, 1.0e-4f);
+
+        const bool hasHiZ = inputs.EnableHiZCulling && inputs.PrevHiZTexture != nullptr &&
+            inputs.PrevHiZTexture->GetWidth() > 0u && inputs.PrevHiZTexture->GetHeight() > 0u;
+        cullParams.HiZInfo[0] = hasHiZ ? inputs.PrevHiZTexture->GetWidth() : 1u;
+        cullParams.HiZInfo[1] = hasHiZ ? inputs.PrevHiZTexture->GetHeight() : 1u;
+        cullParams.HiZInfo[2] = hasHiZ ? (std::max)(inputs.PrevHiZTexture->GetMipLevels(), 1u) : 1u;
+        cullParams.HiZInfo[3] =
+            (inputs.EnableConeCulling ? kVisibilityCullFlagEnableCone : 0u) |
+            (hasHiZ ? (kVisibilityCullFlagEnableHiZ | kVisibilityCullFlagHasPrevHiZ) : 0u);
+
+        const uint32 candidateCount = static_cast<uint32>(m_FrameCandidates.size());
+        cullParams.Control[0] = 0u; // Pass 1
+        cullParams.Control[1] = candidateCount;
+        cullParams.Control[2] = m_VisibleQueueCapacity;
+        cullParams.Control[3] = m_VisibleQueueCapacity; // No pass-2 queue overlap in single-pass indirect path
+
+        const uint32 cullGroups = (candidateCount + 63u) / 64u;
+        bool ok = IsSuccess(rhi->BindPipeline(m_ArgsInitPipeline)) &&
+            IsSuccess(rhi->BindComputeStorageBuffer(m_IndirectArgsBuffer, 1)) &&
+            IsSuccess(rhi->Dispatch(1u, 1u, 1u)) &&
+            IsSuccess(rhi->ResourceBarrierUAV(m_IndirectArgsBuffer)) &&
+            IsSuccess(rhi->BindPipeline(m_MeshletCullPipeline)) &&
+            IsSuccess(rhi->BindConstantBuffer(&cullParams, sizeof(MeshletCullParams), 2)) &&
+            IsSuccess(rhi->BindConstantBuffer(&layout, sizeof(VisSceneBufferLayout), 3)) &&
+            IsSuccess(rhi->BindTexture(hasHiZ ? inputs.PrevHiZTexture : nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0)) &&
+            IsSuccess(rhi->BindStorageBuffer(m_StaticGeomBuffer, 0)) &&
+            IsSuccess(rhi->BindStorageBuffer(instBuf, 1)) &&
+            IsSuccess(rhi->BindStorageBuffer(candBuf, 2)) &&
+            IsSuccess(rhi->BindComputeStorageBuffer(m_VisibleQueueBuffer, 0)) &&
+            IsSuccess(rhi->BindComputeStorageBuffer(m_IndirectArgsBuffer, 1)) &&
+            IsSuccess(rhi->Dispatch(cullGroups, 1u, 1u)) &&
+            IsSuccess(rhi->TransitionStorageBufferToShaderRead(m_VisibleQueueBuffer)) &&
+            IsSuccess(rhi->TransitionBufferToIndirectArgument(m_IndirectArgsBuffer));
+
+        (void)rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0);
+        (void)rhi->BindStorageBuffer(nullptr, 0);
+        (void)rhi->BindStorageBuffer(nullptr, 1);
+        (void)rhi->BindStorageBuffer(nullptr, 2);
+        if (!ok)
+            return false;
+
+        // 3. Single GPU-Driven DrawIndexedInstancedIndirect into R32_UINT VisibilityBuffer + Scene Depth.
+        ok = IsSuccess(rhi->BindPipeline(m_RasterPipeline)) &&
+            IsSuccess(rhi->SetViewport(0, 0, inputs.ScreenWidth, inputs.ScreenHeight)) &&
+            IsSuccess(rhi->BindConstantBuffer(&sceneCamera, sizeof(CameraBuffer), 0)) &&
+            IsSuccess(rhi->BindConstantBuffer(&layout, sizeof(VisSceneBufferLayout), 2)) &&
+            IsSuccess(rhi->BindInstanceBuffer(m_VisibleQueueBuffer, 0)) &&
+            IsSuccess(rhi->BindIndexBuffer(m_UnitMeshletIndexBuffer)) &&
+            IsSuccess(rhi->DrawIndexedInstancedIndirect(m_IndirectArgsBuffer, 0u, 1u));
+        if (!ok)
+            return false;
+
+        outInstanceCount = static_cast<uint32>(m_FrameInstances.size());
+        outMaterialCount = static_cast<uint32>(m_FrameMaterials.size());
+        outCandidateCount = candidateCount;
+        outLayout = layout;
+        return true;
+    }
+
+    bool VisibilityBufferRenderer::DispatchResolveGPU(
+        RHI* rhi,
+        RHITexture* visibilityBufferTex,
+        const VisibilityBufferGpuFrameInputs& inputs,
+        uint32 instanceCount,
+        uint32 materialCount,
+        const VisSceneBufferLayout& layout,
+        VisibilityBufferGpuOutputs& outOutputs)
+    {
+        outOutputs = {};
+        if (!rhi || !visibilityBufferTex || !m_ResolvedOverlayTex || !m_StaticGeomBuffer || !m_ResolvePipeline)
+            return false;
+        if (instanceCount == 0u || materialCount == 0u)
+            return false;
+
+        const uint32 screenW = visibilityBufferTex->GetWidth();
+        const uint32 screenH = visibilityBufferTex->GetHeight();
+        if (screenW == 0u || screenH == 0u || screenW != m_GpuScreenWidth || screenH != m_GpuScreenHeight)
+            return false;
+
+        const uint32 slot = rhi->GetFrameResourceIndex() % MAX_SWAPCHAIN_BUFFERS;
+        RHIBuffer* instBuf = m_InstancesBuffers[slot];
+        RHIBuffer* matBuf = m_MaterialsBuffers[slot];
+        if (!instBuf || !matBuf)
+            return false;
+
+        VisibilityResolveParams resolveParams{};
+        resolveParams.ViewProj = inputs.ViewProj;
+        resolveParams.InvViewProj = inputs.InvViewProj;
+        resolveParams.ScreenInfo[0] = screenW;
+        resolveParams.ScreenInfo[1] = screenH;
+        resolveParams.ScreenInfo[2] = instanceCount;
+        resolveParams.ScreenInfo[3] = materialCount;
+        resolveParams.ClearColor = vec4(0.0f);
+
+        VisSceneBufferLayout resolveLayout = layout;
+        resolveLayout.DebugViewMode = inputs.DebugView;
+
+        const uint32 groupsX = (screenW + 7u) / 8u;
+        const uint32 groupsY = (screenH + 7u) / 8u;
+
+        const bool ok = IsSuccess(rhi->BindPipeline(m_ResolvePipeline)) &&
+            IsSuccess(rhi->BindConstantBuffer(&resolveParams, sizeof(VisibilityResolveParams), 2)) &&
+            IsSuccess(rhi->BindConstantBuffer(&resolveLayout, sizeof(VisSceneBufferLayout), 3)) &&
+            IsSuccess(rhi->BindTexture(visibilityBufferTex, MAX_MATERIAL_TEXTURE_SLOTS + 0)) &&
+            IsSuccess(rhi->BindStorageBuffer(m_StaticGeomBuffer, 0)) &&
+            IsSuccess(rhi->BindStorageBuffer(instBuf, 1)) &&
+            IsSuccess(rhi->BindStorageBuffer(matBuf, 2)) &&
+            IsSuccess(rhi->BindComputeStorageTexture(m_ResolvedOverlayTex, 0)) &&
+            IsSuccess(rhi->Dispatch(groupsX, groupsY, 1u));
+
+        (void)rhi->BindComputeStorageTexture(nullptr, 0);
+        (void)rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0);
+        if (!ok)
+            return false;
+
+        RHI::RHIResourceBarrier barrier{};
+        barrier.texture = m_ResolvedOverlayTex;
+        barrier.targetState = RHI::ERHIResourceState::ShaderResource;
+        if (IsFailure(rhi->ResourceBarriers(&barrier, 1u)))
+            return false;
+
+        const uint32 overlayIdx = rhi->GetBindlessIndex(m_ResolvedOverlayTex);
+        if (overlayIdx == RHI::INVALID_BINDLESS_INDEX)
+            return false;
+
+        outOutputs.OverlayBindlessIndex = overlayIdx;
+        outOutputs.Active = true;
+        outOutputs.DebugView = inputs.DebugView;
+        outOutputs.InstanceCount = instanceCount;
+        return true;
     }
 
     bool VisibilityBufferRenderer::CanUse()

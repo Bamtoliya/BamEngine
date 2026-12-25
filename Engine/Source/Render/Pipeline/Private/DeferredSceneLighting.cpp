@@ -416,11 +416,14 @@ namespace
 		// Q6-B Virtual Shadow Maps 출력(space4 Bindless, 0xFFFFFFFF이면 비활성)
 		uint32 VSMShadowMaskTex = 0xFFFFFFFFu;
 		uint32 VSMFlagsAndDebug = 0u;
-		uint32 VSMPadding[2] = {};
+		// Q6-A Visibility Buffer 디버그/리졸브 출력(space4 Bindless, 0xFFFFFFFF이면 비활성)
+		uint32 VisBufOverlayTex = 0xFFFFFFFFu;
+		uint32 VisBufFlagsAndDebug = 0u;
 	};
 	static_assert(sizeof(DeferredLightingPassData) == 688 && offsetof(DeferredLightingPassData, Aerial) == 624);
 	static_assert(offsetof(DeferredLightingPassData, ReSTIRIndirectTex) == 656 && offsetof(DeferredLightingPassData, ReSTIRDIBlendAndDebug) == 668);
 	static_assert(offsetof(DeferredLightingPassData, VSMShadowMaskTex) == 672 && offsetof(DeferredLightingPassData, VSMFlagsAndDebug) == 676);
+	static_assert(offsetof(DeferredLightingPassData, VisBufOverlayTex) == 680 && offsetof(DeferredLightingPassData, VisBufFlagsAndDebug) == 684);
 	static_assert(offsetof(DeferredLightingPassData, ProbeGI) == 560);
 	static_assert(offsetof(DeferredLightingPassData, UseAmbientOcclusion) == 544);
 	static_assert(offsetof(DeferredLightingPassData, CloudShadowStrength) == 552);
@@ -843,7 +846,8 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			raytracedOverrides = m_RaytracedShadowOverrides, ambientOcclusion, previousJitterNDC, useProbeGI,
 			jitterNDC = m_TemporalJitterNDC,
 			probeGIVolume = m_ProbeGIVolume, probeGIDebugView = m_ProbeGIDebugView, useSubsurface = m_SubsurfaceActive,
-			vsmFrameActive = m_VsmFrameActive, vsmFrameInputs = m_VsmFrameInputs, vsmPoolName = m_VsmPoolTargetName](f32, Engine::RenderPass* lightingPass) -> Engine::EResult
+			vsmFrameActive = m_VsmFrameActive, vsmFrameInputs = m_VsmFrameInputs, vsmPoolName = m_VsmPoolTargetName,
+			visBufFrameActive = m_VisBufFrameActive, visBufFrameInputs = m_VisBufFrameInputs, visBufTargetName = m_VisBufTargetName](f32, Engine::RenderPass* lightingPass) -> Engine::EResult
 		{
 			// 실패로 일찍 끝난 프레임에 대기 패스가 지난 프레임의 텍스처 포인터를 쓰지 않도록 먼저 비운다.
 			m_WaterView = {};
@@ -1381,12 +1385,38 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 					}
 				}
 			}
+			// 8-2e. Q6-A Visibility Buffer 머티리얼/디버그 리졸브 Compute (r.VisibilityBuffer.Enabled 시 실행)
+			bool visBufDispatched = false;
+			if (acceptSceneMeshes && visBufFrameActive && m_VisBufRasterProduced && VisibilityBufferRenderer::IsGlobalEnabled() &&
+				!visBufTargetName.empty() && rhi->GetCapabilities().SupportsCompute && rhi->GetCapabilities().SupportsBindlessResources)
+			{
+				auto* visBufRT = rtMgr.GetRenderTarget(visBufTargetName);
+				auto* visBufTex = visBufRT ? visBufRT->GetTexture() : nullptr;
+				if (visBufTex)
+				{
+					VisibilityBufferGpuFrameInputs resolveInputs = visBufFrameInputs;
+					resolveInputs.ViewProj = sceneCamBuf.viewProjMatrix;
+					resolveInputs.InvViewProj = sceneCamBuf.invViewProjMatrix;
+					resolveInputs.CameraPos = sceneCamBuf.cameraPosition;
+					VisibilityBufferGpuOutputs visOut{};
+					rhi->BeginPassMetrics(sourceNames[4] + L"_VisibilityBufferResolve");
+					visBufDispatched = true;
+					const bool visOk = m_VisibilityBufferRenderer.DispatchResolveGPU(
+						rhi, visBufTex, resolveInputs, m_VisBufLastInstanceCount, m_VisBufLastMaterialCount, m_VisBufLastLayout, visOut);
+					rhi->EndPassMetrics();
+					if (visOk && visOut.Active)
+					{
+						lightingData.VisBufOverlayTex = visOut.OverlayBindlessIndex;
+						lightingData.VisBufFlagsAndDebug = 1u | ((visOut.DebugView & 0xFu) << 16u);
+					}
+				}
+			}
 			// A compute dispatch can fail after binding its pipeline.
 			if (Engine::IsFailure(rhi->BindPipeline(m_LightingPipeline)))
 				return Engine::EResult::Fail;
-			if (restirDispatched || vsmDispatched)
+			if (restirDispatched || vsmDispatched || visBufDispatched)
 			{
-				// ReSTIR/VSM Compute가 b0/b1(space3), t0..t5/t12/t13 및 StorageBuffer 슬롯 0·1·2를 사용하므로 조명 패스 입력을 복원한다.
+				// ReSTIR/VSM/VisibilityBuffer Compute가 b0/b1(space3), t0..t5/t12/t13 및 StorageBuffer 슬롯 0·1·2를 사용하므로 조명 패스 입력을 복원한다.
 				if (Engine::IsFailure(rhi->BindConstantBuffer(&sceneCamBuf, sizeof(CameraBuffer), 0)) ||
 					Engine::IsFailure(rhi->BindConstantBuffer(&fogData, sizeof(fogData), 2)))
 					return Engine::EResult::Fail;
@@ -1400,7 +1430,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				}
 				if (auto* pointShadowRT = rtMgr.GetRenderTarget(pointDepth); pointShadowRT && pointShadowRT->GetTexture())
 					(void)rhi->BindTextureSampler(pointShadowRT->GetTexture(), sampler, MAX_MATERIAL_TEXTURE_SLOTS + 7);
-				if (vsmDispatched)
+				if (vsmDispatched || visBufDispatched)
 				{
 					if (acceptSceneMeshes)
 					{

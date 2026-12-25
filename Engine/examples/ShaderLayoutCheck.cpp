@@ -247,6 +247,15 @@ namespace
             Expect(FindResource(info, EShaderResourceKind::StorageImage, 3u, 2u) != nullptr,
                 "waterRaytracedReflectionRTCS: missing output reflection UAV at (3, u2)");
         }
+        {
+            const auto info = ReflectShaderFile((spirvDir / "visibilityBufferVS.spv").wstring());
+            Expect(FindResource(info, EShaderResourceKind::UniformBuffer, 0u, 0u) != nullptr,
+                "visibilityBufferVS: missing CommonData at (0, b0)");
+            Expect(FindResource(info, EShaderResourceKind::UniformBuffer, 3u, 0u) != nullptr,
+                "visibilityBufferVS: missing VisSceneBufferLayout at (3, b0)");
+            Expect(FindResource(info, EShaderResourceKind::StorageBuffer, 2u, 0u) != nullptr,
+                "visibilityBufferVS: missing gVisibleMeshlets at (2, t0)");
+        }
     }
 }
 
@@ -352,6 +361,47 @@ int main()
         { "ReSTIRDIBlendAndDebug", 668u },
         { "VSMShadowMaskTex", 672u },
         { "VSMFlagsAndDebug", 676u },
+        { "VisBufOverlayTex", 680u },
+        { "VisBufFlagsAndDebug", 684u },
+    });
+
+    CheckUboContract(spirvDir, "meshletCullCS", 3u, 0u, 272u, true, {
+        { "ViewProj", 0u },
+        { "PrevViewProj", 64u },
+        { "FrustumPlanes", 128u },
+        { "CameraPosAndBias", 224u },
+        { "HiZInfo", 240u },
+        { "Control", 256u },
+    });
+
+    CheckUboContract(spirvDir, "visibilityBufferResolveCS", 3u, 0u, 160u, true, {
+        { "ViewProj", 0u },
+        { "InvViewProj", 64u },
+        { "ScreenInfo", 128u },
+        { "ClearColor", 144u },
+    });
+
+    for (const char* visShader : { "meshletCullCS", "visibilityBufferResolveCS" })
+    {
+        CheckUboContract(spirvDir, visShader, 3u, 1u, 32u, true, {
+            { "MeshletsByteOffset", 0u },
+            { "MeshletVertsByteOffset", 4u },
+            { "MeshletTrisByteOffset", 8u },
+            { "VerticesByteOffset", 12u },
+            { "GeomBufferBindlessIndex", 16u },
+            { "InstancesBufferBindlessIndex", 20u },
+            { "DebugViewMode", 24u },
+        });
+    }
+
+    CheckUboContract(spirvDir, "visibilityBufferVS", 3u, 0u, 32u, true, {
+        { "MeshletsByteOffset", 0u },
+        { "MeshletVertsByteOffset", 4u },
+        { "MeshletTrisByteOffset", 8u },
+        { "VerticesByteOffset", 12u },
+        { "GeomBufferBindlessIndex", 16u },
+        { "InstancesBufferBindlessIndex", 20u },
+        { "DebugViewMode", 24u },
     });
 
     for (const char* vsmShader : { "vsmClearRequestsCS", "vsmMarkPagesCS", "vsmResolveShadowCS" })

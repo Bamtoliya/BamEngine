@@ -269,7 +269,7 @@ Lighting의 Compute 명령이 출력에 성공하면 해당 프레임의 Forward
 | `t12`·`t13, space3`, `s0, space1` | `aerialPerspectiveLutCS` | 기존 대기 투과율·다중 산란과 Compute 샘플러 |
 | `u2, space3` | `aerialPerspectiveLutCS` | 128×1056 RGBA16F 2D 아틀라스. 64×33 방향에 32개 거리 슬라이스를 저장하며 각 슬라이스의 좌우에 각각 산란과 RGB 투과율을 기록 |
 | `t16, space3`, `s0, space3` | `lightingPS`, 물·파도·바다 PS | 아틀라스와 패스 샘플러. 지형의 같은 슬롯은 G-Buffer 패스에서 레이어 텍스처로 사용 |
-| `b1, space3` | 조명 PS / 수면 PS | `AerialPerspectiveData` 32바이트를 각각 바이트 624 / 144에 배치 (`LightingPassData` 총 688B: 오프셋 656~671에 `ReSTIR*`, 오프셋 672~687에 `VSMShadowMaskTex`/`VSMFlagsAndDebug`/`VSMPadding` `space4` Bindless 인덱스 배치) |
+| `b1, space3` | 조명 PS / 수면 PS | `AerialPerspectiveData` 32바이트를 각각 바이트 624 / 144에 배치 (`LightingPassData` 총 688B: 오프셋 656~671에 `ReSTIR*`, 오프셋 672~679에 `VSMShadowMaskTex`/`VSMFlagsAndDebug`, 오프셋 680~687에 `VisBufOverlayTex`/`VisBufFlagsAndDebug` `space4` Bindless 인덱스 배치) |
 
 아틀라스 출력 UAV를 해제한 뒤 조명과 수면에서 SRV로 읽는다. 2D 아틀라스는 현재 DX12 RHI의 Compute UAV가 지원하는 텍스처 형식을 사용한다.
 
@@ -353,6 +353,21 @@ Lighting의 Compute 명령이 출력에 성공하면 해당 프레임의 Forward
 | `t8, space3` | `vsmResolveShadowCS` | `StructuredBuffer<VSMPageTableEntry> gPageTable` (`BindStorageBuffer` slot `1`, 16바이트 스트라이드, 활성 가상 맵 × 16,384 엔트리) |
 | `u0`·`u1, space3` | `vsmClearRequestsCS`, `vsmMarkPagesCS` | `RWStructuredBuffer<uint> gPageRequestFlags` (`u0`, 프레임당 요청 플래그, 0-stall 링 리드백 복사) 및 `gMarkStats` (`u1`, 16바이트 통계 카운터) |
 | `u2, space3` | `vsmResolveShadowCS` | 출력 그림자 마스크 `RWTexture2D<float4>` (`RGBA16F`: `r`=방향광, `g`=로컬광, `b`=합성, `a`=정규화 클립맵 레벨. 디스패치 후 `ShaderResource` 전이하여 `lightingPS`가 `space4` Bindless로 샘플링) |
+
+### Meshlet + GPU-Driven Culling + Visibility Buffer 바인딩 (D3D12/Vulkan/WebGPU 호환, Q6-A)
+
+| Register | 셰이더 | 내용 |
+| --- | --- | --- |
+| `u1, space3` | `visibilityBufferArgsInitCS` | 64바이트 `RWByteAddressBuffer gIndirectArgs` (`BindComputeStorageBuffer` slot `1`, `ERHIBufferType::IndirectArgs`). `gIndirectArgs[0] = 372u`(메시렛당 최대 인덱스 `124×3`), `InstanceCount` 및 Pass2 카운터를 `0`으로 초기화 |
+| `b0, space3` | `meshletCullCS` | `MeshletCullParams` 272바이트 (`ViewProj`, `PrevViewProj`, `FrustumPlanes[6]`, `CameraPosAndBias`, `HiZInfo`, `Control`) |
+| `b1, space3` | `meshletCullCS`, `visibilityBufferResolveCS` | `VisSceneBufferLayout` 32바이트 (통합 정적 메시렛 풀 바이트 오프셋 4개 + `GeomBufferBindlessIndex`/`InstancesBufferBindlessIndex` + `DebugViewMode`) |
+| `t0, space3` | `meshletCullCS` | 직전 프레임 보수적 Max-Depth Hi-Z (`R32_FLOAT`, Standard-Z `0=Near, 1=Far`) |
+| `t6`·`t8`·`t9, space3` | `meshletCullCS` | 통합 정적 메시렛·정점 `ByteAddressBuffer`(`t6`), 프레임 인스턴스(`t8`, 160B), 메시렛 컬링 후보(`t9`, 16B) |
+| `u0`·`u1, space3` | `meshletCullCS` | 가시 메시렛 큐 `RWStructuredBuffer<VisibleMeshletCommand>`(`u0`, 16B) 및 간접 드로우 인자(`u1`, `InterlockedAdd`로 `InstanceCount` 증가) |
+| `b0, space0` / `b0, space3` | `visibilityBufferVS` | `CommonData`(`b0, space0`) 및 `VisSceneBufferLayout`(`b0, space3`) |
+| `t0, space2` / `t0.., space5` | `visibilityBufferVS` | 가시 메시렛 큐 `StructuredBuffer<VisibleMeshletCommand>`(`BindInstanceBuffer` → `t0, space2`) 및 `gBindlessBuffers[]`(`space5`, `geomBuf`/`instBuf` 정점 풀링; WebGPU 폴백은 `t6`/`t8, space3`). `DrawIndexedInstancedIndirect` 1회로 `R32_UINT` Visibility ID 출력 |
+| `b0, space3` / `t0`·`t6`·`t8`·`t9, space3` | `visibilityBufferResolveCS` | `VisibilityResolveParams` 160B, `Texture2D<uint> gVisibilityBuffer`(`t0`), 정적 메시렛 풀(`t6`), 인스턴스(`t8`), 머티리얼(`t9`, 48B) |
+| `u2`~`u5, space3` | `visibilityBufferResolveCS` | `gOutDiffuse`/`gOutNormal`/`gOutPBR`/`gOutEmission` (`RGBA16F`). 라이브 디버그/리졸브 오버레이(`u2`)를 `ShaderResource`로 전이하여 `lightingPS`가 `space4` Bindless(`VisBufOverlayTex`)로 샘플링 |
 
 ### GPU 드리븐 지오메트리 바인딩 (D3D12 전용, 2026-11-29)
 

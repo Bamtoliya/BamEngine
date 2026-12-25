@@ -14,6 +14,7 @@
 #include "TimeManager.h"
 #include "Unicode.h"
 #include "VirtualShadowMapManager.h"
+#include "VisibilityBufferRenderer.h"
 
 #include <algorithm>
 #include <cctype>
@@ -315,6 +316,42 @@ namespace Engine
             .DefaultValue = std::int32_t{ 0 },
             .MinValue = 0.0,
             .MaxValue = 3.0,
+            .Owner = owner
+        });
+
+        // 8. r.VisibilityBuffer.*: Meshlet + GPU-Driven Culling + Visibility Buffer (Q6-A)
+        console.RegisterVariable({
+            .Name = "r.VisibilityBuffer.Enabled",
+            .Description = "Enable GPU meshlet culling + indirect R32_UINT Visibility Buffer pipeline.",
+            .DefaultValue = VisibilityBufferRenderer::IsGlobalEnabled(),
+            .Flags = ECVarFlags::Archive,
+            .OnChanged = [](const CVarValue& val)
+            {
+                VisibilityBufferRenderer::SetGlobalEnabled(std::get<bool>(val));
+            },
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.VisibilityBuffer.DebugView",
+            .Description = "Visibility Buffer debug view (0=Off, 1=Meshlets, 2=Triangles, 3=Instances, 4=ResolvedLit).",
+            .DefaultValue = std::int32_t{ 0 },
+            .MinValue = 0.0,
+            .MaxValue = 4.0,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.VisibilityBuffer.ConeCulling",
+            .Description = "Enable meshlet backface normal-cone culling in meshletCullCS.",
+            .DefaultValue = true,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.VisibilityBuffer.HiZCulling",
+            .Description = "Enable previous-frame conservative Hi-Z occlusion culling in meshletCullCS.",
+            .DefaultValue = true,
             .Owner = owner
         });
 

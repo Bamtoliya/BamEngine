@@ -2,6 +2,29 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-25] Track C-3 Meshlet + GPU-Driven Culling + Visibility Buffer 라이브 GPU 배선 (`Engine`, `Shader`, `Docs`)
+
+- **배경 및 목적**: Phase 4 Track C-3(메시렛 클러스터링 + GPU 드리븐 컬링 + `R32_UINT` Visibility Buffer + 원근 보정 바리센트릭 머티리얼 리졸브)을 기존 `RHI.h`/`DirectX12RHI` 인터페이스 변경 없이 DX12·Vulkan·WebGPU(WGSL) 호환 Vertex-Pulling 단일 간접 드로우 파이프라인으로 `DeferredSceneRenderer` / `DeferredSceneLighting` / `lightingPS.hlsl`에 라이브 연결하고 MCP 실환경 검증을 완료했다.
+- **주요 변경 사항**:
+  1. **Visibility Buffer 셰이더 계약 및 단일 간접 드로우 경로 (`visibilityBuffer.hlsli`, `visibilityBufferArgsInitCS.hlsl`, `meshletCullCS.hlsl`, `visibilityBufferVS.hlsl`, `visibilityBufferPS.hlsl`, `visibilityBufferResolveCS.hlsl`, `lightingPS.hlsl`)**:
+     - `VisSceneBufferLayout`(32B)과 GLM column-major `ByteAddressBuffer` 로더(`LoadVisMatrix`/`LoadVisMeshlet`/`LoadVisInstance`/`LoadVisVertex`), 파스텔 해시 `VisHashColor`를 `visibilityBuffer.hlsli`에 추가했다.
+     - `visibilityBufferArgsInitCS.hlsl`(`IndexCountPerInstance = 372`, 카운터 초기화)과 `meshletCullCS.hlsl`(Frustum + Backface Normal-Cone + 직전 프레임 8×8 Max-Depth Hi-Z 오클루전 컬링, DX12/Vulkan/WGSL 호환 `b0/b1`, `t0/t6/t8/t9`, `u0/u1` 재배치)을 연결했다.
+     - `visibilityBufferVS.hlsl`(`t0, space2` 가시 메시렛 큐 + `space5` Bindless 버퍼 정점 풀링, WebGPU는 `t6/t8, space3` 폴백) + `visibilityBufferPS.hlsl`(`R32_UINT` `[valid|instanceId|meshletId|triangleId]` 출력)을 신설해 단일 `DrawIndexedInstancedIndirect` 호출로 가시 메시렛 전체를 래스터한다.
+     - `visibilityBufferResolveCS.hlsl`에서 원근 보정 바리센트릭(`ComputePerspectiveBarycentrics`)·화면 공간 UV 편미분·디버그 뷰 1~4(Meshlet / Triangle / Instance / ResolvedLit)를 평가해 `RGBA16F` 오버레이(`u2, space3` → `space4` Bindless)를 생성하고, `lightingPS.hlsl`은 `LightingPassData` 기존 `VSMPadding[2]`(오프셋 680/684, 총 688B 유지)를 `VisBufOverlayTex` / `VisBufFlagsAndDebug`로 재활용해 합성한다.
+  2. **C++ 정적 메시렛 풀 캐시·라이브 패스 배선·CVar·ABI 앵커 (`VisibilityBufferRenderer.{h,cpp}`, `DeferredProfileShaders.cpp`, `DeferredSceneRenderer.{h,cpp}`, `DeferredSceneLighting.cpp`, `ConsoleBindings.cpp`, `ShaderLayoutCheck.cpp`, `BINDING_LAYOUT.md`)**:
+     - `VisibilityBufferRenderer`에 `(const Mesh*, GeometryVersion)` 기반 지연 정적 메시렛 풀 캐시(`Mesh::GetMeshletData()`, 정상 상태 0 B/frame 정적 업로드, 더티 시 `DeferRelease` 기반 안전 재생성), `EnsureGpuResources`, `CullAndDrawVisibilityBufferGPU`, `DispatchResolveGPU`, `ShutdownGPU`, `ResetSceneCache`를 구현했다.
+     - `DeferredSceneRenderer::SubmitVisibilityBufferPass`를 `GeometryPass` 직후에 등록해 `prePassDepthCopy`로 `Scene View_Depth`(지형 포함)를 복사하고 `R32_UINT`만 `0u`로 클리어한 뒤 `ECompareOp::LessOrEqual`로 래스터한다. `r.VisibilityBuffer.Enabled 0` 또는 `ResetSceneTemporalState` 시 `FlushRenderThread()` + `WaitForGPU()` 후 패스·타깃·버퍼를 즉시 회수(OFF 시 0 VRAM / 0 ms)한다.
+     - `DeferredSceneLighting.cpp` `8-2e` 구간에서 `DispatchResolveGPU` 실행 및 `LightingPass` 바인딩(`gLightBuffer` 포함) 복원을 연결하고, `ConsoleBindings.cpp`에 `r.VisibilityBuffer.Enabled`(기본 `false`, `Archive`), `DebugView`(`0..4`), `ConeCulling`(`true`), `HiZCulling`(`true`) 4종 CVar를 등록했다.
+     - `ShaderLayoutCheck.cpp`에 `lightingPS`(680/684), `meshletCullCS`, `visibilityBufferResolveCS`, `visibilityBufferVS` UBO·리소스 앵커를 추가하고 `BINDING_LAYOUT.md`를 동기화했다.
+- **검증 현황**:
+  - **통과 (사용자 빌드 & CTest 완료)**: `x64-ninja-release` 빌드(신규 `.hlsl` 3종 Slang DXIL/SPIR-V 자동 컴파일 포함) 및 `MeshletVisibilityCheck`, `VSMCheck`, `ReSTIRCheck`, `ShaderLayoutCheck`, `RHIConformanceCheck` 전체 통과.
+  - **통과 (MCP 라이브 실환경 GPU 검증, `DemoProject` `03_NatureAndWater`, DX12 1920×1080)**:
+    - `Scene View_GeometryPass_VisibilityBuffer`: **CPU `0.168 ms` / GPU `1.903 ms`** (비교: 기존 `Scene View_GeometryPass` GPU `12.761 ms`).
+    - `Scene View_Depth_VisibilityBufferResolve`: **CPU `0.007 ms` / GPU `0.686 ms`**.
+    - `r.VisibilityBuffer.DebugView 1/2/3/4/0` 캡처(`Saved/Captures/visbuf_debug{1_meshlets,2_triangles,3_instances,4_resolved_lit,0_normal}.png`): 메시렛 클러스터·마이크로 트라이앵글·인스턴스 ID·바리센트릭 법선 셰이딩·정상 조명 일치 및 지형/폭포/수면 깊이 정합 확인.
+    - `r.VisibilityBuffer.Enabled 0` 복귀 시 두 패스 완전 제거(0 VRAM / 0 ms), 전 구간 `Warn/Error/Fatal: 0건` 확인.
+  - **후속 과제**: 머티리얼 리졸브 내 Bindless `BaseColor`/노멀 텍스처 샘플링 연결(현재 스칼라 머티리얼 기준), GPU 2-Pass Hi-Z(Pass 2 disocclusion rescue) 라이브 디스패치 확장, 최초 활성화 시 비동기 메시렛 프리워밍.
+
 ### [2026-12-25] Track C-1 ReSTIR GI 스파클 마감 및 Track C-2 Virtual Shadow Maps (VSM) 라이브 GPU 배선 (`Engine`, `Shader`, `Docs`)
 
 - **배경 및 목적**: Phase 4 Track C-1(`restirGiResampleCS.hlsl` 1-spp 스파클) 최종 마감과 Track C-2(Virtual Shadow Maps 16K 가상 그림자 맵 + 영속 물리 페이지 풀 + 정적 캐싱)의 실파이프라인(`DeferredSceneRenderer` / `DeferredSceneLighting` / `lightingPS.hlsl`) 라이브 GPU 배선 및 실환경 MCP 검증을 완료했다.

@@ -19,6 +19,7 @@
 #include "ReSTIRManager.h"
 #include "ShallowWater2DSolver.h"
 #include "VirtualShadowMapManager.h"
+#include "VisibilityBufferRenderer.h"
 #include "VolumetricCloudComponent.h"
 #include <memory>
 #include <array>
@@ -209,6 +210,8 @@ private:
 	void SubmitTranslucentShadowMap(RenderPass* shadowPass, const CameraBuffer& viewCamera, const DeferredScenePassBindings& passes);
 	// Q6-B Virtual Shadow Maps: r.VSM.Enabled가 켜진 메인 뷰에서만 영속 물리 페이지 풀과 더티 페이지 래스터 패스를 제출한다.
 	void SubmitVirtualShadowMapPass(RenderPass* shadowPass, const CameraBuffer& viewCamera, Scene* scene, const DeferredScenePassBindings& passes);
+	// Q6-A Visibility Buffer: r.VisibilityBuffer.Enabled가 켜진 메인 뷰에서만 메시렛 GPU 컬링 + 간접 래스터 패스를 제출한다.
+	void SubmitVisibilityBufferPass(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes);
 	void SubmitOrderIndependentTransparency(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes);
 	bool EnsureTemporalAAPasses(RenderPassID geometryPass, RenderPassID transparentPass, const std::wstring& prefix);
 	// Pre-TAA 3D 입자 액체(SDF/SSFR/CoreSheet/Whitewater) 패스. TranslucentDepth 뒤, Distortion·TAA 앞에 실행된다.
@@ -426,6 +429,20 @@ private:
 	std::wstring m_VsmPoolTargetName;
 	VSMGpuFrameInputs m_VsmFrameInputs{};
 	bool m_VsmFrameActive = false;
+
+	// Q6-A: Meshlet + GPU-Driven Culling + Visibility Buffer (r.VisibilityBuffer.Enabled 시 지연 할당, 비활성 시 0 VRAM / 0 ms)
+	VisibilityBufferRenderer m_VisibilityBufferRenderer;
+	RenderPassID m_VisBufPassID = INVALID_PASS_ID;
+	std::wstring m_VisBufTargetName;
+	std::wstring m_VisBufDepthName;
+	VisibilityBufferGpuFrameInputs m_VisBufFrameInputs{};
+	VisSceneBufferLayout m_VisBufLastLayout{};
+	uint32 m_VisBufLastInstanceCount = 0u;
+	uint32 m_VisBufLastMaterialCount = 0u;
+	mat4 m_VisBufPrevViewProj{ 1.0f };
+	bool m_VisBufPrevValid = false;
+	bool m_VisBufFrameActive = false;
+	bool m_VisBufRasterProduced = false;
 
 	RaytracedShadowOverrides m_ProbeGIOverrides;
 	bool m_ProbeGIActive = false;

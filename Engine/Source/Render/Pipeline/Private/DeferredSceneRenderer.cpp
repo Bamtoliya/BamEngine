@@ -566,7 +566,11 @@ void Engine::DeferredSceneRenderer::Free()
 	m_ReSTIRPrevValid = false;
 	m_VSMManager.Free();
 	m_VsmFrameActive = false;
-	for (RenderPassID* pass : { &m_WeatherOcclusionPassID, &m_SssBlurPassID, &m_SssCompositePassID, &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_TranslucentDepthPassID, &m_LiquidSurfacePassID, &m_OitAccumPassID, &m_OitCompositePassID, &m_ShadowTransmittancePassID, &m_VsmShadowPassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
+	m_VisibilityBufferRenderer.Free();
+	m_VisBufFrameActive = false;
+	m_VisBufRasterProduced = false;
+	m_VisBufPrevValid = false;
+	for (RenderPassID* pass : { &m_WeatherOcclusionPassID, &m_SssBlurPassID, &m_SssCompositePassID, &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_TranslucentDepthPassID, &m_LiquidSurfacePassID, &m_OitAccumPassID, &m_OitCompositePassID, &m_ShadowTransmittancePassID, &m_VsmShadowPassID, &m_VisBufPassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
 	{
 		if (*pass != INVALID_PASS_ID && Engine::RenderPassManager::IsCreated())
 			Engine::RenderPassManager::Get().RemoveRenderPass(*pass);
@@ -605,6 +609,8 @@ void Engine::DeferredSceneRenderer::Free()
 	removeTarget(m_TranslucentShadowTargetName);
 	m_TranslucentShadowActive = false;
 	removeTarget(m_VsmPoolTargetName);
+	removeTarget(m_VisBufTargetName);
+	removeTarget(m_VisBufDepthName);
 	for (auto& name : m_ReflectionTargetNames)
 		removeTarget(name);
 	removeTarget(m_WaterReflectionTargetName);
@@ -713,6 +719,36 @@ void Engine::DeferredSceneRenderer::ResetSceneTemporalState()
 	if (m_VSMManager.IsInitialized())
 		m_VSMManager.ResetPool();
 	m_VsmFrameActive = false;
+	if (m_VisibilityBufferRenderer.HasGpuResources() || m_VisBufPassID != INVALID_PASS_ID ||
+		!m_VisBufTargetName.empty() || !m_VisBufDepthName.empty())
+	{
+		if (Engine::Renderer::IsCreated())
+		{
+			Engine::Renderer::Get().FlushRenderThread();
+			if (auto* rhi = Engine::Renderer::Get().GetRHI())
+				rhi->WaitForGPU();
+		}
+		m_VisibilityBufferRenderer.ShutdownGPU();
+		if (m_VisBufPassID != INVALID_PASS_ID && Engine::RenderPassManager::IsCreated())
+		{
+			Engine::RenderPassManager::Get().RemoveRenderPass(m_VisBufPassID);
+			m_VisBufPassID = INVALID_PASS_ID;
+		}
+		if (Engine::RenderTargetManager::IsCreated())
+		{
+			if (!m_VisBufTargetName.empty())
+				Engine::RenderTargetManager::Get().RemoveRenderTarget(m_VisBufTargetName);
+			if (!m_VisBufDepthName.empty())
+				Engine::RenderTargetManager::Get().RemoveRenderTarget(m_VisBufDepthName);
+		}
+		m_VisBufTargetName.clear();
+		m_VisBufDepthName.clear();
+	}
+	m_VisibilityBufferRenderer.ResetSceneCache();
+	m_VisBufPrevViewProj = mat4(1.0f);
+	m_VisBufPrevValid = false;
+	m_VisBufFrameActive = false;
+	m_VisBufRasterProduced = false;
 	m_LastGlobalParamScene = nullptr;
 }
 
@@ -1000,6 +1036,9 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 		if (passes.AcceptSceneMeshes)
 			renderer.SetParticleCollisionView(sceneToQuery, sceneCamera, passes.LightingInputs[0], passes.LightingInputs[1], passes.LightingInputs[4]);
 	}
+
+	// 2-0. Q6-A Visibility Buffer: 메시렛 GPU 컬링 + 단일 DrawIndexedInstancedIndirect R32_UINT 래스터 (기본 꺼짐, 0 VRAM / 0 ms)
+	SubmitVisibilityBufferPass(sceneCamera, passes);
 
 	// 2-1. 데칼: G-Buffer 뒤·조명 앞. G-Buffer 위치를 화면 좌표로 다시 찾으므로 G-Buffer를 그린 카메라를 쓴다.
 	SubmitDecalPass(sceneCamera, sceneToQuery, passes);
@@ -2583,4 +2622,206 @@ void Engine::DeferredSceneRenderer::SubmitVirtualShadowMapPass(RenderPass* shado
 			return EResult::Success;
 		},
 		m_VsmShadowPassID);
+}
+
+void Engine::DeferredSceneRenderer::SubmitVisibilityBufferPass(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes)
+{
+	m_VisBufFrameActive = false;
+	auto& rpm = Engine::RenderPassManager::Get();
+	auto& rtm = Engine::RenderTargetManager::Get();
+	auto& renderer = Engine::Renderer::Get();
+	auto* rhi = renderer.GetRHI();
+
+	const auto deactivate = [&]()
+	{
+		if (m_VisibilityBufferRenderer.HasGpuResources() || m_VisBufPassID != INVALID_PASS_ID ||
+			!m_VisBufTargetName.empty() || !m_VisBufDepthName.empty())
+		{
+			renderer.FlushRenderThread();
+			if (rhi)
+				rhi->WaitForGPU();
+			m_VisibilityBufferRenderer.ShutdownGPU();
+			if (m_VisBufPassID != INVALID_PASS_ID)
+			{
+				rpm.RemoveRenderPass(m_VisBufPassID);
+				m_VisBufPassID = INVALID_PASS_ID;
+			}
+			if (!m_VisBufTargetName.empty())
+			{
+				rtm.RemoveRenderTarget(m_VisBufTargetName);
+				m_VisBufTargetName.clear();
+			}
+			if (!m_VisBufDepthName.empty())
+			{
+				rtm.RemoveRenderTarget(m_VisBufDepthName);
+				m_VisBufDepthName.clear();
+			}
+		}
+		m_VisBufPrevValid = false;
+		m_VisBufRasterProduced = false;
+	};
+
+	auto* geomPass = rpm.GetRenderPassByID(passes.Geometry);
+	auto* depthRT = rtm.GetRenderTarget(passes.LightingInputs[4]);
+	const uint32 screenW = depthRT ? depthRT->GetWidth() : 0u;
+	const uint32 screenH = depthRT ? depthRT->GetHeight() : 0u;
+	const bool visEnabled = passes.AcceptSceneMeshes && VisibilityBufferRenderer::IsGlobalEnabled() &&
+		geomPass && geomPass->IsEnabled() && rhi &&
+		rhi->GetCapabilities().SupportsCompute && rhi->GetCapabilities().SupportsIndirectDraw &&
+		rhi->GetCapabilities().SupportsBindlessResources && screenW > 0u && screenH > 0u;
+	if (!visEnabled)
+	{
+		deactivate();
+		return;
+	}
+
+	auto& console = ConsoleRegistry::Get();
+	VisibilityBufferGpuFrameInputs inputs{};
+	inputs.ViewProj = sceneCamera.viewProjMatrix;
+	inputs.InvViewProj = sceneCamera.invViewProjMatrix;
+	inputs.PrevViewProj = m_VisBufPrevValid ? m_VisBufPrevViewProj : sceneCamera.viewProjMatrix;
+	inputs.CameraPos = sceneCamera.cameraPosition;
+	inputs.ScreenWidth = screenW;
+	inputs.ScreenHeight = screenH;
+	inputs.DebugView = static_cast<uint32>(std::clamp(console.GetInt("r.VisibilityBuffer.DebugView", 0), 0, 4));
+	inputs.EnableConeCulling = console.GetBool("r.VisibilityBuffer.ConeCulling", true);
+	inputs.EnableHiZCulling = console.GetBool("r.VisibilityBuffer.HiZCulling", true);
+
+	const std::wstring visTargetName = geomPass->GetName() + L"_VisBuffer";
+	const std::wstring visDepthName = geomPass->GetName() + L"_VisDepth";
+	auto* existingVis = !m_VisBufTargetName.empty() ? rtm.GetRenderTarget(m_VisBufTargetName) : nullptr;
+	auto* existingDepth = !m_VisBufDepthName.empty() ? rtm.GetRenderTarget(m_VisBufDepthName) : nullptr;
+	const bool targetMismatch = !existingVis || !existingVis->GetTexture() || m_VisBufTargetName != visTargetName ||
+		existingVis->GetWidth() != screenW || existingVis->GetHeight() != screenH ||
+		!existingDepth || !existingDepth->GetTexture() || m_VisBufDepthName != visDepthName ||
+		existingDepth->GetWidth() != screenW || existingDepth->GetHeight() != screenH;
+	const bool gpuMismatch = !m_VisibilityBufferRenderer.HasGpuResources() ||
+		m_VisibilityBufferRenderer.GetGpuScreenWidth() != screenW ||
+		m_VisibilityBufferRenderer.GetGpuScreenHeight() != screenH;
+
+	if (targetMismatch || gpuMismatch)
+	{
+		renderer.FlushRenderThread();
+		rhi->WaitForGPU();
+		if (targetMismatch)
+		{
+			if (!m_VisBufTargetName.empty())
+			{
+				rtm.RemoveRenderTarget(m_VisBufTargetName);
+				m_VisBufTargetName.clear();
+			}
+			if (!m_VisBufDepthName.empty())
+			{
+				rtm.RemoveRenderTarget(m_VisBufDepthName);
+				m_VisBufDepthName.clear();
+			}
+			RenderTargetDesc visDesc{};
+			visDesc.name = visTargetName;
+			visDesc.fixedSize = true;
+			visDesc.textureDesc.width = screenW;
+			visDesc.textureDesc.height = screenH;
+			visDesc.textureDesc.format = ETextureFormat::R32_UINT;
+			visDesc.textureDesc.dimension = ETextureDimension::Texture2D;
+			visDesc.textureDesc.usage = ETextureUsage::RenderTarget | ETextureUsage::Sampler;
+			visDesc.textureDesc.clearColor = vec4(0.0f);
+			if (!rtm.CreateRenderTarget(&visDesc))
+			{
+				deactivate();
+				return;
+			}
+			m_VisBufTargetName = visTargetName;
+
+			RenderTargetDesc depthDesc{};
+			depthDesc.name = visDepthName;
+			depthDesc.fixedSize = true;
+			depthDesc.textureDesc.width = screenW;
+			depthDesc.textureDesc.height = screenH;
+			depthDesc.textureDesc.format = ETextureFormat::D32_FLOAT;
+			depthDesc.textureDesc.dimension = ETextureDimension::Texture2D;
+			depthDesc.textureDesc.usage = ETextureUsage::DepthStencilTarget | ETextureUsage::Sampler;
+			depthDesc.textureDesc.clearColor = vec4(1.0f);
+			if (!rtm.CreateRenderTarget(&depthDesc))
+			{
+				deactivate();
+				return;
+			}
+			m_VisBufDepthName = visDepthName;
+		}
+		if (!m_VisibilityBufferRenderer.EnsureGpuResources(rhi, screenW, screenH))
+		{
+			deactivate();
+			return;
+		}
+	}
+
+	if (m_VisBufPassID == INVALID_PASS_ID)
+	{
+		RenderPassDesc desc{};
+		desc.name = geomPass->GetName() + L"_VisibilityBuffer";
+		desc.priority = geomPass->GetPriority();
+		desc.clearFlag = ERenderPassClearFlag::Color;
+		desc.loadOperation = ERenderPassLoadOperation::RPLO_Clear;
+		desc.stencilLoadOperation = ERenderPassLoadOperation::RPLO_Load;
+		desc.overrideClearColor = vec4(0.0f);
+		desc.sortType = ERenderSortType::None;
+		desc.passType = ERenderPassType::PostProcess;
+		desc.acceptedBlendModes = EBlendMode::None;
+		desc.renderTargetNames = { m_VisBufTargetName };
+		desc.depthStencilName = m_VisBufDepthName;
+		desc.prePassDepthCopySrcRT = passes.LightingInputs[4];
+		desc.prePassDepthCopyDstRT = m_VisBufDepthName;
+		m_VisBufPassID = rpm.RegisterRenderPass(std::move(desc));
+		if (m_VisBufPassID == INVALID_PASS_ID)
+		{
+			deactivate();
+			return;
+		}
+	}
+
+	auto* visPass = rpm.GetRenderPassByID(m_VisBufPassID);
+	if (!visPass)
+	{
+		deactivate();
+		return;
+	}
+	visPass->SetColorAttachments({ m_VisBufTargetName });
+	visPass->SetDepthStencilAttachment(m_VisBufDepthName);
+	visPass->SetPrePassDepthCopy(passes.LightingInputs[4], m_VisBufDepthName);
+	visPass->SetEnabled(true);
+
+	m_VisBufFrameInputs = inputs;
+	m_VisBufFrameActive = true;
+
+	renderer.RegisterViewportCamera(sceneCamera, visPass, false, passes.Geometry);
+	renderer.SubmitCustomCommand(
+		[this, sceneCamera, inputs, geometryPassID = passes.Geometry](f32, RenderPass*) -> EResult
+		{
+			m_VisBufRasterProduced = false;
+			auto* rhiPtr = Renderer::Get().GetRHI();
+			if (!rhiPtr)
+				return EResult::Success;
+
+			const auto& staticCommands = Renderer::Get().GetStaticDrawCommands(geometryPassID);
+			VisibilityBufferGpuFrameInputs frameInputs = inputs;
+			frameInputs.PrevViewProj = m_VisBufPrevValid ? m_VisBufPrevViewProj : sceneCamera.viewProjMatrix;
+			frameInputs.PrevHiZTexture = (m_VisBufPrevValid && m_FoliageHiZ.Texture) ? m_FoliageHiZ.Texture : nullptr;
+
+			uint32 instCount = 0u;
+			uint32 matCount = 0u;
+			uint32 candCount = 0u;
+			VisSceneBufferLayout layout{};
+			const bool ok = m_VisibilityBufferRenderer.CullAndDrawVisibilityBufferGPU(
+				rhiPtr, staticCommands, sceneCamera, frameInputs, instCount, matCount, candCount, layout);
+			if (ok)
+			{
+				m_VisBufLastInstanceCount = instCount;
+				m_VisBufLastMaterialCount = matCount;
+				m_VisBufLastLayout = layout;
+				m_VisBufRasterProduced = true;
+			}
+			m_VisBufPrevViewProj = sceneCamera.viewProjMatrix;
+			m_VisBufPrevValid = true;
+			return EResult::Success;
+		},
+		m_VisBufPassID);
 }
