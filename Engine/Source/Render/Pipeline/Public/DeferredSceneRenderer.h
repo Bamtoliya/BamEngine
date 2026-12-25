@@ -14,6 +14,7 @@
 #include "ShadowLightAssignment.h"
 #include "TemporalHistory.h"
 #include "TemporalUpscaling.h"
+#include "ParticleFluidSimulationManager.h"
 #include "VolumetricCloudComponent.h"
 #include <memory>
 #include <array>
@@ -167,6 +168,8 @@ private:
 	// 반사를 G-Buffer 크기로 추적하고 누적·필터한 결과를 반환한다. 조건과 주의는 그림자 마스크와 같으며, 광원·환경광 텍스처를 먼저 바인딩해야 한다.
 	class RHITexture* DispatchRaytracedReflection(class RHI& rhi, Scene* scene, RenderPassID viewID, const std::wstring& positionTargetName,
 		const CameraBuffer& camera, const vec2& jitterNDC, const vec2& previousJitterNDC, const struct RaytracedReflectionInputs& inputs);
+	class RHITexture* DispatchWaterRaytracedReflection(class RHI& rhi, Scene* scene, RenderPassID viewID, const std::wstring& positionTargetName,
+		const CameraBuffer& camera, const struct RaytracedReflectionInputs& inputs);
 	class RHITexture* DispatchScreenSpaceReflection(class RHI& rhi, const std::wstring& positionTargetName,
 		class RHITexture* prevSceneColor, class RHITexture* rtReflection, class RHITexture* hizTexture);
 	// 앰비언트 오클루전을 G-Buffer 크기로 계산하고 누적한 결과를 반환한다. TLAS나 셰이더가 없으면 레이트레이싱 대신 화면 공간으로 계산한다.
@@ -202,6 +205,9 @@ private:
 	void SubmitTranslucentShadowMap(RenderPass* shadowPass, const CameraBuffer& viewCamera, const DeferredScenePassBindings& passes);
 	void SubmitOrderIndependentTransparency(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes);
 	bool EnsureTemporalAAPasses(RenderPassID geometryPass, RenderPassID transparentPass, const std::wstring& prefix);
+	// Pre-TAA 3D 입자 액체(SDF/SSFR/CoreSheet/Whitewater) 패스. TranslucentDepth 뒤, Distortion·TAA 앞에 실행된다.
+	bool EnsureLiquidSurfacePass(RenderPassID transparentPass, const std::wstring& prefix);
+	void SubmitLiquidSurfacePass(const CameraBuffer& sceneCamera, Scene* scene, const DeferredScenePassBindings& passes);
 	bool EnsureDistortionPasses(RenderPassID transparentPass, const std::wstring& prefix, const std::wstring& colorName, const std::wstring& copyName);
 	void SubmitDistortionPasses(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes);
 	class Shader* GetOwnedShader(const wchar_t* shaderKey, const wchar_t* shaderFile, EShaderType type, bool& shaderMissing);
@@ -380,8 +386,10 @@ private:
 	// 추적 결과, 닿은 거리, 누적 결과와 표면(각각 두 장을 번갈아 쓴다), 필터 결과
 	enum EReflectionTarget { ReflectionTrace, ReflectionDistance, ReflectionAccumulated0, ReflectionAccumulated1, ReflectionGeometry0, ReflectionGeometry1, ReflectionFiltered, ReflectionTargetCount };
 	std::array<std::wstring, ReflectionTargetCount> m_ReflectionTargetNames;
+	std::wstring m_WaterReflectionTargetName;
 	TemporalHistory m_ReflectionHistory;
 	bool m_RaytracedReflectionShaderMissing = false;
+	bool m_WaterRaytracedReflectionShaderMissing = false;
 	bool m_ReflectionTemporalShaderMissing = false;
 	bool m_ReflectionFilterShaderMissing = false;
 	bool m_RaytracedReflectionFailureLogged = false;
@@ -482,6 +490,14 @@ private:
 	std::wstring m_DistortionOffsetTargetName;
 	bool m_DistortionShaderMissing = false;
 	bool m_DistortionFailureLogged = false;
+
+	// Pre-TAA 3D 입자 액체 패스(U1-1): 활성 ParticleFluidVolumeComponent가 있을 때만 타깃·패스를 켠다.
+	ParticleFluidSimulationManager m_ParticleFluidManager;
+	RenderPassID m_LiquidSurfacePassID = INVALID_PASS_ID;
+	std::wstring m_LiquidSceneCopyTargetName;
+	bool m_ParticleFluidActive = false;
+	bool m_LiquidCompositeShaderMissing = false;
+	bool m_LiquidFailureLogged = false;
 
 	// 화면 공간 서브서피스 산란(SubsurfaceScatteringPlan.md): 가로 블러 → 세로 블러 + HdrColor 합성
 	RenderPassID m_SssBlurPassID = INVALID_PASS_ID;

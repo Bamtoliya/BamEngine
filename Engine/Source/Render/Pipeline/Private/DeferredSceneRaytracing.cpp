@@ -134,6 +134,8 @@ namespace
 
 	constexpr const wchar_t* RaytracedReflectionShaderKey = L"Resources/Shader/RaytracedReflectionRTCS";
 	constexpr const wchar_t* RaytracedReflectionShaderFile = L"raytracedReflectionRTCS.cso";
+	constexpr const wchar_t* WaterRaytracedReflectionShaderKey = L"Resources/Shader/WaterRaytracedReflectionRTCS";
+	constexpr const wchar_t* WaterRaytracedReflectionShaderFile = L"waterRaytracedReflectionRTCS.cso";
 
 	// probeGI.hlsli의 ProbeGIUpdateParams (b1, space3)
 	struct ProbeGIUpdateParams
@@ -691,6 +693,79 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::DispatchRaytracedReflection(E
 
 	m_ReflectionHistory.Commit();
 	return textures[ReflectionFiltered];
+}
+
+Engine::RHITexture* Engine::DeferredSceneRenderer::DispatchWaterRaytracedReflection(Engine::RHI& rhi, Engine::Scene* scene, RenderPassID viewID,
+	const std::wstring& positionTargetName, const CameraBuffer& camera, const RaytracedReflectionInputs& inputs)
+{
+	if (!scene || !Engine::RaytracingSceneManager::IsCreated())
+		return nullptr;
+
+	auto& raytracing = Engine::RaytracingSceneManager::Get();
+	Engine::RHIAccelerationStructure* topLevel = raytracing.GetTopLevelAS(scene, viewID);
+	Engine::RenderTarget* position = Engine::RenderTargetManager::Get().GetRenderTarget(positionTargetName);
+	if (!topLevel || !position || !position->GetTexture())
+		return nullptr;
+
+	const Engine::uint32 instanceTable = raytracing.GetInstanceTableIndex(scene, viewID);
+	if (instanceTable == Engine::RHI::INVALID_BINDLESS_INDEX)
+		return nullptr;
+
+	Engine::RHIPipeline* waterTracePipeline = GetRaytracingPipeline(
+		WaterRaytracedReflectionShaderKey, WaterRaytracedReflectionShaderFile, m_WaterRaytracedReflectionShaderMissing);
+	if (!waterTracePipeline)
+		return nullptr;
+
+	const Engine::uint32 rtWidth = (std::max)(1u, position->GetWidth() / 2u);
+	const Engine::uint32 rtHeight = (std::max)(1u, position->GetHeight() / 2u);
+	Engine::RenderTarget* target = EnsureOwnedTarget(positionTargetName + L"_WaterRaytracedReflection",
+		Engine::ETextureFormat::R16G16B16A16_FLOAT, rtWidth, rtHeight, m_WaterReflectionTargetName);
+	if (!target || !target->GetTexture())
+		return nullptr;
+
+	RaytracedReflectionParams params{};
+	params.InstanceTable = instanceTable;
+	params.SunLight = inputs.SunLight;
+	params.SkyZenith = inputs.SkyZenith;
+	params.IBLIntensity = inputs.IBLIntensity;
+	params.HasIBLMaps = inputs.HasIBLMaps ? 1u : 0u;
+	params.PixelSpread = 2.0f / (glm::max(std::abs(camera.projMatrix[1][1]), 0.1f) * static_cast<Engine::f32>(rtHeight));
+	params.FrameIndex = 0u;
+	if (inputs.ProbeGI && inputs.ProbeAtlases.Irradiance && inputs.ProbeAtlases.Distance && inputs.ProbeAtlases.ProbeData)
+	{
+		const Engine::uint32 irrIdx = rhi.GetBindlessIndex(inputs.ProbeAtlases.Irradiance);
+		const Engine::uint32 distIdx = rhi.GetBindlessIndex(inputs.ProbeAtlases.Distance);
+		const Engine::uint32 dataIdx = rhi.GetBindlessIndex(inputs.ProbeAtlases.ProbeData);
+		if (irrIdx != Engine::RHI::INVALID_BINDLESS_INDEX &&
+			distIdx != Engine::RHI::INVALID_BINDLESS_INDEX &&
+			dataIdx != Engine::RHI::INVALID_BINDLESS_INDEX)
+		{
+			const ProbeGrid::GridDesc& grid = inputs.ProbeGI->Grid;
+			params.ProbeGridOrigin = grid.Origin;
+			params.ProbeGIEnabled = 1u;
+			params.ProbeGridSpacing = grid.Spacing;
+			params.ProbeGIIntensity = inputs.ProbeGI->Intensity;
+			params.ProbeGridCounts = { grid.Counts.X, grid.Counts.Y, grid.Counts.Z };
+			params.ProbeGIBlendDistance = inputs.ProbeGI->BlendDistance;
+			params.ProbeGINormalBias = inputs.ProbeGI->NormalBias;
+			params.ProbeGIViewBias = inputs.ProbeGI->ViewBias;
+			params.ProbeIrradianceTexture = irrIdx;
+			params.ProbeDistanceTexture = distIdx;
+			params.ProbeDataTexture = dataIdx;
+		}
+	}
+
+	rhi.BeginPassMetrics(positionTargetName + L"_WaterRaytracedReflection");
+	const bool succeeded =
+		Engine::IsSuccess(rhi.BindPipeline(waterTracePipeline)) &&
+		Engine::IsSuccess(rhi.BindConstantBuffer(&params, sizeof(params), 3)) &&
+		Engine::IsSuccess(rhi.BindAccelerationStructure(topLevel, RaytracedShadowTLASSlot)) &&
+		Engine::IsSuccess(rhi.BindComputeStorageTexture(target->GetTexture(), 0)) &&
+		Engine::IsSuccess(rhi.Dispatch((rtWidth + 7u) / 8u, (rtHeight + 7u) / 8u, 1u)) &&
+		Engine::IsSuccess(rhi.ResourceBarrierUAV(target->GetTexture()));
+	rhi.BindComputeStorageTexture(nullptr, 0);
+	rhi.EndPassMetrics();
+	return succeeded ? target->GetTexture() : nullptr;
 }
 
 Engine::RHITexture* Engine::DeferredSceneRenderer::DispatchAmbientOcclusion(Engine::RHI& rhi, Engine::Scene* scene, RenderPassID viewID,

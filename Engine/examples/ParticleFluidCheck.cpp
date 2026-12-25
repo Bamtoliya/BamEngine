@@ -53,6 +53,18 @@ namespace
         Expect(comp.SurfaceMode == EParticleFluidSurfaceMode::ScreenSpaceFluid, "default SurfaceMode must be ScreenSpaceFluid");
         Expect(comp.EmitterShape == EParticleFluidEmitterShape::Box, "default EmitterShape must be Box");
         Expect(comp.ParticleBudget == EParticleFluidBudget::High, "default ParticleBudget must be High (32K)");
+        Expect(comp.AppearanceProfile == EParticleFluidAppearanceProfile::AeratedWaterfall, "default AppearanceProfile must be AeratedWaterfall");
+        Expect(Near(comp.AerationStrength, PBF_DEFAULT_WATERFALL_AERATION), "default AerationStrength must match waterfall default");
+        Expect(Near(ResolveParticleFluidAerationStrength(EParticleFluidAppearanceProfile::ClearLiquid, 0.9f), 0.0f),
+            "ClearLiquid profile must force zero aeration");
+        Expect(Near(ResolveParticleFluidAerationStrength(EParticleFluidAppearanceProfile::AeratedWaterfall, 0.0f), PBF_DEFAULT_WATERFALL_AERATION),
+            "AeratedWaterfall profile must use default waterfall aeration");
+        Expect(Near(ResolveParticleFluidAerationStrength(EParticleFluidAppearanceProfile::Custom, 0.35f), 0.35f),
+            "Custom profile must honor AerationStrength");
+        Expect(Near(ResolveParticleFluidAerationStrength(EParticleFluidAppearanceProfile::Custom, -0.5f), 0.0f) &&
+            Near(ResolveParticleFluidAerationStrength(EParticleFluidAppearanceProfile::Custom, 2.0f), 1.0f) &&
+            Near(ResolveParticleFluidAerationStrength(EParticleFluidAppearanceProfile::Custom, std::nanf("")), 0.0f),
+            "Custom profile aeration must clamp invalid/out-of-range values");
         Expect(Near(comp.BoundsHalfExtents.x, 8.0f) && Near(comp.BoundsHalfExtents.y, 10.0f) && Near(comp.BoundsHalfExtents.z, 8.0f),
             "default BoundsHalfExtents must be (8, 10, 8)");
         Expect(Near(comp.ParticleRadius, 0.08f), "default ParticleRadius must be 0.08");

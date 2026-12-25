@@ -238,6 +238,15 @@ namespace
             Expect(FindResource(info, EShaderResourceKind::StorageImage, 3u, 2u) != nullptr,
                 "raytracedShadowMaskRTCS: missing output mask UAV at (3, u2)");
         }
+        {
+            const auto info = ReflectShaderFile((spirvDir / "waterRaytracedReflectionRTCS.spv").wstring());
+            Expect(FindResource(info, EShaderResourceKind::UniformBuffer, 0u, 0u) != nullptr,
+                "waterRaytracedReflectionRTCS: missing CommonData at (0, b0)");
+            Expect(FindResource(info, EShaderResourceKind::UniformBuffer, 3u, 1u) != nullptr,
+                "waterRaytracedReflectionRTCS: missing RaytracedReflectionParams at (3, b1)");
+            Expect(FindResource(info, EShaderResourceKind::StorageImage, 3u, 2u) != nullptr,
+                "waterRaytracedReflectionRTCS: missing output reflection UAV at (3, u2)");
+        }
     }
 }
 
@@ -339,6 +348,24 @@ int main()
         { "CloudShadowStrength", 552u },
         { "ProbeGI", 560u },
         { "Aerial", 624u },
+    });
+
+    CheckUboContract(spirvDir, "liquidSurfaceCompositePS", 3u, 0u, 512u, true, {
+        { "ShadowMatrices", 32u },
+        { "ShadowSplitsAndBias", 224u },
+        { "ParticleFluidCount", 240u },
+        { "LiquidVolumes", 256u },
+        { "SsfrLiquidColor", 448u },
+        { "LiquidAbsorption", 464u },
+        { "SsfrAppearance", 496u },
+    });
+
+    CheckUboContract(spirvDir, "waterRaytracedReflectionRTCS", 3u, 1u, 144u, true, {
+        { "SkyZenith", 32u },
+        { "HasIBLMaps", 48u },
+        { "ProbeGridOrigin", 64u },
+        { "ProbeIrradianceTexture", 120u },
+        { "ProbeDataTexture", 128u },
     });
 
     // 3. 핵심 패스 리소스 바인딩 앵커 검사

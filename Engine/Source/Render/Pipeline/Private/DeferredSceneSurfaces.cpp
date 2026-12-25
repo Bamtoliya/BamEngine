@@ -781,23 +781,21 @@ bool Engine::DeferredSceneRenderer::EnsureTranslucentDepthPass(RenderPassID tran
 {
 	if (m_TranslucentDepthPassID != INVALID_PASS_ID)
 		return true;
-	// 처음 요청할 때 만든다. 색 타깃이 정해지기 전에 지우기 패스가 먼저 돌지 않게 하려는 것이다.
-	if (!m_TranslucentDepthRequested || m_TranslucentDepthShaderMissing)
-		return false;
 	auto& rpm = Engine::RenderPassManager::Get();
 	const auto* transparent = rpm.GetRenderPassByID(transparentPass);
 	if (!transparent)
 		return false;
 
-	// 색은 지우고 깊이·스텐실은 읽기만 하므로 지우지 않는다. 반투명 패스보다 나중에 등록되어 뒤에 실행된다.
+	// 색은 지우고 깊이·스텐실은 읽기만 한다. LiquidSurfacePass·Distortion·TAA보다 앞에 실행되도록 꺼진 상태로 미리 등록한다.
 	RenderPassDesc desc{};
 	desc.name = prefix + L"_TranslucentDepthPass";
 	desc.priority = transparent->GetPriority();
-	desc.loadOperation = ERenderPassLoadOperation::RPLO_Clear;
+	desc.loadOperation = ERenderPassLoadOperation::RPLO_Load;
 	desc.stencilLoadOperation = ERenderPassLoadOperation::RPLO_Load;
 	desc.overrideClearColor = vec4(0.0f);
 	desc.passType = ERenderPassType::PostProcess;
 	desc.acceptedBlendModes = EBlendMode::None;
+	desc.isEnabled = false;
 	m_TranslucentDepthPassID = rpm.RegisterRenderPass(std::move(desc));
 	return m_TranslucentDepthPassID != INVALID_PASS_ID;
 }
@@ -810,23 +808,23 @@ void Engine::DeferredSceneRenderer::SubmitTranslucentDepthPass(const CameraBuffe
 	auto* depthPass = m_TranslucentDepthPassID != INVALID_PASS_ID ? rpm.GetRenderPassByID(m_TranslucentDepthPassID) : nullptr;
 	if (!depthPass)
 		return;
-	// 그릴 수 없는 프레임은 패스와 타깃을 없앤다. 색 타깃 없이 지우기 패스가 남거나, 쓰지 않는 전체 해상도 타깃이 남지 않게 한다.
-	// 다시 요청하면 EnsureTranslucentDepthPass가 새로 만든다.
-	const auto release = [&]()
+	// 비활성 프레임에는 패스 슬롯 순서만 유지하고 Clear·전체 해상도 타깃을 회수한다.
+	const auto deactivate = [&]()
 		{
-			rpm.RemoveRenderPass(m_TranslucentDepthPassID);
-			m_TranslucentDepthPassID = INVALID_PASS_ID;
+			depthPass->SetEnabled(false);
+			depthPass->SetLoadOperation(ERenderPassLoadOperation::RPLO_Load);
 			if (!m_TranslucentDepthTargetName.empty())
 				Engine::RenderTargetManager::Get().RemoveRenderTarget(m_TranslucentDepthTargetName);
 			m_TranslucentDepthTargetName.clear();
 		};
 	const auto* transparent = rpm.GetRenderPassByID(passes.ForwardTransparent);
 	const auto* rhi = renderer.GetRHI();
-	const bool canDraw = m_TranslucentDepthRequested && transparent && transparent->IsEnabled() && transparent->GetRenderTargetCount() > 0u &&
+	const bool needsDepth = m_TranslucentDepthRequested || m_ParticleFluidActive;
+	const bool canDraw = needsDepth && transparent && transparent->IsEnabled() && transparent->GetRenderTargetCount() > 0u &&
 		!transparent->GetDepthStencilName().empty() && rhi && rhi->GetCapabilities().SupportsAdvancedDeferredPasses && !m_TranslucentDepthShaderMissing;
 	if (!canDraw)
 	{
-		release();
+		deactivate();
 		return;
 	}
 
@@ -840,11 +838,13 @@ void Engine::DeferredSceneRenderer::SubmitTranslucentDepthPass(const CameraBuffe
 		ETextureUsage::RenderTarget | ETextureUsage::Sampler, vec4(0.0f)) : nullptr;
 	if (!target)
 	{
-		release();
+		deactivate();
 		return;
 	}
 	depthPass->SetColorAttachments({ m_TranslucentDepthTargetName });
 	depthPass->SetDepthStencilAttachment(transparent->GetDepthStencilName());
+	depthPass->SetLoadOperation(ERenderPassLoadOperation::RPLO_Clear);
+	depthPass->SetEnabled(true);
 	m_TranslucentDepthActive = true;
 
 	RHIPipelineDesc pipelineDesc{};

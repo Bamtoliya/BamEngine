@@ -546,7 +546,9 @@ void Engine::DeferredSceneRenderer::Free()
 	m_WeatherMapDriftInitialized = false;
 	m_LastGlobalParamScene = nullptr;
 	m_LightingPipeline = nullptr;
-	for (RenderPassID* pass : { &m_WeatherOcclusionPassID, &m_SssBlurPassID, &m_SssCompositePassID, &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_TranslucentDepthPassID, &m_OitAccumPassID, &m_OitCompositePassID, &m_ShadowTransmittancePassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
+	m_ParticleFluidManager.Shutdown();
+	m_ParticleFluidActive = false;
+	for (RenderPassID* pass : { &m_WeatherOcclusionPassID, &m_SssBlurPassID, &m_SssCompositePassID, &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_TranslucentDepthPassID, &m_LiquidSurfacePassID, &m_OitAccumPassID, &m_OitCompositePassID, &m_ShadowTransmittancePassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
 	{
 		if (*pass != INVALID_PASS_ID && Engine::RenderPassManager::IsCreated())
 			Engine::RenderPassManager::Get().RemoveRenderPass(*pass);
@@ -579,12 +581,14 @@ void Engine::DeferredSceneRenderer::Free()
 	m_AmbientSource = EAmbientSource::Unknown;
 	removeTarget(m_TranslucentDepthTargetName);
 	m_TranslucentDepthActive = false;
+	removeTarget(m_LiquidSceneCopyTargetName);
 	removeTarget(m_OitTargetName);
 	m_OitActive = false;
 	removeTarget(m_TranslucentShadowTargetName);
 	m_TranslucentShadowActive = false;
 	for (auto& name : m_ReflectionTargetNames)
 		removeTarget(name);
+	removeTarget(m_WaterReflectionTargetName);
 	m_ReflectionHistory.Reset();
 	for (auto& name : m_TemporalTargetNames)
 		removeTarget(name);
@@ -637,6 +641,13 @@ void Engine::DeferredSceneRenderer::ResetSceneTemporalState()
 	m_WaterWake.DraftCount = 0;
 	m_FoliageTrail.Valid = false;
 	m_WorldStamp.Valid = false;
+	if (m_ParticleFluidManager.GetAllocatedSlotCount() > 0u)
+	{
+		if (Engine::Renderer::IsCreated())
+			Engine::Renderer::Get().FlushRenderThread();
+		m_ParticleFluidManager.Shutdown();
+	}
+	m_ParticleFluidActive = false;
 	m_LastGlobalParamScene = nullptr;
 }
 
@@ -665,6 +676,7 @@ bool Engine::DeferredSceneRenderer::Initialize()
 	m_CloudTraceShaderMissing = false;
 	m_CloudSunCacheShaderMissing = false;
 	m_AerialPerspectiveShaderMissing = false;
+	m_WaterRaytracedReflectionShaderMissing = false;
 	m_TransmittanceLutUnavailable = false;
 	m_MultipleScatteringLutUnavailable = false;
 	m_SkyIblFilterShaderMissing = false;
@@ -858,7 +870,14 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	m_RaytracedReflectionActive = useRaytracedReflection;
 	// 껐다 켜면 오래된 결과를 이어 쓰지 않는다.
 	if (!useRaytracedReflection)
+	{
 		m_ReflectionHistory.Reset();
+		if (!m_WaterReflectionTargetName.empty() && Engine::RenderTargetManager::IsCreated())
+		{
+			Engine::RenderTargetManager::Get().RemoveRenderTarget(m_WaterReflectionTargetName);
+			m_WaterReflectionTargetName.clear();
+		}
+	}
 
 	// 0-2. 프로브 GI 사용 여부. 반사와 같은 광선 조회 조건에 활성 볼륨이 있어야 한다. 독립 프리뷰는 제외한다.
 	// 갱신은 조명 명령 안에서 하며, 셰이더가 없거나 기록에 실패하면 그 프레임만 건너뛴다.
@@ -899,6 +918,7 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 		(void)EnsureOrderIndependentPasses(passes.ForwardTransparent, colorName);
 		(void)EnsureForwardDecalPass(passes.ForwardTransparent, colorName);
 		(void)EnsureTranslucentDepthPass(passes.ForwardTransparent, colorName);
+		(void)EnsureLiquidSurfacePass(passes.ForwardTransparent, colorName);
 		(void)EnsureDistortionPasses(passes.ForwardTransparent, colorName, colorName, copyName);
 	}
 
@@ -956,6 +976,7 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 			pass->SetPassSampledTexture(SkyViewSlot, nullptr);
 			pass->SetPassSampledTexture(WaterFoamHistorySlot, nullptr);
 			pass->SetPassSampledTexture(WaterWakeSlot, nullptr);
+			pass->SetPassSampledTexture(WaterRaytracedReflectionSlot, nullptr);
 			if (pass->IsEnabled())
 				pass->SetPassConstantStruct(3, waterData);
 		}
@@ -964,8 +985,15 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	// 3-0-1. 반투명 메시 위의 데칼. 2-1에서 모은 데칼 목록을 그대로 쓴다.
 	SubmitForwardDecalPass(sceneCamera, passes);
 
-	// 3-0-2. 피사계 심도용 반투명 깊이. 반투명 패스가 끝난 뒤 같은 정렬 순서로 다시 그린다.
+	// 3-0-2. Pre-TAA 3D 입자 액체 활성 여부를 먼저 결정해 TranslucentDepth가 같은 프레임에 준비되도록 한다.
+	m_ParticleFluidActive = sceneToQuery && passes.AcceptSceneMeshes &&
+		!SelectActiveParticleFluidEntities(sceneToQuery->GetRegistry(), sceneCamera.cameraPosition, PBF_MAX_ACTIVE_VOLUMES).empty();
+
+	// 3-0-3. 피사계 심도·3D 액체용 반투명 깊이. 반투명 패스가 끝난 뒤 같은 정렬 순서로 다시 그린다.
 	SubmitTranslucentDepthPass(sceneCamera, passes);
+
+	// 3-0-4. Pre-TAA 3D 입자 액체(SDF/SSFR + CoreSheet + Whitewater). TranslucentDepth 뒤, Distortion·TAA 앞에 실행한다.
+	SubmitLiquidSurfacePass(sceneCamera, sceneToQuery, passes);
 
 	// 3-1. 앰비언트 오클루전 방식. 쓰기 텍스처가 필요한 Compute라 DirectX12만 지원하고, 독립 프리뷰와 직교 카메라는 제외한다.
 	const EAmbientOcclusionMode requestedOcclusion = ResolveAmbientOcclusion(m_AmbientOcclusionOverrides);

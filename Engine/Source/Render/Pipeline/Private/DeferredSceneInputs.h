@@ -24,6 +24,8 @@ namespace Engine::DeferredSceneInputs
 	inline constexpr uint32 WaterFoamHistorySlot = MAX_MATERIAL_TEXTURE_SLOTS + 15;
 	// 물 패스(정점·픽셀)가 읽는 물체 항적 높이장(B1). 항적 Compute에서는 이전 상태 입력이다.
 	inline constexpr uint32 WaterWakeSlot = MAX_MATERIAL_TEXTURE_SLOTS + 18;
+	// 수면·3D 액체 전용 반해상도 DXR 레이트레이싱 반사(U1-2, t19, space3).
+	inline constexpr uint32 WaterRaytracedReflectionSlot = MAX_MATERIAL_TEXTURE_SLOTS + 19;
 	inline constexpr const wchar_t* ScreenSpaceAOShaderKey = L"Resources/Shader/ScreenSpaceAmbientOcclusionCS";
 	inline constexpr const wchar_t* ScreenSpaceAOShaderFile = L"screenSpaceAmbientOcclusionCS.cso";
 	inline constexpr const wchar_t* RaytracedAOShaderKey = L"Resources/Shader/RaytracedAmbientOcclusionRTCS";
@@ -65,7 +67,8 @@ namespace Engine::DeferredSceneInputs
 		// 바다 파도 표(WaterSurface::BuildOceanSpectrum). oceanWaves.hlsli의 정점 변위와 CPU 부력이 같은 값을 쓴다.
 		uint32 OceanWaveCount = 0;
 		f32 OceanUnresolvedSlopeVariance = 0.0f; // 러프니스로 옮길 표현 밖 물결의 평균 제곱 기울기
-		vec2 OceanPadding{ 0.0f };
+		uint32 HasWaterRaytracedReflection = 0u; // 1이면 t19(space3) 반해상도 DXR 수면 반사 활성(U1-2)
+		f32 OceanPadding = 0.0f;
 		vec4 OceanWaveShape[Engine::WaterSurface::kMaxOceanWaves]{};  // 방향 XZ, 파장(m), 진폭(m)
 		vec4 OceanWaveMotion[Engine::WaterSurface::kMaxOceanWaves]{}; // 뾰족함, 위상(rad)
 		vec4 OceanRipple{ 1.0f, 0.0f, 0.0f, 8.0f }; // 잔물결 기울기 맵: 풍향 XZ, 기울기 분산, 첫 층 타일 크기(m)

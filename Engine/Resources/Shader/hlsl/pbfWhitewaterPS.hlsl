@@ -130,14 +130,14 @@ float4 main(PSInput input) : SV_TARGET
         if (!isMist)
         {
             const float laceMod = lerp(0.68f, 1.24f, saturate(sharedMicro * 0.58f + sharedMacro * 0.42f));
-            shapeAlpha = pow(saturate(fbSample.a), 0.88f) * softRadial * laceMod * 0.40f;
-            detailHighlight = saturate(fbSample.g * 0.65f + sharedMicro * 0.35f) * 0.42f;
+            shapeAlpha = pow(saturate(fbSample.a), 0.88f) * softRadial * laceMod * 0.48f;
+            detailHighlight = saturate(fbSample.g * 0.65f + sharedMicro * 0.35f) * 0.46f;
             foamThickness = clamp(fbSample.a * 0.62f + sharedMacro * 0.38f, 0.36f, 0.95f);
         }
         else
         {
             const float wispMod = lerp(0.76f, 1.18f, sharedMacro);
-            shapeAlpha = fbSample.a * softRadial * wispMod * 0.042f;
+            shapeAlpha = fbSample.a * softRadial * wispMod * 0.024f;
             detailHighlight = fbSample.g * 0.30f;
             foamThickness = clamp(0.50f + fbSample.a * 0.36f, 0.46f, 0.88f);
         }
@@ -156,15 +156,15 @@ float4 main(PSInput input) : SV_TARGET
         {
             float radial = pow(saturate(1.0f - wr2), 1.85f);
             float dropletBreakup = smoothstep(0.28f, 0.78f, sharedMicro * 0.55f + sharedMacro * 0.35f + radial * 0.32f);
-            shapeAlpha = radial * dropletBreakup * 0.48f;
-            detailHighlight = dropletBreakup * 0.36f;
+            shapeAlpha = radial * dropletBreakup * 0.54f;
+            detailHighlight = dropletBreakup * 0.40f;
             foamThickness = lerp(0.38f, 0.94f, dropletBreakup);
         }
         else
         {
             float softCloud = exp(-wr2 * 3.3f) * (1.0f - smoothstep(0.45f, 1.0f, wr2));
             float wisp = lerp(0.58f, 1.22f, sharedMacro * 0.65f + sharedMicro * 0.35f);
-            shapeAlpha = softCloud * wisp * 0.040f;
+            shapeAlpha = softCloud * wisp * 0.022f;
             foamThickness = 0.66f;
         }
     }
@@ -196,7 +196,7 @@ float4 main(PSInput input) : SV_TARGET
     float3 color;
     if (useWaterLighting)
     {
-        float brightnessBoost = (isMist ? 0.98f : 1.08f) + detailHighlight * 0.14f;
+        float brightnessBoost = (isMist ? 0.92f : 1.14f) + detailHighlight * 0.16f;
         float3 litTop = WaterFoamRadiance(hemiNormal, foamThickness, foamPillow, extinction, legacyZenith) * brightnessBoost;
         float3 lakeBounceTint = lerp(exp(-extinction * 0.30f) * float3(0.86f, 0.98f, 0.97f), float3(1.0f, 1.0f, 1.0f), hemiTop);
         color = litTop * lakeBounceTint;

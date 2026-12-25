@@ -1137,7 +1137,10 @@ namespace Engine
             if (v.SurfaceMode == EParticleFluidSurfaceMode::ScreenSpaceFluid && v.ParticleBuffer)
             {
                 if (ssfrCount == 0u)
+                {
                     m_SsfrLiquidColor = v.LiquidColor;
+                    m_SsfrAerationStrength = v.EffectiveAeration;
+                }
                 maxRadius = (std::max)(maxRadius, v.ParticleRadius);
                 ++ssfrCount;
             }
@@ -1543,6 +1546,8 @@ namespace Engine
             view.ParticleRadius = params.ParticleRadius;
             view.LiquidColor = params.LiquidColor;
             view.SurfaceMode = volume->SurfaceMode;
+            view.AppearanceProfile = volume->AppearanceProfile;
+            view.EffectiveAeration = ResolveParticleFluidAerationStrength(volume->AppearanceProfile, volume->AerationStrength);
             // Phase Q6: 하이브리드 폭포 코어 수막 리본 파라미터 채우기
             view.EnableCoreSheet = volume->EnableCoreSheet;
             view.CoreSheetOpacity = std::clamp(volume->CoreSheetOpacity, 0.0f, 1.0f);

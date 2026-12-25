@@ -176,6 +176,8 @@ namespace Engine
         f32 ParticleRadius = 0.08f;
         vec3 LiquidColor{ 0.12f, 0.42f, 0.52f };
         EParticleFluidSurfaceMode SurfaceMode = EParticleFluidSurfaceMode::ScreenSpaceFluid;
+        EParticleFluidAppearanceProfile AppearanceProfile = EParticleFluidAppearanceProfile::AeratedWaterfall;
+        f32 EffectiveAeration = PBF_DEFAULT_WATERFALL_AERATION;
         // Phase Q6: 하이브리드 폭포 코어 수막 리본 파라미터
         bool EnableCoreSheet = false;
         f32 CoreSheetOpacity = 0.76f;
@@ -251,6 +253,7 @@ namespace Engine
         RHITexture* GetWhitewaterSplashFlipbookSRV() const noexcept;
         RHITexture* GetWhitewaterMistFlipbookSRV() const noexcept;
         vec3 GetSsfrLiquidColor() const noexcept { return m_SsfrLiquidColor; }
+        f32 GetSsfrAerationStrength() const noexcept { return m_SsfrAerationStrength; }
         bool HasActiveSsfrVolumes() const noexcept { return m_HasActiveSsfrVolumes; }
         uint32 GetAllocatedSlotCount() const noexcept;
         void SetSolverIterations(uint32 iterations) noexcept;
@@ -351,6 +354,7 @@ namespace Engine
         uint32 m_SsfrWidth = 0u;
         uint32 m_SsfrHeight = 0u;
         vec3 m_SsfrLiquidColor{ 0.12f, 0.42f, 0.52f };
+        f32 m_SsfrAerationStrength = PBF_DEFAULT_WATERFALL_AERATION;
         bool m_HasActiveSsfrVolumes = false;
 
         bool m_PipelinesUnavailable = false;

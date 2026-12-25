@@ -1507,6 +1507,31 @@
       ]
     },
     {
+      "name": "EParticleFluidAppearanceProfile",
+      "qualifiedName": "Engine::EParticleFluidAppearanceProfile",
+      "access": "none",
+      "isScoped": true,
+      "isUnsigned": true,
+      "underlyingType": "uint32",
+      "metadata": {
+        "DisplayName": "ENUM_PARTICLE_FLUID_APPEARANCE_PROFILE"
+      },
+      "entries": [
+        {
+          "name": "ClearLiquid",
+          "value": 0
+        },
+        {
+          "name": "AeratedWaterfall",
+          "value": 1
+        },
+        {
+          "name": "Custom",
+          "value": 2
+        }
+      ]
+    },
+    {
       "name": "EParticleFluidBudget",
       "qualifiedName": "Engine::EParticleFluidBudget",
       "access": "none",
@@ -19322,6 +19347,42 @@
             "DisplayName": "PROP_PBF_LIQUID_COLOR",
             "Editable": true,
             "Optional": true
+          }
+        },
+        {
+          "name": "AppearanceProfile",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::AppearanceProfile",
+          "access": "public",
+          "type": "EParticleFluidAppearanceProfile",
+          "canonicalType": "enum Engine::EParticleFluidAppearanceProfile",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_RENDERING",
+            "DisplayName": "PROP_PBF_APPEARANCE_PROFILE",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "AerationStrength",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::AerationStrength",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_RENDERING",
+            "DisplayName": "PROP_PBF_AERATION_STRENGTH",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0f, 1.0f, 0.02f",
+            "RangeMax": 1,
+            "RangeMin": 0,
+            "Step": 0.02
           }
         },
         {

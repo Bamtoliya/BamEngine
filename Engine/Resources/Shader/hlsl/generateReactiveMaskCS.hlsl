@@ -26,6 +26,6 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 	const float3 diff = abs(finalComp - opaqueComp);
 	const float maxDiff = max(diff.r, max(diff.g, diff.b));
 
-	// 미세 부동소수점/정밀도 노이즈(0.05 이하)는 무시하고 반투명·파티클·수면 덮임 영역만 0..1로 반응시킨다.
-	gReactiveRW[dispatchId.xy] = saturate((maxDiff - 0.05f) * 2.5f);
+	// 미세 부동소수점/정밀도 노이즈(0.025 이하)는 무시하고 반투명·폭포 수막·파티클·수면 덮임 영역은 신속히 반응시킨다.
+	gReactiveRW[dispatchId.xy] = saturate((maxDiff - 0.025f) * 4.5f);
 }

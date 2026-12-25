@@ -213,6 +213,7 @@
 ,ENUM_FOG_TYPE,Fog Type,안개 타입
 ,ENUM_LIGHT_FLAGS,Light Flags,조명 플래그
 ,ENUM_LIGHT_TYPE,Light Type,조명 타입
+,ENUM_PARTICLE_FLUID_APPEARANCE_PROFILE,Appearance Profile,외관 프로파일
 ,ENUM_PARTICLE_FLUID_BUDGET,Particle Budget,입자 예산
 ,ENUM_PARTICLE_FLUID_EMITTER_SHAPE,Emitter Shape,분출원 형태
 ,ENUM_PARTICLE_FLUID_SURFACE_MODE,Surface Mode,표면 렌더링 모드
@@ -331,6 +332,9 @@
 ,Engine::EParticleEmitterTrigger.Continuous,Continuous (Rate/Burst),연속 방출 (비율/버스트)
 ,Engine::EParticleEmitterTrigger.OnParentCollision,On Parent Collision,부모 파티클 충돌 시
 ,Engine::EParticleEmitterTrigger.OnParentDeath,On Parent Death,부모 파티클 소멸 시
+,Engine::EParticleFluidAppearanceProfile.AeratedWaterfall,Aerated Waterfall,폭포·급류 (기포 수막)
+,Engine::EParticleFluidAppearanceProfile.ClearLiquid,Clear Liquid,맑은 액체 (유리 광택)
+,Engine::EParticleFluidAppearanceProfile.Custom,Custom,사용자 지정
 ,Engine::EParticleFluidBudget.High,High (32K),높음 (32K)
 ,Engine::EParticleFluidBudget.Low,Low (8K),낮음 (8K)
 ,Engine::EParticleFluidBudget.Medium,Medium (16K),보통 (16K)
@@ -1749,6 +1753,8 @@
 ,PROP_PARTICLE_USE_SCENE_WIND,Use Scene Wind,씬 바람 사용
 ,PROP_PARTICLE_WEATHER_OCCLUSION,Weather Occlusion,날씨 차폐(지붕 아래 숨김)
 ,PROP_PASS_SHADERS,Pass Shaders,패스별 셰이더
+,PROP_PBF_AERATION_STRENGTH,Aeration Strength,공기 혼입 강도
+,PROP_PBF_APPEARANCE_PROFILE,Appearance Profile,외관 프로파일
 ,PROP_PBF_CONTAIN_IN_BOX,Contain Inside Box,볼륨 박스 내부 가두기
 ,PROP_PBF_CORE_SHEET_OPACITY,Core Sheet Opacity,코어 수막 불투명도
 ,PROP_PBF_CORE_SHEET_SCROLL_SPEED,Core Sheet Scroll Speed,코어 수막 흐름 속도

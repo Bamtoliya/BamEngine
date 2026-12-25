@@ -23,7 +23,7 @@ struct WaterLightingData
     float3 SkyHorizon; uint HasSceneLighting;
     float3 MoonDirection; float UnderwaterImmersion;
     AerialPerspectiveData Aerial;
-    uint OceanWaveCount; float OceanUnresolvedSlopeVariance; float2 OceanPadding;
+    uint OceanWaveCount; float OceanUnresolvedSlopeVariance; uint HasWaterRaytracedReflection; float OceanPadding;
     float4 OceanWaveShape[OCEAN_MAX_WAVES];  // 방향 XZ, 파장(m), 진폭(m)
     float4 OceanWaveMotion[OCEAN_MAX_WAVES]; // 뾰족함, 위상(rad)
     float4 OceanRipple; // 잔물결 기울기 맵: xy 풍향, z 잔물결 평균 제곱 기울기, w 첫 층 타일 크기(m)
@@ -39,8 +39,44 @@ ConstantBuffer<WaterLightingData> waterLighting : register(b1, space3);
 #if defined(_DX12_) || defined(__spirv__)
 TextureCube<float4> waterPrefiltered : register(t11, space3);
 Texture2D<float4> waterSkyViewLut : register(t14, space3);
+Texture2D<float4> waterRaytracedReflection : register(t19, space3);
 #endif
 SamplerState g_PassSampler : register(s0, space3);
+
+// 반해상도 DXR 수면 반사(U1-2, t19, space3) 알파 가중 2x2 샘플링(히트/미스 경계 어두운 헤일로 방지)
+float3 SampleWaterRaytracedReflection(float2 uv, out float confidence)
+{
+    confidence = 0.0f;
+#if defined(_DX12_) || defined(__spirv__)
+    if (waterLighting.HasWaterRaytracedReflection == 0u)
+        return 0.0f.xxx;
+    uint rtW = 0u, rtH = 0u;
+    waterRaytracedReflection.GetDimensions(rtW, rtH);
+    if (rtW == 0u || rtH == 0u)
+        return 0.0f.xxx;
+
+    const float2 p = saturate(uv) * float2(rtW, rtH) - 0.5f;
+    const int2 base = int2(floor(p));
+    const float2 f = frac(p);
+    const int2 hi = int2(rtW, rtH) - 1;
+    const float4 s00 = waterRaytracedReflection.Load(int3(clamp(base, int2(0, 0), hi), 0));
+    const float4 s10 = waterRaytracedReflection.Load(int3(clamp(base + int2(1, 0), int2(0, 0), hi), 0));
+    const float4 s01 = waterRaytracedReflection.Load(int3(clamp(base + int2(0, 1), int2(0, 0), hi), 0));
+    const float4 s11 = waterRaytracedReflection.Load(int3(clamp(base + int2(1, 1), int2(0, 0), hi), 0));
+    const float w00 = (1.0f - f.x) * (1.0f - f.y);
+    const float w10 = f.x * (1.0f - f.y);
+    const float w01 = (1.0f - f.x) * f.y;
+    const float w11 = f.x * f.y;
+    const float aSum = s00.a * w00 + s10.a * w10 + s01.a * w01 + s11.a * w11;
+    if (aSum <= 1.0e-4f)
+        return 0.0f.xxx;
+    const float3 colorSum = s00.rgb * (s00.a * w00) + s10.rgb * (s10.a * w10) + s01.rgb * (s01.a * w01) + s11.rgb * (s11.a * w11);
+    confidence = saturate(aSum);
+    return colorSum / aSum;
+#else
+    return 0.0f.xxx;
+#endif
+}
 
 // Bitmask for repeatable captures of normal detail (1), foam (2), caustics (4) and sun/moon glints (8).
 static const uint WATER_DETAIL_CAPTURE_MASK = 15u;

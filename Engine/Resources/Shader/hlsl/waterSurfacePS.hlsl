@@ -825,6 +825,7 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     float3 reflection = lerp(sky, lerp(sky, body, 0.45f), smoothstep(0.06f, 0.30f, -reflectionDir.y));
     if (WATER_SURFACE_DEBUG != 3u)
     {
+        // 3단 반사 폴백(U1-2): 3순위 SkyView/IBL -> 2순위 SSR -> 1순위 반해상도 DXR RT 반사
         const float standingLakeY = (commonData.EnvironmentPadding.y > 0.001f) ? commonData.EnvironmentPadding.x : smoothWaterY;
         const float2 waterPlaneGradXZ = flowing ? (-geoN.xz / max(geoN.y, 0.25f)) : float2(0.0f, 0.0f);
         float ssrConfidence = 0.0f;
@@ -832,6 +833,16 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
             traceReflDir, float3(input.WorldPos.x, smoothWaterY, input.WorldPos.z),
             waterPlaneGradXZ, standingLakeY, roughness, ssrConfidence);
         reflection = lerp(reflection, ssrColor, ssrConfidence);
+
+        if (!flowing && waterLighting.HasWaterRaytracedReflection != 0u)
+        {
+            const float3 viewWaveDelta = mul((float3x3)commonData.View, N - float3(0.0f, 1.0f, 0.0f));
+            const float2 rtReflUV = saturate(screenUV + float2(viewWaveDelta.x, -viewWaveDelta.y) * (0.032f * saturate(1.0f - roughness)));
+            float rtConfidence = 0.0f;
+            const float3 rtColor = SampleWaterRaytracedReflection(rtReflUV, rtConfidence);
+            const float rtRoughnessFade = 1.0f - smoothstep(0.32f, 0.72f, roughness);
+            reflection = lerp(reflection, rtColor, rtConfidence * rtRoughnessFade);
+        }
     }
     if (WATER_SURFACE_DEBUG == 1u)
         return float4(reflection * fresnel, 1.0f);

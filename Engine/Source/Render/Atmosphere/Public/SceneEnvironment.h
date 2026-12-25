@@ -96,6 +96,7 @@ namespace Engine
 		std::vector<uint8> Constants;
 		RHITexture* Prefiltered = nullptr;
 		RHITexture* SkyViewLut = nullptr;
+		RHITexture* RaytracedReflection = nullptr;
 	};
 
 	// waterMaterial이 있으면 물 표면 광학을 쓸 때 그 머티리얼을 돌려준다(잔물결 맵 등 GPU 리소스용). 없으면 nullptr.

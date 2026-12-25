@@ -33,6 +33,14 @@ namespace Engine
         Ultra = 3    // 65,536
     };
 
+    ENUM(DISPLAY_NAME("ENUM_PARTICLE_FLUID_APPEARANCE_PROFILE"))
+    enum class EParticleFluidAppearanceProfile : uint32
+    {
+        ClearLiquid = 0,       // 맑은 물·유리 광택·풀 프레넬·선명한 굴절·깊이 SSS
+        AeratedWaterfall = 1,  // 폭포·급류·공기 혼입 수막 + 젖은 광택 대비
+        Custom = 2             // AerationStrength 직접 제어
+    };
+
     inline constexpr uint32 PBF_WORKGROUP_SIZE = 256u;
     inline constexpr uint32 PBF_MAX_ACTIVE_VOLUMES = 2u;
     inline constexpr uint32 PBF_HASH_TABLE_SIZE = 65536u;
@@ -78,6 +86,24 @@ namespace Engine
     {
         const f32 clamped = particleRadius < 0.02f ? 0.02f : (particleRadius > 1.0f ? 1.0f : particleRadius);
         return clamped * 2.2f;
+    }
+
+    inline constexpr f32 PBF_DEFAULT_WATERFALL_AERATION = 0.62f;
+
+    constexpr f32 ResolveParticleFluidAerationStrength(EParticleFluidAppearanceProfile profile, f32 customAeration) noexcept
+    {
+        switch (profile)
+        {
+        case EParticleFluidAppearanceProfile::ClearLiquid:
+            return 0.0f;
+        case EParticleFluidAppearanceProfile::Custom:
+            if (!(customAeration >= 0.0f))
+                return 0.0f;
+            return customAeration > 1.0f ? 1.0f : customAeration;
+        case EParticleFluidAppearanceProfile::AeratedWaterfall:
+        default:
+            return PBF_DEFAULT_WATERFALL_AERATION;
+        }
     }
 
     constexpr uint32 GetParticleFluidDispatchGroups(uint32 particleCount) noexcept
@@ -144,6 +170,12 @@ namespace Engine
 
         PROPERTY(EDITABLE, ALLOW_MISSING, COLOR_PROPERTY, DISPLAY_NAME("PROP_PBF_LIQUID_COLOR"), CATEGORY("CATEGORY_PBF_RENDERING"))
         vec3 LiquidColor{ 0.12f, 0.42f, 0.52f };
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_PBF_APPEARANCE_PROFILE"), CATEGORY("CATEGORY_PBF_RENDERING"))
+        EParticleFluidAppearanceProfile AppearanceProfile = EParticleFluidAppearanceProfile::AeratedWaterfall;
+
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 1.0f, 0.02f), DISPLAY_NAME("PROP_PBF_AERATION_STRENGTH"), CATEGORY("CATEGORY_PBF_RENDERING"))
+        f32 AerationStrength = PBF_DEFAULT_WATERFALL_AERATION;
 
         // 비어 있으면 씬의 활성 WaterBody/Terrain WaterMaterial 광학 계수(Absorption/Backscattering/ScatterTint/Roughness)를 자동 상속한다.
         PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_WATER_MATERIAL"), CATEGORY("CATEGORY_PBF_RENDERING"))

@@ -965,6 +965,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			}
 			// 8-2. 레이트레이싱 반사 (G-Buffer·광원·환경광·Probe GI 아틀라스 바인딩을 사용하는 Compute)
 			Engine::RHITexture* reflectionTexture = nullptr;
+			Engine::RHITexture* waterRaytracedReflection = nullptr;
 			if (useRaytracedReflection)
 			{
 				// 이전 프레임의 출력이 SRV로 남아 있으면 같은 텍스처에 쓸 수 없다.
@@ -983,6 +984,15 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				reflectionTexture = DispatchRaytracedReflection(*rhi, targetScene, viewID, sourceNames[4],
 					camBuf, jitterNDC, previousJitterNDC, reflectionInputs);
 				rhi->EndPassMetrics();
+
+				// 8-2a. 수면·3D 액체 전용 반해상도 DXR 반사 (U1-2: RT → SSR → Sky 3단 폴백의 1순위)
+				// b0(space0)에는 수면 높이(environmentPadding)가 채워진 sceneCamBuf가 바인딩되어 있으므로 sceneCamBuf 기준으로 판정한다.
+				if (sceneCamBuf.environmentPadding[1] > 0.001f)
+				{
+					(void)rhi->BindTexture(nullptr, WaterRaytracedReflectionSlot);
+					waterRaytracedReflection = DispatchWaterRaytracedReflection(*rhi, targetScene, viewID, sourceNames[4],
+						sceneCamBuf, reflectionInputs);
+				}
 			}
 			// 8-2b. 하이브리드 Hi-Z SSR + 3단 반사 폴백 (P5-2: RT → SSR → Probe 감쇠 IBL)
 			// DXR 반사가 없거나 미스(지형·비TLAS)인 픽셀을 직전 프레임 HDR 컬러 + 8x8 Hi-Z로 보완한다.
@@ -1081,13 +1091,14 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			}
 			auto surfaceLighting = waterData;
 			surfaceLighting.HasPrefilteredMap = waterIbl ? 1u : 0u;
+			surfaceLighting.HasWaterRaytracedReflection = waterRaytracedReflection ? 1u : 0u;
 			surfaceLighting.Aerial = lightingData.Aerial;
 			surfaceLighting.SkyViewSun.w = skyViewLut ? 1.0f : 0.0f;
 			surfaceLighting.FoamHistory = foamHistory ? foamHistoryParams : vec4(0.0f);
 			surfaceLighting.WakeHeight = wakeHeight ? wakeHeightParams : vec4(0.0f);
-			// 수중 시점 대기 패스(R4b)가 물 패스와 같은 하늘·파도 값으로 물속 산란과 수면선을 계산한다.
+			// 수중 시점 대기 패스(R4b)와 Pre-TAA 액체 패스(U1-1/U1-2)가 물 패스와 같은 하늘·파도·RT 반사 값을 공유한다.
 			const auto* waterBytes = reinterpret_cast<const uint8*>(&surfaceLighting);
-			m_WaterView = { std::vector<uint8>(waterBytes, waterBytes + sizeof(surfaceLighting)), waterIbl ? prefilteredCube : nullptr, skyViewLut };
+			m_WaterView = { std::vector<uint8>(waterBytes, waterBytes + sizeof(surfaceLighting)), waterIbl ? prefilteredCube : nullptr, skyViewLut, waterRaytracedReflection };
 			for (const auto passID : { waterPassID, waterOitPassID })
 			{
 				if (auto* pass = RenderPassManager::Get().GetRenderPassByID(passID); pass && pass->IsEnabled())
@@ -1097,6 +1108,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 					pass->SetPassSampledTexture(SkyViewSlot, skyViewLut);
 					pass->SetPassSampledTexture(WaterFoamHistorySlot, foamHistory);
 					pass->SetPassSampledTexture(WaterWakeSlot, wakeHeight);
+					pass->SetPassSampledTexture(WaterRaytracedReflectionSlot, waterRaytracedReflection);
 					pass->SetPassConstantStruct(3, surfaceLighting);
 				}
 			}

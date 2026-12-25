@@ -104,8 +104,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
         if (foundContact)
         {
             float typeRand = WwRand01(seed, 0u);
-            // 82% 선명한 입체 Splash 물보라 + 18% 은은한 시스루 Mist 물안개
-            bool isMist = (typeRand >= 0.82f);
+            // 87% 선명한 입체 Splash 물보라 + 13% 은은한 시스루 Mist 물안개 (과도한 하단 백색 돔 누적 방지)
+            bool isMist = (typeRand >= 0.87f);
 
             float angle = WwRand01(seed, 1u) * 6.2831853f;
             float jitterR = WwRand01(seed, 2u) * 0.28f;
@@ -132,8 +132,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
                 float radialSpeed = (0.30f + 0.75f * WwRand01(seed, 4u)) * clamp(impactSpeed * 0.10f, 0.35f, 1.2f);
                 float upSpeed = 0.40f + WwRand01(seed, 5u) * 0.85f;
                 float3 vel = float3(radialDir.x * radialSpeed, upSpeed, radialDir.y * radialSpeed) + windVel * 0.45f;
-                float maxAge = 0.90f + WwRand01(seed, 6u) * 0.95f;
-                float size = 0.42f + WwRand01(seed, 7u) * 0.38f;
+                float maxAge = 0.55f + WwRand01(seed, 6u) * 0.60f;
+                float size = 0.28f + WwRand01(seed, 7u) * 0.24f;
                 float rot = WwRand01(seed, 8u) * 6.2831853f;
                 p.PosAndAge = float4(pos, maxAge);
                 p.VelAndMaxAge = float4(vel, maxAge);
@@ -178,7 +178,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
         vel.y += 0.30f * dt;
         vel += (windVel * 0.75f + float3(0.0f, 0.32f, 0.0f) - vel) * saturate(1.9f * dt);
         pos += vel * dt;
-        size += 0.48f * dt;
+        size += 0.24f * dt;
         rot += (p.SizeRotTypeSeed.w - 0.5f) * 0.65f * dt;
     }
 

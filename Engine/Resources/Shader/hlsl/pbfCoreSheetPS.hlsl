@@ -128,9 +128,9 @@ float4 main(PSInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     float3 V = normalize(commonData.CameraPos - input.WorldPos);
     float grazingFade = smoothstep(0.06f, 0.46f, abs(dot(N, V)));
 
-    float foamMask = smoothstep(0.26f - 0.10f * v, 0.76f, combinedStreaks);
+    float foamMask = smoothstep(0.32f - 0.08f * v, 0.78f, combinedStreaks);
     float layerAlphaScale = (abs(input.LayerInfo.x) < 0.1f) ? 0.68f : 0.48f;
-    float sheetAlpha = saturate(AccelWorldAndOpacity.w * layerAlphaScale * ssfrGapFactor * sideFade * topFade * bottomFade * depthFade * grazingFade * lerp(0.58f, 0.86f, foamMask) * lerp(0.92f, 1.04f, foamPillow));
+    float sheetAlpha = saturate(AccelWorldAndOpacity.w * layerAlphaScale * ssfrGapFactor * sideFade * topFade * bottomFade * depthFade * grazingFade * lerp(0.42f, 0.88f, foamMask) * lerp(0.92f, 1.04f, foamPillow));
     if (sheetAlpha <= 0.005f)
         discard;
 
@@ -166,13 +166,16 @@ float4 main(PSInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET
         const float3 sheetFlow = normalize(cross(N, tangent));
         const float3 shadingNormal = normalize(N + tangent * ((streak0 - streak1) * 0.24f) + sheetFlow * ((procStreak - 0.5f) * 0.12f));
         float3 reflDir = reflect(-V, shadingNormal);
-        reflDir = normalize(float3(reflDir.x, max(reflDir.y, 0.22f), reflDir.z));
-        float roughness = lerp(clamp(ScatterTintAndRoughness.w, 0.02f, 0.65f), 0.36f, saturate(foamMask));
-        float3 skyRefl = SampleWaterSurfaceSky(reflDir, max(roughness, 0.34f), legacyZenith);
+        reflDir = normalize(float3(reflDir.x, max(reflDir.y, 0.16f), reflDir.z));
+        float roughness = lerp(clamp(ScatterTintAndRoughness.w, 0.04f, 0.45f), 0.28f, saturate(foamMask));
+        float3 skyRefl = SampleWaterSurfaceSky(reflDir, max(roughness, 0.14f), legacyZenith);
         float reflLuma = dot(skyRefl, float3(0.2126f, 0.7152f, 0.0722f));
-        skyRefl = lerp(skyRefl, float3(reflLuma, reflLuma, reflLuma) * float3(0.95f, 0.99f, 1.01f), 0.45f);
-        float fresnel = (WATER_F0 + (1.0f - WATER_F0) * pow(1.0f - saturate(dot(shadingNormal, V)), 5.0f)) * lerp(0.76f, 0.48f, foamMask);
-        waterBody = lerp(inscatter + aeration, skyRefl, fresnel * 0.42f);
+        skyRefl = lerp(skyRefl, float3(reflLuma, reflLuma, reflLuma) * float3(0.95f, 0.99f, 1.01f), 0.38f);
+        float fresnel = (WATER_F0 + (1.0f - WATER_F0) * pow(1.0f - saturate(dot(shadingNormal, V)), 5.0f)) * lerp(0.86f, 0.48f, foamMask);
+        float3 wetSpec = (waterLighting.HasSceneLighting != 0u)
+            ? WaterSunSpecular(shadingNormal, V, roughness) * lerp(0.85f, 0.22f, foamMask)
+            : 0.0f.xxx;
+        waterBody = lerp(inscatter + aeration, skyRefl, fresnel * 0.56f) + wetSpec;
         foamRadiance = WaterFoamRadiance(
             normalize(lerp(float3(0.0f, 1.0f, 0.0f), N, 0.18f)),
             lerp(0.46f, 0.94f, foamMask),
@@ -189,7 +192,7 @@ float4 main(PSInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     float mieBacklit = pow(saturate(dot(-V, toSun)), 3.0f) * saturate(toSun.y * 4.0f);
     float3 forwardScatter = sunColor * lerp(scatterTint, float3(0.96f, 0.99f, 1.0f), foamMask) * (mieBacklit * 0.18f);
 
-    float3 color = lerp(waterBody, foamRadiance, lerp(0.42f, 0.76f, foamMask)) + forwardScatter;
+    float3 color = lerp(waterBody, foamRadiance, lerp(0.18f, 0.76f, foamMask)) + forwardScatter;
 
     // 5. 호수·강(ResolveVolume)과 100% 동일한 통합 고도·태양 산란 대기 안개
     color = ApplyUnifiedVolumetricFog(
