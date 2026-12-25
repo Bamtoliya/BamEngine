@@ -54,7 +54,7 @@ namespace Engine
 
         f32 Choppiness = 1.2f;
         f32 FoamBias = 0.78f;
-        f32 InvGridArea = 1.0f / 4096.0f;
+        f32 InvGridArea = 1.0f / 4096.0f; // GPU resolve normalization scale (matches 1/sqrt(N) pre-scaled h0 upload)
         f32 Pad0 = 0.0f;
     };
     static_assert(sizeof(OceanFftParamsGPU) == 32, "OceanFftParamsGPU must match oceanFftCS.hlsl (32 bytes)");
@@ -89,7 +89,7 @@ namespace Engine
         OceanFFTSolver(const OceanFFTSolver&) = delete;
         OceanFFTSolver& operator=(const OceanFFTSolver&) = delete;
 
-        void Initialize(const OceanFFTConfig& config = {});
+        void Initialize(const OceanFFTConfig& config = {}, bool runInitialCpuStep = true);
         void StepCPU(f32 timeSeconds);
 
         [[nodiscard]] OceanFFTSample SampleAt(f32 worldX, f32 worldZ) const;
@@ -104,11 +104,19 @@ namespace Engine
             RenderGraph::ExecuteCallback spectrumExecute = {},
             RenderGraph::ExecuteCallback fftExecute = {}) const;
 
+        // Creates GPU resources and uploads initial spectrum h0 outside an active render pass (Submit stage).
+        bool PrepareGpuResources(RHI* rhi);
         // Dispatches oceanSpectrumCS + Stockham oceanFftCS stages on GPU when an RHI is active.
         bool DispatchGPU(RHI* rhi, f32 timeSeconds);
         void Shutdown();
 
         [[nodiscard]] bool IsInitialized() const noexcept { return m_Resolution >= 16u && !m_H0.empty(); }
+        [[nodiscard]] bool IsGpuReady() const noexcept
+        {
+            return IsInitialized() && m_InitialSpectrumUploaded && m_GpuAllocatedResolution == m_Resolution &&
+                m_SpectrumPipeline != nullptr && m_FftPipeline != nullptr &&
+                m_InitialSpectrumTex != nullptr && m_DisplacementTex != nullptr && m_NormalJacobianTex != nullptr;
+        }
         [[nodiscard]] const OceanFFTConfig& GetConfig() const noexcept { return m_Config; }
         [[nodiscard]] uint32 GetResolution() const noexcept { return m_Resolution; }
         [[nodiscard]] f32 GetLastTime() const noexcept { return m_LastTime; }

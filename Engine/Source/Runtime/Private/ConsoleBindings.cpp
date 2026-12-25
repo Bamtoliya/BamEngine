@@ -236,6 +236,38 @@ namespace Engine
             .Owner = owner
         });
 
+        console.RegisterVariable({
+            .Name = "r.Water.OceanFFT",
+            .Description = "Enable GPU FFT ocean spectrum and IFFT displacement blending.",
+            .DefaultValue = true,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Water.OceanFFTBlend",
+            .Description = "Blend weight between Gerstner swell and GPU OceanFFT displacement/normal (0..1).",
+            .DefaultValue = 0.65f,
+            .MinValue = 0.0,
+            .MaxValue = 1.0,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Water.OceanFFTResolution",
+            .Description = "GPU OceanFFT grid resolution (power of two clamped to 64..256).",
+            .DefaultValue = std::int32_t{ 128 },
+            .MinValue = 64.0,
+            .MaxValue = 256.0,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Water.ShallowWater2D",
+            .Description = "Enable GPU 2D Shallow Water Equations (SWE) solver for ShallowWater bodies.",
+            .DefaultValue = true,
+            .Owner = owner
+        });
+
         // 5. log.level [category] <trace|info|warn|error|fatal>
         console.RegisterCommand({
             .Name = "log.level",

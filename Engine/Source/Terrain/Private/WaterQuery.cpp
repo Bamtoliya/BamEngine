@@ -525,6 +525,42 @@ namespace Engine
 						}
 					}
 				};
+				hooks.FindActiveShallowWaterDomain = [](const entt::registry& registry, const vec3& cameraPosition, RenderShallowWaterDomain& outDomain) -> bool
+				{
+					bool found = false;
+					f32 bestDistSq = std::numeric_limits<f32>::max();
+					for (auto [entity, body, transform] : registry.view<const WaterBodyComponent, const WorldTransformComponent>().each())
+					{
+						if (body.BodyType != EWaterBodyType::ShallowWater)
+							continue;
+						if (!IsComponentEnabled(registry, entity, body) || !IsWaterEntityActive(registry, entity))
+							continue;
+
+						const vec3 center = vec3(transform.worldMatrix[3]);
+						const f32 scaleX = (std::max)(glm::length(vec3(transform.worldMatrix[0])), 0.01f);
+						const f32 scaleZ = (std::max)(glm::length(vec3(transform.worldMatrix[2])), 0.01f);
+						// 회전된 ShallowWater 수체도 월드 XZ AABB 안에 온전히 포함되도록 축 벡터로 범위를 산출한다.
+						const vec2 halfAxisX = vec2(transform.worldMatrix[0].x, transform.worldMatrix[0].z) * (body.Extent.x * 0.5f);
+						const vec2 halfAxisZ = vec2(transform.worldMatrix[2].x, transform.worldMatrix[2].z) * (body.Extent.y * 0.5f);
+						const vec2 worldHalfExtent = glm::max(glm::abs(halfAxisX) + glm::abs(halfAxisZ), vec2(1.0f));
+						const vec2 extent = worldHalfExtent * 2.0f;
+						const vec3 localCam = vec3(glm::inverse(transform.worldMatrix) * vec4(cameraPosition, 1.0f));
+						const f32 dx = (std::max)(0.0f, std::abs(localCam.x) - body.Extent.x * 0.5f) * scaleX;
+						const f32 dz = (std::max)(0.0f, std::abs(localCam.z) - body.Extent.y * 0.5f) * scaleZ;
+						const f32 boxDistSq = dx * dx + dz * dz;
+						if (boxDistSq < bestDistSq)
+						{
+							bestDistSq = boxDistSq;
+							outDomain.OriginXZ = vec2(center.x, center.z) - worldHalfExtent;
+							outDomain.ExtentXZ = extent;
+							outDomain.RestWaterY = center.y;
+							outDomain.BaseDepth = (std::max)(body.InitialWaterDepth, 0.1f);
+							outDomain.GridSize = std::clamp(body.Subdivisions, 32u, 256u);
+							found = true;
+						}
+					}
+					return found;
+				};
 				RenderDomainHooks::SetTerrainWaterHooks(hooks);
 			}
 		};

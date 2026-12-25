@@ -14,7 +14,9 @@
 #include "ShadowLightAssignment.h"
 #include "TemporalHistory.h"
 #include "TemporalUpscaling.h"
+#include "OceanFFTSolver.h"
 #include "ParticleFluidSimulationManager.h"
+#include "ShallowWater2DSolver.h"
 #include "VolumetricCloudComponent.h"
 #include <memory>
 #include <array>
@@ -353,6 +355,19 @@ private:
 	bool m_WaterFoamShaderMissing = false;
 	WaterWake m_WaterWake;
 	bool m_WaterWakeShaderMissing = false;
+	// U3-1: GPU FFT 오션 스펙트럼·변위/법선 솔버 (Bindless space4로 수면 VS/PS에 전달)
+	OceanFFTSolver m_OceanFftSolver;
+	vec2 m_OceanFftWindDir{ 0.8f, 0.6f };
+	f32 m_OceanFftWindSpeed = -1.0f;
+	f32 m_OceanFftChoppiness = -1.0f;
+	f32 m_OceanFftPatchSize = -1.0f;
+	uint32 m_OceanFftResolution = 0u;
+	// U3-3: 로컬 2D 천수 방정식(SWE) 인터랙티브 높이장 솔버 (Bindless space4로 수면 VS/PS에 전달)
+	ShallowWater2DSolver m_ShallowWaterSolver;
+	vec2 m_SweCachedOrigin{ 0.0f };
+	vec2 m_SweCachedExtent{ 0.0f };
+	uint32 m_SweCachedGridSize = 0u;
+	double m_SweLastTime = 0.0;
 	bool m_SkyViewShaderMissing = false;
 	bool m_AerialPerspectiveShaderMissing = false;
 	bool m_SkyIblCaptureShaderMissing = false;

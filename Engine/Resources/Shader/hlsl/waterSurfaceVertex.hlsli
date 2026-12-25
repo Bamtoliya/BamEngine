@@ -70,9 +70,13 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
         }
     }
 
-    // 물체 항적 높이장(B1)을 정지 XZ에서 읽어 올린다. 옆면은 수면과 맞닿은 윗줄만 움직인다. 법선은 PS가 기울기로 더한다.
+    // 물체 항적 높이장(B1)과 로컬 2D 천수 방정식(U3-3) 높이장을 정지 XZ에서 읽어 올린다.
+    // SWE 도메인 안에서는 SWE가 단독 높이장을 담당하도록 WaterWake를 도메인 마스크(swe.w)로 자연스럽게 감쇠한다.
     if (skirtDepth < 1.0e-4f)
-        displaced.y += WaterWakeSample(worldPosition.xz).x;
+    {
+        const float4 swe = SampleShallowWater2D(worldPosition.xz);
+        displaced.y += WaterWakeSample(worldPosition.xz).x * (1.0f - swe.w) + swe.x;
+    }
 
     output.Position = mul(commonData.ViewProjection, float4(displaced, 1.0f));
     output.WorldPos = displaced;

@@ -19,6 +19,7 @@
 #include "ResourceStreamer.h"
 #include "MaterialInstance.h"
 #include "Renderer.h"
+#include "ConsoleRegistry.h"
 #include "FoliageRenderData.h"
 #include "MeshWinding.h"
 #include "RenderPass.h"
@@ -1268,6 +1269,10 @@ void TerrainSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& act
 		// W4: 로컬 2D Shallow Water 유체 시뮬레이션 갱신
 		if (scene->IsActive() && !scene->IsPaused() && std::isfinite(dt) && dt > 0.0f)
 		{
+			RHI* rhi = Renderer::IsCreated() ? Renderer::Get().GetRHI() : nullptr;
+			const bool gpuSweHandlesWakes = rhi && rhi->GetCapabilities().SupportsCompute &&
+				rhi->GetCapabilities().SupportsBindlessResources &&
+				ConsoleRegistry::Get().GetBool("r.Water.ShallowWater2D", true);
 			const vec4 sceneWind = ReadSceneWindMotion(FindSceneWind(sceneReg));
 			const vec2 shallowWindAccel = vec2(sceneWind.x, sceneWind.y) * (sceneWind.z * sceneWind.w);
 			auto fluidView = sceneReg.view<WaterBodyComponent, WorldTransformComponent, FlagComponent>();
@@ -1299,16 +1304,20 @@ void TerrainSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& act
 					body.FluidSolver->AddWater(srcWorld.x, srcWorld.z, 4.5f, body.WaterSourceRate * dt * 2.5f);
 				}
 
-				auto buoyView = sceneReg.view<BuoyancyComponent, RigidBodyComponent, WorldTransformComponent>();
-				for (auto [bEnt, buoy, rb, bTransform] : buoyView.each())
+				// GPU ShallowWater2D가 활성일 때는 동적 항적/착수 파동을 GPU가 단독 처리해 CPU 메쉬 이중 변위를 막는다.
+				if (!gpuSweHandlesWakes)
 				{
-					if (!IsComponentEnabled<BuoyancyComponent>(sceneReg, bEnt) || buoy.SubmergedRatio <= 0.0f) continue;
-					const vec3 pos = vec3(bTransform.worldMatrix[3]);
-					const f32 radius = (std::max)(1.0f, glm::length(vec2(buoy.PontoonHalfExtents.x, buoy.PontoonHalfExtents.z)));
-					body.FluidSolver->AddWake(pos.x, pos.z, radius, vec2(rb.LinearVelocity.x, rb.LinearVelocity.z));
+					auto buoyView = sceneReg.view<BuoyancyComponent, RigidBodyComponent, WorldTransformComponent>();
+					for (auto [bEnt, buoy, rb, bTransform] : buoyView.each())
+					{
+						if (!IsComponentEnabled<BuoyancyComponent>(sceneReg, bEnt) || buoy.SubmergedRatio <= 0.0f) continue;
+						const vec3 pos = vec3(bTransform.worldMatrix[3]);
+						const f32 radius = (std::max)(1.0f, glm::length(vec2(buoy.PontoonHalfExtents.x, buoy.PontoonHalfExtents.z)));
+						body.FluidSolver->AddWake(pos.x, pos.z, radius, vec2(rb.LinearVelocity.x, rb.LinearVelocity.z));
+					}
 				}
 
-				// Phase L5: 폭포/분수(ParticleFluidVolumeComponent) 낙하 지점을 2D 천수 방정식 수면 물결(Wake)에 연동
+				// Phase L5: 폭포/분수(ParticleFluidVolumeComponent) 낙하 지점을 2D 천수 방정식 수량 및 물결(Wake)에 연동
 				auto particleFluidView = sceneReg.view<const ParticleFluidVolumeComponent, const WorldTransformComponent>();
 				for (auto [pfEnt, pfComp, pfTrans] : particleFluidView.each())
 				{
@@ -1319,7 +1328,8 @@ void TerrainSystem::OnUpdate(entt::registry& registry, const vector<Scene*>& act
 					const f32 splashRadius = (std::max)(1.5f, glm::length(vec2(pfComp.EmitterHalfExtents.x, pfComp.EmitterHalfExtents.z)) * 1.4f);
 					const vec3 worldVel = mat3(pfTrans.worldMatrix) * pfComp.InitialVelocity;
 					const f32 rateNorm = std::clamp(pfComp.EmissionRate / 4000.0f, 0.1f, 2.5f);
-					body.FluidSolver->AddWake(impactWorld.x, impactWorld.z, splashRadius, vec2(worldVel.x, worldVel.z), 0.25f * rateNorm);
+					if (!gpuSweHandlesWakes)
+						body.FluidSolver->AddWake(impactWorld.x, impactWorld.z, splashRadius, vec2(worldVel.x, worldVel.z), 0.25f * rateNorm);
 					body.FluidSolver->AddWater(impactWorld.x, impactWorld.z, splashRadius * 0.8f, 0.04f * rateNorm * dt);
 				}
 

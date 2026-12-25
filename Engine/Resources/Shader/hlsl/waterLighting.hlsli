@@ -34,6 +34,9 @@ struct WaterLightingData
     uint PointLightCount; uint3 PointLightPad;
     float4 PointLightPosRange[WATER_MAX_POINT_LIGHTS];       // xyz = 월드 위치, w = 반경(m)
     float4 PointLightColorIntensity[WATER_MAX_POINT_LIGHTS]; // rgb = 색상, w = 세기
+    uint OceanFftDispTex; uint OceanFftNormJacTex; float OceanFftPatchSize; float OceanFftBlend;
+    float4 ShallowWaterDomain; // xy = OriginXZ, zw = ExtentXZ (z <= 0이면 비활성)
+    uint ShallowWaterSurfaceTex; float ShallowWaterCellSize; float ShallowWaterRestY; float ShallowWaterPad;
 };
 ConstantBuffer<WaterLightingData> waterLighting : register(b1, space3);
 #if defined(_DX12_) || defined(__spirv__)

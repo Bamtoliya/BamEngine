@@ -65,6 +65,15 @@ struct RenderSplineHooks
 		std::vector<StaticDrawCommand>& outCommands) = nullptr;
 };
 
+struct RenderShallowWaterDomain
+{
+	vec2 OriginXZ{ 0.0f };
+	vec2 ExtentXZ{ 0.0f };
+	f32 RestWaterY = 0.0f;
+	f32 BaseDepth = 1.5f;
+	uint32 GridSize = 64u;
+};
+
 struct RenderTerrainWaterHooks
 {
 	bool (*SampleTerrainHeightWorld)(const entt::registry& world, f32 worldX, f32 worldZ, f32& outWorldY) = nullptr;
@@ -82,6 +91,10 @@ struct RenderTerrainWaterHooks
 		f32& outStandingShoreWetSpan,
 		std::span<RainWetnessPatch> outPatches,
 		uint32& inoutPatchCount) = nullptr;
+	bool (*FindActiveShallowWaterDomain)(
+		const entt::registry& world,
+		const vec3& cameraPosition,
+		RenderShallowWaterDomain& outDomain) = nullptr;
 };
 
 class ENGINE_API RenderDomainHooks final

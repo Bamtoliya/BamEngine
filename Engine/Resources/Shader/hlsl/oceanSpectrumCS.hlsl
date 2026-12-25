@@ -74,15 +74,14 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 
     const float2 ht = (ComplexMul(h0, expPos) + ComplexMul(h0ConjNegK, expNeg)) * max(gSpectrumParams.AmplitudeScale, 0.0f);
 
-    // Slope spectrum along X: i * kx * h(k, t) = (-kx * ht.y, kx * ht.x).
-    const float2 slopeX = float2(-kVec.x * ht.y, kVec.x * ht.x);
-
     // Choppiness spectra: Dx = -i * (kx / |k|) * h(k, t), Dz = -i * (kz / |k|) * h(k, t).
     const float2 kDir = kVec / kLen;
     const float chop = max(gSpectrumParams.Choppiness, 0.0f);
     const float2 dxSpec = float2(ht.y * kDir.x, -ht.x * kDir.x) * chop;
     const float2 dzSpec = float2(ht.y * kDir.y, -ht.x * kDir.y) * chop;
 
-    gHeightSpectrumOut[dispatchId.xy] = float4(ht, slopeX);
+    // oceanFftCS PassMode 2 computes normals via spatial central differences on resolved height;
+    // leave unused zw channels zero to avoid high-k slope overflow inside RGBA16F butterfly stages.
+    gHeightSpectrumOut[dispatchId.xy] = float4(ht, 0.0f, 0.0f);
     gChoppySpectrumOut[dispatchId.xy] = float4(dxSpec, dzSpec);
 }

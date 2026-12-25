@@ -91,6 +91,7 @@ namespace Engine
         void ClearState();
         void ClearObstacles();
 
+        void SetObstacleCell(uint32 gx, uint32 gz, bool solid = true);
         void SetObstacleCircle(const vec2& worldXZ, f32 radius, bool solid = true);
         void SetObstacleBox(const vec2& minXZ, const vec2& maxXZ, bool solid = true);
 
@@ -111,6 +112,8 @@ namespace Engine
             RGTextureHandle& outHeightVelocityMap,
             RenderGraph::ExecuteCallback stepExecute = {}) const;
 
+        // Creates GPU resources and uploads obstacle mask outside an active render pass (Submit stage).
+        bool PrepareGpuResources(RHI* rhi);
         // Dispatches shallowWater2DCS on GPU when an RHI is active.
         bool DispatchGPU(RHI* rhi, f32 dt);
         void Shutdown();
@@ -119,6 +122,13 @@ namespace Engine
         {
             return m_Config.GridWidth >= 8u && m_Config.GridHeight >= 8u &&
                 m_HeightCurr.size() == static_cast<std::size_t>(m_Config.GridWidth) * m_Config.GridHeight;
+        }
+        [[nodiscard]] bool IsGpuReady() const noexcept
+        {
+            return IsInitialized() && !m_ObstacleDirty &&
+                m_GpuWidth == m_Config.GridWidth && m_GpuHeight == m_Config.GridHeight &&
+                m_StepPipeline != nullptr && m_StateTex[0] != nullptr && m_StateTex[1] != nullptr &&
+                m_ObstacleTex != nullptr && m_SurfaceTex != nullptr;
         }
         [[nodiscard]] const ShallowWater2DConfig& GetConfig() const noexcept { return m_Config; }
         [[nodiscard]] uint32 GetGridWidth() const noexcept { return m_Config.GridWidth; }

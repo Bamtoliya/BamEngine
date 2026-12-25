@@ -100,7 +100,7 @@ namespace Engine
         return pot;
     }
 
-    void OceanFFTSolver::Initialize(const OceanFFTConfig& config)
+    void OceanFFTSolver::Initialize(const OceanFFTConfig& config, bool runInitialCpuStep)
     {
         m_Config = config;
         m_Resolution = SanitizePowerOfTwoResolution(config.GridResolution);
@@ -174,7 +174,8 @@ namespace Engine
 
         m_InitialSpectrumUploaded = false;
         m_LastTime = 0.0f;
-        StepCPU(0.0f);
+        if (runInitialCpuStep)
+            StepCPU(0.0f);
     }
 
     void OceanFFTSolver::RunRadix2IFFT1D(std::vector<ComplexF>& data)
@@ -284,26 +285,27 @@ namespace Engine
         RunRadix2IFFT2D(n, m_ChopXField);
         RunRadix2IFFT2D(n, m_ChopZField);
 
-        const f32 invArea = 1.0f / static_cast<f32>(n * n);
+        // h0는 N 배율로 저장되므로 0.5/N 정규화를 써야 격자 해상도(N)와 무관하게 파고가 물리적으로 일정하다.
+        const f32 invNorm = 0.5f / static_cast<f32>(n);
         const f32 dxMeters = (std::max)(m_Config.PatchSizeMeters / static_cast<f32>(n), 1.0e-3f);
         const f32 invTwoDx = 0.5f / dxMeters;
 
         const auto heightAt = [&](uint32 x, uint32 y) -> f32
         {
             const f32 sign = (((x + y) & 1u) != 0u) ? -1.0f : 1.0f;
-            const f32 v = m_HeightField[static_cast<std::size_t>(y) * n + x].real() * sign * invArea;
+            const f32 v = m_HeightField[static_cast<std::size_t>(y) * n + x].real() * sign * invNorm;
             return std::isfinite(v) ? v : 0.0f;
         };
         const auto chopXAt = [&](uint32 x, uint32 y) -> f32
         {
             const f32 sign = (((x + y) & 1u) != 0u) ? -1.0f : 1.0f;
-            const f32 v = m_ChopXField[static_cast<std::size_t>(y) * n + x].real() * sign * invArea;
+            const f32 v = m_ChopXField[static_cast<std::size_t>(y) * n + x].real() * sign * invNorm;
             return std::isfinite(v) ? v : 0.0f;
         };
         const auto chopZAt = [&](uint32 x, uint32 y) -> f32
         {
             const f32 sign = (((x + y) & 1u) != 0u) ? -1.0f : 1.0f;
-            const f32 v = m_ChopZField[static_cast<std::size_t>(y) * n + x].real() * sign * invArea;
+            const f32 v = m_ChopZField[static_cast<std::size_t>(y) * n + x].real() * sign * invNorm;
             return std::isfinite(v) ? v : 0.0f;
         };
 
@@ -516,10 +518,13 @@ namespace Engine
 
         if (!m_InitialSpectrumUploaded)
         {
+            // m_H0는 N 배율로 저장되므로 GPU 업로드 시 1/sqrt(N)만 먼저 스케일해 RGBA16F 버터플라이 중간값의
+            // 오버플로와 서브노멀 손실을 동시에 방지한다(PassMode 2의 0.5/sqrt(N)와 곱해져 총 0.5/N 동일).
+            const f32 gpuH0Scale = 1.0f / std::sqrt(static_cast<f32>(m_Resolution));
             std::vector<vec4> h0Data(m_H0.size());
             for (std::size_t i = 0; i < m_H0.size(); ++i)
             {
-                h0Data[i] = vec4(m_H0[i].real(), m_H0[i].imag(), m_H0ConjNegK[i].real(), m_H0ConjNegK[i].imag());
+                h0Data[i] = vec4(m_H0[i].real(), m_H0[i].imag(), m_H0ConjNegK[i].real(), m_H0ConjNegK[i].imag()) * gpuH0Scale;
             }
             RHITextureDesc uploadDesc{};
             uploadDesc.width = m_Resolution;
@@ -534,6 +539,11 @@ namespace Engine
             m_InitialSpectrumUploaded = true;
         }
         return true;
+    }
+
+    bool OceanFFTSolver::PrepareGpuResources(RHI* rhi)
+    {
+        return EnsureGpuResources(rhi);
     }
 
     bool OceanFFTSolver::DispatchGPU(RHI* rhi, f32 timeSeconds)
@@ -556,7 +566,10 @@ namespace Engine
             IsSuccess(rhi->BindTexture(m_InitialSpectrumTex, MAX_MATERIAL_TEXTURE_SLOTS + 0u)) &&
             IsSuccess(rhi->BindComputeStorageTexture(m_PingPongA[0], 0u)) &&
             IsSuccess(rhi->BindComputeStorageTexture(m_PingPongB[0], 1u)) &&
-            IsSuccess(rhi->Dispatch(groups, groups, 1u));
+            IsSuccess(rhi->Dispatch(groups, groups, 1u)) &&
+            IsSuccess(rhi->ResourceBarrierUAV(m_PingPongA[0])) &&
+            IsSuccess(rhi->ResourceBarrierUAV(m_PingPongB[0]));
+        (void)rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0u);
         (void)rhi->BindComputeStorageTexture(nullptr, 0u);
         (void)rhi->BindComputeStorageTexture(nullptr, 1u);
         if (!ok)
@@ -572,7 +585,7 @@ namespace Engine
         fftParams.PatchSizeMeters = m_Config.PatchSizeMeters;
         fftParams.Choppiness = m_Config.Choppiness;
         fftParams.FoamBias = m_Config.FoamBias;
-        fftParams.InvGridArea = 1.0f / static_cast<f32>(m_Resolution * m_Resolution);
+        fftParams.InvGridArea = 0.5f / std::sqrt(static_cast<f32>(m_Resolution));
 
         for (uint32 passMode = 0u; passMode < 2u && ok; ++passMode)
         {
@@ -587,7 +600,11 @@ namespace Engine
                     IsSuccess(rhi->BindTexture(m_PingPongB[srcIdx], MAX_MATERIAL_TEXTURE_SLOTS + 1u)) &&
                     IsSuccess(rhi->BindComputeStorageTexture(m_PingPongA[dstIdx], 0u)) &&
                     IsSuccess(rhi->BindComputeStorageTexture(m_PingPongB[dstIdx], 1u)) &&
-                    IsSuccess(rhi->Dispatch(groups, groups, 1u));
+                    IsSuccess(rhi->Dispatch(groups, groups, 1u)) &&
+                    IsSuccess(rhi->ResourceBarrierUAV(m_PingPongA[dstIdx])) &&
+                    IsSuccess(rhi->ResourceBarrierUAV(m_PingPongB[dstIdx]));
+                (void)rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0u);
+                (void)rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 1u);
                 (void)rhi->BindComputeStorageTexture(nullptr, 0u);
                 (void)rhi->BindComputeStorageTexture(nullptr, 1u);
                 srcIdx = dstIdx;
@@ -604,7 +621,9 @@ namespace Engine
                 IsSuccess(rhi->BindTexture(m_PingPongB[srcIdx], MAX_MATERIAL_TEXTURE_SLOTS + 1u)) &&
                 IsSuccess(rhi->BindComputeStorageTexture(m_DisplacementTex, 0u)) &&
                 IsSuccess(rhi->BindComputeStorageTexture(m_NormalJacobianTex, 1u)) &&
-                IsSuccess(rhi->Dispatch(groups, groups, 1u));
+                IsSuccess(rhi->Dispatch(groups, groups, 1u)) &&
+                IsSuccess(rhi->ResourceBarrierUAV(m_DisplacementTex)) &&
+                IsSuccess(rhi->ResourceBarrierUAV(m_NormalJacobianTex));
             (void)rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0u);
             (void)rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 1u);
             (void)rhi->BindComputeStorageTexture(nullptr, 0u);

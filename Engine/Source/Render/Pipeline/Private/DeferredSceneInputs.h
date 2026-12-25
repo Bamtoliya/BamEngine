@@ -84,8 +84,20 @@ namespace Engine::DeferredSceneInputs
 		uint32 PointLightPad[3]{ 0u, 0u, 0u };
 		vec4 PointLightPosRange[MaxWaterPointLights]{};       // xyz = 월드 위치, w = 반경(m)
 		vec4 PointLightColorIntensity[MaxWaterPointLights]{}; // rgb = 색상, w = 세기
+		// U3-1: GPU FFT 오션 변위·법선/야코비안(space4 Bindless 텍스처 인덱스). 0xFFFFFFFF이면 비활성.
+		uint32 OceanFftDispTex = 0xFFFFFFFFu;
+		uint32 OceanFftNormJacTex = 0xFFFFFFFFu;
+		f32 OceanFftPatchSize = 100.0f;
+		f32 OceanFftBlend = 0.0f;
+		// U3-3: 2D 천수 방정식(SWE) 시뮬레이션 영역(xy = OriginXZ, zw = ExtentXZ, z <= 0이면 비활성) 및 surface 텍스처(space4 Bindless).
+		vec4 ShallowWaterDomain{ 0.0f };
+		uint32 ShallowWaterSurfaceTex = 0xFFFFFFFFu;
+		f32 ShallowWaterCellSize = 0.5f;
+		f32 ShallowWaterRestY = 0.0f;
+		f32 ShallowWaterPad = 0.0f;
 	};
-	static_assert(sizeof(WaterLightingData) == 1056 && offsetof(WaterLightingData, SunDirection) == 48);
+	static_assert(sizeof(WaterLightingData) == 1104 && offsetof(WaterLightingData, SunDirection) == 48);
+	static_assert(offsetof(WaterLightingData, OceanFftDispTex) == 1056 && offsetof(WaterLightingData, ShallowWaterDomain) == 1072 && offsetof(WaterLightingData, ShallowWaterSurfaceTex) == 1088);
 	static_assert(offsetof(WaterLightingData, PointLightCount) == 784 && offsetof(WaterLightingData, PointLightPosRange) == 800 && offsetof(WaterLightingData, PointLightColorIntensity) == 928);
 	static_assert(offsetof(WaterLightingData, FoamHistory) == 752 && offsetof(WaterLightingData, WakeHeight) == 768);
 	static_assert(offsetof(WaterLightingData, SkyViewSun) == 720 && offsetof(WaterLightingData, SkyViewRadiance) == 736);

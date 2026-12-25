@@ -37,12 +37,14 @@
 #include "TimeManager.h"
 #include "BuoyancyComponent.h"
 #include "FlagComponent.h"
+#include "OceanWavesComponent.h"
 #include "ParticleFluidVolumeComponent.h"
 #include "RigidBodyComponent.h"
 #include "WorldTransformComponent.h"
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -559,7 +561,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 	RHIPipeline* skyCapture = nullptr;
 	RHIPipeline* skyFilter = nullptr;
 	const f32 skyIblThreshold = sky ? sky->DynamicIBLUpdateThresholdDeg : 1.0f;
-	const auto* submitRhi = Renderer::Get().GetRHI();
+	auto* submitRhi = Renderer::Get().GetRHI();
 	const bool supportsComputeStorage = submitRhi && submitRhi->GetCapabilities().SupportsCompute && submitRhi->GetCapabilities().SupportsStorageTextures;
 	if ((needsStaticConvolve || (!hasManualIbl && sky && sky->EnableDynamicSkyIBL)) &&
 		passes.AcceptSceneMeshes && supportsComputeStorage)
@@ -604,11 +606,182 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 	}
 	// 물체 항적 높이장(B1): 물 패스가 켜졌으면 준비만 하고, 돌릴지는 렌더 명령이 원천·남은 파로 정한다(UpdateWaterWake).
 	RHIPipeline* waterWakePipeline = nullptr;
+	bool waterPassEnabled = false;
 	if (passes.AcceptSceneMeshes)
 	{
 		const auto* waterPass = RenderPassManager::Get().GetRenderPassByID(passes.ForwardTransparent);
 		if (waterPass && waterPass->IsEnabled())
+		{
+			waterPassEnabled = true;
 			waterWakePipeline = GetRaytracingPipeline(L"Resources/Shader/WaterWakeCS", L"waterWakeCS.cso", m_WaterWakeShaderMissing);
+		}
+	}
+	// U3-1/U3-3: OceanFFT · ShallowWater2D GPU 리소스 생성 및 초기 텍스처 업로드는 렌더 패스 밖(Submit 단계)에서 수행한다.
+	const bool canWaterBindlessCompute = passes.AcceptSceneMeshes && waterPassEnabled &&
+		submitRhi && submitRhi->GetCapabilities().SupportsCompute && submitRhi->GetCapabilities().SupportsBindlessResources;
+	bool oceanFftActive = false;
+	bool oceanFftReady = false;
+	f32 oceanFftPatchSize = 90.0f;
+	f32 oceanFftRequestedBlend = 0.0f;
+	if (canWaterBindlessCompute && waterData.OceanWaveCount > 0u && sceneCamera.environmentPadding[1] > 0.001f &&
+		ConsoleRegistry::Get().GetBool("r.Water.OceanFFT", true))
+	{
+		oceanFftRequestedBlend = std::clamp(ConsoleRegistry::Get().GetFloat("r.Water.OceanFFTBlend", 0.65f), 0.0f, 1.0f);
+		if (oceanFftRequestedBlend > 0.001f)
+		{
+			oceanFftActive = true;
+			f32 oceanFftWindSpeed = 10.0f;
+			f32 oceanFftChoppiness = 0.6f;
+			if (targetScene)
+			{
+				const auto& reg = targetScene->GetRegistry();
+				for (auto [entity, waves] : reg.view<const OceanWavesComponent>().each())
+				{
+					if (!IsComponentEnabled(reg, entity, waves))
+						continue;
+					oceanFftWindSpeed = std::clamp(waves.WindSpeed, 0.5f, 30.0f);
+					oceanFftChoppiness = std::clamp(waves.Choppiness, 0.0f, 1.8f);
+					break;
+				}
+			}
+			const uint32 reqRes = OceanFFTSolver::SanitizePowerOfTwoResolution(
+				static_cast<uint32>(std::clamp(ConsoleRegistry::Get().GetInt("r.Water.OceanFFTResolution", 128), 64, 256)));
+			const vec2 windDir = glm::length(vec2(waterData.OceanRipple)) > 1.0e-4f
+				? glm::normalize(vec2(waterData.OceanRipple)) : vec2(0.8f, 0.6f);
+			const bool configChanged = !m_OceanFftSolver.IsInitialized() ||
+				m_OceanFftResolution != reqRes ||
+				std::abs(m_OceanFftPatchSize - oceanFftPatchSize) > 0.1f ||
+				std::abs(m_OceanFftWindSpeed - oceanFftWindSpeed) > 0.05f ||
+				std::abs(m_OceanFftChoppiness - oceanFftChoppiness) > 0.02f ||
+				glm::length(m_OceanFftWindDir - windDir) > 0.02f;
+			if (configChanged || !m_OceanFftSolver.IsGpuReady())
+			{
+				Renderer::Get().FlushRenderThread();
+				if (configChanged)
+				{
+					OceanFFTConfig fftCfg{};
+					fftCfg.GridResolution = reqRes;
+					fftCfg.PatchSizeMeters = oceanFftPatchSize;
+					fftCfg.WindSpeed = oceanFftWindSpeed;
+					fftCfg.WindDirection = windDir;
+					fftCfg.Choppiness = std::clamp(oceanFftChoppiness * 1.45f, 0.25f, 1.8f);
+					fftCfg.AmplitudeScale = 0.45f;
+					m_OceanFftSolver.Initialize(fftCfg, /*runInitialCpuStep=*/false);
+					m_OceanFftResolution = reqRes;
+					m_OceanFftPatchSize = oceanFftPatchSize;
+					m_OceanFftWindSpeed = oceanFftWindSpeed;
+					m_OceanFftChoppiness = oceanFftChoppiness;
+					m_OceanFftWindDir = windDir;
+				}
+				oceanFftReady = m_OceanFftSolver.PrepareGpuResources(submitRhi);
+			}
+			else
+				oceanFftReady = true;
+		}
+	}
+	if (!oceanFftActive && m_OceanFftSolver.GetDisplacementTexture() != nullptr)
+	{
+		Renderer::Get().FlushRenderThread();
+		m_OceanFftSolver.Shutdown();
+		m_OceanFftWindSpeed = -1.0f;
+		m_OceanFftChoppiness = -1.0f;
+		m_OceanFftPatchSize = -1.0f;
+		m_OceanFftResolution = 0u;
+	}
+	// U3-3: 활성 ShallowWater2D 도메인 조회 및 GPU 리소스 준비(RenderDomainHooks로 LAY-01 계층 경계 유지)
+	RenderShallowWaterDomain activeSweDomain{};
+	bool sweActive = false;
+	bool sweReady = false;
+	if (canWaterBindlessCompute && targetScene && ConsoleRegistry::Get().GetBool("r.Water.ShallowWater2D", true))
+	{
+		const auto& waterHooks = RenderDomainHooks::GetTerrainWaterHooks();
+		if (waterHooks.FindActiveShallowWaterDomain &&
+			waterHooks.FindActiveShallowWaterDomain(targetScene->GetRegistry(), sceneCamera.cameraPosition, activeSweDomain))
+		{
+			sweActive = true;
+			const bool domainChanged = !m_ShallowWaterSolver.IsInitialized() ||
+				m_SweCachedGridSize != activeSweDomain.GridSize ||
+				glm::length(m_SweCachedOrigin - activeSweDomain.OriginXZ) > 0.05f ||
+				glm::length(m_SweCachedExtent - activeSweDomain.ExtentXZ) > 0.05f;
+			if (domainChanged || !m_ShallowWaterSolver.IsGpuReady())
+			{
+				Renderer::Get().FlushRenderThread();
+				if (domainChanged)
+				{
+					ShallowWater2DConfig sweCfg{};
+					sweCfg.GridWidth = activeSweDomain.GridSize;
+					sweCfg.GridHeight = activeSweDomain.GridSize;
+					sweCfg.WorldOriginXZ = activeSweDomain.OriginXZ;
+					sweCfg.WorldExtentXZ = activeSweDomain.ExtentXZ;
+					sweCfg.RestWaterHeight = activeSweDomain.RestWaterY;
+					sweCfg.BaseDepth = activeSweDomain.BaseDepth;
+					m_ShallowWaterSolver.Initialize(sweCfg);
+					// 지형 해안선/섬 경계를 GPU SWE 장애물 마스크에 반영해 반사파가 마른 지형을 뚫지 않도록 한다.
+					if (waterHooks.SampleTerrainHeightWorld)
+					{
+						const auto& reg = targetScene->GetRegistry();
+						const uint32 gridW = sweCfg.GridWidth;
+						const uint32 gridH = sweCfg.GridHeight;
+						const f32 cellX = m_ShallowWaterSolver.GetCellSizeX();
+						const f32 cellZ = m_ShallowWaterSolver.GetCellSizeZ();
+						std::vector<f32> terrainSamples(static_cast<std::size_t>(gridW) * gridH, 0.0f);
+						std::vector<uint8> hasTerrainSample(terrainSamples.size(), 0u);
+						f32 minTerrainY = (std::numeric_limits<f32>::max)();
+						bool anyTerrain = false;
+						for (uint32 gz = 0u; gz < gridH; ++gz)
+						{
+							const f32 wz = sweCfg.WorldOriginXZ.y + (static_cast<f32>(gz) + 0.5f) * cellZ;
+							for (uint32 gx = 0u; gx < gridW; ++gx)
+							{
+								const f32 wx = sweCfg.WorldOriginXZ.x + (static_cast<f32>(gx) + 0.5f) * cellX;
+								f32 terrainY = 0.0f;
+								if (waterHooks.SampleTerrainHeightWorld(reg, wx, wz, terrainY))
+								{
+									const std::size_t idx = static_cast<std::size_t>(gz) * gridW + gx;
+									terrainSamples[idx] = terrainY;
+									hasTerrainSample[idx] = 1u;
+									minTerrainY = (std::min)(minTerrainY, terrainY);
+									anyTerrain = true;
+								}
+							}
+						}
+						if (anyTerrain)
+						{
+							const f32 shorelineY = (std::max)(sweCfg.RestWaterHeight, minTerrainY + sweCfg.BaseDepth) - 0.02f;
+							uint32 dryCount = 0u;
+							for (std::size_t idx = 0; idx < terrainSamples.size(); ++idx)
+								if (hasTerrainSample[idx] && terrainSamples[idx] >= shorelineY) ++dryCount;
+							if (dryCount > 0u && dryCount < terrainSamples.size())
+							{
+								for (uint32 gz = 0u; gz < gridH; ++gz)
+									for (uint32 gx = 0u; gx < gridW; ++gx)
+									{
+										const std::size_t idx = static_cast<std::size_t>(gz) * gridW + gx;
+										if (hasTerrainSample[idx] && terrainSamples[idx] >= shorelineY)
+											m_ShallowWaterSolver.SetObstacleCell(gx, gz, true);
+									}
+							}
+						}
+					}
+					m_SweCachedOrigin = activeSweDomain.OriginXZ;
+					m_SweCachedExtent = activeSweDomain.ExtentXZ;
+					m_SweCachedGridSize = activeSweDomain.GridSize;
+					m_SweLastTime = 0.0;
+				}
+				sweReady = m_ShallowWaterSolver.PrepareGpuResources(submitRhi);
+			}
+			else
+				sweReady = true;
+		}
+	}
+	if (!sweActive && m_ShallowWaterSolver.GetSurfaceTexture() != nullptr)
+	{
+		Renderer::Get().FlushRenderThread();
+		m_ShallowWaterSolver.Shutdown();
+		m_SweCachedOrigin = vec2(0.0f);
+		m_SweCachedExtent = vec2(0.0f);
+		m_SweCachedGridSize = 0u;
+		m_SweLastTime = 0.0;
 	}
 	RHIPipeline* hizPipeline = nullptr;
 	RHIPipeline* foliageTrailPipeline = nullptr;
@@ -645,7 +818,8 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 	Engine::Renderer::Get().SubmitCustomCommand(
 		[this, cameraBuffer, sceneCamera, targetScene, skyData, fogData, irradiance, prefiltered, brdfLut, defaultLut, getCube,
 			cloudShape, cloudWeather, transmittanceLut, multipleScatteringLut, waterData, waterPassID = passes.ForwardTransparent, waterOitPassID = m_OitAccumPassID,
-			iblIntensity, shadowAmbientFloor, skyIblThreshold, skyCapture, skyFilter, skyView, aerialPipeline, waterFoamPipeline, waterWakePipeline, hizPipeline, foliageTrailPipeline, worldStampPipeline, wakeSources, wakeSourceIds, wakeSourceCount, cloudShadow, atmosphereSun,
+			iblIntensity, shadowAmbientFloor, skyIblThreshold, skyCapture, skyFilter, skyView, aerialPipeline, waterFoamPipeline, waterWakePipeline,
+			oceanFftReady, oceanFftPatchSize, oceanFftRequestedBlend, activeSweDomain, sweReady, hizPipeline, foliageTrailPipeline, worldStampPipeline, wakeSources, wakeSourceIds, wakeSourceCount, cloudShadow, atmosphereSun,
 			forwardOpaque = passes.ForwardOpaque, cloudTrace, cloudTraceDivisor, cloudTemporal, cloudSunCache, inputs = passes.LightingInputs,
 			pointDepth = passes.PointShadowInput, directionalShadowPassID = passes.DirectionalShadow, pointShadowPassID = passes.PointShadow,
 			acceptSceneMeshes = passes.AcceptSceneMeshes, viewID = passes.Geometry, useRaytracedShadow, useRaytracedReflection,
@@ -720,10 +894,37 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 					skyPass->SetPassSampledTexture(SkyViewSlot, lut);
 				}
 			}
-			// 거품 지속성 버퍼(R5c-1). 조명 그래픽스 상태를 묶기 전에 Compute로 갱신한다.
+			const auto& sourceNames = inputs;
+			// U3-1: GPU FFT 오션 스펙트럼·IFFT를 거품 지속성 버퍼보다 먼저 디스패치해 거품 마루가 FFT 파도와 일치하도록 한다.
+			uint32 oceanFftDispIdx = Engine::RHI::INVALID_BINDLESS_INDEX;
+			uint32 oceanFftNormJacIdx = Engine::RHI::INVALID_BINDLESS_INDEX;
+			f32 oceanFftBlend = 0.0f;
+			if (oceanFftReady)
+			{
+				rhi->BeginPassMetrics(sourceNames[4] + L"_OceanFFT");
+				const bool fftOk = m_OceanFftSolver.DispatchGPU(rhi, static_cast<f32>(frameTime));
+				rhi->EndPassMetrics();
+				if (fftOk)
+				{
+					const uint32 dispIdx = rhi->GetBindlessIndex(m_OceanFftSolver.GetDisplacementTexture());
+					const uint32 normIdx = rhi->GetBindlessIndex(m_OceanFftSolver.GetNormalJacobianTexture());
+					if (dispIdx != Engine::RHI::INVALID_BINDLESS_INDEX && normIdx != Engine::RHI::INVALID_BINDLESS_INDEX)
+					{
+						oceanFftDispIdx = dispIdx;
+						oceanFftNormJacIdx = normIdx;
+						oceanFftBlend = oceanFftRequestedBlend;
+					}
+				}
+			}
+			// 거품 지속성 버퍼(R5c-1). FFT Bindless 인덱스가 반영된 WaterLightingData로 EvaluateOcean을 평가한다.
+			WaterLightingData foamWaterData = waterData;
+			foamWaterData.OceanFftDispTex = oceanFftDispIdx;
+			foamWaterData.OceanFftNormJacTex = oceanFftNormJacIdx;
+			foamWaterData.OceanFftPatchSize = oceanFftPatchSize;
+			foamWaterData.OceanFftBlend = oceanFftBlend;
 			vec4 foamHistoryParams{ 0.0f };
 			RHITexture* foamHistory = waterFoamPipeline
-				? UpdateWaterFoamHistory(*rhi, *waterFoamPipeline, &waterData, sizeof(waterData), vec2(waterData.OceanRipple),
+				? UpdateWaterFoamHistory(*rhi, *waterFoamPipeline, &foamWaterData, sizeof(foamWaterData), vec2(waterData.OceanRipple),
 					sceneCamera.cameraPosition, frameTime, wakeSources.data(), wakeSourceCount, foamHistoryParams)
 				: nullptr;
 			if (!foamHistory)
@@ -734,7 +935,49 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				: nullptr;
 			if (!wakeHeight)
 				m_WaterWake.Valid = false;
-			const auto& sourceNames = inputs;
+			// U3-3: 로컬 2D 천수 방정식(SWE) Compute 디스패치 (활성 ShallowWater 수체가 있을 때만 실행)
+			uint32 sweSurfaceIdx = Engine::RHI::INVALID_BINDLESS_INDEX;
+			vec4 sweDomainParams{ 0.0f };
+			f32 sweCellSize = 0.5f;
+			f32 sweRestY = 0.0f;
+			if (sweReady)
+			{
+				const f32 sweDt = (m_SweLastTime > 0.0 && frameTime > m_SweLastTime)
+					? static_cast<f32>(std::clamp(frameTime - m_SweLastTime, 1.0 / 240.0, 1.0 / 30.0))
+					: (1.0f / 60.0f);
+				m_SweLastTime = frameTime;
+
+				const vec2 sweMaxXZ = activeSweDomain.OriginXZ + activeSweDomain.ExtentXZ;
+				for (uint32 i = 0u; i < wakeSourceCount; ++i)
+				{
+					const vec4& shape = wakeSources[i * WaterWakeSourceVectors];
+					const vec4& motion = wakeSources[i * WaterWakeSourceVectors + 1u];
+					const vec2 srcXZ(shape.x, shape.y);
+					if (srcXZ.x < activeSweDomain.OriginXZ.x || srcXZ.x > sweMaxXZ.x ||
+						srcXZ.y < activeSweDomain.OriginXZ.y || srcXZ.y > sweMaxXZ.y)
+						continue;
+					const vec2 velXZ(motion.x, motion.y);
+					if (glm::length(velXZ) > 0.1f)
+						m_ShallowWaterSolver.InjectWake(srcXZ, shape.z, velXZ, std::clamp(motion.z * 0.45f, 0.05f, 0.35f));
+					else
+						m_ShallowWaterSolver.InjectSplashImpulse(srcXZ, shape.z, (std::max)(motion.w * 2.5f, 1.0f), std::clamp(motion.z * 0.55f, 0.05f, 0.30f));
+				}
+
+				rhi->BeginPassMetrics(sourceNames[4] + L"_ShallowWater2D");
+				const bool sweOk = m_ShallowWaterSolver.DispatchGPU(rhi, sweDt);
+				rhi->EndPassMetrics();
+				if (sweOk)
+				{
+					const uint32 idx = rhi->GetBindlessIndex(m_ShallowWaterSolver.GetSurfaceTexture());
+					if (idx != Engine::RHI::INVALID_BINDLESS_INDEX)
+					{
+						sweSurfaceIdx = idx;
+						sweDomainParams = vec4(activeSweDomain.OriginXZ.x, activeSweDomain.OriginXZ.y, activeSweDomain.ExtentXZ.x, activeSweDomain.ExtentXZ.y);
+						sweCellSize = 0.5f * (m_ShallowWaterSolver.GetCellSizeX() + m_ShallowWaterSolver.GetCellSizeZ());
+						sweRestY = activeSweDomain.RestWaterY;
+					}
+				}
+			}
 			bool useTiledCulling = false;
 			Engine::RHITexture* currentHiZTexture = nullptr;
 			// 1. 타일 기반 광원 컬링 Compute Shader 디스패치 (메인 씬인 경우에만 그래픽스 상태 확립 전에 선행 실행)
@@ -1096,6 +1339,14 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			surfaceLighting.SkyViewSun.w = skyViewLut ? 1.0f : 0.0f;
 			surfaceLighting.FoamHistory = foamHistory ? foamHistoryParams : vec4(0.0f);
 			surfaceLighting.WakeHeight = wakeHeight ? wakeHeightParams : vec4(0.0f);
+			surfaceLighting.OceanFftDispTex = oceanFftDispIdx;
+			surfaceLighting.OceanFftNormJacTex = oceanFftNormJacIdx;
+			surfaceLighting.OceanFftPatchSize = oceanFftPatchSize;
+			surfaceLighting.OceanFftBlend = oceanFftBlend;
+			surfaceLighting.ShallowWaterDomain = sweDomainParams;
+			surfaceLighting.ShallowWaterSurfaceTex = sweSurfaceIdx;
+			surfaceLighting.ShallowWaterCellSize = sweCellSize;
+			surfaceLighting.ShallowWaterRestY = sweRestY;
 			// 수중 시점 대기 패스(R4b)와 Pre-TAA 액체 패스(U1-1/U1-2)가 물 패스와 같은 하늘·파도·RT 반사 값을 공유한다.
 			const auto* waterBytes = reinterpret_cast<const uint8*>(&surfaceLighting);
 			m_WaterView = { std::vector<uint8>(waterBytes, waterBytes + sizeof(surfaceLighting)), waterIbl ? prefilteredCube : nullptr, skyViewLut, waterRaytracedReflection };

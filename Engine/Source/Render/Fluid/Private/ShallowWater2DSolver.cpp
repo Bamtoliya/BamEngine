@@ -88,6 +88,25 @@ namespace Engine
         m_ObstacleDirty = true;
     }
 
+    void ShallowWater2DSolver::SetObstacleCell(uint32 gx, uint32 gz, bool solid)
+    {
+        if (!IsInitialized() || gx >= m_Config.GridWidth || gz >= m_Config.GridHeight)
+            return;
+        const std::size_t idx = static_cast<std::size_t>(gz) * m_Config.GridWidth + gx;
+        const uint8 value = solid ? 1u : 0u;
+        if (m_ObstacleMask[idx] != value)
+        {
+            m_ObstacleMask[idx] = value;
+            m_ObstacleDirty = true;
+        }
+        if (solid)
+        {
+            m_HeightCurr[idx] = 0.0f;
+            m_HeightPrev[idx] = 0.0f;
+            m_VelocityXZ[idx] = vec2(0.0f);
+        }
+    }
+
     bool ShallowWater2DSolver::WorldToGrid(f32 worldX, f32 worldZ, f32& outGx, f32& outGz) const noexcept
     {
         if (!IsInitialized() || !std::isfinite(worldX) || !std::isfinite(worldZ))
@@ -492,6 +511,11 @@ namespace Engine
         return true;
     }
 
+    bool ShallowWater2DSolver::PrepareGpuResources(RHI* rhi)
+    {
+        return EnsureGpuResources(rhi);
+    }
+
     bool ShallowWater2DSolver::DispatchGPU(RHI* rhi, f32 dt)
     {
         if (!EnsureGpuResources(rhi))
@@ -528,7 +552,9 @@ namespace Engine
             IsSuccess(rhi->BindTexture(m_ObstacleTex, MAX_MATERIAL_TEXTURE_SLOTS + 1u)) &&
             IsSuccess(rhi->BindComputeStorageTexture(nextTex, 0u)) &&
             IsSuccess(rhi->BindComputeStorageTexture(m_SurfaceTex, 1u)) &&
-            IsSuccess(rhi->Dispatch(groupsX, groupsY, 1u));
+            IsSuccess(rhi->Dispatch(groupsX, groupsY, 1u)) &&
+            IsSuccess(rhi->ResourceBarrierUAV(nextTex)) &&
+            IsSuccess(rhi->ResourceBarrierUAV(m_SurfaceTex));
         (void)rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 0u);
         (void)rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 1u);
         (void)rhi->BindComputeStorageTexture(nullptr, 0u);

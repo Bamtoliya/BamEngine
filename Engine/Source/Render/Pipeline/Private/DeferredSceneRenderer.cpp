@@ -522,6 +522,16 @@ void Engine::DeferredSceneRenderer::Free()
 	for (auto*& texture : m_WaterWake.Textures)
 		Safe_Release(texture);
 	m_WaterWake = {};
+	m_OceanFftSolver.Shutdown();
+	m_OceanFftWindSpeed = -1.0f;
+	m_OceanFftChoppiness = -1.0f;
+	m_OceanFftPatchSize = -1.0f;
+	m_OceanFftResolution = 0u;
+	m_ShallowWaterSolver.Shutdown();
+	m_SweCachedOrigin = vec2(0.0f);
+	m_SweCachedExtent = vec2(0.0f);
+	m_SweCachedGridSize = 0u;
+	m_SweLastTime = 0.0;
 	if (m_FoliageHiZ.ViewID != INVALID_PASS_ID && Engine::Renderer::IsCreated())
 		Engine::Renderer::Get().ClearFoliageOcclusionHiZ(m_FoliageHiZ.ViewID);
 	Safe_Release(m_FoliageHiZ.Texture);
@@ -639,6 +649,20 @@ void Engine::DeferredSceneRenderer::ResetSceneTemporalState()
 	m_WaterFoam.Valid = false;
 	m_WaterWake.Valid = false;
 	m_WaterWake.DraftCount = 0;
+	const bool needsWaterSolverFlush = (m_OceanFftSolver.GetDisplacementTexture() != nullptr) ||
+		(m_ShallowWaterSolver.GetSurfaceTexture() != nullptr);
+	if (needsWaterSolverFlush && Engine::Renderer::IsCreated())
+		Engine::Renderer::Get().FlushRenderThread();
+	m_OceanFftSolver.Shutdown();
+	m_OceanFftWindSpeed = -1.0f;
+	m_OceanFftChoppiness = -1.0f;
+	m_OceanFftPatchSize = -1.0f;
+	m_OceanFftResolution = 0u;
+	m_ShallowWaterSolver.Shutdown();
+	m_SweCachedOrigin = vec2(0.0f);
+	m_SweCachedExtent = vec2(0.0f);
+	m_SweCachedGridSize = 0u;
+	m_SweLastTime = 0.0;
 	m_FoliageTrail.Valid = false;
 	m_WorldStamp.Valid = false;
 	if (m_ParticleFluidManager.GetAllocatedSlotCount() > 0u)

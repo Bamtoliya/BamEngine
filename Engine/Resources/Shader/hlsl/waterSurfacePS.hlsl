@@ -591,9 +591,10 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     }
 
     const float3 wake = WaterWakeSample(input.RestXZ);
+    const float4 swe = SampleShallowWater2D(input.RestXZ);
     const float waterSkyExposure = SampleWeatherOcclusion(input.WorldPos);
     const float2 rainRippleSlope = EvaluateRainRippleSlope(input.RestXZ, length(commonData.CameraPos - input.WorldPos), commonData.WeatherParams.z, waterSkyExposure);
-    const float2 extraSlope = wake.yz + rainRippleSlope;
+    const float2 extraSlope = wake.yz * (1.0f - swe.w) + swe.yz + rainRippleSlope;
     [branch] if (any(extraSlope != 0.0f))
     {
         const float2 slope = -surface.Normal.xz / max(surface.Normal.y, 0.05f) + extraSlope;

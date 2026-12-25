@@ -368,6 +368,39 @@ int main()
         { "ProbeDataTexture", 128u },
     });
 
+    CheckUboContract(spirvDir, "waterSurfacePS", 3u, 1u, 1104u, true, {
+        { "OceanWaveCount", 176u },
+        { "HasWaterRaytracedReflection", 184u },
+        { "FoamHistory", 752u },
+        { "WakeHeight", 768u },
+        { "PointLightCount", 784u },
+        { "OceanFftDispTex", 1056u },
+        { "ShallowWaterDomain", 1072u },
+        { "ShallowWaterSurfaceTex", 1088u },
+    });
+
+    CheckUboContract(spirvDir, "oceanSpectrumCS", 3u, 0u, 32u, true, {
+        { "GridResolution", 0u },
+        { "PatchSizeMeters", 4u },
+        { "Choppiness", 16u },
+        { "DepthMeters", 24u },
+    });
+
+    CheckUboContract(spirvDir, "oceanFftCS", 3u, 0u, 32u, true, {
+        { "GridResolution", 0u },
+        { "StageIndex", 4u },
+        { "PassMode", 8u },
+        { "InvGridArea", 24u },
+    });
+
+    CheckUboContract(spirvDir, "shallowWater2DCS", 3u, 0u, 320u, true, {
+        { "GridWidth", 0u },
+        { "CellSizeX", 16u },
+        { "WorldOriginXZ", 32u },
+        { "ImpulseCount", 48u },
+        { "Impulses", 64u },
+    });
+
     // 3. 핵심 패스 리소스 바인딩 앵커 검사
     CheckBindingAnchors(spirvDir);
 

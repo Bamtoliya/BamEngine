@@ -2,6 +2,29 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-25] 통합 수면·액체 파이프라인 Track B (`U3-1` GPU OceanFFT · `U3-3` GPU ShallowWater2D 라이브 배선 및 검수 결함 일괄 수정) (`Engine`, `Shader`, `Docs`)
+
+- **배경 및 목적**: `UnifiedWaterLiquidPipelinePlan` Track B(`U3-1` GPU OceanFFT + `U3-3` GPU ShallowWater2D)를 `DeferredSceneRenderer` 라이브 파이프라인에 Bindless(`space4`) 기반으로 배선하고, 정적 코드·셰이더 검수에서 확인된 결함 7건 및 콘솔 CVar 미등록 이슈를 조치했다.
+- **주요 변경 사항**:
+  1. **`U3-1` GPU OceanFFT 라이브 배선 및 안정화 (`OceanFFTSolver.{h,cpp}`, `oceanSpectrumCS.hlsl`, `oceanFftCS.hlsl`, `oceanWaves.hlsli`, `DeferredSceneLighting.cpp`)**:
+     - `WaterLightingData`를 `1,056B → 1,104B`로 확장(`OceanFftDispTex`, `OceanFftNormJacTex`, `OceanFftPatchSize`, `OceanFftBlend`, `ShallowWaterDomain`, `ShallowWaterSurfaceTex`, `ShallowWaterCellSize`, `ShallowWaterRestY`, `ShaderLayoutCheck.cpp` 및 `BINDING_LAYOUT.md` 동기화).
+     - `DirectX12RHI::UploadTextureData`의 렌더 패스 내 거절 규약을 준수하도록 `PrepareGpuResources(RHI*)` + `IsGpuReady()`를 분리해 Submit 단계(`FlushRenderThread()` 가드 포함)에서 초기 스펙트럼 업로드 및 비활성 시 `Shutdown()`(VRAM 반환)을 처리했다.
+     - `oceanFftCS.hlsl` Stockham IFFT 인덱스(`StageIndex + 1u`) 수정, `OceanFFTSolver::Initialize(..., runInitialCpuStep = false)`로 GPU 경로의 동기 CPU 2D IFFT 히치 제거, `m_H0` 업로드 시 `1/sqrt(N)` + `PassMode 2` `0.5/sqrt(N)` 분할 정규화 및 미사용 `slopeX` 채널(`gHeightSpectrumOut.zw`) 제로화로 `RGBA16F` 버터플라이 오버플로 위험을 해소했다.
+     - `oceanWaves.hlsli`의 FFT `s.Tangent` Y 부호 반전(`blendedSlope.x`, $\mathbf{N} \cdot \mathbf{T} = 0$) 수정 및 원거리 `FilteredSlopeVariance` 상한 클램프(`min(..., 0.75f)`), `DeferredSceneLighting.cpp`에서 `OceanFFT` 디스패치를 `UpdateWaterFoamHistory` 앞으로 이동해 거품-파도 마루를 일치시켰다.
+  2. **`U3-3` GPU ShallowWater2D 라이브 배선 및 이중 변위 해소 (`ShallowWater2DSolver.{h,cpp}`, `TerrainSystem.cpp`, `WaterQuery.cpp`, `RenderDomainHooks.h`, `oceanWaves.hlsli`, `waterSurfaceVertex.hlsli`, `waterSurfacePS.hlsl`)**:
+     - `RenderDomainHooks::FindActiveShallowWaterDomain`을 통해 `ShallowWater` 수체 도메인(스케일 보정 거리 + 회전 대응 월드 XZ AABB)을 조회하고, `domainChanged` 시 `SampleTerrainHeightWorld`로 마른 해안선·섬 셀을 `SetObstacleCell()` 장애물 마스크에 반영한다.
+     - `SampleShallowWater2D`가 도메인 마스크 `.w`(`edgeFade`)를 반환해 VS/PS에서 `WaterWakeSample`과 부드럽게 전환(`1 - swe.w`)하고, `TerrainSystem`은 GPU `ShallowWater2D` 활성 백엔드에서 CPU `AddWake`를 생략해 CPU 솔버·GPU SWE·`WaterWake` 간 3중 변위를 해소했다.
+     - `SampleShallowWater2D` 기울기 계산을 축별 정확한 셀 크기(`domain.zw / float2(width, height)`)와 4코너 중앙 차분 쌍선형 보간으로 교체해 격자 계단형 법선(Faceting)과 직사각형 왜곡을 제거했다.
+  3. **CVar 정식 등록 (`ConsoleBindings.cpp`)**:
+     - `r.Water.OceanFFT`(`true`), `r.Water.OceanFFTBlend`(`0.65`, `0..1`), `r.Water.OceanFFTResolution`(`128`, `64..256`), `r.Water.ShallowWater2D`(`true`)를 `ConsoleRegistry`에 등록했다.
+- **검증 현황**:
+  - **통과 (사용자 빌드 & CTest 완료)**: `BamEngine`, `Editor`, `ShaderLayoutCheck`, `UnifiedWaterCheck` 빌드 및 CTest 전체 통과.
+  - **통과 (MCP 라이브 실환경 GPU 검증, `DemoProject` `03_NatureAndWater`, DX12 Debug, 1920×1080)**:
+    - `get_recent_logs(Warn 이상)` 0건(`UploadTextureData rejected` 0건).
+    - `Scene View_Depth_OceanFFT`: GPU **`0.034 ms`** / CPU `0.044 ms` → 직후 `WaterFoamHistory`(`0.014 ms`) → `WaterWake`(`0.049 ms`) 순서 실행 확인.
+    - 임시 `ShallowWater`(`BodyType: 3`, `64×64`) 엔티티 생성·검증·삭제: `Scene View_Depth_ShallowWater2D` GPU **`0.004 ms`** / CPU `0.008 ms`, 폭포 착수부 동심원 파동 및 매끄러운 연속 법선 확인, 삭제 후 패스 자동 해제·`entityCount: 191` 복구 확인.
+  - **미검증 항목 (사용자 재빌드 후 확인)**: `ConsoleBindings.cpp`의 4개 CVar 정식 등록분은 실환경 검증 직후 추가되어 다음 빌드에서 `exec_console` 조회·토글 확인이 필요하며, 전용 `ShallowWater` 데모 씬(CPU `BuildMesh`와 겹치지 않는 단독 수체)에서의 해안선 반사·법선 연속성 추가 확인이 남아 있다.
+
 ### [2026-12-25] 통합 수면·액체 파이프라인 Track A (`U1-1` Pre-TAA `LiquidSurfacePass` · `U1-3` `AppearanceProfile`/광택 복원 · `U1-2` DXR 수면 반사 3단 폴백, `e762848e`) (`Engine`, `Editor`, `Docs`)
 
 - **배경 및 목적**: `UnifiedWaterLiquidPipelinePlan` Phase U1의 핵심 3단계(TAA 이전 3D 액체 패스 적출, 폭포 편향 백화를 분리한 맑은 액체 광택 복원, 수면·3D 액체 DXR 레이트레이싱 반사 3단 폴백)를 `DeferredSceneRenderer` 실파이프라인에 통합하고, `DemoProject` `03_NatureAndWater` 라이브 에디터에서 빌드·CTest·MCP GPU 캡처까지 종단 검증을 완료했다.

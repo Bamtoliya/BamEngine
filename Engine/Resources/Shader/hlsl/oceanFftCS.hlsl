@@ -57,7 +57,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 
         const uint halfN = N >> 1u;
         const uint k = coord & (span - 1u);
-        const uint baseIdx = (coord >> gFftParams.StageIndex) * span;
+        const uint baseIdx = (coord >> (gFftParams.StageIndex + 1u)) * span;
         const uint evenCoord = (baseIdx + k) & (N - 1u);
         const uint oddCoord = (evenCoord + halfN) & (N - 1u);
 
