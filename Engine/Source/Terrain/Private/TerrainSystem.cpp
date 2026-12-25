@@ -5,6 +5,7 @@
 #include "TerrainComponent.h"
 #include "FoliageAppearance.h"
 #include "WaterBodyComponent.h"
+#include "OceanClipmapMesh.h"
 #include "WaterSurface.h"
 #include "ShallowWaterSolver.h"
 #include "ParticleFluidVolumeComponent.h"
@@ -2257,17 +2258,57 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 				// shortcut: 수심은 격자 정점에서만 샘플링해 보간한다(최대 128칸), 넓은 바다의 해안선이 거칠게 감쇠되면 해안 쪽 격자를 촘촘히 한다.
 				const bool bakeDepth = newWaterPath && surfaceWaves;
 				hashCombine(bakeDepth ? 1u : 0u);
+				const f32 width = (std::max)(1.0f, body.Extent.x);
+				const f32 length = (std::max)(1.0f, body.Extent.y);
+				const f32 minClipmapExtent = std::clamp(ConsoleRegistry::Get().GetFloat("r.Water.OceanClipmapMinExtent", 160.0f), 16.0f, 4096.0f);
+				const bool useClipmap = surfaceWaves && body.VolumeDepth <= 0.0f &&
+					(std::max)(width, length) >= minClipmapExtent &&
+					ConsoleRegistry::Get().GetBool("r.Water.OceanClipmap", true);
+				hashCombine(useClipmap ? 1u : 0u);
 				if (bakeDepth)
 				{
 					for (int col = 0; col < 4; ++col)
 						for (int row = 0; row < 4; ++row) hashFloat(worldTransform.worldMatrix[col][row]);
 					hashCombine(terrainSignature());
 				}
-				if (!body.CachedMesh || body.CachedSignature != sig)
+				if (useClipmap)
+				{
+					OceanClipmapConfig clipCfg{};
+					clipCfg.Extent = vec2(width, length);
+					clipCfg.RingResolution = std::clamp((body.Subdivisions / 4u) * 4u, 32u, 64u);
+					clipCfg.BaseCellSize = 0.40f;
+					clipCfg.RingCount = 0u;
+					clipCfg.BakeDepth = bakeDepth;
+					clipCfg = OceanClipmapMesh::SanitizeConfig(clipCfg);
+
+					vec2 camLocalXZ(0.0f);
+					if (!foliageEyes.empty())
+					{
+						const vec3 camLocal = vec3(glm::inverse(worldTransform.worldMatrix) * vec4(foliageEyes.front(), 1.0f));
+						camLocalXZ = vec2(camLocal.x, camLocal.z);
+					}
+					const vec2 snappedCenter = OceanClipmapMesh::SnapCenterXZ(camLocalXZ, clipCfg);
+					hashCombine(clipCfg.RingResolution);
+					hashCombine(clipCfg.RingCount);
+					hashFloat(clipCfg.BaseCellSize);
+					hashFloat(snappedCenter.x);
+					hashFloat(snappedCenter.y);
+
+					if (!body.CachedMesh || body.CachedSignature != sig)
+					{
+						body.CachedMesh = WrapOwnedMesh(OceanClipmapMesh::BuildRenderMesh(
+							clipCfg, camLocalXZ,
+							[&](f32 localX, f32 localZ) -> f32
+							{
+								return restDepthAt(vec3(worldTransform.worldMatrix * vec4(localX, 0.0f, localZ, 1.0f)));
+							}));
+						body.CachedSignature = sig;
+						body.CachedSkirtOutlines.clear();
+					}
+				}
+				else if (!body.CachedMesh || body.CachedSignature != sig)
 				{
 					const uint32 segs = std::clamp(body.Subdivisions, 2u, 128u);
-					const f32 width = (std::max)(1.0f, body.Extent.x);
-					const f32 length = (std::max)(1.0f, body.Extent.y);
 					const f32 startX = -width * 0.5f;
 					const f32 startZ = -length * 0.5f;
 					const f32 dx = width / static_cast<f32>(segs);

@@ -1,11 +1,12 @@
 # 물·파도·거품·3D 액체 파이프라인 통합 재설계 계획 (UnifiedWaterLiquidPipelinePlan)
 
-## 2026-12-23 현재 코드 동기화
+## 2026-12-25 현재 코드 동기화 (Track A + Track B 완료)
 
-2026-12-23 로컬 커밋 `b75a19b5`: 경사 강 단면, SSFR 가장자리 복원, PBF 고체 접촉 결합, 수면 및 거품 셰이더와 ParticleFluidCheck/TerrainDataCheck/UnifiedWaterCheck 수정이 반영되었다. 최신 SHA 테스트 재실행 및 동일 조건 캡처는 이 문서 갱신에서 수행하지 않았다. 앞 단계의 기존 확인 기록과 분리하며 추가 히어로 확장·GPU 예산 검증은 유지한다.
+- **Track A (`e762848e`, `3da1f81f`)**: `U1-1` Pre-TAA `LiquidSurfacePass` 적출(`AtmosphereParams` 1,472B → 1,216B), `U1-3` `EParticleFluidAppearanceProfile`·`AerationStrength` 및 맑은 액체 광택 복원, `U1-2` 반해상도 DXR 수면 반사(`0.072~0.084 ms`) + RT→SSR→Sky 3단 폴백 완료·MCP 실환경 검증.
+- **Track B (`f1b3c971`, `b0fed04e` + `U3-2` 커밋)**: `U3-1` GPU `OceanFFTSolver` (`0.033 ms`) + `U3-3` GPU `ShallowWater2DSolver` (`0.004 ms`) Bindless `space4` 라이브 배선(`WaterLightingData` 1,104B), DXR 지형(`TerrainComponent::RaytracedMesh` + `ColorBake`) TLAS 반사 등록 및 비-RT 수면 SSR 상단 절벽 클리핑 보강, `U3-2` 카메라 추종 동심원 LOD `OceanClipmapMesh`(0 T-junction 매니폴드 증명) + `TerrainSystem` 대형 바다 연결 완료·CTest/MCP 검증.
 
-- **작성일**: 2026-12-19 (최종 갱신: 2026-12-22 · 기준 커밋: `5e443484`)
-- **상태**: **1차 통합 파이프라인(`UnifiedWaterPipeline` · `OceanFFTSolver` · `ShallowWater2DSolver`) 및 `U2-4.1~4.3` 코드 반영 · `UnifiedWaterCheck` 통과 / 재빌드 검증·실환경 GPU 예산 계측 및 히어로 확장(`WaterSplashManager` · `U2-4.4~4.6` · `OceanClipmapMesh` · 이방성 SSFR · `3D FLIP` · `128³` SDF) 잔여**
+- **작성일**: 2026-12-19 (최종 갱신: 2026-12-25 · 기준 커밋: `b0fed04e`+)
+- **상태**: **Track A (`U1-1~U1-3`) 및 Track B (`U3-1~U3-3` + 지형 TLAS 반사) 실파이프라인 완료·CTest/MCP 검증 / 후속 히어로 확장(`WaterSplashManager` `U2-1~U2-3`, `U2-4.4~4.6`, 이방성 SSFR `U4-1`, 3D FLIP `U4-2`, `128³` SDF `U4-3`, 4개 씬 Release 300프레임 예산 계측) 잔여**
 - **상위 색인**: [Rendering 개발 계획 색인](INDEX.md) · [World 개발 계획 색인](../World/INDEX.md) · [통합 개발 우선순위](../Roadmap/DevelopmentPriorities.md)
 - **Notion 설계 원본**: [BamEngine | 43 · Unified Water & Volumetric Liquid Pipeline Redesign](https://app.notion.com/p/43b90b2f7c8f81fa9a79ffdcf8fe4add)
 - **선행·연계 문서**:
@@ -268,6 +269,6 @@ BamEngine은 이미 수면 물리 광학(`waterSurfacePS`), 거품 지속성·�
 | ID | 결정 항목 | 채택 내용 및 현재 반영 상태 | 상태 |
 | --- | --- | --- | --- |
 | **WL-01** | 레거시 물 경로 및 `AtmosphereEffect` 액체 코드 처리 | `e762848e`(2026-12-25)에서 `AtmosphereEffect`의 3D 입자 액체(`ResolveLiquidSdf`/`ResolveLiquidSsfr`, `pbfCoreSheet`, `pbfWhitewater`, 커스텀 액체 그래프)를 `DeferredSceneRenderer`의 Pre-TAA `LiquidSurfacePass`로 완전 적출 완료(`AtmosphereParams` `1,472B → 1,216B`, `liquidSurfaceCompositePS` 512B 독립). 구형 `waterPS`/`oceanVS/PS`/`waveVS/PS` 폐기 시점만 후속 정리 대상. | **3D 액체 적출 완료 (`e762848e`)** · 구형 수면 셰이더 폐기 후속 |
-| **WL-02** | 진행 순서 및 우선 트랙 | Stage 3 코어(`d64ba2af`) 및 `U2-4.1~4.3`(폭포 암반 충돌·접촉 전달) 이후, `e762848e`(2026-12-25)에서 **Track A (`U1-1` Pre-TAA `LiquidSurfacePass`, `U1-3` `AppearanceProfile`/광택 복원, `U1-2` 반해상도 DXR 수면 반사 `0.084 ms` + RT→SSR→Sky 3단 폴백)**를 실파이프라인에 완료·MCP 실환경 검증함. 차기 트랙은 **Track B (`U3` GPU FFT 오션 / `ShallowWater2D` 실배선 및 `OceanClipmapMesh`)**. | **Track A (`U1-1~U1-3`) 완료 (`e762848e`)** · Track B (`U3`) 착수 예정 |
+| **WL-02** | 진행 순서 및 우선 트랙 | Stage 3 코어(`d64ba2af`) 및 `U2-4.1~4.3` 이후, 2026-12-25에 **Track A (`U1-1` Pre-TAA `LiquidSurfacePass`, `U1-3` `AppearanceProfile`/광택 복원, `U1-2` 반해상도 DXR 수면 반사 + RT→SSR→Sky 3단 폴백, `e762848e`)**와 **Track B (`U3-1` GPU OceanFFT `0.033 ms`, `U3-3` GPU ShallowWater2D `0.004 ms`, 지형 DXR TLAS 반사 + SSR 절벽 클리핑 `b0fed04e`, `U3-2` 카메라 추종 `OceanClipmapMesh`)**를 실파이프라인에 완료·CTest/MCP 검증함. 차기 트랙은 **Track C (Phase 4 AAA 패스: VSM / ReSTIR / Meshlet 실배선)**. | **Track A · Track B 완료 (`e762848e`~`b0fed04e`+)** · Track C 착수 |
 | **WL-03** | 백엔드 지원 범위 | `ArchitectureQualityOverhaulPlan.md`(Notion 44번) 트레이드오프 1번과 통합 확정 — **DX12 + Vulkan 1.3**(Slang DXIL/SPIR-V 단일 빌드)을 1급 대상으로 하고 WebGPU/SDLGPU는 경량·호환 계층으로 분리. | **확정 완료 (2026-12-19)** |
 | **WL-04** | 스플래시 플립북 및 다채널 거품 에셋 제작 방식 | `generate_water_foam_caustics.py` 절차적 스크립트 고도화로 다채널 `WaterFoamCaustics.png`를 1차 갱신(`38f87a7b`). 8×8 Optical Flow 스플래시 플립북 및 DCC(Blender/Houdini) 베이킹 교체는 `WaterSplashManager`(`U2-1/U2-2`) 본구현 시 확정. | 다채널 거품 스크립트 우선 적용 · 8×8 베이킹 후속 |

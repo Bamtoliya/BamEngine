@@ -1,4 +1,5 @@
 #include "FlagComponent.h"
+#include "OceanClipmapMesh.h"
 #include "OceanFFTSolver.h"
 #include "RenderGraph.h"
 #include "RenderPipelineGraphAdapter.h"
@@ -19,6 +20,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace
@@ -545,6 +547,129 @@ namespace
 
         return ok;
     }
+
+    // 5) U3-2 OceanClipmapMesh: concentric LOD coverage, upward winding, zero T-junction manifold seams,
+    //    bounded extent clamping, snap stability, and depth baking.
+    bool TestU3OceanClipmapMesh()
+    {
+        bool ok = true;
+
+        // 5A. Multi-ring watertight manifold check (every interior edge shared by exactly 2 triangles -> 0 T-junctions)
+        {
+            OceanClipmapConfig cfg{};
+            cfg.Extent = vec2(2048.0f, 2048.0f);
+            cfg.RingResolution = 32u;
+            cfg.BaseCellSize = 0.5f;
+            cfg.RingCount = 3u;
+            cfg.BakeDepth = true;
+
+            const OceanClipmapMeshData mesh = OceanClipmapMesh::BuildGeometry(
+                cfg, vec2(0.0f, 0.0f), [](f32 x, f32 z) { return 4.0f + 0.01f * std::abs(x + z); });
+
+            ok &= Expect(!mesh.Positions.empty() && mesh.Stats.TriangleCount > 0u && (mesh.Indices.size() % 3u) == 0u,
+                "U3-2: OceanClipmapMesh generates non-empty indexed triangle mesh");
+
+            const f32 outerHalf = static_cast<f32>(mesh.Stats.RingResolution / 2u) * mesh.Stats.MaxCellSize;
+            bool allWindingUp = true;
+            bool allIndicesValid = true;
+            bool allDepthsValid = true;
+
+            std::unordered_map<uint64, uint32> edgeCounts;
+            edgeCounts.reserve(mesh.Indices.size());
+
+            for (const auto& mat : mesh.Materials)
+                allDepthsValid &= (std::isfinite(mat.color.a) && mat.color.a >= 3.99f);
+
+            for (std::size_t t = 0; t + 2u < mesh.Indices.size(); t += 3u)
+            {
+                const uint32 i0 = mesh.Indices[t];
+                const uint32 i1 = mesh.Indices[t + 1u];
+                const uint32 i2 = mesh.Indices[t + 2u];
+                if (i0 >= mesh.Positions.size() || i1 >= mesh.Positions.size() || i2 >= mesh.Positions.size())
+                {
+                    allIndicesValid = false;
+                    continue;
+                }
+                const vec3& p0 = mesh.Positions[i0].position;
+                const vec3& p1 = mesh.Positions[i1].position;
+                const vec3& p2 = mesh.Positions[i2].position;
+                const f32 crossY = (p1.z - p0.z) * (p2.x - p0.x) - (p1.x - p0.x) * (p2.z - p0.z);
+                if (!(crossY > 1.0e-6f))
+                    allWindingUp = false;
+
+                const std::array<std::pair<uint32, uint32>, 3> triEdges{ { { i0, i1 }, { i1, i2 }, { i2, i0 } } };
+                for (const auto& [a, b] : triEdges)
+                {
+                    const uint32 lo = (std::min)(a, b);
+                    const uint32 hi = (std::max)(a, b);
+                    const uint64 key = (static_cast<uint64>(lo) << 32u) | static_cast<uint64>(hi);
+                    ++edgeCounts[key];
+                }
+            }
+
+            uint32 badInteriorEdges = 0u;
+            uint32 badBoundaryEdges = 0u;
+            for (const auto& [key, count] : edgeCounts)
+            {
+                const uint32 a = static_cast<uint32>(key >> 32u);
+                const uint32 b = static_cast<uint32>(key & 0xFFFFFFFFu);
+                const vec3& pa = mesh.Positions[a].position;
+                const vec3& pb = mesh.Positions[b].position;
+                const bool onOuterBorder =
+                    (std::abs(std::abs(pa.x) - outerHalf) < 1.0e-3f && std::abs(std::abs(pb.x) - outerHalf) < 1.0e-3f && (pa.x * pb.x > 0.0f)) ||
+                    (std::abs(std::abs(pa.z) - outerHalf) < 1.0e-3f && std::abs(std::abs(pb.z) - outerHalf) < 1.0e-3f && (pa.z * pb.z > 0.0f));
+                if (onOuterBorder)
+                {
+                    if (count != 1u) ++badBoundaryEdges;
+                }
+                else
+                {
+                    if (count != 2u) ++badInteriorEdges;
+                }
+            }
+
+            ok &= Expect(allIndicesValid && allWindingUp,
+                "U3-2: Every OceanClipmapMesh triangle has valid indices and upward +Y winding");
+            ok &= Expect(badInteriorEdges == 0u && badBoundaryEdges == 0u,
+                "U3-2: Multi-ring OceanClipmapMesh is 100% watertight manifold (0 T-junctions across all ring seams & corners)");
+            ok &= Expect(allDepthsValid,
+                "U3-2: OceanClipmapMesh bakes finite rest water depth into vertex color alpha");
+        }
+
+        // 5B. Large ocean auto-ring coverage, bounded clamping, and camera snap stability
+        {
+            OceanClipmapConfig largeCfg{};
+            largeCfg.Extent = vec2(2000.0f, 2000.0f);
+            largeCfg.RingResolution = 48u;
+            largeCfg.BaseCellSize = 0.40f;
+            largeCfg.RingCount = 0u; // auto
+
+            const OceanClipmapConfig sanitized = OceanClipmapMesh::SanitizeConfig(largeCfg);
+            const f32 snapStep = OceanClipmapMesh::ComputeSnapStep(sanitized);
+            const vec2 cA = OceanClipmapMesh::SnapCenterXZ(vec2(12.1f, -8.2f), sanitized);
+            const vec2 cB = OceanClipmapMesh::SnapCenterXZ(vec2(12.1f + snapStep * 0.2f, -8.2f - snapStep * 0.2f), sanitized);
+
+            const OceanClipmapMeshData cornerMesh = OceanClipmapMesh::BuildGeometry(sanitized, vec2(1500.0f, -1500.0f));
+            bool strictlyWithinBounds = true;
+            for (const auto& vp : cornerMesh.Positions)
+            {
+                if (std::abs(vp.position.x) > 1000.001f || std::abs(vp.position.z) > 1000.001f)
+                {
+                    strictlyWithinBounds = false;
+                    break;
+                }
+            }
+
+            ok &= Expect(sanitized.RingCount >= 6u && cornerMesh.Stats.MinCellSize <= 0.41f && cornerMesh.Stats.TriangleCount < 60000u,
+                "U3-2: 2000m ocean clipmap auto-selects concentric LOD rings with <=0.4m near detail under 60k triangles");
+            ok &= Expect(Near(cA.x, cB.x) && Near(cA.y, cB.y),
+                "U3-2: OceanClipmapMesh snaps camera center cleanly to prevent vertex swimming");
+            ok &= Expect(strictlyWithinBounds && !cornerMesh.Positions.empty(),
+                "U3-2: Off-edge camera clamps all clipmap vertices strictly inside bounded WaterBody extent");
+        }
+
+        return ok;
+    }
 }
 
 int main()
@@ -555,6 +680,7 @@ int main()
     ok &= TestU1OpticsAndFoam();
     ok &= TestU2FftAndU3SweStability();
     ok &= TestU4UnifiedWaterQueryAndSplashCoupling();
+    ok &= TestU3OceanClipmapMesh();
 
     if (!ok)
     {

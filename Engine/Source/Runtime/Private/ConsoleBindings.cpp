@@ -269,6 +269,22 @@ namespace Engine
         });
 
         console.RegisterVariable({
+            .Name = "r.Water.OceanClipmap",
+            .Description = "Use camera-following concentric LOD OceanClipmapMesh for large Ocean water bodies.",
+            .DefaultValue = true,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Water.OceanClipmapMinExtent",
+            .Description = "Minimum Ocean WaterBody extent (m) to switch from uniform grid to OceanClipmapMesh.",
+            .DefaultValue = 160.0f,
+            .MinValue = 16.0,
+            .MaxValue = 4096.0,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
             .Name = "r.Raytracing.TerrainReflections",
             .Description = "Include baked-height TerrainComponent meshes in the DXR reflection/ProbeGI TLAS.",
             .DefaultValue = true,

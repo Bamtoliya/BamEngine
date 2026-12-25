@@ -2,6 +2,25 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-25] 통합 수면·액체 파이프라인 Track B 마감 — 지형 DXR TLAS 반사(`b0fed04e`) · 수면 SSR 절벽 클리핑 · 카메라 추종 `OceanClipmapMesh`(`U3-2`) (`Engine`, `Terrain`, `Shader`, `Docs`)
+
+- **배경 및 목적**: Track B-1(`U3-1` GPU OceanFFT) · B-2(`U3-3` GPU ShallowWater2D) 라이브 배선 이후, MCP 실환경 검증에서 확인된 "지형 미포함으로 인해 수면 반사에 바위만 공중에 떠 보이는 현상"과 비-RT 수면 SSR의 상단 절벽 누락을 해소하고, Track B 마지막 항목인 카메라 추종 동심원 LOD 바다 그리드(`U3-2` `OceanClipmapMesh`)를 실파이프라인에 연결했다.
+- **주요 변경 사항**:
+  1. **DXR TLAS 지형 반사 등록 및 비-RT 수면 SSR 절벽 클리핑 (`b0fed04e`)**:
+     - `TerrainComponent::RaytracedMesh` + `TerrainUtility::CreateRaytracedTerrainMesh(terrain, 128)`를 신설해 `HeightData` 3D 높이·법선과 `ColorBake->pixels`(선형 RGB 디코딩) 정점 색을 구워(Hole 셀 제외) Submit 스레드(`TerrainSystem.cpp`)에서 캐시·갱신한다.
+     - `RenderDomainHooks::CollectRaytracedTerrainMeshes`(`LAY-01` 유지, `WaterQuery.cpp` 등록)를 통해 `RaytracingSceneManager`가 지형을 `RAYTRACING_MASK_REFLECTION | RAYTRACING_MASK_REFLECTION_SHADOW`(섀도맵 경로 독립)로 TLAS에 등록하도록 연결하고 `r.Raytracing.TerrainReflections`(bool, 기본 `true`)를 등록했다.
+     - `waterSurfacePS.hlsl`의 `WaterAboveSurfaceReflection`을 40스텝 + 화면 상단 경계 4회 이분 클리핑 + 완화 `roughnessFade`(`0.32..0.78`) / `edgeFade`(`0.005..0.055`)로 보강해 비-RT SSR에서도 화면 안 절벽 반사 회수율을 높였다.
+  2. **`U3-2` 카메라 추종 동심원 LOD `OceanClipmapMesh` 신설 및 `TerrainSystem` 연결**:
+     - `Engine/Source/Terrain/Public|Private/OceanClipmapMesh.{h,cpp}`: Ring 0(근거리 `0.40m` 셀)부터 최대 8개 동심원 링(`2:1` 확장)을 2-to-1 팬 스티칭 + 1mm 양자화 공유 정점으로 생성해 링 경계 T-junction과 파도 변위 균열을 원천 차단한다. `ComputeSnapStep`/`SnapCenterXZ`로 정점 수영을 방지하고 `Extent` 경계 클램핑 및 `BakeDepth`(`R6c-3` 정지 수심) 베이킹을 지원한다.
+     - `TerrainSystem.cpp`: 열린 파도 바다(`Ocean && UseOceanWaves && VolumeDepth <= 0`) 크기가 `r.Water.OceanClipmapMinExtent`(기본 `160m`) 이상이면 주 카메라(`foliageEyes`) 기준으로 `OceanClipmapMesh`를 자동 사용하도록 연결했다.
+     - `ConsoleBindings.cpp`: `r.Water.OceanClipmap`(`true`), `r.Water.OceanClipmapMinExtent`(`160.0`, `16..4096`) 등록.
+     - `UnifiedWaterCheck.cpp`: `TestU3OceanClipmapMesh()` 추가(전 삼각형 `+Y` 와인딩, 다중 링 내부 모든 에지 공유 횟수 == 2 매니폴드 증명, 수심 베이킹, 2,000m 자동 링 `< 60k` 삼각형, 스냅 안정성, 외곽 클램핑).
+- **검증 현황**:
+  - **통과 (MCP 라이브 실환경 GPU 검증, `DemoProject` `03_NatureAndWater`, DX12 Debug, `b0fed04e`)**:
+    - `u3_terrain_rt_raw.png` / `u3_terrain_rt_on.png`: 3D 갈색 절벽 지형·그림자 경계·암석·나무가 하나의 연속 지형면으로 히트되어 바위 공중 부양·투시 현상 완전 해소.
+    - `Scene View_Depth_OceanFFT`: **`0.033 ms GPU`** (`r.Water.OceanFFT 0/1` 실시간 토글 패스 스킵·복구 확인), `Scene View_Depth_WaterRaytracedReflection`: **`0.072 ms GPU`** (지형 조기 히트 종료로 기존 `0.096 ms` 대비 -25% 단축), `RaytracingAccelerationStructures`: `0.086 ms GPU`, `get_recent_logs(Warn+)`: **0건**.
+  - **통과 (사용자 빌드 & CTest 완료)**: `Engine`, `Editor`, `UnifiedWaterCheck`(`TestU3OceanClipmapMesh` 매니폴드 0 T-junction 포함 전 항목 PASS), `WaterSurfaceCheck` 전체 통과.
+
 ### [2026-12-25] 엔진 | 에디터 | 클라이언트 경계 및 접근자 강화 (1~3단계) (`Engine`, `Editor`, `Client`, `Plugins`, `GameModule`, `CMake`)
 
 - **배경 및 목적**: `Engine` / `Editor` / `Client` / `GameModule` / `Plugins` 간 경계와 접근자 권한 정적 감사 결과 드러난 구체 RHI 플랫폼 헤더 유출, `BAM_EDITOR` vtable ABI 불일치, `EngineServiceSlot` 생명주기 API 과다 노출, `PUBLIC` 그래픽/시스템 SDK 전이 링크를 3단계에 걸쳐 정리했다.
