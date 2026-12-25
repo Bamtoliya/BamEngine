@@ -21,6 +21,7 @@
 #include <filesystem>
 #include <fstream>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -1036,7 +1037,7 @@ Mesh* TerrainUtility::CreateRaytracedTerrainMesh(const TerrainComponent& terrain
 
 	const uint32 clampedMax = std::clamp(maxSegments, 16u, 256u);
 	const uint32 segments = (std::min)(terrain.Resolution, clampedMax);
-	const uint32 lodStep = (std::max)(1u, terrain.Resolution / segments);
+	const uint32 lodStep = (std::max)(1u, (terrain.Resolution + segments - 1u) / segments);
 
 	std::vector<uint32> xs;
 	std::vector<uint32> zs;
@@ -1067,14 +1068,20 @@ Mesh* TerrainUtility::CreateRaytracedTerrainMesh(const TerrainComponent& terrain
 		const f32 h = terrain.HeightData[static_cast<std::size_t>(gz) * axisCount + gx];
 		return std::isfinite(h) ? (h * terrain.MaxHeight) : 0.0f;
 	};
+	static const std::array<f32, 256> kSrgbToLinearLut = []()
+	{
+		std::array<f32, 256> lut{};
+		for (uint32 i = 0u; i < 256u; ++i)
+		{
+			const f32 s = static_cast<f32>(i) / 255.0f;
+			lut[i] = (s <= 0.04045f) ? (s / 12.92f) : std::pow((s + 0.055f) / 1.055f, 2.4f);
+		}
+		return lut;
+	}();
 	const auto decodeBakeLinear = [&](uint32 gx, uint32 gz) -> vec3
 	{
 		const uint32 pixel = bake->pixels[static_cast<std::size_t>(gz) * axisCount + gx];
-		vec3 c(static_cast<f32>(pixel & 0xFFu), static_cast<f32>((pixel >> 8) & 0xFFu), static_cast<f32>((pixel >> 16) & 0xFFu));
-		c /= 255.0f;
-		for (int i = 0; i < 3; ++i)
-			c[i] = (c[i] <= 0.04045f) ? (c[i] / 12.92f) : std::pow((c[i] + 0.055f) / 1.055f, 2.4f);
-		return c;
+		return vec3(kSrgbToLinearLut[pixel & 0xFFu], kSrgbToLinearLut[(pixel >> 8) & 0xFFu], kSrgbToLinearLut[(pixel >> 16) & 0xFFu]);
 	};
 
 	std::vector<VertexPosition> positions(vertexCount);
@@ -4640,7 +4647,7 @@ uint64 TerrainUtility::ComputeFoliageModelStateHash(const TerrainComponent& terr
 		mix(texture ? texture->GetVersion() : 0u);
 	}
 	// ColorBake 결과가 들어오면 배치는 그대로 두고 뿌리 색만 다시 채운다.
-	mix(terrain.ColorBake ? terrain.ColorBake->generation : uint64{ 0 });
+	mix(terrain.ColorBake ? terrain.ColorBake->generation.load(std::memory_order_acquire) : uint64{ 0 });
 	return h;
 }
 

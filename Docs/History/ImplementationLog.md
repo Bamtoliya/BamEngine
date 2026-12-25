@@ -2,6 +2,29 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-25] 최적화 검수 결함 수정 — 빌드·PCH 격리, 지형 RT 동기화·BLAS 회수, 수면 SSR 단축, 후처리 불변식 및 ImGui 재사용 (`Engine`, `Editor`, `Shader`, `Docs`)
+
+- **배경 및 목적**: 엔진·에디터 경계 개편 및 수면·지형 DXR 반사 통합 이후 작업 트리 전체를 대상으로 정확성·안전성·성능 정적 검수를 수행하고, 확인된 7건의 결함·병목(내부 RHI PCH 노출, 지형 RT 스레드 경합·BLAS VRAM 누수·메시/LUT 비효율, 수면 DXR 활성 시 중복 SSR 루프, 후처리 `ToneMapping` 순서 위반 가능성, DX12/ImGui 프레임당 힙 할당)을 일괄 수정했다.
+- **주요 변경 사항**:
+  1. **빌드·PCH 내부 RHI 헤더 격리 및 CTest 링크 보강 (`Engine/CMakeLists.txt`, `Engine_Includes.h`, `RHIs.h`, `Editor/CMake/Checks.cmake`)**:
+     - `Engine` 타깃 `PRIVATE` 컴파일 정의 `BAM_ENGINE_INTERNAL_RHI_HEADERS=1`을 추가하고, `Engine_Includes.h`와 `RHIs.h`의 Vulkan/DX12 플랫폼 헤더 가드를 `ENGINE_EXPORTS`에서 `BAM_ENGINE_INTERNAL_RHI_HEADERS`로 교체해 `EngineGameplayCombat` 등 RHI 포함 경로가 없는 `OBJECT` 타깃의 빌드 실패 경로를 차단했다.
+     - `Editor/CMake/Checks.cmake`의 `ReflectionInspectorCheck`에 `WIN32` `PRIVATE gdi32` 링크를 보강했다.
+  2. **지형 DXR 반사 메시 스레드 동기화·BLAS 즉시 회수·디바운스·메시/LUT 최적화 (`RenderCommands.h`, `RendererTerrainBake.cpp`, `RaytracingSceneManager.{h,cpp}`, `TerrainComponent.h`, `TerrainSystem.cpp`, `TerrainUtility.cpp`)**:
+     - `TerrainColorBake::requestedKey`와 `generation`을 `std::atomic<uint64>`(acquire/release)로 전환해 메인·렌더 스레드 간 데이터 레이스를 제거했다.
+     - `RaytracingSceneManager::InvalidateBottomLevel(const Mesh&)`를 추가하고 지형 RT 메시 교체·언로드 시 즉시 호출해 교체된 동적 BLAS·버퍼 참조가 3,600프레임 만료까지 VRAM에 잔류하지 않고 DX12/Vulkan 지연 해제 경로로 안전 회수되도록 했다.
+     - `TerrainSystem::Update`의 `wantTerrainRt` 조건을 인라인 RT·바인드리스·`RaytracingSceneManager` 지원 여부와 정합화하고, 생성·교체·언로드 전 무조건 `FlushRenderThread()`를 호출해 첫 빌드 시 RenderThread/DX12 업로드·`ColorBake` 경합을 차단했다. 연속 편집 `0.25s` 디바운스(초기 로드·첫 `ColorBake` 완료는 즉시 반영)와 `CreateRaytracedTerrainMesh == nullptr` 시그니처 기록으로 `MaxHeight == 0`·전체 홀 지형의 매 프레임 스톨 루프를 제거했다.
+     - `TerrainUtility::CreateRaytracedTerrainMesh`의 `lodStep`을 올림 나눗셈(`(Resolution + segments - 1u) / segments`)으로 수정해 비-2의 거듭제곱 해상도에서 정점 수 최대 4배 초과를 방지하고, `decodeBakeLinear`의 정점당 3회 `std::pow`를 256-엔트리 정적 sRGB→Linear LUT(`#include <array>` 명시)로 대체했다.
+  3. **수면 셰이더 DXR 반사 우선 분기 최적화 (`waterSurfacePS.hlsl`)**:
+     - `!flowing && HasWaterRaytracedReflection != 0u` 경로에서 4-tap `.Load` 기반 `SampleWaterRaytracedReflection`을 선평가하고, 40~49-tap `WaterAboveSurfaceReflection` SSR 레이마칭을 `[branch] if (rtWeight < 0.995f)`로 게이트해 RT 반사가 충분한 픽셀의 중복 SSR 비용을 생략했다(`ReadWaterBackground`는 `.Load` 기반).
+  4. **후처리 `ToneMapping` 불변식 강제 및 ImGui/DX12 프레임당 할당 제거 (`PostProcessPipeline.{h,cpp}`, `ImGuiManager.h`, `ImGuiManagerDirectX12.cpp`, `ImGuiManagerVulkan.cpp`)**:
+     - `PostProcessPipeline`의 `m_ExternalEffectDeleters`를 `m_ExternalEffects`(`ExternalEffectRecord`: deleter + `InsertBeforeToneMapping`)로 교체하고 `RequiresBeforeToneMapping`·`IsValidToneMappingOrder`·`EnforceToneMappingOrder`를 도입했다. `MoveEffect`/`SwapEffects`에서 톤매핑 순서 불변식 검증과 `FlushRenderThread()`를 보장하고, `ReadArchive`/`CopySettingsFrom`에서도 동일 순서 보정을 공유한다.
+     - `ImGuiManager`의 DX12/Vulkan 백엔드에서 `m_FrameTexturesScratch`를 재사용해 프레임당 `std::vector` 힙 할당을 제거했다.
+     - *(동반 DX12 수정 3건 — `DirectX12DescriptorAllocator::GetMaxCount()`, `DirectX12RHI::FreeImGuiSrvDescriptor` 정렬·상한 가드, `BeginImGuiBackbufferPass` `m_ImGuiBarrierScratch` 재사용 — 은 선행 커밋 `1f0ec221`에 이미 포함됨.)*
+- **검증 현황**:
+  - **통과 (사용자 빌드 & CTest 전체 통과 보고)**: 수정 반영 후 전체 빌드 완료 및 CTest 전체 통과 확인.
+  - **통과 (정적 감사)**: `audit_architecture.py`(`Engine -> Editor` 0건, 기존 `Animation/Model/Render` SCC 1건 변화 없음), `audit_layer_boundaries.py`(`LAY-01/02/05/06/07` 0건), `m_ExternalEffectDeleters` 잔여 참조 0건 확인.
+  - **미검증 항목 (실환경 GPU/UI 확인 대기)**: (1) 실환경 DX12 `03_NatureAndWater`에서 `waterSurfacePS` SSR 분기 스킵 전후 GPU ms A/B 계측, (2) `r.RenderThread` ON 상태 지형 연속 스컬프팅 시 `0.25s` 디바운스·`InvalidateBottomLevel` VRAM 회수 안정성 확인, (3) 외부 후처리 효과 등록 상태에서 에디터 `PostProcessPanel` `ToneMapping` 순서 이동 차단 UX 확인.
+
 ### [2026-12-25] Track C-1 ReSTIR DI/GI 라이브 GPU 배선·DX12 결함 7건 수정 및 RF-01A/B 진단 분기 (`Engine`, `Shader`, `Docs`)
 
 - **배경 및 목적**: Phase 4 Track C-1(ReSTIR DI/GI 시공간 리저버 리샘플링)을 `DeferredSceneRenderer` 실파이프라인에 라이브 배선하는 과정에서 발견된 GPU TDR·3중 쉬머·Bindless UAV 읽기 해저드·DX12 기저 결함 총 7건을 일괄 수정하고, 기존 미해결 P0 간헐 점멸(`RF-01A/B`)에 대해 `PreDraw` 계측 및 Root Signature 1.1 / SM6.6 / PSO 캐시 / Debug Layer / GBV / Vulkan 교차 분기를 수행했다.

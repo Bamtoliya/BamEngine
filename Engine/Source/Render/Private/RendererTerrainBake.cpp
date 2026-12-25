@@ -32,7 +32,8 @@ bool Renderer::BakeTerrainColors(const std::vector<StaticDrawCommand>& commands)
 		const auto& heightfield = *command.heightfield;
 		auto& bake = *heightfield.colorBake;
 		// 청크 드로우는 같은 상태를 공유한다. 이미 기록했거나 읽기를 기다리는 키는 건너뛴다.
-		if (bake.requestedKey == 0 || bake.requestedKey == bake.dispatchedKey || bake.inFlight) continue;
+		const uint64 requestedKey = bake.requestedKey.load(std::memory_order_acquire);
+		if (requestedKey == 0 || requestedKey == bake.dispatchedKey || bake.inFlight) continue;
 		if (!heightfield.heightmap || !heightfield.splatmap) continue;
 
 		if (!m_TerrainColorBakePipeline)
@@ -72,7 +73,7 @@ bool Renderer::BakeTerrainColors(const std::vector<StaticDrawCommand>& commands)
 			if (bake.bufferAxisCount == 0)
 			{
 				ENGINE_LOG_ERROR("Failed to create terrain color bake buffers ({} vertices).", count);
-				bake.dispatchedKey = bake.requestedKey; // 같은 키로 매 프레임 다시 시도하지 않는다.
+				bake.dispatchedKey = requestedKey; // 같은 키로 매 프레임 다시 시도하지 않는다.
 				continue;
 			}
 		}
@@ -131,7 +132,7 @@ bool Renderer::BakeTerrainColors(const std::vector<StaticDrawCommand>& commands)
 		recorded = true;
 
 		// 실패해도 같은 키로 다시 시도하지 않는다. 입력이 바뀌면 새 키로 다시 굽는다.
-		bake.dispatchedKey = bake.requestedKey;
+		bake.dispatchedKey = requestedKey;
 		++m_TerrainBakesThisFrame;
 		if (!ok)
 		{
@@ -139,7 +140,7 @@ bool Renderer::BakeTerrainColors(const std::vector<StaticDrawCommand>& commands)
 			continue;
 		}
 		bake.inFlight = true;
-		m_PendingTerrainColorBakes.push_back({ heightfield.colorBake, bake.requestedKey, m_TerrainBakeFrame, m_RHI->GetFrameResourceIndex() });
+		m_PendingTerrainColorBakes.push_back({ heightfield.colorBake, requestedKey, m_TerrainBakeFrame, m_RHI->GetFrameResourceIndex() });
 	}
 	return recorded;
 }
@@ -165,9 +166,9 @@ void Renderer::CompleteTerrainColorBakes()
 			bake->pixels.assign(data, data + static_cast<std::size_t>(axisCount) * axisCount);
 			bake->axisCount = axisCount;
 			bake->completedKey = pending.key;
-			++bake->generation;
+			const uint64 completedGen = bake->generation.fetch_add(1u, std::memory_order_release) + 1u;
 			// 소비처가 생기기 전 확인용: 타일마다 첫 결과의 평균색(sRGB 0~255)을 한 번 남긴다.
-			if (bake->generation == 1)
+			if (completedGen == 1u)
 			{
 				uint64 sum[4] = {};
 				for (const uint32 pixel : bake->pixels)

@@ -264,6 +264,7 @@ set_source_files_properties(
 # 컴파일 정의 (전처리기 매크로)
 target_compile_definitions(Engine PRIVATE
     ENGINE_EXPORTS
+    BAM_ENGINE_INTERNAL_RHI_HEADERS=1
 )
 
 if(BAMENGINE_WITH_EDITOR)

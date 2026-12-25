@@ -4,6 +4,7 @@
 
 - **Track A (`e762848e`, `3da1f81f`)**: `U1-1` Pre-TAA `LiquidSurfacePass` 적출(`AtmosphereParams` 1,472B → 1,216B), `U1-3` `EParticleFluidAppearanceProfile`·`AerationStrength` 및 맑은 액체 광택 복원, `U1-2` 반해상도 DXR 수면 반사(`0.072~0.084 ms`) + RT→SSR→Sky 3단 폴백 완료·MCP 실환경 검증.
 - **Track B (`f1b3c971`, `b0fed04e` + `U3-2` 커밋)**: `U3-1` GPU `OceanFFTSolver` (`0.033 ms`) + `U3-3` GPU `ShallowWater2DSolver` (`0.004 ms`) Bindless `space4` 라이브 배선(`WaterLightingData` 1,104B), DXR 지형(`TerrainComponent::RaytracedMesh` + `ColorBake`) TLAS 반사 등록 및 비-RT 수면 SSR 상단 절벽 클리핑 보강, `U3-2` 카메라 추종 동심원 LOD `OceanClipmapMesh`(0 T-junction 매니폴드 증명) + `TerrainSystem` 대형 바다 연결 완료·CTest/MCP 검증.
+- **최적화 검수 후속 반영 (2026-12-25, 빌드·CTest 전체 통과)**: `waterSurfacePS.hlsl` 비유동 수면 DXR 반사 선평가 + `[branch] if (rtWeight < 0.995f)` 40~49-tap SSR 스킵 최적화, 지형 `RaytracedMesh` RenderThread 동기화(`TerrainColorBake` atomic + 무조건 `FlushRenderThread()`)·`RaytracingSceneManager::InvalidateBottomLevel` 즉시 BLAS 회수·`0.25s` 편집 디바운스·null 시그니처 캐싱·올림 `lodStep`·256-엔트리 sRGB LUT 적용(실환경 GPU `waterSurfacePS` A/B ms 및 연속 스컬프팅 VRAM 확인 대기).
 
 - **작성일**: 2026-12-19 (최종 갱신: 2026-12-25 · 기준 커밋: `b0fed04e`+)
 - **상태**: **Track A (`U1-1~U1-3`) 및 Track B (`U3-1~U3-3` + 지형 TLAS 반사) 실파이프라인 완료·CTest/MCP 검증 / 후속 히어로 확장(`WaterSplashManager` `U2-1~U2-3`, `U2-4.4~4.6`, 이방성 SSFR `U4-1`, 3D FLIP `U4-2`, `128³` SDF `U4-3`, 4개 씬 Release 300프레임 예산 계측) 잔여**

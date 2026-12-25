@@ -421,6 +421,9 @@ namespace Engine
 		// DXR 반사·ProbeGI TLAS용 높이·ColorBake 베이킹 지형 메시(직렬화 제외).
 		std::shared_ptr<Mesh> RaytracedMesh;
 		uint64 RaytracedMeshSignature = 0;
+		uint64 RaytracedMeshPendingSignature = 0;
+		uint64 RaytracedMeshBakedColorGen = 0;
+		f32 RaytracedMeshRebuildDelay = 0.0f;
 		std::shared_ptr<Mesh> SingleWaterMesh;
 		ETerrainTileStreamState TileStreamState = ETerrainTileStreamState::Loaded;
 		bool IsTileManuallyUnloaded = false;

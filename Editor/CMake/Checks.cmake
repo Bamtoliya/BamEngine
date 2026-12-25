@@ -198,6 +198,9 @@ target_include_directories(ReflectionInspectorCheck PRIVATE
     "${CMAKE_SOURCE_DIR}/ThirdParty"
 )
 target_link_libraries(ReflectionInspectorCheck PRIVATE BamEngine imgui::imgui)
+if(WIN32)
+    target_link_libraries(ReflectionInspectorCheck PRIVATE gdi32)
+endif()
 add_dependencies(ReflectionInspectorCheck GenerateLocalization)
 target_precompile_headers(ReflectionInspectorCheck PRIVATE
     "${CMAKE_SOURCE_DIR}/Engine/Source/Core/Public/Engine_Includes.h")

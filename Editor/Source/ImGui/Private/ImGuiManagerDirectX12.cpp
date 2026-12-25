@@ -82,8 +82,8 @@ void ImGuiManager::DirectX12End()
 	if (!commandList)
 		return;
 
-	std::vector<Engine::RHITexture*> sampledTextures(m_FrameTextures.begin(), m_FrameTextures.end());
-	if (Engine::IsFailure(m_RHI->BeginImGuiBackbufferPass(sampledTextures)))
+	m_FrameTexturesScratch.assign(m_FrameTextures.begin(), m_FrameTextures.end());
+	if (Engine::IsFailure(m_RHI->BeginImGuiBackbufferPass(m_FrameTexturesScratch)))
 		return;
 
 	// ImGui 그리기 명령을 커맨드 리스트에 기록 (다중 뷰포트 OS 창 제출은 메인 커맨드 리스트 실행 뒤 RenderPlatformWindows에서 수행)

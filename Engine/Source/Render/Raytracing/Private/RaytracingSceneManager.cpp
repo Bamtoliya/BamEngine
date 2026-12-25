@@ -894,6 +894,16 @@ void RaytracingSceneManager::ReleaseBottomLevel(const BottomLevelKey& key, Botto
 	Safe_Release(indexBuffer);
 }
 
+void RaytracingSceneManager::InvalidateBottomLevel(const Mesh& mesh)
+{
+	const BottomLevelKey key = MakeBottomLevelKey(mesh);
+	const auto it = m_BottomLevels.find(key);
+	if (it == m_BottomLevels.end())
+		return;
+	ReleaseBottomLevel(it->first, it->second);
+	m_BottomLevels.erase(it);
+}
+
 void RaytracingSceneManager::PruneBottomLevels()
 {
 	using MapIterator = decltype(m_BottomLevels)::iterator;

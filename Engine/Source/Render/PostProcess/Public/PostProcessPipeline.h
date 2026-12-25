@@ -91,13 +91,22 @@ private:
 		ExternalEffectDeleter deleter, bool insertBeforeToneMapping);
 	void DetachExternalEffect(const wstring& key);
 	void DestroyEffect(IPostProcessEffect* effect);
+	bool RequiresBeforeToneMapping(const IPostProcessEffect* effect) const;
+	bool IsValidToneMappingOrder(const std::vector<IPostProcessEffect*>& effects) const;
+	void EnforceToneMappingOrder(std::vector<IPostProcessEffect*>& effects) const;
 	EResult SubmitScreenEffectItem(const ScreenEffectDrawItem& item, RenderPassID passID, const wstring& sourceRT,
 		const PostProcessSceneInputs* sceneInputs, bool hasGBufferInputs);
 
 private:
+	struct ExternalEffectRecord
+	{
+		IPostProcessEffect* Effect = nullptr;
+		ExternalEffectDeleter Deleter = nullptr;
+		bool InsertBeforeToneMapping = true;
+	};
 	wstring m_Prefix;
 	std::vector<IPostProcessEffect*> m_Effects;
-	std::vector<std::pair<IPostProcessEffect*, ExternalEffectDeleter>> m_ExternalEffectDeleters;
+	std::vector<ExternalEffectRecord> m_ExternalEffects;
 	std::vector<RenderPassID> m_PassIDs;
 	std::unique_ptr<IPostProcessEffect> m_FXAAEffect;
 	RenderPassID m_FXAAPassID = INVALID_PASS_ID;

@@ -20,6 +20,7 @@
 #include "ResourceStreamer.h"
 #include "MaterialInstance.h"
 #include "Renderer.h"
+#include "RaytracingSceneManager.h"
 #include "ConsoleRegistry.h"
 #include "FoliageRenderData.h"
 #include "MeshWinding.h"
@@ -354,7 +355,7 @@ namespace
 		mix(&draw.shadingExtra, sizeof(draw.shadingExtra));
 
 		if (!terrain.ColorBake) terrain.ColorBake = std::make_shared<TerrainColorBake>();
-		terrain.ColorBake->requestedKey = key == 0 ? 1 : key;
+		terrain.ColorBake->requestedKey.store(key == 0 ? 1 : key, std::memory_order_release);
 		draw.colorBake = terrain.ColorBake;
 	}
 
@@ -1417,7 +1418,6 @@ void TerrainSystem::OnLateUpdate(entt::registry& registry, const vector<Scene*>&
 void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& activeScenes, f32 dt)
 {
 	(void)registry;
-	(void)dt;
 
 	m_LastFrameStats = {};
 
@@ -1585,9 +1585,14 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 					{
 						if (Renderer::IsCreated())
 							Renderer::Get().FlushRenderThread();
+						if (RaytracingSceneManager::IsCreated())
+							RaytracingSceneManager::Get().InvalidateBottomLevel(*terrain.RaytracedMesh);
 						terrain.RaytracedMesh.reset();
-						terrain.RaytracedMeshSignature = 0;
 					}
+					terrain.RaytracedMeshSignature = 0;
+					terrain.RaytracedMeshPendingSignature = 0;
+					terrain.RaytracedMeshBakedColorGen = 0;
+					terrain.RaytracedMeshRebuildDelay = 0.0f;
 					for (auto& chunk : terrain.Chunks)
 					{
 						chunk.IsLoaded = false;
@@ -1689,50 +1694,88 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 
 			// DXR 반사·ProbeGI TLAS용 지형 베이킹 메시 유지(높이·ColorBake 갱신 시에만 Submit 스레드에서 재빌드).
 			const auto* rhiForRt = Renderer::IsCreated() ? Renderer::Get().GetRHI() : nullptr;
-			const bool wantTerrainRt = rhiForRt && rhiForRt->GetCapabilities().SupportsRaytracing &&
+			const bool wantTerrainRt = rhiForRt &&
+				rhiForRt->GetCapabilities().SupportsInlineRaytracing &&
+				rhiForRt->GetCapabilities().SupportsBindlessResources &&
+				RaytracingSceneManager::IsCreated() &&
+				RaytracingSceneManager::Get().IsSupported() &&
 				ConsoleRegistry::Get().GetBool("r.Raytracing.TerrainReflections", true);
 			if (wantTerrainRt)
 			{
-				uint64 rtSig = 14695981039346656037ull;
-				const auto mixRt = [&](const void* ptr, std::size_t bytes)
+				const auto computeRtSig = [&](uint64& outBakeGen) -> uint64
 				{
-					const auto* p = static_cast<const uint8*>(ptr);
-					for (std::size_t i = 0; i < bytes; ++i)
+					uint64 sig = 14695981039346656037ull;
+					const auto mixRt = [&](const void* ptr, std::size_t bytes)
 					{
-						rtSig ^= p[i];
-						rtSig *= 1099511628211ull;
-					}
-				};
-				mixRt(&terrain.Resolution, sizeof(terrain.Resolution));
-				mixRt(&terrain.Width, sizeof(terrain.Width));
-				mixRt(&terrain.Length, sizeof(terrain.Length));
-				mixRt(&terrain.MaxHeight, sizeof(terrain.MaxHeight));
-				mixRt(&terrain.ColorBakeDataVersion, sizeof(terrain.ColorBakeDataVersion));
-				const uint64 bakeGen = terrain.ColorBake ? terrain.ColorBake->generation : 0ull;
-				mixRt(&bakeGen, sizeof(bakeGen));
-				if (rtSig == 0ull) rtSig = 1ull;
-
-				if (!terrain.RaytracedMesh || terrain.RaytracedMeshSignature != rtSig)
-				{
-					if (terrain.RaytracedMesh && Renderer::IsCreated())
-						Renderer::Get().FlushRenderThread();
-					if (Mesh* builtRtMesh = TerrainUtility::CreateRaytracedTerrainMesh(terrain, 128u))
-					{
-						terrain.RaytracedMesh = std::shared_ptr<Mesh>(builtRtMesh, [](Mesh* value)
+						const auto* p = static_cast<const uint8*>(ptr);
+						for (std::size_t i = 0; i < bytes; ++i)
 						{
-							value->Free();
-							delete value;
-						});
-						terrain.RaytracedMeshSignature = rtSig;
+							sig ^= p[i];
+							sig *= 1099511628211ull;
+						}
+					};
+					mixRt(&terrain.Resolution, sizeof(terrain.Resolution));
+					mixRt(&terrain.Width, sizeof(terrain.Width));
+					mixRt(&terrain.Length, sizeof(terrain.Length));
+					mixRt(&terrain.MaxHeight, sizeof(terrain.MaxHeight));
+					mixRt(&terrain.ColorBakeDataVersion, sizeof(terrain.ColorBakeDataVersion));
+					outBakeGen = terrain.ColorBake ? terrain.ColorBake->generation.load(std::memory_order_acquire) : 0ull;
+					mixRt(&outBakeGen, sizeof(outBakeGen));
+					return sig == 0ull ? 1ull : sig;
+				};
+
+				uint64 bakeGen = 0ull;
+				const uint64 rtSig = computeRtSig(bakeGen);
+				if (terrain.RaytracedMeshSignature != rtSig)
+				{
+					if (terrain.RaytracedMeshPendingSignature != rtSig)
+					{
+						terrain.RaytracedMeshPendingSignature = rtSig;
+						// 최초 생성 및 첫 ColorBake 완료는 즉시 반영하고, 연속 편집 중에는 0.25s 디바운스로 스톨·BLAS 급증을 막는다.
+						const bool immediate = (terrain.RaytracedMeshSignature == 0ull) ||
+							(terrain.RaytracedMeshBakedColorGen == 0ull && bakeGen > 0ull);
+						terrain.RaytracedMeshRebuildDelay = immediate ? 0.0f : 0.25f;
+					}
+					else if (terrain.RaytracedMeshRebuildDelay > 0.0f)
+					{
+						const f32 stepDt = (std::isfinite(dt) && dt > 0.0f) ? (std::min)(dt, 0.1f) : (1.0f / 60.0f);
+						terrain.RaytracedMeshRebuildDelay = (std::max)(0.0f, terrain.RaytracedMeshRebuildDelay - stepDt);
+					}
+
+					if (terrain.RaytracedMeshRebuildDelay <= 0.0f)
+					{
+						// 최초 생성 포함 RHI 버퍼 업로드·ColorBake 픽셀 읽기 전 RenderThread 완료를 보장한다.
+						if (Renderer::IsCreated())
+							Renderer::Get().FlushRenderThread();
+						uint64 flushedBakeGen = 0ull;
+						const uint64 flushedSig = computeRtSig(flushedBakeGen);
+						if (terrain.RaytracedMesh && RaytracingSceneManager::IsCreated())
+							RaytracingSceneManager::Get().InvalidateBottomLevel(*terrain.RaytracedMesh);
+						if (Mesh* builtRtMesh = TerrainUtility::CreateRaytracedTerrainMesh(terrain, 128u))
+							terrain.RaytracedMesh = WrapOwnedMesh(builtRtMesh);
+						else
+							terrain.RaytracedMesh.reset();
+						terrain.RaytracedMeshSignature = flushedSig;
+						terrain.RaytracedMeshPendingSignature = flushedSig;
+						terrain.RaytracedMeshBakedColorGen = flushedBakeGen;
+						terrain.RaytracedMeshRebuildDelay = 0.0f;
 					}
 				}
 			}
-			else if (terrain.RaytracedMesh)
+			else if (terrain.RaytracedMesh || terrain.RaytracedMeshSignature != 0ull)
 			{
-				if (Renderer::IsCreated())
-					Renderer::Get().FlushRenderThread();
-				terrain.RaytracedMesh.reset();
+				if (terrain.RaytracedMesh)
+				{
+					if (Renderer::IsCreated())
+						Renderer::Get().FlushRenderThread();
+					if (RaytracingSceneManager::IsCreated())
+						RaytracingSceneManager::Get().InvalidateBottomLevel(*terrain.RaytracedMesh);
+					terrain.RaytracedMesh.reset();
+				}
 				terrain.RaytracedMeshSignature = 0;
+				terrain.RaytracedMeshPendingSignature = 0;
+				terrain.RaytracedMeshBakedColorGen = 0;
+				terrain.RaytracedMeshRebuildDelay = 0.0f;
 			}
 
 			std::shared_ptr<HeightfieldNormalNeighbors> normalNeighbors;

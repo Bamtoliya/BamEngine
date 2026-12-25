@@ -823,7 +823,7 @@ void PostProcessPipeline::Free()
 	for (auto* effect : m_Effects)
 		DestroyEffect(effect);
 	m_Effects.clear();
-	m_ExternalEffectDeleters.clear();
+	m_ExternalEffects.clear();
 	for (auto& name : m_PPRTNames)
 	{
 		if (!name.empty() && RenderTargetManager::IsCreated())
@@ -863,16 +863,61 @@ void PostProcessPipeline::DestroyEffect(IPostProcessEffect* effect)
 		return;
 	effect->Free();
 	ExternalEffectDeleter deleter = nullptr;
-	for (auto it = m_ExternalEffectDeleters.begin(); it != m_ExternalEffectDeleters.end(); ++it)
+	for (auto it = m_ExternalEffects.begin(); it != m_ExternalEffects.end(); ++it)
 	{
-		if (it->first == effect)
+		if (it->Effect == effect)
 		{
-			deleter = it->second;
-			m_ExternalEffectDeleters.erase(it);
+			deleter = it->Deleter;
+			m_ExternalEffects.erase(it);
 			break;
 		}
 	}
 	DestroyExternalEffectInstance(effect, deleter);
+}
+
+bool PostProcessPipeline::RequiresBeforeToneMapping(const IPostProcessEffect* effect) const
+{
+	if (!effect)
+		return false;
+	if (effect->WritesHdr())
+		return true;
+	for (const auto& record : m_ExternalEffects)
+	{
+		if (record.Effect == effect)
+			return record.InsertBeforeToneMapping;
+	}
+	return false;
+}
+
+bool PostProcessPipeline::IsValidToneMappingOrder(const std::vector<IPostProcessEffect*>& effects) const
+{
+	bool seenToneMapping = false;
+	for (const IPostProcessEffect* effect : effects)
+	{
+		if (!effect)
+			continue;
+		if (effect->GetDisplayNameKey() == ToneMappingKey)
+		{
+			seenToneMapping = true;
+			continue;
+		}
+		if (seenToneMapping && RequiresBeforeToneMapping(effect))
+			return false;
+	}
+	return true;
+}
+
+void PostProcessPipeline::EnforceToneMappingOrder(std::vector<IPostProcessEffect*>& effects) const
+{
+	const auto toneMapping = std::find_if(effects.begin(), effects.end(),
+		[](const IPostProcessEffect* effect) { return effect && effect->GetDisplayNameKey() == ToneMappingKey; });
+	if (toneMapping != effects.end())
+	{
+		std::stable_partition(toneMapping, effects.end(), [this](const IPostProcessEffect* effect)
+		{
+			return RequiresBeforeToneMapping(effect);
+		});
+	}
 }
 
 void PostProcessPipeline::AttachExternalEffect(const wstring& key, const ExternalEffectFactory& factory,
@@ -906,7 +951,7 @@ void PostProcessPipeline::AttachExternalEffect(const wstring& key, const Externa
 		return;
 	}
 	created->Initialize(m_Prefix);
-	m_ExternalEffectDeleters.emplace_back(created, deleter);
+	m_ExternalEffects.push_back({ created, deleter, insertBeforeToneMapping });
 
 	if (insertBeforeToneMapping)
 	{
@@ -1047,9 +1092,15 @@ bool PostProcessPipeline::MoveEffect(size_t fromIndex, size_t toIndex)
 		return false;
 	if (IsExternalEffect(m_Effects[fromIndex]) || IsExternalEffect(m_Effects[toIndex]))
 		return false;
-	auto* movingEffect = m_Effects[fromIndex];
-	m_Effects.erase(m_Effects.begin() + static_cast<std::ptrdiff_t>(fromIndex));
-	m_Effects.insert(m_Effects.begin() + static_cast<std::ptrdiff_t>(toIndex), movingEffect);
+	std::vector<IPostProcessEffect*> candidate = m_Effects;
+	auto* movingEffect = candidate[fromIndex];
+	candidate.erase(candidate.begin() + static_cast<std::ptrdiff_t>(fromIndex));
+	candidate.insert(candidate.begin() + static_cast<std::ptrdiff_t>(toIndex), movingEffect);
+	if (!IsValidToneMappingOrder(candidate))
+		return false;
+	if (Renderer::IsCreated())
+		Renderer::Get().FlushRenderThread();
+	m_Effects.swap(candidate);
 	NotifySettingsChanged();
 	return true;
 }
@@ -1060,7 +1111,13 @@ bool PostProcessPipeline::SwapEffects(size_t indexA, size_t indexB)
 		return false;
 	if (IsExternalEffect(m_Effects[indexA]) || IsExternalEffect(m_Effects[indexB]))
 		return false;
-	std::swap(m_Effects[indexA], m_Effects[indexB]);
+	std::vector<IPostProcessEffect*> candidate = m_Effects;
+	std::swap(candidate[indexA], candidate[indexB]);
+	if (!IsValidToneMappingOrder(candidate))
+		return false;
+	if (Renderer::IsCreated())
+		Renderer::Get().FlushRenderThread();
+	m_Effects.swap(candidate);
 	NotifySettingsChanged();
 	return true;
 }
@@ -1355,15 +1412,8 @@ archive::ArchiveResult PostProcessPipeline::ReadArchive(const archive::IArchive&
 
 	// 파일에 없는 효과(예전 프리셋 뒤에 추가된 효과)는 현재 순서에서 뒤따르는 효과 앞에 둔다.
 	reorderedEffects = MergeEffectOrder(m_Effects, std::move(reorderedEffects));
-	// 톤매핑 뒤에 놓인 모든 HDR 효과(구형 프리셋의 Bloom·ColorAdjustments·Vignette 포함)는
-	// 톤매핑 바로 앞으로 옮긴다. HDR 값을 톤매핑 뒤에 쓰면 최종 출력이 비톤매핑 HDR 타깃이 된다.
-	const auto toneMapping = std::find_if(reorderedEffects.begin(), reorderedEffects.end(),
-		[](const IPostProcessEffect* effect) { return effect && effect->GetDisplayNameKey() == ToneMappingKey; });
-	if (toneMapping != reorderedEffects.end())
-		std::stable_partition(toneMapping, reorderedEffects.end(), [](const IPostProcessEffect* effect)
-		{
-			return effect && effect->WritesHdr();
-		});
+	// 톤매핑 뒤에 놓인 모든 HDR 효과 및 ToneMapping 앞 배치 외부 효과는 톤매핑 바로 앞으로 옮긴다.
+	EnforceToneMappingOrder(reorderedEffects);
 
 	for (const auto& apply : pendingChanges)
 		apply();
@@ -1472,6 +1522,7 @@ void PostProcessPipeline::CopySettingsFrom(const PostProcessPipeline& other)
 		}
 	}
 	reorderedEffects = MergeEffectOrder(m_Effects, std::move(reorderedEffects));
+	EnforceToneMappingOrder(reorderedEffects);
 	m_Effects.swap(reorderedEffects);
 	NotifySettingsChanged();
 }

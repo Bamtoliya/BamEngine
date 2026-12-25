@@ -112,8 +112,8 @@ void ImGuiManager::VulkanEnd()
 	if (cmd == VK_NULL_HANDLE)
 		return;
 
-	std::vector<Engine::RHITexture*> sampledTextures(m_FrameTextures.begin(), m_FrameTextures.end());
-	if (Engine::IsSuccess(m_RHI->BeginImGuiBackbufferPass(sampledTextures, vec4(0.11f, 0.11f, 0.12f, 1.0f))))
+	m_FrameTexturesScratch.assign(m_FrameTextures.begin(), m_FrameTextures.end());
+	if (Engine::IsSuccess(m_RHI->BeginImGuiBackbufferPass(m_FrameTexturesScratch, vec4(0.11f, 0.11f, 0.12f, 1.0f))))
 	{
 		ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cmd);
 		m_RHI->EndImGuiBackbufferPass();

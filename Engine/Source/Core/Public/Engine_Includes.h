@@ -109,7 +109,7 @@
 #include <glm/gtx/quaternion.hpp>
 using namespace glm;
 
-#if defined(ENGINE_EXPORTS)
+#if defined(BAM_ENGINE_INTERNAL_RHI_HEADERS)
 // Vulkan
 #if !defined(__EMSCRIPTEN__)
 #include <vulkan/vulkan.h>

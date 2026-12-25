@@ -10,6 +10,7 @@
 #include "UIAlphaMaskGeometry.h"
 #include "Vertex.h"
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -46,13 +47,13 @@ inline constexpr uint32 TerrainLayerOrmhBaseSlot = MAX_MATERIAL_TEXTURE_SLOTS + 
 using HeightfieldNormalNeighbors = std::array<std::shared_ptr<class RHITexture>, 4>;
 
 // 지형 타일의 ColorBake 상태(WorldEnvironmentQualityPlan.md 3절). TerrainComponent가 소유하고 드로우 데이터로 렌더러에 전달한다.
-// TerrainSystem은 requestedKey만 쓰고, 나머지는 Renderer가 쓴다. 같은 스레드에서만 접근한다.
+// requestedKey·generation은 RenderThread와 MainThread 간 원자적으로 동기화한다.
 struct TerrainColorBake
 {
-	uint64 requestedKey = 0;  // 지형 입력의 해시. 0이면 굽지 않는다.
+	std::atomic<uint64> requestedKey{ 0 };  // 지형 입력의 해시. 0이면 굽지 않는다.
 	uint64 dispatchedKey = 0; // 마지막으로 굽기를 기록한 키
 	uint64 completedKey = 0;  // pixels에 들어 있는 결과의 키
-	uint64 generation = 0;    // 결과가 들어올 때마다 1씩 오른다
+	std::atomic<uint64> generation{ 0 };    // 결과가 들어올 때마다 1씩 오른다
 	uint32 axisCount = 0;     // 결과 한 변의 정점 수(Resolution + 1)
 	std::vector<uint32> pixels; // 정점마다 sRGB RGBA8(R이 하위 바이트), A = 고체 비율. 배치는 높이맵과 같다.
 	std::shared_ptr<class RHIBuffer> output;   // GPU 쓰기 버퍼(Storage)

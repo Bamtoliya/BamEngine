@@ -268,6 +268,7 @@ private:
 	std::unique_ptr<EditorDocumentController> m_DocumentController;
 	std::unique_ptr<EditorSceneLoader> m_SceneLoader;
 	std::unordered_set<Engine::RHITexture*> m_FrameTextures;
+	std::vector<Engine::RHITexture*> m_FrameTexturesScratch;
 private:
 	PluginHost m_PluginHost;
 #pragma region VulkanData
