@@ -70,12 +70,12 @@ VS_OUTPUT main(VS_INPUT input, uint instanceId : SV_InstanceID)
         }
     }
 
-    // 물체 항적 높이장(B1)과 로컬 2D 천수 방정식(U3-3) 높이장을 정지 XZ에서 읽어 올린다.
-    // SWE 도메인 안에서는 SWE가 단독 높이장을 담당하도록 WaterWake를 도메인 마스크(swe.w)로 자연스럽게 감쇠한다.
+    // 거친 호수 메시 정점의 직선 쿼드 각짐·뾰족 뿔을 막기 위해 정점 변위는 완만하게(35%) 적용하고,
+    // 실제 파동·파장의 3D 입체감과 반짝임은 PS의 픽셀 단위 WaterWake 법선(wake.yz)으로 선명하게 표현한다.
     if (skirtDepth < 1.0e-4f)
     {
         const float4 swe = SampleShallowWater2D(worldPosition.xz);
-        displaced.y += WaterWakeSample(worldPosition.xz).x * (1.0f - swe.w) + swe.x;
+        displaced.y += WaterWakeSample(worldPosition.xz).x * 0.35f * (1.0f - swe.w) + swe.x;
     }
 
     output.Position = mul(commonData.ViewProjection, float4(displaced, 1.0f));

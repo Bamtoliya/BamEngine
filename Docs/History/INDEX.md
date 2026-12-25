@@ -5,6 +5,7 @@
 구현 기록은 전체를 읽지 말고 기능·날짜·커밋으로 검색한다. 과거 평가 수치는 당시 기준이며 현재 검증을 의미하지 않는다.
 
 - [ImplementationLog.md](ImplementationLog.md)
+- [차세대 렌더링 파이프라인 기술 총람 및 개발 로그 (2026-12-25)](RenderingPipelineDevLog-2026-12-25.md)
 
 ## Audits
 

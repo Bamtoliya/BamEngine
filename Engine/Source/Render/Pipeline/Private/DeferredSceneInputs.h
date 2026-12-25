@@ -22,6 +22,10 @@ namespace Engine::DeferredSceneInputs
 	inline constexpr uint32 AerialPerspectiveSlot = MAX_MATERIAL_TEXTURE_SLOTS + 16;
 	// 물 패스(ForwardTransparent·OIT 누적)가 읽는 거품 지속성 버퍼(R5c-1). 거품 Compute에서는 이전 버퍼 입력이다.
 	inline constexpr uint32 WaterFoamHistorySlot = MAX_MATERIAL_TEXTURE_SLOTS + 15;
+	// GPU PBF 실제 수면 접촉점 밀도장(t12, space3). waterFoamHistoryCS·waterWakeCS가 입력으로 읽는다(aerialPerspective t16과 분리).
+	inline constexpr uint32 WaterImpactMapSlot = MAX_MATERIAL_TEXTURE_SLOTS + 12;
+	// 2D 해안선 SDF(t17, space3). waterWakeCS가 장애물 노이만 반사 경계로 읽는다(수면·거품은 space4 Bindless로 공유).
+	inline constexpr uint32 WaterShoreSdfSlot = MAX_MATERIAL_TEXTURE_SLOTS + 17;
 	// 물 패스(정점·픽셀)가 읽는 물체 항적 높이장(B1). 항적 Compute에서는 이전 상태 입력이다.
 	inline constexpr uint32 WaterWakeSlot = MAX_MATERIAL_TEXTURE_SLOTS + 18;
 	// 수면·3D 액체 전용 반해상도 DXR 레이트레이싱 반사(U1-2, t19, space3).
@@ -95,9 +99,16 @@ namespace Engine::DeferredSceneInputs
 		f32 ShallowWaterCellSize = 0.5f;
 		f32 ShallowWaterRestY = 0.0f;
 		f32 ShallowWaterPad = 0.0f;
+		// 해안선 2D SDF(R=signedDist m, GB=벽→물 법선 XZ, A=수심 m, space4 Bindless). z<=0 또는 0xFFFFFFFF이면 비활성.
+		vec4 ShoreSdfDomain{ 0.0f }; // xy = OriginXZ, z = Span(m), w = WaterY(m)
+		uint32 ShoreSdfTex = 0xFFFFFFFFu;
+		f32 ShoreSdfCellSize = 0.5f;
+		f32 ShoreReflectStrength = 1.0f;
+		f32 ShoreSdfPad = 0.0f;
 	};
-	static_assert(sizeof(WaterLightingData) == 1104 && offsetof(WaterLightingData, SunDirection) == 48);
+	static_assert(sizeof(WaterLightingData) == 1136 && offsetof(WaterLightingData, SunDirection) == 48);
 	static_assert(offsetof(WaterLightingData, OceanFftDispTex) == 1056 && offsetof(WaterLightingData, ShallowWaterDomain) == 1072 && offsetof(WaterLightingData, ShallowWaterSurfaceTex) == 1088);
+	static_assert(offsetof(WaterLightingData, ShoreSdfDomain) == 1104 && offsetof(WaterLightingData, ShoreSdfTex) == 1120);
 	static_assert(offsetof(WaterLightingData, PointLightCount) == 784 && offsetof(WaterLightingData, PointLightPosRange) == 800 && offsetof(WaterLightingData, PointLightColorIntensity) == 928);
 	static_assert(offsetof(WaterLightingData, FoamHistory) == 752 && offsetof(WaterLightingData, WakeHeight) == 768);
 	static_assert(offsetof(WaterLightingData, SkyViewSun) == 720 && offsetof(WaterLightingData, SkyViewRadiance) == 736);
@@ -113,7 +124,7 @@ namespace Engine::DeferredSceneInputs
 	inline constexpr uint32 MaxWaterWakeSources = 16;
 	inline constexpr uint32 WaterWakeSourceVectors = 3;
 	uint32 CollectWaterWakeSources(const Engine::Scene* scene, const vec3& cameraPosition, std::array<vec4, WaterWakeSourceVectors * MaxWaterWakeSources>& out,
-		std::array<uint64, MaxWaterWakeSources>* outIds = nullptr);
+		std::array<uint64, MaxWaterWakeSources>* outIds = nullptr, bool includeWaterfallFallback = true);
 	WaterLightingData BuildWaterLighting(const Engine::SceneEnvironment& environment, const Engine::SkyAtmosphereData& skyData,
 		const Engine::Scene* scene, const Engine::FogData& fog, const CameraBuffer& camera);
 }

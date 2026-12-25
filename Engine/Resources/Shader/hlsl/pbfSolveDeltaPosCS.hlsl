@@ -136,7 +136,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
             float2 sampled = gTerrainHeight.SampleLevel(gLinearClamp, hUV, 0.0f);
             float terrainY = sampled.x;
             float waterY = sampled.y;
-            bool hasWater = (waterY > terrainY + 0.02f);
+            // 상류 강(에미터 직하 2.5m 이내)은 지형 경사로 타고 흐르게 유지하고, 그 아래 호수 수면은 착수 풀로 판정
+            bool hasWater = (waterY > terrainY + 0.02f) && (waterY < EmitterOffset.y - 2.5f);
             if (hasWater)
             {
                 float sinkFloor = max(terrainY, waterY - max(ParticleRadius * 4.0f, 0.28f));

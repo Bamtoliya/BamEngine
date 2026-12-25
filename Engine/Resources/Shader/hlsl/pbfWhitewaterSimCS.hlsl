@@ -76,51 +76,73 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     float waterY = SpeedTimeWaterReset.z;
     float3 windVel = WindAndDeltaTime.xyz;
 
-    // 1. 순환 링 스폰: 실제 호수 수면에 방금 닿은 PBF 입자(waterHitMarker < -100)를 프로브해 정확한 접촉점에서 직접 방출
+    // 1. 순환 링 스폰: 호수 수면 접촉(-999) + 바위/지형 고속 충돌(-500) PBF 입자에서 실시간 Splash/Mist 방출
     if (IsInWwSpawnRing(idx) && FluidMaxParticles > 0u)
     {
         uint seed = idx ^ (FrameSeed * 1597334677u);
         bool foundContact = false;
+        bool isSolidImpact = false;
         float3 contactWorld = float3(0.0f, 0.0f, 0.0f);
+        float3 contactVel = float3(0.0f, 0.0f, 0.0f);
         float impactSpeed = clamp(SpeedTimeWaterReset.x, 3.0f, 16.0f);
 
         uint probeStart = WwHash(seed) % FluidMaxParticles;
-        uint stride = max(FluidMaxParticles / 48u, 1u) | 1u;
+        uint stride = max(FluidMaxParticles / 64u, 1u) | 1u;
+        const bool preferSolid = ((idx % 3u) == 0u);
         [loop]
-        for (uint k = 0u; k < 48u; ++k)
+        for (uint k = 0u; k < 64u; ++k)
         {
             uint pIdx = (probeStart + k * stride) % FluidMaxParticles;
             GpuFluidParticleState fp = gParticles[pIdx];
             if (fp.PositionAndAge.w > 0.0f && fp.PredictedPosAndLambda.w < -100.0f)
             {
-                contactWorld = mul(LocalToWorld, float4(fp.PositionAndAge.xyz, 1.0f)).xyz;
-                float3 fpWorldVel = mul((float3x3)LocalToWorld, fp.VelocityAndFoam.xyz);
-                impactSpeed = max(length(fpWorldVel), 4.0f);
-                foundContact = true;
-                break;
+                const bool solidHit = (fp.PredictedPosAndLambda.w > -750.0f);
+                if (!foundContact || (preferSolid && solidHit))
+                {
+                    contactWorld = mul(LocalToWorld, float4(fp.PositionAndAge.xyz, 1.0f)).xyz;
+                    contactVel = mul((float3x3)LocalToWorld, fp.VelocityAndFoam.xyz);
+                    impactSpeed = max(length(contactVel), 4.0f);
+                    isSolidImpact = solidHit;
+                    foundContact = true;
+                    if (!preferSolid || solidHit)
+                        break;
+                }
             }
         }
 
         if (foundContact)
         {
             float typeRand = WwRand01(seed, 0u);
-            // 87% 선명한 입체 Splash 물보라 + 13% 은은한 시스루 Mist 물안개 (과도한 하단 백색 돔 누적 방지)
-            bool isMist = (typeRand >= 0.87f);
+            // 바위/지형 충돌은 100% 선명한 Splash로 튕겨 나가고, 수면 착수부는 95% Splash + 5% 최소 Mist(하단 뿌연 돔 해소)
+            bool isMist = !isSolidImpact && (typeRand >= 0.95f);
 
             float angle = WwRand01(seed, 1u) * 6.2831853f;
-            float jitterR = WwRand01(seed, 2u) * 0.28f;
+            float jitterR = WwRand01(seed, 2u) * (isSolidImpact ? 0.22f : 0.30f);
             float2 radialDir = float2(cos(angle), sin(angle));
 
             GpuWhitewaterParticle p;
-            if (!isMist)
+            if (isSolidImpact)
             {
-                float3 pos = contactWorld + float3(radialDir.x * jitterR, 0.03f + WwRand01(seed, 3u) * 0.12f, radialDir.y * jitterR);
+                float3 pos = contactWorld + float3(radialDir.x * jitterR, 0.03f + WwRand01(seed, 3u) * 0.14f, radialDir.y * jitterR);
+                float radialSpeed = (0.55f + 1.05f * WwRand01(seed, 4u)) * clamp(impactSpeed * 0.22f, 0.85f, 2.8f);
+                float upSpeed = (0.50f + 0.90f * WwRand01(seed, 5u)) * clamp(impactSpeed * 0.20f, 0.85f, 2.6f);
+                float3 vel = contactVel * 0.48f + float3(radialDir.x * radialSpeed, upSpeed, radialDir.y * radialSpeed) + windVel * 0.12f;
+                float maxAge = 0.26f + WwRand01(seed, 6u) * 0.26f;
+                float size = 0.055f + WwRand01(seed, 7u) * 0.065f;
+                float rot = WwRand01(seed, 8u) * 6.2831853f;
+                p.PosAndAge = float4(pos, maxAge);
+                p.VelAndMaxAge = float4(vel, maxAge);
+                p.SizeRotTypeSeed = float4(size, rot, 0.0f, WwRand01(seed, 9u));
+            }
+            else if (!isMist)
+            {
+                float3 pos = contactWorld + float3(radialDir.x * jitterR, 0.04f + WwRand01(seed, 3u) * 0.14f, radialDir.y * jitterR);
                 // 착수 코어 주변에 밀집된 물보라 크라운 형성 (바깥 수면 위로 낱개 도장이 멀리 흩어지는 현상 방지)
-                float radialSpeed = (0.35f + 0.80f * WwRand01(seed, 4u)) * clamp(impactSpeed * 0.13f, 0.45f, 1.45f);
-                float upSpeed = (0.75f + 1.05f * WwRand01(seed, 5u)) * clamp(impactSpeed * 0.26f, 1.3f, 3.6f);
+                float radialSpeed = (0.40f + 0.90f * WwRand01(seed, 4u)) * clamp(impactSpeed * 0.16f, 0.55f, 1.9f);
+                float upSpeed = (0.90f + 1.25f * WwRand01(seed, 5u)) * clamp(impactSpeed * 0.30f, 1.6f, 4.2f);
                 float3 vel = float3(radialDir.x * radialSpeed, upSpeed, radialDir.y * radialSpeed) + windVel * 0.12f;
-                float maxAge = 0.26f + WwRand01(seed, 6u) * 0.28f;
-                float size = 0.025f + WwRand01(seed, 7u) * 0.055f;
+                float maxAge = 0.28f + WwRand01(seed, 6u) * 0.28f;
+                float size = 0.055f + WwRand01(seed, 7u) * 0.075f;
                 float rot = WwRand01(seed, 8u) * 6.2831853f;
                 p.PosAndAge = float4(pos, maxAge);
                 p.VelAndMaxAge = float4(vel, maxAge);
@@ -128,12 +150,12 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
             }
             else
             {
-                float3 pos = contactWorld + float3(radialDir.x * (jitterR * 1.8f), 0.12f + WwRand01(seed, 3u) * 0.36f, radialDir.y * (jitterR * 1.8f));
-                float radialSpeed = (0.30f + 0.75f * WwRand01(seed, 4u)) * clamp(impactSpeed * 0.10f, 0.35f, 1.2f);
-                float upSpeed = 0.40f + WwRand01(seed, 5u) * 0.85f;
-                float3 vel = float3(radialDir.x * radialSpeed, upSpeed, radialDir.y * radialSpeed) + windVel * 0.45f;
-                float maxAge = 0.55f + WwRand01(seed, 6u) * 0.60f;
-                float size = 0.28f + WwRand01(seed, 7u) * 0.24f;
+                float3 pos = contactWorld + float3(radialDir.x * (jitterR * 1.4f), 0.08f + WwRand01(seed, 3u) * 0.24f, radialDir.y * (jitterR * 1.4f));
+                float radialSpeed = (0.24f + 0.55f * WwRand01(seed, 4u)) * clamp(impactSpeed * 0.08f, 0.28f, 0.95f);
+                float upSpeed = 0.30f + WwRand01(seed, 5u) * 0.55f;
+                float3 vel = float3(radialDir.x * radialSpeed, upSpeed, radialDir.y * radialSpeed) + windVel * 0.40f;
+                float maxAge = 0.42f + WwRand01(seed, 6u) * 0.42f;
+                float size = 0.18f + WwRand01(seed, 7u) * 0.14f;
                 float rot = WwRand01(seed, 8u) * 6.2831853f;
                 p.PosAndAge = float4(pos, maxAge);
                 p.VelAndMaxAge = float4(vel, maxAge);

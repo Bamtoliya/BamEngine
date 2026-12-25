@@ -85,6 +85,15 @@ WaterSurfaceSample EvaluateWaterSurfaceGrad(float3 vertexNormal, float2 restXZ, 
     const float2 wind = normalize(ripple.xy + float2(1.0e-5f, 0.0f));
     const float amplitude = strength * WaterRippleGust(restXZ, wind, time) * sqrt(max(ripple.z, 0.0f) * 0.5f);
 
+    // 2D 해안선 SDF(절벽·수변 바위): 벽 근접 시 입사 잔물결 감쇠 + 반사 잔물결(Clapotis) + 벽 접선 유동 우회 + 반사 파문
+    const float4 shore = SampleWaterShoreSdf(restXZ);
+    const float shoreDist = max(shore.x, 0.0f);
+    const float2 shoreN = shore.yz; // 벽 → 물 단위 법선
+    const float wallProx = (shore.w > 0.001f) ? (smoothstep(5.5f, 0.0f, shoreDist) * shore.w) : 0.0f;
+    const float wallFacing = (wallProx > 0.001f) ? saturate(-dot(wind, shoreN)) : 0.0f;
+    const float shoreReflStrength = clamp(waterLighting.ShoreReflectStrength, 0.0f, 1.5f);
+    const float incidentAtten = 1.0f - wallProx * lerp(0.18f, 0.48f, wallFacing);
+
     float2 slope = -result.Normal.xz / max(result.Normal.y, 0.05f);
     [unroll] for (uint i = 0; i < 2; ++i)
     {
@@ -96,9 +105,52 @@ WaterSurfaceSample EvaluateWaterSurfaceGrad(float3 vertexNormal, float2 restXZ, 
         if (texel.a < 0.5f)
             continue;
         const float2 layerSlope = (texel.rg * 2.0f - 1.0f) * 3.0f;
-        slope += mul(transpose(toLayer), layerSlope) * amplitude;
-        result.SlopeVariance += max(texel.b * 9.0f - dot(layerSlope, layerSlope), 0.0f) * amplitude * amplitude;
+        const float layerAmp = amplitude * incidentAtten;
+        slope += mul(transpose(toLayer), layerSlope) * layerAmp;
+        result.SlopeVariance += max(texel.b * 9.0f - dot(layerSlope, layerSlope), 0.0f) * layerAmp * layerAmp;
     }
+
+    // 절벽·바위 근접 반사 잔물결 + 벽 접선 우회 흐름(Dual-Phase 유계 이류로 장시간 구동 시 패턴 왜곡 0%)
+    [branch] if (wallProx > 0.01f && shoreReflStrength > 0.01f)
+    {
+        const float2 rawTangent = float2(-shoreN.y, shoreN.x);
+        const float2 shoreT = (dot(wind, rawTangent) >= 0.0f) ? rawTangent : -rawTangent;
+        const float2 reflDir = normalize(wind - 2.0f * min(dot(wind, shoreN), 0.0f) * shoreN + shoreN * 0.25f);
+        const float2 deflectDir = normalize(lerp(reflDir, shoreT, 0.35f + 0.30f * (1.0f - wallFacing)));
+
+        const float tileRefl = max(ripple.w, 0.5f) * 0.85f;
+        const float phaseSpeed = sqrt(9.81f * tileRefl / (32.0f * 6.2831853f)) * 1.15f;
+        const float flowPeriod = 2.8f;
+        const float ph0 = frac(time / flowPeriod);
+        const float ph1 = frac(ph0 + 0.5f);
+        const float phW = 0.5f - 0.5f * cos(6.2831853f * ph0);
+
+        const float2 uv0 = (restXZ - deflectDir * (phaseSpeed * ph0 * flowPeriod)) / tileRefl;
+        const float2 uv1 = (restXZ - deflectDir * (phaseSpeed * ph1 * flowPeriod)) / tileRefl + float2(0.37f, 0.61f);
+        const float4 t0 = g_WaterRippleSlope.SampleGrad(g_WaterRippleSampler, uv0, footprintDx / tileRefl, footprintDy / tileRefl);
+        const float4 t1 = g_WaterRippleSlope.SampleGrad(g_WaterRippleSampler, uv1, footprintDx / tileRefl, footprintDy / tileRefl);
+        if (t0.a >= 0.5f && t1.a >= 0.5f)
+        {
+            const float2 s0 = (t0.rg * 2.0f - 1.0f) * 3.0f;
+            const float2 s1 = (t1.rg * 2.0f - 1.0f) * 3.0f;
+            const float2 reflSlope = lerp(s1, s0, phW);
+            const float reflWeight = wallProx * lerp(0.38f, 0.95f, wallFacing) * shoreReflStrength;
+            const float reflAmp = amplitude * reflWeight;
+            slope += reflSlope * reflAmp;
+            const float reflVar = lerp(max(t1.b * 9.0f - dot(s1, s1), 0.0f), max(t0.b * 9.0f - dot(s0, s0), 0.0f), phW);
+            result.SlopeVariance += reflVar * reflAmp * reflAmp;
+        }
+
+        // 벽면에서 바깥으로 되튕겨 나오는 반사 파문(Outgoing Clapotis) + 벽면 철썩임(Swash) 기울기
+        const float nBreak = WaterValueNoise2D(restXZ * 0.48f + shoreT * (time * 0.25f));
+        const float nFine = WaterValueNoise2D(restXZ * 1.35f - shoreN * (time * 0.35f) + 11.7f);
+        const float distFade = smoothstep(4.6f, 0.0f, shoreDist) * shore.w;
+        const float outWave = cos(shoreDist * 4.4f - time * 3.2f + nBreak * 3.4f + nFine * 1.4f);
+        const float crossWave = cos(dot(restXZ, shoreT) * 2.1f - time * 1.9f + nBreak * 2.8f) * 0.45f;
+        const float swashAmp = distFade * lerp(0.06f, 0.16f, wallFacing) * shoreReflStrength * saturate(strength);
+        slope += shoreN * (outWave * swashAmp) + shoreT * (crossWave * swashAmp * 0.45f);
+    }
+
     result.Normal = normalize(float3(-slope.x, 1.0f, -slope.y));
     return result;
 }

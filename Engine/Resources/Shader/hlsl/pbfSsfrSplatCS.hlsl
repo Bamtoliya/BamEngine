@@ -59,15 +59,17 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     float2 uv = ndc * float2(0.5f, -0.5f) + 0.5f;
     float2 centerPx = uv * float2(SsfrScreenWidth, SsfrScreenHeight);
 
-    // Phase Q4/Q6: 공중 낙하 본체는 빈틈(파편화)을 줄이도록 2.10배로 융합하고, 수면 흡수 직전 입자(age < 0.35s)만 축소
-    float ageScale = lerp(0.42f, 1.0f, smoothstep(0.02f, 0.35f, p.PositionAndAge.w));
+    // Phase Q4/Q6: 근경 타원(알약) 실루엣 방지 — Bilateral Smooth(10px)와 맞는 반경·신장 상한 유지 + 수면 퍼짐 시 부드럽게 감쇠
+    float ageFade = smoothstep(0.02f, 0.32f, p.PositionAndAge.w);
+    float ageScale = lerp(0.70f, 1.0f, ageFade);
     const float foamEnergy = saturate(p.VelocityAndFoam.w);
-    float renderRadius = max(SsfrParticleRadius * lerp(1.95f, 1.22f, foamEnergy) * ageScale * sqrt(sourceFade), 0.028f);
+    float volumeScale = (SsfrSourceFadeDistance > 0.0f) ? lerp(2.20f, 1.80f, foamEnergy) : lerp(1.95f, 1.60f, foamEnergy);
+    float renderRadius = max(SsfrParticleRadius * volumeScale * ageScale * sqrt(sourceFade), 0.032f);
     // The old limits were calibrated for half-res. Keep the world-space footprint when resolution changes.
     const float pixelScale = clamp(SsfrPixelScale, 0.5f, 2.0f);
-    float baseRadiusPx = clamp(renderRadius * abs(SsfrProjY) * (0.5f * float(SsfrScreenHeight)) / viewPos.z, 1.5f * pixelScale, 14.0f * pixelScale);
+    float baseRadiusPx = clamp(renderRadius * abs(SsfrProjY) * (0.5f * float(SsfrScreenHeight)) / viewPos.z, 1.5f * pixelScale, 16.0f * pixelScale);
 
-    // 완화된 속도 방향 스트릭 + 입자별 유기적 외곽 흔들림(Organic Edge Warp)으로 매끈한 타원 젤리 윤곽 해체
+    // 속도 방향 스트릭은 적당히 절제해 근접 시 개별 소시지 타원 실루엣이 드러나지 않도록 유지
     float3 worldVel = mul((float3x3)SsfrLocalToWorld, p.VelocityAndFoam.xyz);
     float3 viewVel = mul((float3x3)SsfrView, worldVel);
     float2 screenVel = float2(viewVel.x, -viewVel.y);
@@ -75,10 +77,10 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     float2 velDir = (screenSpeed > 0.25f) ? (screenVel / screenSpeed) : float2(0.0f, 1.0f);
     float2 perpDir = float2(-velDir.y, velDir.x);
 
-    float stretch = clamp(1.0f + screenSpeed * 0.09f, 1.0f, 1.85f);
+    float stretch = clamp(1.0f + screenSpeed * 0.09f, 1.0f, 1.68f);
     float squash = 1.0f / sqrt(stretch);
-    float majorRadPx = clamp(baseRadiusPx * stretch, 1.5f * pixelScale, 16.5f * pixelScale);
-    float minorRadPx = clamp(baseRadiusPx * squash, 1.25f * pixelScale, 11.5f * pixelScale);
+    float majorRadPx = clamp(baseRadiusPx * stretch, 1.5f * pixelScale, 19.0f * pixelScale);
+    float minorRadPx = clamp(baseRadiusPx * squash, 1.25f * pixelScale, 13.0f * pixelScale);
     int rInt = int(ceil(majorRadPx));
 
     int minX = max(int(floor(centerPx.x)) - rInt, 0);
@@ -102,28 +104,31 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
             float along = dot(d, velDir) * invMajor;
             float across = dot(d, perpDir) * invMinor;
             float rawD2 = along * along + across * across;
-            if (rawD2 >= 1.15f)
+            if (rawD2 >= 1.28f)
                 continue;
 
-            // 입자별 저주파 각도 섭동으로 완벽한 타원 윤곽을 자연스러운 물방울/수포 실루엣으로 깨뜨림
+            // 다중 고조파 각도 섭동으로 매끈한 타원 경계를 불규칙한 물줄기/물방울 윤곽으로 깨뜨림
             float ang = atan2(across, along);
-            float wobble = 1.0f + 0.07f * sin(ang * 3.0f + pPhase0) + 0.04f * cos(ang * 5.0f - pPhase1);
+            float wobble = 1.0f + 0.16f * sin(ang * 3.0f + pPhase0)
+                + 0.11f * cos(ang * 5.0f - pPhase1)
+                + 0.06f * sin(ang * 7.0f + pPhase0 * 1.6f);
             float d2 = rawD2 * wobble;
             if (d2 >= 1.0f)
                 continue;
 
             float dome = sqrt(1.0f - d2);
+            float softEdge = pow(dome, 1.35f);
             float zSphere = max(viewPos.z - dome * renderRadius, 0.05f);
             uint zBits = asuint(zSphere);
 
             InterlockedMin(gDepthU32[uint2(px, py)], zBits);
 
-            // 고정소수점 두께 누적 (과도한 어두워짐 방지를 위해 1.0m = 96 스케일)
-            uint thickFixed = uint(max(dome * renderRadius * 2.0f * 96.0f * sourceFade, 1.0f));
+            // 고정소수점 두께 누적 (가장자리 softEdge 감쇠로 개별 타원 테두리 단차 제거)
+            uint thickFixed = uint(max(softEdge * renderRadius * 2.0f * 116.0f * sourceFade * lerp(0.20f, 1.0f, ageFade), 1.0f));
             InterlockedAdd(gThicknessU32[uint2(px, py)], thickFixed);
 
             // Foam contributes continuously across the particle instead of a flat disk.
-            const uint coveredFoam = uint(float(foamFixed) * smoothstep(0.15f, 0.85f, dome));
+            const uint coveredFoam = uint(float(foamFixed) * smoothstep(0.18f, 0.88f, dome));
             if (coveredFoam > 0u)
                 InterlockedMax(gFoamU32[uint2(px, py)], coveredFoam);
         }

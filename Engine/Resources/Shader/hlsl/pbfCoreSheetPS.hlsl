@@ -128,9 +128,9 @@ float4 main(PSInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     float3 V = normalize(commonData.CameraPos - input.WorldPos);
     float grazingFade = smoothstep(0.06f, 0.46f, abs(dot(N, V)));
 
-    float foamMask = smoothstep(0.32f - 0.08f * v, 0.78f, combinedStreaks);
-    float layerAlphaScale = (abs(input.LayerInfo.x) < 0.1f) ? 0.68f : 0.48f;
-    float sheetAlpha = saturate(AccelWorldAndOpacity.w * layerAlphaScale * ssfrGapFactor * sideFade * topFade * bottomFade * depthFade * grazingFade * lerp(0.42f, 0.88f, foamMask) * lerp(0.92f, 1.04f, foamPillow));
+    float foamMask = smoothstep(0.28f - 0.08f * v, 0.74f, combinedStreaks);
+    float layerAlphaScale = (abs(input.LayerInfo.x) < 0.1f) ? 0.78f : 0.54f;
+    float sheetAlpha = saturate(AccelWorldAndOpacity.w * layerAlphaScale * ssfrGapFactor * sideFade * topFade * bottomFade * depthFade * grazingFade * lerp(0.46f, 1.00f, foamMask) * lerp(0.92f, 1.06f, foamPillow));
     if (sheetAlpha <= 0.005f)
         discard;
 
@@ -178,21 +178,21 @@ float4 main(PSInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET
         waterBody = lerp(inscatter + aeration, skyRefl, fresnel * 0.56f) + wetSpec;
         foamRadiance = WaterFoamRadiance(
             normalize(lerp(float3(0.0f, 1.0f, 0.0f), N, 0.18f)),
-            lerp(0.46f, 0.94f, foamMask),
+            lerp(0.54f, 0.98f, foamMask),
             foamPillow,
             extinction,
-            legacyZenith) * 1.04f;
+            legacyZenith) * 1.16f;
     }
     else
     {
         waterBody = float3(0.32f, 0.56f, 0.62f);
-        foamRadiance = float3(0.88f, 0.92f, 0.96f) * (0.65f + 0.35f * saturate(toSun.y));
+        foamRadiance = float3(0.92f, 0.96f, 1.0f) * (0.68f + 0.32f * saturate(toSun.y));
     }
 
     float mieBacklit = pow(saturate(dot(-V, toSun)), 3.0f) * saturate(toSun.y * 4.0f);
-    float3 forwardScatter = sunColor * lerp(scatterTint, float3(0.96f, 0.99f, 1.0f), foamMask) * (mieBacklit * 0.18f);
+    float3 forwardScatter = sunColor * lerp(scatterTint, float3(0.96f, 0.99f, 1.0f), foamMask) * (mieBacklit * 0.22f);
 
-    float3 color = lerp(waterBody, foamRadiance, lerp(0.18f, 0.76f, foamMask)) + forwardScatter;
+    float3 color = lerp(waterBody, foamRadiance, lerp(0.32f, 0.92f, foamMask)) + forwardScatter;
 
     // 5. 호수·강(ResolveVolume)과 100% 동일한 통합 고도·태양 산란 대기 안개
     color = ApplyUnifiedVolumetricFog(

@@ -104,6 +104,7 @@ std::vector<Engine::DeferredProfileShader> Engine::GetDeferredProfileShaders(con
 			{ L"Resources/Shader/pbfDensityLambdaCS", L"pbfDensityLambdaCS.cso", Stage::Compute, true },
 			{ L"Resources/Shader/pbfSolveDeltaPosCS", L"pbfSolveDeltaPosCS.cso", Stage::Compute, true },
 			{ L"Resources/Shader/pbfFinalizeVelocityCS", L"pbfFinalizeVelocityCS.cso", Stage::Compute, true },
+			{ L"Resources/Shader/pbfWaterImpactCS", L"pbfWaterImpactCS.cso", Stage::Compute, true },
 			{ L"Resources/Shader/pbfSplatSdfCS", L"pbfSplatSdfCS.cso", Stage::Compute, true },
 			{ L"Resources/Shader/pbfSsfrClearCS", L"pbfSsfrClearCS.cso", Stage::Compute, true },
 			{ L"Resources/Shader/pbfSsfrSplatCS", L"pbfSsfrSplatCS.cso", Stage::Compute, true },

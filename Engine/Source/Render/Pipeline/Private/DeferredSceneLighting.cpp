@@ -52,7 +52,7 @@
 namespace Engine::DeferredSceneInputs
 {
 	uint32 CollectWaterWakeSources(const Engine::Scene* scene, const vec3& cameraPosition, std::array<vec4, WaterWakeSourceVectors * MaxWaterWakeSources>& out,
-		std::array<uint64, MaxWaterWakeSources>* outIds)
+		std::array<uint64, MaxWaterWakeSources>* outIds, bool includeWaterfallFallback)
 	{
 		if (!scene)
 			return 0u;
@@ -94,8 +94,9 @@ namespace Engine::DeferredSceneInputs
 			sources.push_back({ static_cast<uint64>(entity), glm::distance(position, cameraPosition), vec4(restPosition, radius, submerged),
 				vec4(relativeVelocity, draft, relativeSpeed), hull });
 		}
-		// Phase Q1: 활성 ParticleFluidVolume(폭포/물줄기)의 호수 수면 착수 지점을 GPU 파동(waterWakeCS) + 지속 거품(waterFoamHistoryCS)에 인계
-		// 매 프레임 WaterQuery::SampleAt 다중 호출로 인한 CPU 부하를 없애기 위해 엔티티별 착수 지점을 캐싱(이동/파라미터 변경 시만 재계산)
+		// Phase Q1: GPU 실제 수면 접촉점 스플랫(pbfWaterImpactCS)이 아직 준비되지 않았을 때만 CPU 포물선 착수 예측으로 폴백
+		if (includeWaterfallFallback)
+		{
 		struct FluidPlungeCacheEntry
 		{
 			uint64 EntityId = 0u;
@@ -206,6 +207,7 @@ namespace Engine::DeferredSceneInputs
 			const vec4 motion(0.0f, 0.0f, draft, foamStrength);
 			const vec4 hull(dirX.x, dirX.y, halfA, halfB);
 			sources.push_back({ static_cast<uint64>(entity) | (1ull << 62), glm::distance(impactWorld, cameraPosition), shape, motion, hull });
+		}
 		}
 		// 원천이 많으면 카메라에서 가까운 것만 쓴다.
 		const std::size_t count = (std::min)(sources.size(), static_cast<std::size_t>(MaxWaterWakeSources));
@@ -450,6 +452,17 @@ namespace
 
 namespace
 {
+    bool WantsDiagnosticLightingWitness()
+    {
+#if !BAM_SHIPPING
+        return Engine::Renderer::IsCreated() &&
+            Engine::Renderer::Get().GetRHIType() == Engine::ERHIType::DirectX12 &&
+            Engine::ConsoleRegistry::Get().GetBool("r.DX12LightingWitnessPS", false);
+#else
+        return false;
+#endif
+    }
+
     bool WantsDiagnosticDxcLighting()
     {
 #if !BAM_SHIPPING
@@ -469,8 +482,31 @@ bool Engine::DeferredSceneRenderer::CreateLightingPipeline()
 	const auto vs = manager.GetResourceHandle<Engine::Shader>(L"FullscreenQuadVS");
 	auto ps = Engine::GetLightingPixelShader();
     const bool previousRequest = m_LightingAltDxcRequested;
+    const bool previousWitness = m_LightingWitnessRequested;
     m_LightingAltDxcRequested = WantsDiagnosticDxcLighting();
-    if (m_LightingAltDxcRequested)
+    m_LightingWitnessRequested = WantsDiagnosticLightingWitness();
+    if (m_LightingWitnessRequested)
+    {
+        const std::wstring key = L"LightingPS_Witness_Diagnostic";
+        auto witness = manager.GetResourceHandle<Engine::Shader>(key);
+        if (!witness.Get())
+        {
+            ShaderDesc desc{};
+            desc.Key = key;
+            desc.shaderType = EShaderType::Fragment;
+            desc.dxilPath = PlatformPath::ResolveUri(L"Engine://Shader/bin/dxil/lightingWitnessPS.cso").wstring();
+            desc.Path = desc.dxilPath;
+            if (PakMountManager::Get().ExistsOrOnDisk(desc.Path))
+                witness = manager.LoadResource<Shader>(&desc);
+        }
+        if (!witness.Get() || !witness->GetRHIShader())
+        {
+            ENGINE_LOG_ERROR("Lighting witness shader unavailable; diagnostic was not activated.");
+            return false;
+        }
+        ps = witness;
+    }
+    else if (m_LightingAltDxcRequested)
     {
         // Do not replace a project-specific lighting shader with the engine diagnostic.
         if (ps.Get() && ps->GetKey() == L"LightingPS")
@@ -517,7 +553,14 @@ bool Engine::DeferredSceneRenderer::CreateLightingPipeline()
 
 	m_LightingPipeline = Engine::PipelineManager::Get().GetOrCreatePipeline(pd);
     const bool success = m_LightingPipeline && m_LightingPipeline->GetNativeHandle();
-    if (m_LightingAltDxcRequested || previousRequest)
+    if (m_LightingWitnessRequested || previousWitness)
+    {
+        if (success)
+            ENGINE_LOG_INFO("Lighting witness diagnostic: active={}", m_LightingWitnessRequested ? "witness" : "normal");
+        else
+            ENGINE_LOG_ERROR("Lighting witness diagnostic pipeline creation failed.");
+    }
+    if (!m_LightingWitnessRequested && (m_LightingAltDxcRequested || previousRequest))
     {
         if (success)
             ENGINE_LOG_INFO("Lighting compiler diagnostic: active={}", ps->GetKey() == L"LightingPS_DXC_Diagnostic" ? "DXC" : "normal");
@@ -535,7 +578,8 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 	using namespace Engine::DeferredSceneInputs;
 	// 프로젝트 조명 셰이더가 실행 중에 새로 생겼으면 재시작 없이 PS를 다시 고른다. 실패하면 이전 파이프라인을 유지한다.
 	if (m_LightingShaderGeneration != Engine::GetLightingPixelShaderGeneration() ||
-        m_LightingAltDxcRequested != WantsDiagnosticDxcLighting())
+        m_LightingAltDxcRequested != WantsDiagnosticDxcLighting() ||
+        m_LightingWitnessRequested != WantsDiagnosticLightingWitness())
 	{
 		RHIPipeline* previous = m_LightingPipeline;
 		if (!CreateLightingPipeline())
@@ -610,9 +654,12 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 	// 항적(R5c-3)만 있어도 갱신한다(파도 없는 호수의 배).
 	std::array<vec4, WaterWakeSourceVectors * MaxWaterWakeSources> wakeSources{};
 	std::array<uint64, MaxWaterWakeSources> wakeSourceIds{};
-	const uint32 wakeSourceCount = passes.AcceptSceneMeshes ? CollectWaterWakeSources(targetScene, sceneCamera.cameraPosition, wakeSources, &wakeSourceIds) : 0u;
+	const bool hasGpuWaterImpact = m_ParticleFluidActive && m_ParticleFluidManager.HasWaterImpact();
+	const uint32 wakeSourceCount = passes.AcceptSceneMeshes
+		? CollectWaterWakeSources(targetScene, sceneCamera.cameraPosition, wakeSources, &wakeSourceIds, !hasGpuWaterImpact)
+		: 0u;
 	RHIPipeline* waterFoamPipeline = nullptr;
-	if ((waterData.OceanWaveCount > 0u || wakeSourceCount > 0u) && passes.AcceptSceneMeshes)
+	if ((waterData.OceanWaveCount > 0u || wakeSourceCount > 0u || hasGpuWaterImpact) && passes.AcceptSceneMeshes)
 	{
 		const auto* waterPass = RenderPassManager::Get().GetRenderPassByID(passes.ForwardTransparent);
 		if (waterPass && waterPass->IsEnabled())
@@ -797,6 +844,19 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 		m_SweCachedGridSize = 0u;
 		m_SweLastTime = 0.0;
 	}
+	// 2D 해안선 SDF(지형 + 수변 바위): 카메라 24m 이동·씬/수위 변경 시에만 1회 계산해 잔물결 반사·유동 우회·iWave 경계에 공유한다.
+	bool shoreSdfReady = false;
+	if (passes.AcceptSceneMeshes && waterPassEnabled && submitRhi && targetScene && sceneCamera.environmentPadding[1] > 0.001f)
+	{
+		const vec2 shoreCenter = m_WaterShoreSdf.OriginXZ + vec2(0.5f * WaterShoreSdf::Span);
+		const bool shoreDirty = !m_WaterShoreSdf.Valid || !m_WaterShoreSdf.Texture ||
+			m_WaterShoreSdf.ScenePtr != targetScene ||
+			std::abs(m_WaterShoreSdf.WaterY - sceneCamera.environmentPadding[0]) > 0.15f ||
+			glm::length(vec2(sceneCamera.cameraPosition.x, sceneCamera.cameraPosition.z) - shoreCenter) > 24.0f;
+		if (shoreDirty)
+			Renderer::Get().FlushRenderThread();
+		shoreSdfReady = EnsureWaterShoreSdf(*submitRhi, targetScene, sceneCamera.cameraPosition, sceneCamera.environmentPadding[0]);
+	}
 	if (!ReSTIRManager::IsGlobalEnabled() && m_ReSTIRManager.HasGpuResources())
 	{
 		Renderer::Get().FlushRenderThread();
@@ -839,7 +899,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 		[this, cameraBuffer, sceneCamera, targetScene, skyData, fogData, irradiance, prefiltered, brdfLut, defaultLut, getCube,
 			cloudShape, cloudWeather, transmittanceLut, multipleScatteringLut, waterData, waterPassID = passes.ForwardTransparent, waterOitPassID = m_OitAccumPassID,
 			iblIntensity, shadowAmbientFloor, skyIblThreshold, skyCapture, skyFilter, skyView, aerialPipeline, waterFoamPipeline, waterWakePipeline,
-			oceanFftReady, oceanFftPatchSize, oceanFftRequestedBlend, activeSweDomain, sweReady, hizPipeline, foliageTrailPipeline, worldStampPipeline, wakeSources, wakeSourceIds, wakeSourceCount, cloudShadow, atmosphereSun,
+			oceanFftReady, oceanFftPatchSize, oceanFftRequestedBlend, activeSweDomain, sweReady, shoreSdfReady, hizPipeline, foliageTrailPipeline, worldStampPipeline, wakeSources, wakeSourceIds, wakeSourceCount, cloudShadow, atmosphereSun,
 			forwardOpaque = passes.ForwardOpaque, cloudTrace, cloudTraceDivisor, cloudTemporal, cloudSunCache, inputs = passes.LightingInputs,
 			pointDepth = passes.PointShadowInput, directionalShadowPassID = passes.DirectionalShadow, pointShadowPassID = passes.PointShadow,
 			acceptSceneMeshes = passes.AcceptSceneMeshes, viewID = passes.Geometry, useRaytracedShadow, useRaytracedReflection,
@@ -938,22 +998,40 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 					}
 				}
 			}
-			// 거품 지속성 버퍼(R5c-1). FFT Bindless 인덱스가 반영된 WaterLightingData로 EvaluateOcean을 평가한다.
+			// 거품 지속성 버퍼(R5c-1). FFT·해안선 SDF Bindless 인덱스가 반영된 WaterLightingData로 EvaluateOcean/경계 반사를 평가한다.
+			uint32 shoreSdfTexIdx = Engine::RHI::INVALID_BINDLESS_INDEX;
+			vec4 shoreSdfDomainParams{ 0.0f };
+			RHITexture* shoreSdfTex = nullptr;
+			if (shoreSdfReady && m_WaterShoreSdf.Valid && m_WaterShoreSdf.Texture)
+			{
+				shoreSdfTex = m_WaterShoreSdf.Texture;
+				shoreSdfDomainParams = vec4(m_WaterShoreSdf.OriginXZ, WaterShoreSdf::Span, m_WaterShoreSdf.WaterY);
+				const uint32 idx = rhi->GetBindlessIndex(shoreSdfTex);
+				if (idx != Engine::RHI::INVALID_BINDLESS_INDEX)
+					shoreSdfTexIdx = idx;
+			}
 			WaterLightingData foamWaterData = waterData;
 			foamWaterData.OceanFftDispTex = oceanFftDispIdx;
 			foamWaterData.OceanFftNormJacTex = oceanFftNormJacIdx;
 			foamWaterData.OceanFftPatchSize = oceanFftPatchSize;
 			foamWaterData.OceanFftBlend = oceanFftBlend;
+			foamWaterData.ShoreSdfDomain = shoreSdfDomainParams;
+			foamWaterData.ShoreSdfTex = shoreSdfTexIdx;
+			foamWaterData.ShoreSdfCellSize = WaterShoreSdf::CellSize;
+			foamWaterData.ShoreReflectStrength = 1.0f;
+			RHITexture* gpuWaterImpact = m_ParticleFluidManager.GetWaterImpactTexture();
+			const vec4 gpuWaterImpactBounds = m_ParticleFluidManager.GetWaterImpactBounds();
 			vec4 foamHistoryParams{ 0.0f };
 			RHITexture* foamHistory = waterFoamPipeline
 				? UpdateWaterFoamHistory(*rhi, *waterFoamPipeline, &foamWaterData, sizeof(foamWaterData), vec2(waterData.OceanRipple),
-					sceneCamera.cameraPosition, frameTime, wakeSources.data(), wakeSourceCount, foamHistoryParams)
+					sceneCamera.cameraPosition, frameTime, wakeSources.data(), wakeSourceCount, foamHistoryParams, gpuWaterImpact, gpuWaterImpactBounds)
 				: nullptr;
 			if (!foamHistory)
 				m_WaterFoam.Valid = false;
 			vec4 wakeHeightParams{ 0.0f };
 			RHITexture* wakeHeight = waterWakePipeline
-				? UpdateWaterWake(*rhi, *waterWakePipeline, sceneCamera.cameraPosition, frameTime, wakeSources.data(), wakeSourceCount, wakeHeightParams, wakeSourceIds.data())
+				? UpdateWaterWake(*rhi, *waterWakePipeline, sceneCamera.cameraPosition, frameTime, wakeSources.data(), wakeSourceCount, wakeHeightParams, wakeSourceIds.data(),
+					gpuWaterImpact, gpuWaterImpactBounds, shoreSdfTex, shoreSdfDomainParams)
 				: nullptr;
 			if (!wakeHeight)
 				m_WaterWake.Valid = false;
@@ -1534,6 +1612,10 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			surfaceLighting.ShallowWaterSurfaceTex = sweSurfaceIdx;
 			surfaceLighting.ShallowWaterCellSize = sweCellSize;
 			surfaceLighting.ShallowWaterRestY = sweRestY;
+			surfaceLighting.ShoreSdfDomain = shoreSdfDomainParams;
+			surfaceLighting.ShoreSdfTex = shoreSdfTexIdx;
+			surfaceLighting.ShoreSdfCellSize = WaterShoreSdf::CellSize;
+			surfaceLighting.ShoreReflectStrength = 1.0f;
 			// 수중 시점 대기 패스(R4b)와 Pre-TAA 액체 패스(U1-1/U1-2)가 물 패스와 같은 하늘·파도·RT 반사 값을 공유한다.
 			const auto* waterBytes = reinterpret_cast<const uint8*>(&surfaceLighting);
 			m_WaterView = { std::vector<uint8>(waterBytes, waterBytes + sizeof(surfaceLighting)), waterIbl ? prefilteredCube : nullptr, skyViewLut, waterRaytracedReflection };
@@ -1724,6 +1806,12 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
                 }
                 if (Engine::IsFailure(rhi->BindRenderTargets(2u, outputs, nullptr))) return Engine::EResult::Fail;
             }
+#if defined(_WIN32) && !BAM_SHIPPING
+            // Stage before the draw and retain it through all readback diagnostics.
+            if (renderer.GetRHIType() == ERHIType::DirectX12 &&
+                Engine::IsFailure(static_cast<DirectX12RHI*>(rhi)->StageDiagnosticLightingCbvs()))
+                return Engine::EResult::Fail;
+#endif
             Engine::Renderer::Get().TraceLightingPreDraw(lightingPass);
 			if (Engine::IsFailure(rhi->Draw(3)))
 				return Engine::EResult::Fail;

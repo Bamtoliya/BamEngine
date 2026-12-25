@@ -140,13 +140,13 @@ float EvaluateUnifiedWaterFoamMask(float3 hitWorld, float time, float verticalit
 
     const float2 worldPos2D = float2(
         hitWorld.x + hitWorld.z * 0.37f,
-        hitWorld.y * lerp(1.0f, 0.58f, verticality) + (hitWorld.z - hitWorld.x) * 0.28f * (1.0f - verticality));
-    const float fallFlow = time * (2.15f * verticality);
+        hitWorld.y * lerp(1.0f, 0.28f, verticality) + (hitWorld.z - hitWorld.x) * 0.28f * (1.0f - verticality));
+    const float fallFlow = time * (2.60f * verticality);
     const float2 warp = float2(
-        WaterOrganicNoise2D(worldPos2D * 0.36f + float2(0.11f, -0.22f - 0.45f * verticality) * time),
-        WaterOrganicNoise2D(mul(kWarpRot, worldPos2D * 0.44f) - float2(0.13f, 0.25f) * time + float2(5.1f, 8.7f))) - 0.5f;
-    const float2 warpedPos = worldPos2D + warp * (baseTile * 0.92f);
-    const float mipLod = clamp(log2(max(camDist * 0.26f, 1.0f)), 0.0f, 5.0f);
+        WaterOrganicNoise2D(worldPos2D * float2(0.45f, 0.22f) + float2(0.11f, -0.35f - 0.55f * verticality) * time),
+        WaterOrganicNoise2D(mul(kWarpRot, worldPos2D * float2(0.52f, 0.26f)) - float2(0.13f, 0.28f) * time + float2(5.1f, 8.7f))) - 0.5f;
+    const float2 warpedPos = worldPos2D + warp * (baseTile * float2(0.65f, 1.15f));
+    const float mipLod = clamp(log2(max(camDist * 0.26f, 1.0f)) + verticality * 1.15f, 0.0f, 5.0f);
 
     float3 ch0 = 0.0f.xxx;
     float3 ch1 = 0.0f.xxx;
@@ -168,23 +168,31 @@ float EvaluateUnifiedWaterFoamMask(float3 hitWorld, float time, float verticalit
         else         ch1 = texel.rgb;
     }
 
-    const float organicFbm = WaterOrganicBubbleFbm(warpedPos / max(baseTile * 0.85f, 0.35f) + float2(0.0f, -fallFlow * 0.32f), time * 0.85f);
+    const float streakFbm = WaterOrganicNoise2D(warpedPos * float2(1.45f, 0.42f) + float2(0.0f, -fallFlow * 0.85f)) * 0.62f
+        + WaterOrganicNoise2D(warpedPos * float2(2.85f, 0.85f) + float2(7.3f, -fallFlow * 1.35f)) * 0.38f;
+    const float organicFbm = lerp(
+        WaterOrganicBubbleFbm(warpedPos / max(baseTile * 0.85f, 0.35f) + float2(0.0f, -fallFlow * 0.32f), time * 0.85f),
+        streakFbm,
+        verticality * 0.85f);
     float density = organicFbm;
     if (hasTexture)
     {
         const float macroLace = saturate(sqrt(max(ch0.r * ch1.r, 0.0f)) * 0.55f + 0.5f * (ch0.r + ch1.r) * 0.45f);
         const float microFroth = lerp(organicFbm, saturate(sqrt(max(ch0.g * ch1.g, 0.0f)) * 0.60f + max(ch0.g, ch1.g) * 0.40f), step(0.01f, ch0.g + ch1.g));
         foamHeight = lerp(macroLace, 0.5f * (ch0.b + ch1.b), step(0.01f, ch0.b + ch1.b));
-        density = saturate(macroLace * 0.38f + microFroth * 0.26f + organicFbm * 0.36f);
+        const float flatDensity = saturate(macroLace * 0.38f + microFroth * 0.26f + organicFbm * 0.36f);
+        const float verticalDensity = saturate(streakFbm * 0.68f + macroLace * 0.32f);
+        density = lerp(flatDensity, verticalDensity, verticality * 0.80f);
     }
 
-    const float effCov = saturate(min(coverage, 0.90f));
-    const float threshold = lerp(0.74f, 0.16f, sqrt(effCov));
+    const float effCov = saturate(min(coverage, 0.94f));
+    const float threshold = lerp(0.72f, 0.16f, sqrt(effCov));
     const float farFactor = saturate(mipLod / 4.0f);
-    const float softness = 0.095f + 0.24f * farFactor;
-    foamThickness = lerp(saturate((density - threshold) / max(1.0f - threshold, 0.08f)), 0.88f, farFactor * 0.65f);
-    foamHeight = lerp(foamHeight, 0.80f, farFactor);
-    return smoothstep(threshold - softness, threshold + softness, density) * saturate(effCov * 14.0f) * lerp(0.45f, 0.98f, foamThickness);
+    const float densityFill = max(farFactor, smoothstep(0.42f, 0.85f, effCov) * 0.60f);
+    const float softness = 0.14f + 0.22f * densityFill;
+    foamThickness = lerp(saturate((density - threshold) / max(1.0f - threshold, 0.08f)), 0.90f, densityFill * 0.65f);
+    foamHeight = lerp(foamHeight, 0.82f, densityFill);
+    return smoothstep(threshold - softness, threshold + softness, density) * saturate(effCov * 14.0f) * lerp(0.58f, 1.0f, foamThickness);
 }
 
 // 3D 액체용 고속 화면 공간 반사(U1-2, 2순위 SSR): 맑은 액체·젖은 수막에서 주변 암벽/지형/오브젝트를 반사한다.
@@ -400,19 +408,19 @@ float3 ShadeUnifiedWaterLiquid(
     float3 liquidColor = lerp(transmitted, envRefl, fresnel) + sunColor * (spec * shadowVis) + forwardScatter + pointWaterLight;
 
     float camDist = length(hitWorld - commonData.CameraPos);
-    float streamAeration = saturate(effectiveThickness * 0.64f) * lerp(0.08f, 0.24f, verticality) * aeration;
-    float contactFoam = (surfaceGap < 0.35f) ? (1.0f - smoothstep(0.04f, 0.35f, surfaceGap)) * foamEnergy * lerp(0.06f, 0.20f, aeration) : 0.0f;
-    float foamCoverage = saturate((foamEnergy * lerp(0.18f, 0.64f, aeration) + streamAeration + contactFoam)
-        * lerp(0.72f, 1.26f, saturate(WaterFoamPatchiness(hitWorld.xz, commonData.Time) * 0.5f)));
+    float streamAeration = saturate(effectiveThickness * 0.72f) * lerp(0.08f, 0.38f, verticality) * aeration;
+    float contactFoam = (surfaceGap < 0.45f) ? (1.0f - smoothstep(0.04f, 0.45f, surfaceGap)) * foamEnergy * lerp(0.06f, 0.28f, aeration) : 0.0f;
+    float foamCoverage = saturate((foamEnergy * lerp(0.18f, 0.86f, aeration) + streamAeration + contactFoam)
+        * lerp(0.76f, 1.28f, saturate(WaterFoamPatchiness(hitWorld.xz, commonData.Time) * 0.5f)));
 
     float foamThickness = 0.0f;
     float foamHeight = 0.65f;
     float foamMask = EvaluateUnifiedWaterFoamMask(hitWorld, commonData.Time, verticality, foamCoverage, camDist, foamThickness, foamHeight);
 
-    float3 foamNormal = normalize(lerp(float3(0.0f, 1.0f, 0.0f), worldNormal, 0.16f));
+    float3 foamNormal = normalize(lerp(float3(0.0f, 1.0f, 0.0f), worldNormal, 0.22f));
     float3 foamRadiance = useWaterLighting
-        ? WaterFoamRadianceShadowed(foamNormal, max(foamThickness, 0.22f), foamHeight, extinction, legacyZenith, shadowVis) * 0.92f + forwardScatter * 0.45f + pointWaterLight * 0.45f
-        : float3(0.86f, 0.91f, 0.96f) * (0.55f + 0.45f * saturate(dot(foamNormal, toSun)) * shadowVis) + forwardScatter * 0.45f;
+        ? WaterFoamRadianceShadowed(foamNormal, max(foamThickness, 0.30f), foamHeight, extinction, legacyZenith, shadowVis) * 1.08f + forwardScatter * 0.50f + pointWaterLight * 0.45f
+        : float3(0.92f, 0.96f, 1.0f) * (0.60f + 0.40f * saturate(dot(foamNormal, toSun)) * shadowVis) + forwardScatter * 0.50f;
 
     float3 shaded = max(lerp(liquidColor, foamRadiance, foamMask), float3(0.0f, 0.0f, 0.0f));
     // 수면과 동일한 거리 대기 원근감만 적용(볼류메트릭 포그는 TAA 뒤 AtmosphereEffect가 1회 처리)
@@ -677,8 +685,9 @@ float3 ResolveLiquidSsfr(float3 sceneColor, float2 uv, inout bool hasSurface, in
     float edgeJump = max(max(IsValidSsfrDepth(dL) ? abs(dL - depth) : 0.0f, IsValidSsfrDepth(dR) ? abs(dR - depth) : 0.0f),
         max(IsValidSsfrDepth(dU) ? abs(dU - depth) : 0.0f, IsValidSsfrDepth(dD) ? abs(dD - depth) : 0.0f));
     float isolatedFactor = saturate(1.0f - smoothstep(0.08f, 0.55f, rawThickness) * smoothstep(0.50f, 0.95f, neighborCoverage));
-    float edgeSoft = (1.0f - smoothstep(0.14f, 0.70f, edgeJump)) * neighborCoverage * (1.0f - isolatedFactor * 0.78f);
-    worldNormal = normalize(lerp(float3(0.0f, 1.0f, 0.0f), worldNormal, saturate(edgeSoft * 1.1f)));
+    float foamKeep = foam * 0.72f;
+    float edgeSoft = (1.0f - smoothstep(0.14f, 0.70f, edgeJump)) * neighborCoverage * (1.0f - isolatedFactor * lerp(0.78f, 0.28f, foamKeep));
+    worldNormal = normalize(lerp(float3(0.0f, 1.0f, 0.0f), worldNormal, saturate(max(edgeSoft * 1.1f, foamKeep * 0.55f))));
     viewNormal = normalize(mul((float3x3)commonData.View, worldNormal));
 
     float3 viewDir = normalize(mul(-normalize(posC), (float3x3)commonData.View));
@@ -687,10 +696,11 @@ float3 ResolveLiquidSsfr(float3 sceneColor, float2 uv, inout bool hasSurface, in
 
     float3 shaded = ShadeUnifiedWaterLiquid(
         sceneColor, uv, hitWorld, worldNormal, viewDir, viewNormal,
-        thickness, foam, fresnelScale, surfaceGap, gLiquid.SsfrLiquidColor.rgb, isolatedFactor, gLiquid.SsfrAppearance.x);
+        thickness, foam, fresnelScale, surfaceGap, gLiquid.SsfrLiquidColor.rgb, isolatedFactor * (1.0f - foamKeep * 0.45f), gLiquid.SsfrAppearance.x);
 
-    float softAlpha = smoothstep(0.08f, 0.72f, rawThickness) * lerp(0.10f, 1.0f, neighborCoverage) * lerp(1.0f, 0.24f, isolatedFactor)
-        * smoothstep(0.02f, 0.95f, coverage) * occlusionFade;
+    // 얇은 단독 외곽 입자가 반투명 회색 알약처럼 보이지 않도록 두께·고립도 기반 소프트 알파를 완만히 감쇠
+    float softAlpha = smoothstep(0.12f, 0.78f, rawThickness) * lerp(0.14f, 1.0f, neighborCoverage) * lerp(1.0f, lerp(0.14f, 0.52f, foam), isolatedFactor)
+        * smoothstep(0.04f, 0.94f, coverage) * occlusionFade;
     if (softAlpha <= 0.001f)
         return sceneColor;
 

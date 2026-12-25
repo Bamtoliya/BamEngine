@@ -448,7 +448,7 @@ int main()
         { "ProbeDataTexture", 128u },
     });
 
-    CheckUboContract(spirvDir, "waterSurfacePS", 3u, 1u, 1104u, true, {
+    CheckUboContract(spirvDir, "waterSurfacePS", 3u, 1u, 1136u, true, {
         { "OceanWaveCount", 176u },
         { "HasWaterRaytracedReflection", 184u },
         { "FoamHistory", 752u },
@@ -457,6 +457,8 @@ int main()
         { "OceanFftDispTex", 1056u },
         { "ShallowWaterDomain", 1072u },
         { "ShallowWaterSurfaceTex", 1088u },
+        { "ShoreSdfDomain", 1104u },
+        { "ShoreSdfTex", 1120u },
     });
 
     CheckUboContract(spirvDir, "oceanSpectrumCS", 3u, 0u, 32u, true, {

@@ -471,7 +471,7 @@ WaterFoamZoneResult EvaluateWaterFoamZonesAt(
         {
             res.BoilSlope = float2(
                 PlungeSmoothNoise(sampleXZ * 3.1f + float2(1.2f, -0.9f) * animTime) - 0.5f,
-                PlungeSmoothNoise(sampleXZ * 3.1f + float2(-0.8f, 1.3f) * animTime + 7.4f) - 0.5f) * (boilCore * 0.34f);
+                PlungeSmoothNoise(sampleXZ * 3.1f + float2(-0.8f, 1.3f) * animTime + 7.4f) - 0.5f) * (boilCore * 0.58f);
         }
 
         const float2 plungeWarp = (plungeOrganic - 0.5f) * float2(0.85f, -0.72f);
@@ -483,11 +483,11 @@ WaterFoamZoneResult EvaluateWaterFoamZonesAt(
             : plungeFine;
         const float plungePillow = hasTex ? (0.5f * (texMicroA.b + texMicroB.b)) : 0.78f;
 
-        const float outerThreshold = lerp(0.58f, 0.22f, saturate(historyY * 1.15f));
-        const float organicWisps = smoothstep(outerThreshold - 0.16f, outerThreshold + 0.24f, plungeOrganic);
-        const float outerFade = smoothstep(0.015f, 0.58f, historyY);
-        const float wispyFilm = organicWisps * outerFade * lerp(0.22f, 0.72f, microBubbles) * foamStrength;
-        const float coreCream = boilCore * outerFade * smoothstep(0.18f, 0.70f, plungeOrganic * 0.62f + microBubbles * 0.38f) * 0.78f;
+        const float outerThreshold = lerp(0.56f, 0.18f, saturate(historyY * 1.25f));
+        const float organicWisps = smoothstep(outerThreshold - 0.16f, outerThreshold + 0.22f, plungeOrganic);
+        const float outerFade = smoothstep(0.015f, 0.52f, historyY);
+        const float wispyFilm = organicWisps * outerFade * lerp(0.28f, 0.86f, microBubbles) * foamStrength;
+        const float coreCream = boilCore * outerFade * smoothstep(0.14f, 0.64f, plungeOrganic * 0.62f + microBubbles * 0.38f) * 0.94f;
 
         res.Foam = max(res.Foam * lerp(1.0f, 0.25f, plungeZone), max(wispyFilm, coreCream));
         res.Thickness = max(res.Thickness * lerp(1.0f, 0.35f, plungeZone), saturate(wispyFilm * 0.55f + coreCream * 0.95f));
@@ -551,7 +551,8 @@ WaterFoamZoneResult EvaluateWaterFoamZonesAt(
         res.Submerged = max(res.Submerged, rapidsMask * 0.24f * foamStrength);
     }
 
-    res.PlumeNoise = (plungeZone > 0.005f) ? plungeOrganic : WaterValueNoise2D(sampleXZ * 0.85f + float2(0.25f, -0.2f) * animTime);
+    const float fallbackPlumeNoise = WaterValueNoise2D(sampleXZ * 0.85f + float2(0.25f, -0.2f) * animTime);
+    res.PlumeNoise = lerp(fallbackPlumeNoise, plungeOrganic, smoothstep(0.005f, 0.08f, plungeZone));
     return res;
 }
 
@@ -628,7 +629,7 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     const float4 swe = SampleShallowWater2D(input.RestXZ);
     const float waterSkyExposure = SampleWeatherOcclusion(input.WorldPos);
     const float2 rainRippleSlope = EvaluateRainRippleSlope(input.RestXZ, length(commonData.CameraPos - input.WorldPos), commonData.WeatherParams.z, waterSkyExposure);
-    const float2 extraSlope = wake.yz * (1.0f - swe.w) + swe.yz + rainRippleSlope;
+    const float2 extraSlope = wake.yz * 1.15f * (1.0f - swe.w) + swe.yz + rainRippleSlope;
     [branch] if (any(extraSlope != 0.0f))
     {
         const float2 slope = -surface.Normal.xz / max(surface.Normal.y, 0.05f) + extraSlope;
@@ -895,11 +896,22 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     const float foamSunVis = hasBottom
         ? lerp(1.0f, clamp(smoothstep(0.015f, 0.14f, bedLuma), 0.36f, 1.0f), saturate(1.0f - bottomDepth * 0.42f) * 0.65f)
         : 1.0f;
-    const float deepPlume = smoothstep(0.04f, 0.82f, history.y) * lerp(0.40f, 1.0f, plumeNoise) * saturate(bottomDepth / 0.45f);
-    const float submergedCover = saturate(submerged * lerp(0.60f, 0.28f, plungeZone) * saturate(bottomDepth / 0.3f)
-        + deepPlume * 0.52f + streamBubbleCover);
-    const float3 plumeTint = lerp(exp(-extinction * 0.6f), exp(-extinction * 0.42f) * float3(0.72f, 1.18f, 1.15f), saturate(deepPlume));
-    const float3 bubbleBody = lerp(body, WaterFoamRadianceShadowed(N, 1.0f, 0.85f, extinction, legacyZenith, foamSunVis) * plumeTint, submergedCover);
+    // 착수부 수중 에메랄드 기포 플룸: 정지 수면 기준 수심(restBottomDepth)으로 거친 메시 쿼드 경계선 없이 부드럽게 페이드
+    const float restBottomDepth = HasWaterBackground(refractedBottom) ? max(0.0f, input.RestWaterLevel - refractedBottom.y) : 1.0e3f;
+    const float parallaxReach = min(restBottomDepth * 0.20f, 0.28f);
+    const float2 parallaxPlumeXZ = input.RestXZ - V.xz / max(abs(V.y), 0.45f) * parallaxReach;
+    const float deepHistory = WaterFoamHistorySample(parallaxPlumeXZ, input.WaveShading.x).y;
+    const float deepPlumeNoise0 = WaterValueNoise2D(parallaxPlumeXZ * 0.95f + float2(-0.18f, 0.24f) * input.WaveShading.x);
+    const float deepPlumeNoise1 = WaterValueNoise2D(parallaxPlumeXZ * 2.35f + float2(0.27f, -0.31f) * input.WaveShading.x + 5.7f);
+    const float deepPlumeBreakup = lerp(plumeNoise, deepPlumeNoise0 * 0.65f + deepPlumeNoise1 * 0.35f, 0.55f);
+    const float combinedPlume = max(history.y, deepHistory * 0.88f) * lerp(0.55f, 1.25f, deepPlumeBreakup);
+    const float deepPlume = saturate(smoothstep(0.06f, 0.82f, combinedPlume) * lerp(0.35f, 1.0f, deepPlumeBreakup))
+        * smoothstep(0.04f, 0.50f, restBottomDepth);
+    const float submergedCover = saturate(submerged * lerp(0.54f, 0.28f, plungeZone) * smoothstep(0.03f, 0.35f, restBottomDepth)
+        + deepPlume * 0.56f + streamBubbleCover);
+    const float3 plumeTint = lerp(exp(-extinction * 0.55f), exp(-extinction * 0.28f) * float3(0.58f, 1.32f, 1.30f), saturate(deepPlume));
+    const float3 plungeEmeraldBoost = WaterDownwelling(legacyZenith) * float3(0.06f, 0.25f, 0.26f) * (deepPlume * saturate(0.40f + foamSunVis * 0.60f));
+    const float3 bubbleBody = lerp(body, WaterFoamRadianceShadowed(N, 1.0f, 0.88f, extinction, legacyZenith, foamSunVis) * plumeTint, submergedCover) + plungeEmeraldBoost;
 
     const float worldPixelSpan = max(max(length(baseFootprintDx), length(baseFootprintDy)), 0.025f);
     const float foamRelief = foamHeight * foamThickness;
@@ -909,7 +921,9 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
         : 0.0f.xxx;
     const float3 foamLit = WaterFoamRadianceShadowed(N, foamThickness, foamHeight, extinction, legacyZenith, foamSunVis) + foamWetSpec;
     const float3 pointWaterLight = EvaluateWaterPointLights(input.WorldPos, N, V, specRoughness, max(gMaterial.scatterTint, 0.0f));
-    const float3 color = lerp(lerp(bubbleBody, reflection, fresnel) + WaterSunSpecular(N, V, specRoughness) + pointWaterLight,
+    // 공기가 많이 섞인 기포 플룸 구간은 거울 수면보다 프레넬 반사가 약해 원거리·낮은 시야각에서도 옥색 플룸이 자연스럽게 유지된다.
+    const float effectiveFresnel = fresnel * lerp(1.0f, 0.55f, deepPlume);
+    const float3 color = lerp(lerp(bubbleBody, reflection, effectiveFresnel) + WaterSunSpecular(N, V, specRoughness) + pointWaterLight,
         foamLit + pointWaterLight * 0.45f, foam);
 
     float outAlpha = 1.0f;
@@ -946,7 +960,7 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
     }
 
     const float meanTransmittance = dot(transmittance, 1.0f / 3.0f);
-    const float surfaceWeight = 1.0f - (1.0f - fresnel) * (1.0f - foam) * (1.0f - submergedCover) * meanTransmittance;
+    const float surfaceWeight = 1.0f - (1.0f - effectiveFresnel) * (1.0f - foam) * (1.0f - submergedCover) * meanTransmittance;
     return float4(ApplyWaterAtmosphere(color, input.WorldPos, commonData.CameraPos, surfaceWeight,
         transmitted / max(meanTransmittance, 1.0e-4f)), outAlpha);
 }

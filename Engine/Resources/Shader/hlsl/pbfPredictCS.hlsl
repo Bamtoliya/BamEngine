@@ -57,10 +57,16 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
             PbfRand01(seed, 6u) - 0.5f,
             PbfRand01(seed, 7u) - 0.5f,
             PbfRand01(seed, 8u) - 0.5f) * 0.65f;
+        const float3 spawnVel = cohesiveBlob ? float3(0.0f, 0.0f, 0.0f) : (InitialVelocity + jitterVel);
+        const float3 predVel = cohesiveBlob ? float3(0.0f, 0.0f, 0.0f) : (spawnVel + (GravityLocal + LocalWindAccel) * DeltaTime);
+        // 프레임 내 연속 방출(sub-frame offset) + 스폰 첫 프레임 예측 전진:
+        // PredictedPos == Position으로 두면 같은 프레임 FinalizeVelocity의 (newPos - oldPos)/dt가 InitialVelocity를 0으로 지워버린다.
+        const float subFrame = cohesiveBlob ? 0.0f : PbfRand01(seed, 10u);
+        const float3 spawnPos = EmitterOffset + localOffset + spawnVel * (subFrame * DeltaTime);
 
-        p.PositionAndAge = float4(EmitterOffset + localOffset, cohesiveBlob ? 99999.0f : (6.0f + PbfRand01(seed, 9u) * 2.5f));
-        p.PredictedPosAndLambda = float4(p.PositionAndAge.xyz, 0.0f);
-        p.VelocityAndFoam = float4(cohesiveBlob ? float3(0.0f, 0.0f, 0.0f) : (InitialVelocity + jitterVel), 0.0f);
+        p.PositionAndAge = float4(spawnPos, cohesiveBlob ? 99999.0f : (6.0f + PbfRand01(seed, 9u) * 2.5f));
+        p.PredictedPosAndLambda = float4(spawnPos + predVel * DeltaTime, 0.0f);
+        p.VelocityAndFoam = float4(spawnVel, 0.0f);
         p.ColorAndRadius = float4(LiquidColor, ParticleRadius);
         gParticles[idx] = p;
         return;

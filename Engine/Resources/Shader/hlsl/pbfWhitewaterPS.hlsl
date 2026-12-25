@@ -129,15 +129,15 @@ float4 main(PSInput input) : SV_TARGET
         float softRadial = smoothstep(1.0f, 0.12f, r2);
         if (!isMist)
         {
-            const float laceMod = lerp(0.68f, 1.24f, saturate(sharedMicro * 0.58f + sharedMacro * 0.42f));
-            shapeAlpha = pow(saturate(fbSample.a), 0.88f) * softRadial * laceMod * 0.48f;
-            detailHighlight = saturate(fbSample.g * 0.65f + sharedMicro * 0.35f) * 0.46f;
-            foamThickness = clamp(fbSample.a * 0.62f + sharedMacro * 0.38f, 0.36f, 0.95f);
+            const float laceMod = lerp(0.75f, 1.32f, saturate(sharedMicro * 0.58f + sharedMacro * 0.42f));
+            shapeAlpha = pow(saturate(fbSample.a), 0.84f) * softRadial * laceMod * 0.62f;
+            detailHighlight = saturate(fbSample.g * 0.65f + sharedMicro * 0.35f) * 0.50f;
+            foamThickness = clamp(fbSample.a * 0.62f + sharedMacro * 0.38f, 0.42f, 0.96f);
         }
         else
         {
             const float wispMod = lerp(0.76f, 1.18f, sharedMacro);
-            shapeAlpha = fbSample.a * softRadial * wispMod * 0.024f;
+            shapeAlpha = fbSample.a * softRadial * wispMod * 0.017f;
             detailHighlight = fbSample.g * 0.30f;
             foamThickness = clamp(0.50f + fbSample.a * 0.36f, 0.46f, 0.88f);
         }
@@ -154,17 +154,17 @@ float4 main(PSInput input) : SV_TARGET
 
         if (!isMist)
         {
-            float radial = pow(saturate(1.0f - wr2), 1.85f);
-            float dropletBreakup = smoothstep(0.28f, 0.78f, sharedMicro * 0.55f + sharedMacro * 0.35f + radial * 0.32f);
-            shapeAlpha = radial * dropletBreakup * 0.54f;
-            detailHighlight = dropletBreakup * 0.40f;
-            foamThickness = lerp(0.38f, 0.94f, dropletBreakup);
+            float radial = pow(saturate(1.0f - wr2), 1.75f);
+            float dropletBreakup = smoothstep(0.26f, 0.76f, sharedMicro * 0.55f + sharedMacro * 0.35f + radial * 0.34f);
+            shapeAlpha = radial * dropletBreakup * 0.62f;
+            detailHighlight = dropletBreakup * 0.44f;
+            foamThickness = lerp(0.42f, 0.96f, dropletBreakup);
         }
         else
         {
             float softCloud = exp(-wr2 * 3.3f) * (1.0f - smoothstep(0.45f, 1.0f, wr2));
             float wisp = lerp(0.58f, 1.22f, sharedMacro * 0.65f + sharedMicro * 0.35f);
-            shapeAlpha = softCloud * wisp * 0.022f;
+            shapeAlpha = softCloud * wisp * 0.012f;
             foamThickness = 0.66f;
         }
     }
@@ -196,7 +196,7 @@ float4 main(PSInput input) : SV_TARGET
     float3 color;
     if (useWaterLighting)
     {
-        float brightnessBoost = (isMist ? 0.92f : 1.14f) + detailHighlight * 0.16f;
+        float brightnessBoost = (isMist ? 0.92f : 1.24f) + detailHighlight * 0.18f;
         float3 litTop = WaterFoamRadiance(hemiNormal, foamThickness, foamPillow, extinction, legacyZenith) * brightnessBoost;
         float3 lakeBounceTint = lerp(exp(-extinction * 0.30f) * float3(0.86f, 0.98f, 0.97f), float3(1.0f, 1.0f, 1.0f), hemiTop);
         color = litTop * lakeBounceTint;

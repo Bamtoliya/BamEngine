@@ -2,6 +2,31 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-26] 폭포 PBF 초기 속도·GPU 실제 수면 접촉점 스플랫·2D 해안선 SDF 반사/유동 우회·원거리 플룸 확장 (`Engine`, `Shader`, `Docs`)
+
+- **배경 및 목적**: 폭포(`ParticleFluidVolumeComponent`) 근접·원경 시각 품질과 호수 수면 결합 정합성을 높이기 위해 (1) PBF 스폰 첫 프레임 `InitialVelocity` 소거 및 상류 강 수면 오인 버그를 수정하고, (2) CPU 단일 타원 착수 예측 대신 GPU 실제 PBF 수면 접촉점 스플랫(`pbfWaterImpactCS`)으로 호수 거품·옥색 플룸·iWave 파동을 1:1 정합화했으며, (3) 2D 해안선 SDF 기반 잔물결 반사·벽 접선 유동 우회·거품 경계 반사·iWave 노이만 반사 경계와 256 m 원거리 플룸 유지를 구현했다.
+- **주요 변경 사항**:
+  1. **폭포 PBF 물리·근접 시각 품질 및 초기 속도 수정 (`pbfPredictCS.hlsl`, `pbfSolveDeltaPosCS.hlsl`, `pbfFinalizeVelocityCS.hlsl`, `pbfSsfrSplatCS.hlsl`, `pbfSsfrSmoothCS.hlsl`, `pbfCoreSheetPS.hlsl`, `pbfWhitewaterSimCS.hlsl`, `pbfWhitewaterPS.hlsl`, `liquidSurfaceCompositePS.hlsl`)**:
+     - `pbfPredictCS.hlsl`: 스폰 프레임에도 `PredictedPosAndLambda.xyz = spawnPos + predVel * DeltaTime`으로 예측 전진하고 `subFrame` 연속 방출 오프셋을 적용해, 같은 프레임 `pbfFinalizeVelocityCS`의 `(newPos - oldPos)/dt`가 `InitialVelocity`를 0으로 소거하던 결함을 수정했다(`cohesiveBlob` 모드 기존 유지).
+     - `pbfFinalizeVelocityCS.hlsl` · `pbfSolveDeltaPosCS.hlsl`: 하단 착수 풀 판정을 `(waterY > terrainY + 0.02f) && (waterY < EmitterOffset.y - 2.5f)`로 제한해 상류 산악 강을 호수 흡수면으로 오인하던 현상을 제거하고, 최초 착수(`-999`), 고체 바위 고속 충돌(`-500`), 수면 방사 유입(`+500`) 3종 마커를 분리했다.
+     - `pbfSsfrSplatCS.hlsl` · `pbfSsfrSmoothCS.hlsl` · `liquidSurfaceCompositePS.hlsl` · `pbfCoreSheetPS.hlsl` · `pbfWhitewaterSimCS/PS.hlsl`: 근접 시 개별 회색 타원(알약) 실루엣을 제거하도록 폭포 SSFR `volumeScale`/`stretch`/각도 섭동과 `softAlpha`를 조정하고, 바위 충돌 전용 Whitewater 프로브 1/3 쿼터·선명한 물보라·세로 거품 스트릭을 보강했다.
+  2. **GPU 실제 PBF 수면 접촉점 스플랫 → 호수 거품·옥색 플룸·iWave 파동 연동 (`pbfWaterImpactCS.hlsl`, `ParticleFluidSimulationManager.{h,cpp}`, `DeferredProfileShaders.cpp`, `DeferredSceneInputs.h`, `DeferredSceneRenderer.{h,cpp}`, `DeferredSceneLighting.cpp`, `waterFoamHistoryCS.hlsl`, `waterWakeCS.hlsl`)**:
+     - 신규 Compute 셰이더 `pbfWaterImpactCS.hlsl`(`PassMode 0` 클리어 / `PassMode 1` 5×5 가중 스플랫, `128×128 R32_UINT` 64 KB)을 추가하고 `DeferredProfileShaders.cpp`에 optional 등록했다. `DirectX12RHI::Dispatch`의 자동 UAV 해제에 맞춰 `PassMode 1` 루프 내 `BindComputeStorageTexture(m_WaterImpactU32, 0u)` 재바인딩을 보장했다.
+     - `WaterImpactMapSlot(t12, space3)`(기존 `aerialPerspective t16`과 분리)으로 `waterFoamHistoryCS`(`b0` `832B`)와 `waterWakeCS`(`b0` `1056B`)에 전달해 분기된 모든 실제 폭포 지류 착수점에 거품·음의 밀도 구배 기반 방사형 확산·iWave 맥동 수두를 주입하며, GPU 임팩트 맵 활성 시 CPU 단일 타원 예측은 자동 폴백으로만 동작하도록 전환했다.
+     - iWave 공진 뾰족 파고와 거친 호수 쿼드 각짐을 막기 위해 `waterWakeCS` 9-tap 스무딩·완만한 수두(`0.115`)·파고/기울기 상한(`±0.24 m` / `±0.85`), `waterSurfaceVertex.hlsli` 정점 변위 `0.35배` 완화 + `waterSurfacePS.hlsl` 픽셀 법선 `1.15배` 유지 및 `restBottomDepth`·연속 `PlumeNoise` 보간을 적용했다.
+  3. **2D 해안선 SDF 기반 잔물결 반사·유동 우회·iWave 장애물 반사 및 원거리 256 m 플룸 확장 (`DeferredSceneInputs.h`, `DeferredSceneRenderer.{h,cpp}`, `DeferredSceneLighting.cpp`, `waterLighting.hlsli`, `oceanWaves.hlsli`, `waterSurface.hlsli`, `waterSurfacePS.hlsl`, `waterFoamHistoryCS.hlsl`, `waterWakeCS.hlsl`, `ShaderLayoutCheck.cpp`, `BINDING_LAYOUT.md`)**:
+     - `DeferredSceneRenderer::EnsureWaterShoreSdf`에서 지형 높이맵(`SampleTerrainHeightWorld`)과 수변 정적 `ColliderComponent`(부력 강체 제외)로 Felzenszwalb-Huttenlocher Exact 2D EDT를 수행해 `256×256 RGBA32F`(128 m, 0.5 m/texel) 해안선 SDF(`r=signedDist`, `gb=벽→물 법선`, `a=수심`)를 생성(카메라 `24 m` 이동·씬/수위 변경 시만 1회 재계산, 평소 `0 ms`)하고 `WaterLightingData`(`1,104 → 1,136 B`, `ShoreSdfDomain`/`ShoreSdfTex` `space4` Bindless) 및 `WaterShoreSdfSlot(t17, space3)`로 공유했다.
+     - `waterSurface.hlsli`에 Dual-Phase 유계 이류 기반 반사+벽 접선 우회 잔물결·반사 파문(Outgoing Clapotis/Swash)을, `waterFoamHistoryCS.hlsl`에 거품 벽면 반사/접선 우회를, `waterWakeCS.hlsl`에 공유 메모리 `gObsTile` 기반 노이만 반사 경계(`centerVal * 0.88`)를 적용했다.
+     - `UpdateWaterFoamHistory` 해상도를 `512 → 1024`(`0.25 m` 유지, 커버 `128 m → 256 m`, 반경 `128 m`)로 확장하고 `waterSurfacePS.hlsl`에 기포 플룸 프레넬 완화(`effectiveFresnel = fresnel * lerp(1.0, 0.55, deepPlume)`)를 적용했다.
+     - `ShaderLayoutCheck.cpp`(`waterSurfacePS` `1136 B`, `ShoreSdfDomain` 1104 / `ShoreSdfTex` 1120) 및 `BINDING_LAYOUT.md`를 동기화했다.
+- **검증 현황**:
+  - **통과 (사용자 빌드 & 라이브 확인)**: `x64-ninja-release` 빌드(신규 `pbfWaterImpactCS` 및 `WaterLightingData` 1,136 B 반영) 완료 및 `03_NatureAndWater` 라이브 에디터 실행 확인.
+  - **통과 (MCP 라이브 실환경 GPU 검증 & 셰이더 핫리로드, DX12 1920×1080)**:
+    - `WaterFoamHistory: 0.014 ms` (`512²` 기준), `WaterWake: 0.019 ms`, `ParticleFluidPBF: 0.404 ms`, `ParticleFluidSSFR: 0.217 ms`, `Warn/Error: 0건`.
+    - 캡처 검증: 초근접 직선 컷·회색 알약 해소(`waterfall_junction_stage1.png`), `InitialVelocity` 포물선 발산 복구(`waterfall_parabola_live.png`), GPU 실제 착수점 옥색 플룸·파동·사각형 경계 해소(`waterfall_wave_balanced.png`), 절벽 해안선 반사파 및 동심원 파동(`waterfall_dist_plume_check.png`).
+  - **정적 확인**: `git diff --check` 0건 오류.
+  - **미검증 항목 (사용자 다음 빌드 후 확인)**: 마지막 C++ 1줄 변경(`UpdateWaterFoamHistory` `512 → 1024` 반경 128 m 확장)은 재빌드 후 `60~115 m` 원거리 플룸 유지 및 `ShaderLayoutCheck|UnifiedWaterCheck|ParticleFluidCheck` CTest 재실행 확인 대기.
+
 ### [2026-12-25] Track C-3 Meshlet + GPU-Driven Culling + Visibility Buffer 라이브 GPU 배선 (`Engine`, `Shader`, `Docs`)
 
 - **배경 및 목적**: Phase 4 Track C-3(메시렛 클러스터링 + GPU 드리븐 컬링 + `R32_UINT` Visibility Buffer + 원근 보정 바리센트릭 머티리얼 리졸브)을 기존 `RHI.h`/`DirectX12RHI` 인터페이스 변경 없이 DX12·Vulkan·WebGPU(WGSL) 호환 Vertex-Pulling 단일 간접 드로우 파이프라인으로 `DeferredSceneRenderer` / `DeferredSceneLighting` / `lightingPS.hlsl`에 라이브 연결하고 MCP 실환경 검증을 완료했다.

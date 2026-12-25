@@ -99,7 +99,9 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     {
         float2 hUV = saturate(newPos.xz / max(BoundsHalfExtents.xz * 2.0f, float2(0.1f, 0.1f)) + 0.5f);
         float2 sampled = gTerrainHeight.SampleLevel(gLinearClamp, hUV, 0.0f);
-        if (sampled.y > sampled.x + 0.02f)
+        // 상류 강(에미터 직하 2.5m 이내)은 지형 흐름으로 두고, 그 아래 모든 호수/바다 수면(수심 2cm 이상)은 착수 풀로 판정
+        const bool isPlungePool = (sampled.y > sampled.x + 0.02f) && (sampled.y < EmitterOffset.y - 2.5f);
+        if (isPlungePool)
         {
             hasWaterSurface = true;
             waterSurfaceY = sampled.y;
@@ -163,6 +165,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
                     vTan += (t1 * cos(ang) + t2 * sin(ang)) * radialMag;
                     bounceVn = max(bounceVn, bounceMag);
                     splashBoost = max(splashBoost, saturate((approachSpeed - 1.5f) * 0.20f));
+                    if (waterHitMarker >= -100.0f && approachSpeed > 2.4f)
+                        waterHitMarker = -500.0f;
                 }
 
                 vel = obsVel + vTan + obsNormal * bounceVn;
@@ -172,23 +176,38 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 
     if (hasWaterSurface)
     {
-        // Phase Q3: 호수 수면에 닿은 SSFR 본체 입자는 점박이 Splash로 튀지 않고 100% 부드럽게 수면 속으로 흡수·소멸
-        // 수면 접촉 시 PredictedPosAndLambda.w에 -999.0f 마커를 남겨 pbfWhitewaterSimCS가 1cm 오차 없이
-        // 실제 물 접촉 좌표에서 Splash와 Mist를 직접 스폰하도록 연결한다.
-        bool enteringWater = (oldPos.y >= waterSurfaceY - 0.06f) && (newPos.y <= waterSurfaceY + ParticleRadius * 1.1f) && (prevVel.y < -1.2f);
+        // 폭포↔호수 유체 일체화: 수면에 닿는 순간 수직 정지·소멸 대신 하강 운동량을 수평 방사 유속(Outflow)으로 전환해
+        // 수면 위에서 메니스커스(90도 꺾임 유입 덩어리)를 만들며 바깥으로 퍼져 호수 표면에 녹아든다.
+        bool enteringWater = (oldPos.y >= waterSurfaceY - 0.25f) && (newPos.y <= waterSurfaceY + ParticleRadius * 2.2f) && (prevVel.y < -0.8f);
         if (enteringWater)
         {
-            vel *= 0.35f;
-            age = min(age, 0.12f);
-            splashBoost = saturate(-prevVel.y * 0.09f);
+            uint wSeed = idx ^ (FrameSeed * 19349663u);
+            float ang = PbfRand01(wSeed, 0u) * 6.2831853f;
+            float downSpeed = max(-prevVel.y, 1.5f);
+            float2 curHoriz = float2(vel.x, vel.z);
+            float curHorizLen = length(curHoriz);
+            float2 radialOut = float2(cos(ang), sin(ang));
+            float2 spreadDir = normalize(radialOut * 0.65f + ((curHorizLen > 0.2f) ? (curHoriz / curHorizLen) * 0.35f : float2(0.0f, -0.35f)));
+            float outSpeed = clamp(downSpeed * (0.28f + 0.24f * PbfRand01(wSeed, 1u)), 1.2f, 5.2f);
+            vel.x = spreadDir.x * outSpeed;
+            vel.z = spreadDir.y * outSpeed;
+            vel.y = 0.15f + 0.35f * PbfRand01(wSeed, 2u);
+            newPos.y = max(newPos.y, waterSurfaceY + ParticleRadius * 0.45f);
+            age = min(age, 0.36f + 0.14f * PbfRand01(wSeed, 3u));
+            splashBoost = max(splashBoost, saturate(downSpeed * 0.12f));
             waterHitMarker = -999.0f;
         }
-        else if (newPos.y <= waterSurfaceY + ParticleRadius * 0.6f)
+        else if (newPos.y <= waterSurfaceY + ParticleRadius * 1.6f)
         {
-            vel *= max(0.0f, 1.0f - DeltaTime * 6.5f);
-            age -= DeltaTime * 7.5f;
-            if (age > 0.0f)
-                waterHitMarker = -999.0f;
+            // 수면 위를 방사형으로 미끄러지며 부드럽게 납작해져 호수 거품으로 합류 (Splash는 최초 충격 enteringWater 지점에서만 스폰)
+            vel.x *= max(0.0f, 1.0f - DeltaTime * 2.4f);
+            vel.z *= max(0.0f, 1.0f - DeltaTime * 2.4f);
+            vel.y *= max(0.0f, 1.0f - DeltaTime * 8.5f);
+            newPos.y = lerp(newPos.y, waterSurfaceY + ParticleRadius * 0.22f, saturate(DeltaTime * 11.0f));
+            age -= DeltaTime * 2.35f;
+            splashBoost = max(splashBoost, 0.55f);
+            // 양수 마커(+500): Whitewater(< -100)는 무시하고, GPU 수면 임팩트 맵(pbfWaterImpactCS)만 부드러운 유입 거품으로 기록
+            waterHitMarker = 500.0f;
         }
     }
     else if (terrainContact)
@@ -212,6 +231,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
             vel += (t1 * cos(angle) + t2 * sin(angle)) * radialMag;
             vel += terrainNormal * max(0.0f, upMag - max(vn, 0.0f));
             splashBoost = saturate(impactDrop * 0.18f);
+            if (waterHitMarker >= -100.0f)
+                waterHitMarker = -500.0f;
         }
     }
 

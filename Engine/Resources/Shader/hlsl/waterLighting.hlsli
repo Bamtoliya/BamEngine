@@ -37,6 +37,8 @@ struct WaterLightingData
     uint OceanFftDispTex; uint OceanFftNormJacTex; float OceanFftPatchSize; float OceanFftBlend;
     float4 ShallowWaterDomain; // xy = OriginXZ, zw = ExtentXZ (z <= 0이면 비활성)
     uint ShallowWaterSurfaceTex; float ShallowWaterCellSize; float ShallowWaterRestY; float ShallowWaterPad;
+    float4 ShoreSdfDomain; // xy = OriginXZ, z = Span(m, <=0이면 비활성), w = WaterY(m)
+    uint ShoreSdfTex; float ShoreSdfCellSize; float ShoreReflectStrength; float ShoreSdfPad;
 };
 ConstantBuffer<WaterLightingData> waterLighting : register(b1, space3);
 #if defined(_DX12_) || defined(__spirv__)

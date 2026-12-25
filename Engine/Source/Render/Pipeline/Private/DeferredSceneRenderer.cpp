@@ -34,6 +34,7 @@
 #include "SceneManager.h"
 #include "SkyAtmosphereComponent.h"
 #include "TemporalAA.h"
+#include "BuoyancyComponent.h"
 #include "ColliderComponent.h"
 #include "ParticleFluidVolumeComponent.h"
 #include "RenderDomainHooks.h"
@@ -537,6 +538,8 @@ void Engine::DeferredSceneRenderer::Free()
 	m_SweLastTime = 0.0;
 	if (m_FoliageHiZ.ViewID != INVALID_PASS_ID && Engine::Renderer::IsCreated())
 		Engine::Renderer::Get().ClearFoliageOcclusionHiZ(m_FoliageHiZ.ViewID);
+	Safe_Release(m_WaterShoreSdf.Texture);
+	m_WaterShoreSdf = {};
 	Safe_Release(m_FoliageHiZ.Texture);
 	m_FoliageHiZ = {};
 	if (m_FoliageTrail.ViewID != INVALID_PASS_ID && Engine::Renderer::IsCreated())
@@ -1470,11 +1473,11 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateAtmosphereViewLut(Atmos
 
 Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterFoamHistory(RHI& rhi, RHIPipeline& pipeline, const void* waterLighting,
 	uint32 waterLightingSize, const vec2& wind, const vec3& cameraPosition, double frameTime, const vec4* wakeSources,
-	uint32 wakeSourceCount, vec4& outParams)
+	uint32 wakeSourceCount, vec4& outParams, RHITexture* waterImpactMap, const vec4& waterImpactBounds)
 {
-	// 512 텍셀 × 0.25 m = 카메라 주변 128 m. 수명은 접힘이 e배 줄어드는 시간이다(마루 거품이 약 1~4초 남는다). 항적은 더 오래 남는다.
+	// 1024 텍셀 × 0.25 m = 카메라 주변 256 m(반경 128 m). 근접 0.25 m 해상도를 유지하면서 원거리에서도 폭포 플룸·항적 거품이 유지된다.
 	// shortcut: 범위·해상도·수명·표류 속도가 상수다, 바다 크기나 풍속에 맞춰야 하면 OceanWavesComponent 값으로 옮긴다.
-	constexpr uint32 resolution = 512;
+	constexpr uint32 resolution = 1024;
 	constexpr f32 texelSize = 0.25f;
 	constexpr f32 lifetime = 3.0f;
 	constexpr f32 wakeLifetime = 8.0f;
@@ -1521,8 +1524,9 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterFoamHistory(RHI& r
 		f32 FadeStep;
 		f32 Padding;
 		vec4 WakeSources[DeferredSceneInputs::WaterWakeSourceVectors * DeferredSceneInputs::MaxWaterWakeSources];
+		vec4 ImpactBounds;
 	} params{};
-	static_assert(sizeof(Params) == 48 + 48 * DeferredSceneInputs::MaxWaterWakeSources);
+	static_assert(sizeof(Params) == 48 + 48 * DeferredSceneInputs::MaxWaterWakeSources + 16);
 	params.Origin = origin + drift; // 셰이더는 정지 XZ로 파도를 평가한다
 	params.Shift[0] = static_cast<int32>(std::lround((origin.x - state.Origin.x) / texelSize));
 	params.Shift[1] = static_cast<int32>(std::lround((origin.y - state.Origin.y) / texelSize));
@@ -1535,6 +1539,8 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterFoamHistory(RHI& r
 	params.FadeStep = fadeRate * step;
 	for (uint32 i = 0; i < DeferredSceneInputs::WaterWakeSourceVectors * params.WakeSourceCount; ++i)
 		params.WakeSources[i] = wakeSources[i];
+	const bool hasImpact = waterImpactMap != nullptr && waterImpactBounds.z > 0.0f;
+	params.ImpactBounds = hasImpact ? waterImpactBounds : vec4(0.0f);
 
 	RHITexture* previous = state.Textures[state.WriteIndex ^ 1u];
 	RHITexture* output = state.Textures[state.WriteIndex];
@@ -1543,9 +1549,12 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterFoamHistory(RHI& r
 		IsSuccess(rhi.BindConstantBuffer(&params, sizeof(params), 2)) &&
 		IsSuccess(rhi.BindConstantBuffer(waterLighting, waterLightingSize, 3)) &&
 		IsSuccess(rhi.BindTexture(previous, DeferredSceneInputs::WaterFoamHistorySlot)) &&
+		(!hasImpact || IsSuccess(rhi.BindTexture(waterImpactMap, DeferredSceneInputs::WaterImpactMapSlot))) &&
 		IsSuccess(rhi.BindComputeStorageTexture(output, 0)) &&
 		IsSuccess(rhi.Dispatch((resolution + 7) / 8, (resolution + 7) / 8, 1));
 	(void)rhi.BindTexture(nullptr, DeferredSceneInputs::WaterFoamHistorySlot);
+	if (hasImpact)
+		(void)rhi.BindTexture(nullptr, DeferredSceneInputs::WaterImpactMapSlot);
 	(void)rhi.BindComputeStorageTexture(nullptr, 0);
 	rhi.EndPassMetrics();
 	if (!updated)
@@ -1580,7 +1589,9 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateFoliageHiZ(RHI& rhi, RH
 	{
 		if (m_FoliageHiZ.ViewID != INVALID_PASS_ID && Engine::Renderer::IsCreated())
 			Engine::Renderer::Get().ClearFoliageOcclusionHiZ(m_FoliageHiZ.ViewID);
-		Safe_Release(m_FoliageHiZ.Texture);
+		Safe_Release(m_WaterShoreSdf.Texture);
+	m_WaterShoreSdf = {};
+	Safe_Release(m_FoliageHiZ.Texture);
 		m_FoliageHiZ = {};
 
 		RHITextureDesc desc{};
@@ -2101,7 +2112,8 @@ void Engine::DeferredSceneRenderer::SubmitWeatherOcclusionPass(const CameraBuffe
 }
 
 Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHIPipeline& pipeline, const vec3& cameraPosition,
-	double frameTime, const vec4* wakeSources, uint32 wakeSourceCount, vec4& outParams, const uint64* wakeSourceIds)
+	double frameTime, const vec4* wakeSources, uint32 wakeSourceCount, vec4& outParams, const uint64* wakeSourceIds,
+	RHITexture* waterImpactMap, const vec4& waterImpactBounds, RHITexture* shoreSdfTex, const vec4& shoreSdfDomain)
 {
 	// 512 텍셀 × 0.25 m = 카메라 주변 128 m. 0.25 m 격자는 파장 약 1 m(속력 약 1.3 m/s 물체의 켈빈 파장)까지 표현한다.
 	// shortcut: 범위·해상도·감쇠·흡수 띠가 상수다, 큰 배나 먼 항적이 잘리면 범위를 넓히거나 두 단계 격자로 바꾼다.
@@ -2115,9 +2127,11 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHI
 	static const std::array<f32, 52> kernel = BuildWaterWakeKernel();
 	outParams = vec4(0.0f);
 	auto& state = m_WaterWake;
-	if (wakeSourceCount > 0u && wakeSources)
+	const bool hasImpact = waterImpactMap != nullptr && waterImpactBounds.z > 0.0f;
+	const bool hasActiveSource = (wakeSourceCount > 0u && wakeSources) || hasImpact;
+	if (hasActiveSource)
 		state.LastSourceTime = frameTime;
-	if (kernel[0] == 0.0f || ((wakeSourceCount == 0u || !wakeSources) && (!state.Valid || frameTime - state.LastSourceTime > quietTime)))
+	if (kernel[0] == 0.0f || (!hasActiveSource && (!state.Valid || frameTime - state.LastSourceTime > quietTime)))
 	{
 		state.Valid = false;
 		return nullptr;
@@ -2190,13 +2204,15 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHI
 		uint32 HistoryValid;
 		uint32 SourceCount;
 		f32 EdgeWidth;
-		f32 Padding;
+		f32 ImpactPulseNow;
 		f32 Kernel[52];
 		vec4 Sources[DeferredSceneInputs::MaxWaterWakeSources];
 		vec4 NextSources[DeferredSceneInputs::MaxWaterWakeSources];
 		vec4 Hulls[DeferredSceneInputs::MaxWaterWakeSources];
+		vec4 ImpactBounds;
+		vec4 ShoreSdfBounds;
 	} params{};
-	static_assert(sizeof(Params) == 48 + 208 + 48 * DeferredSceneInputs::MaxWaterWakeSources);
+	static_assert(sizeof(Params) == 48 + 208 + 48 * DeferredSceneInputs::MaxWaterWakeSources + 32);
 	const f32 dt = static_cast<f32>(stepTime);
 	const f32 denominator = 1.0f + damping * dt;
 	params.TexelSize = texelSize;
@@ -2235,15 +2251,34 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHI
 		params.Shift[0] = state.Valid ? static_cast<int32>(std::lround((origin.x - state.Origin.x) / texelSize)) : 0;
 		params.Shift[1] = state.Valid ? static_cast<int32>(std::lround((origin.y - state.Origin.y) / texelSize)) : 0;
 		params.HistoryValid = state.Valid ? 1u : 0u;
+		auto impactPulseAt = [](double t) noexcept -> f32
+		{
+			const f32 tf = static_cast<f32>(t);
+			return 0.68f + 0.22f * std::sin(tf * 3.4f) + 0.12f * std::cos(tf * 5.7f);
+		};
+		const bool hasShoreSdf = shoreSdfTex != nullptr && shoreSdfDomain.z > 0.0f;
+		params.ImpactPulseNow = hasImpact ? impactPulseAt(time) : 0.0f;
+		params.ImpactBounds = hasImpact
+			? vec4(waterImpactBounds.x, waterImpactBounds.y, waterImpactBounds.z, impactPulseAt(time + stepTime))
+			: vec4(0.0f);
+		params.ShoreSdfBounds = hasShoreSdf
+			? vec4(shoreSdfDomain.x, shoreSdfDomain.y, 1.0f / shoreSdfDomain.z, 0.88f)
+			: vec4(0.0f);
 
 		RHITexture* previous = state.Textures[state.WriteIndex ^ 1u];
 		RHITexture* output = state.Textures[state.WriteIndex];
 		updated = IsSuccess(rhi.BindPipeline(&pipeline)) &&
 			IsSuccess(rhi.BindConstantBuffer(&params, sizeof(params), 2)) &&
 			IsSuccess(rhi.BindTexture(previous, DeferredSceneInputs::WaterWakeSlot)) &&
+			(!hasImpact || IsSuccess(rhi.BindTexture(waterImpactMap, DeferredSceneInputs::WaterImpactMapSlot))) &&
+			(!hasShoreSdf || IsSuccess(rhi.BindTexture(shoreSdfTex, DeferredSceneInputs::WaterShoreSdfSlot))) &&
 			IsSuccess(rhi.BindComputeStorageTexture(output, 0)) &&
 			IsSuccess(rhi.Dispatch((resolution + 15) / 16, (resolution + 15) / 16, 1));
 		(void)rhi.BindTexture(nullptr, DeferredSceneInputs::WaterWakeSlot);
+		if (hasImpact)
+			(void)rhi.BindTexture(nullptr, DeferredSceneInputs::WaterImpactMapSlot);
+		if (hasShoreSdf)
+			(void)rhi.BindTexture(nullptr, DeferredSceneInputs::WaterShoreSdfSlot);
 		(void)rhi.BindComputeStorageTexture(nullptr, 0);
 		if (updated)
 		{
@@ -2269,6 +2304,288 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHI
 		state.Time = frameTime;
 	outParams = vec4(state.Origin, static_cast<f32>(resolution) * texelSize, 0.0f);
 	return state.Textures[state.WriteIndex ^ 1u];
+}
+
+bool Engine::DeferredSceneRenderer::EnsureWaterShoreSdf(RHI& rhi, const Scene* scene, const vec3& cameraPosition, f32 standingWaterY)
+{
+	if (!scene || !std::isfinite(standingWaterY))
+	{
+		m_WaterShoreSdf.Valid = false;
+		return false;
+	}
+	const auto& waterHooks = RenderDomainHooks::GetTerrainWaterHooks();
+	if (!waterHooks.SampleTerrainHeightWorld)
+	{
+		m_WaterShoreSdf.Valid = false;
+		return false;
+	}
+
+	constexpr uint32 res = WaterShoreSdf::Resolution;
+	constexpr f32 cellSize = WaterShoreSdf::CellSize;
+	constexpr f32 span = WaterShoreSdf::Span;
+	constexpr f32 halfSpan = 0.5f * span;
+
+	const vec2 centerXZ = m_WaterShoreSdf.OriginXZ + vec2(halfSpan);
+	const bool needsRebuild = !m_WaterShoreSdf.Valid || !m_WaterShoreSdf.Texture ||
+		m_WaterShoreSdf.ScenePtr != scene ||
+		std::abs(m_WaterShoreSdf.WaterY - standingWaterY) > 0.15f ||
+		glm::length(vec2(cameraPosition.x, cameraPosition.z) - centerXZ) > 24.0f;
+	if (!needsRebuild)
+		return true;
+
+	if (!m_WaterShoreSdf.Texture)
+	{
+		RHITextureDesc desc{};
+		desc.width = res;
+		desc.height = res;
+		desc.format = ETextureFormat::R32G32B32A32_FLOAT;
+		desc.dimension = ETextureDimension::Texture2D;
+		desc.usage = ETextureUsage::Sampler;
+		m_WaterShoreSdf.Texture = rhi.CreateTexture(desc);
+		if (!m_WaterShoreSdf.Texture)
+		{
+			m_WaterShoreSdf.Valid = false;
+			return false;
+		}
+	}
+
+	const vec2 originXZ = glm::floor((vec2(cameraPosition.x, cameraPosition.z) - vec2(halfSpan)) / cellSize) * cellSize;
+	const std::size_t cellCount = static_cast<std::size_t>(res) * res;
+	std::vector<uint8> isLand(cellCount, 0u);
+	std::vector<f32> waterDepth(cellCount, 10.0f);
+	const auto& reg = scene->GetRegistry();
+
+	uint32 dryCount = 0u;
+	bool anyTerrain = false;
+	for (uint32 gz = 0u; gz < res; ++gz)
+	{
+		const f32 wz = originXZ.y + (static_cast<f32>(gz) + 0.5f) * cellSize;
+		for (uint32 gx = 0u; gx < res; ++gx)
+		{
+			const f32 wx = originXZ.x + (static_cast<f32>(gx) + 0.5f) * cellSize;
+			f32 terrainY = 0.0f;
+			if (waterHooks.SampleTerrainHeightWorld(reg, wx, wz, terrainY) && std::isfinite(terrainY))
+			{
+				anyTerrain = true;
+				const std::size_t idx = static_cast<std::size_t>(gz) * res + gx;
+				const f32 depth = standingWaterY - terrainY;
+				waterDepth[idx] = (std::max)(depth, 0.0f);
+				if (terrainY >= standingWaterY - 0.02f)
+				{
+					isLand[idx] = 1u;
+					++dryCount;
+				}
+			}
+		}
+	}
+
+	// 수변 정적 바위/기둥 ColliderComponent도 해안선 장애물로 함께 마킹(떠 있는 부력 강체는 제외)
+	for (auto [entity, collider, xf] : reg.view<const ColliderComponent, const WorldTransformComponent>().each())
+	{
+		if (!IsComponentEnabled(reg, entity, collider) || reg.any_of<BuoyancyComponent>(entity))
+			continue;
+		if (const auto* flag = reg.try_get<FlagComponent>(entity);
+			flag && (!flag->IsActiveInHierarchy() || HasFlag(flag->effectiveFlags, EEntityFlag::Dead)))
+			continue;
+		const vec3 scale(glm::length(vec3(xf.worldMatrix[0])), glm::length(vec3(xf.worldMatrix[1])), glm::length(vec3(xf.worldMatrix[2])));
+		const vec3 obsCenter = vec3(xf.worldMatrix * vec4(collider.GetOffset(), 1.0f));
+		if (obsCenter.x + 12.0f < originXZ.x || obsCenter.x - 12.0f > originXZ.x + span ||
+			obsCenter.z + 12.0f < originXZ.y || obsCenter.z - 12.0f > originXZ.y + span)
+			continue;
+
+		vec3 localHalf{ 0.5f };
+		bool isSphereOrCapsule = false;
+		f32 cylRadius = 0.5f;
+		f32 halfHeightY = 0.5f;
+		bool supported = true;
+		std::visit([&](const auto& shape)
+		{
+			using T = std::decay_t<decltype(shape)>;
+			if constexpr (std::is_same_v<T, BoxShape>)
+			{
+				localHalf = shape.Size * 0.5f;
+				halfHeightY = glm::dot(glm::abs(vec3(xf.worldMatrix[0].y, xf.worldMatrix[1].y, xf.worldMatrix[2].y)), localHalf);
+			}
+			else if constexpr (std::is_same_v<T, SphereShape>)
+			{
+				isSphereOrCapsule = true;
+				cylRadius = shape.Radius * (std::max)({ scale.x, scale.y, scale.z, 0.1f });
+				halfHeightY = cylRadius;
+			}
+			else if constexpr (std::is_same_v<T, CapsuleShape>)
+			{
+				isSphereOrCapsule = true;
+				cylRadius = shape.Radius * (std::max)(scale.x, scale.z);
+				halfHeightY = 0.5f * shape.Height * (std::max)(scale.y, 0.1f);
+			}
+			else
+			{
+				supported = false;
+			}
+		}, collider.GetShape());
+		if (!supported)
+			continue;
+		if (obsCenter.y - halfHeightY > standingWaterY + 0.35f || obsCenter.y + halfHeightY < standingWaterY - 0.35f)
+			continue;
+
+		const f32 reachX = isSphereOrCapsule ? cylRadius : glm::dot(glm::abs(vec3(xf.worldMatrix[0].x, xf.worldMatrix[1].x, xf.worldMatrix[2].x)), localHalf);
+		const f32 reachZ = isSphereOrCapsule ? cylRadius : glm::dot(glm::abs(vec3(xf.worldMatrix[0].z, xf.worldMatrix[1].z, xf.worldMatrix[2].z)), localHalf);
+		if (reachX > 32.0f || reachZ > 32.0f)
+			continue;
+		const int32 minX = std::clamp(static_cast<int32>(std::floor((obsCenter.x - reachX - originXZ.x) / cellSize)), 0, static_cast<int32>(res) - 1);
+		const int32 maxX = std::clamp(static_cast<int32>(std::floor((obsCenter.x + reachX - originXZ.x) / cellSize)), 0, static_cast<int32>(res) - 1);
+		const int32 minZ = std::clamp(static_cast<int32>(std::floor((obsCenter.z - reachZ - originXZ.y) / cellSize)), 0, static_cast<int32>(res) - 1);
+		const int32 maxZ = std::clamp(static_cast<int32>(std::floor((obsCenter.z + reachZ - originXZ.y) / cellSize)), 0, static_cast<int32>(res) - 1);
+		const mat4 invMat = isSphereOrCapsule ? mat4(1.0f) : glm::inverse(xf.worldMatrix);
+		for (int32 gz = minZ; gz <= maxZ; ++gz)
+		{
+			const f32 wz = originXZ.y + (static_cast<f32>(gz) + 0.5f) * cellSize;
+			for (int32 gx = minX; gx <= maxX; ++gx)
+			{
+				const std::size_t idx = static_cast<std::size_t>(gz) * res + static_cast<std::size_t>(gx);
+				if (isLand[idx])
+					continue;
+				const f32 wx = originXZ.x + (static_cast<f32>(gx) + 0.5f) * cellSize;
+				bool hit = false;
+				if (isSphereOrCapsule)
+				{
+					const vec2 d(wx - obsCenter.x, wz - obsCenter.z);
+					hit = glm::dot(d, d) <= cylRadius * cylRadius;
+				}
+				else
+				{
+					const vec3 lp = vec3(invMat * vec4(wx, standingWaterY, wz, 1.0f)) - collider.GetOffset();
+					hit = std::abs(lp.x) <= localHalf.x && std::abs(lp.y) <= localHalf.y + 0.25f && std::abs(lp.z) <= localHalf.z;
+				}
+				if (hit)
+				{
+					isLand[idx] = 1u;
+					waterDepth[idx] = 0.0f;
+					++dryCount;
+					anyTerrain = true;
+				}
+			}
+		}
+	}
+
+	if (!anyTerrain || dryCount == 0u || dryCount == cellCount)
+	{
+		m_WaterShoreSdf.OriginXZ = originXZ;
+		m_WaterShoreSdf.WaterY = standingWaterY;
+		m_WaterShoreSdf.ScenePtr = scene;
+		m_WaterShoreSdf.Valid = false;
+		return false;
+	}
+
+	// Felzenszwalb-Huttenlocher Exact 2D Squared Euclidean Distance Transform (O(N))
+	auto edt1D = [](const f32* f, f32* d, int32 n, std::vector<int32>& v, std::vector<f32>& z)
+	{
+		int32 k = 0;
+		v[0] = 0;
+		z[0] = -1.0e20f;
+		z[1] = 1.0e20f;
+		for (int32 q = 1; q < n; ++q)
+		{
+			f32 s = ((f[q] + static_cast<f32>(q * q)) - (f[v[k]] + static_cast<f32>(v[k] * v[k])))
+				/ static_cast<f32>(2 * q - 2 * v[k]);
+			while (k > 0 && s <= z[k])
+			{
+				--k;
+				s = ((f[q] + static_cast<f32>(q * q)) - (f[v[k]] + static_cast<f32>(v[k] * v[k])))
+					/ static_cast<f32>(2 * q - 2 * v[k]);
+			}
+			++k;
+			v[k] = q;
+			z[k] = s;
+			z[k + 1] = 1.0e20f;
+		}
+		k = 0;
+		for (int32 q = 0; q < n; ++q)
+		{
+			while (z[k + 1] < static_cast<f32>(q))
+				++k;
+			const f32 diff = static_cast<f32>(q - v[k]);
+			d[q] = diff * diff + f[v[k]];
+		}
+	};
+
+	constexpr f32 kInf = 1.0e12f;
+	std::vector<f32> tmp(cellCount, kInf);
+	std::vector<f32> distToLandSq(cellCount, kInf);
+	std::vector<f32> distToWaterSq(cellCount, kInf);
+	std::vector<f32> lineIn(res, 0.0f);
+	std::vector<f32> lineOut(res, 0.0f);
+	std::vector<int32> v(res, 0);
+	std::vector<f32> z(res + 1u, 0.0f);
+
+	auto computeEdt2D = [&](uint8 targetValue, std::vector<f32>& outSq)
+	{
+		for (uint32 gz = 0u; gz < res; ++gz)
+		{
+			for (uint32 gx = 0u; gx < res; ++gx)
+				lineIn[gx] = (isLand[static_cast<std::size_t>(gz) * res + gx] == targetValue) ? 0.0f : kInf;
+			edt1D(lineIn.data(), lineOut.data(), static_cast<int32>(res), v, z);
+			for (uint32 gx = 0u; gx < res; ++gx)
+				tmp[static_cast<std::size_t>(gz) * res + gx] = lineOut[gx];
+		}
+		for (uint32 gx = 0u; gx < res; ++gx)
+		{
+			for (uint32 gz = 0u; gz < res; ++gz)
+				lineIn[gz] = tmp[static_cast<std::size_t>(gz) * res + gx];
+			edt1D(lineIn.data(), lineOut.data(), static_cast<int32>(res), v, z);
+			for (uint32 gz = 0u; gz < res; ++gz)
+				outSq[static_cast<std::size_t>(gz) * res + gx] = lineOut[gz];
+		}
+	};
+
+	computeEdt2D(1u, distToLandSq);
+	computeEdt2D(0u, distToWaterSq);
+
+	std::vector<f32> signedDist(cellCount, 0.0f);
+	for (std::size_t i = 0; i < cellCount; ++i)
+		signedDist[i] = isLand[i] ? (-std::sqrt(distToWaterSq[i]) * cellSize) : (std::sqrt(distToLandSq[i]) * cellSize);
+
+	std::vector<vec4> sdfPixels(cellCount);
+	const int32 last = static_cast<int32>(res) - 1;
+	for (int32 gz = 0; gz < static_cast<int32>(res); ++gz)
+	{
+		const int32 z0 = (std::max)(gz - 1, 0);
+		const int32 z1 = (std::min)(gz + 1, last);
+		for (int32 gx = 0; gx < static_cast<int32>(res); ++gx)
+		{
+			const int32 x0 = (std::max)(gx - 1, 0);
+			const int32 x1 = (std::min)(gx + 1, last);
+			const std::size_t idx = static_cast<std::size_t>(gz) * res + static_cast<std::size_t>(gx);
+			const f32 ddx = signedDist[static_cast<std::size_t>(gz) * res + static_cast<std::size_t>(x1)]
+				- signedDist[static_cast<std::size_t>(gz) * res + static_cast<std::size_t>(x0)];
+			const f32 ddz = signedDist[static_cast<std::size_t>(z1) * res + static_cast<std::size_t>(gx)]
+				- signedDist[static_cast<std::size_t>(z0) * res + static_cast<std::size_t>(gx)];
+			vec2 n(ddx, ddz);
+			const f32 nLen = glm::length(n);
+			n = (nLen > 1.0e-5f) ? (n / nLen) : vec2(0.0f, 0.0f);
+			sdfPixels[idx] = vec4(signedDist[idx], n.x, n.y, waterDepth[idx]);
+		}
+	}
+
+	RHITextureDesc uploadDesc{};
+	uploadDesc.width = res;
+	uploadDesc.height = res;
+	uploadDesc.format = ETextureFormat::R32G32B32A32_FLOAT;
+	uploadDesc.dimension = ETextureDimension::Texture2D;
+	uploadDesc.usage = ETextureUsage::Sampler;
+	uploadDesc.data = sdfPixels.data();
+	uploadDesc.dataSize = static_cast<uint32>(sdfPixels.size() * sizeof(vec4));
+	if (IsFailure(rhi.UploadTextureData(m_WaterShoreSdf.Texture, uploadDesc)))
+	{
+		m_WaterShoreSdf.Valid = false;
+		return false;
+	}
+
+	m_WaterShoreSdf.OriginXZ = originXZ;
+	m_WaterShoreSdf.WaterY = standingWaterY;
+	m_WaterShoreSdf.ScenePtr = scene;
+	m_WaterShoreSdf.Valid = true;
+	return true;
 }
 
 Engine::Shader* Engine::DeferredSceneRenderer::GetOwnedShader(const wchar_t* shaderKey, const wchar_t* shaderFile, EShaderType type, bool& shaderMissing)

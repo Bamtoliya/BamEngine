@@ -23,11 +23,36 @@ struct WaterFoamHistoryParams
     float Padding;
     float4 WakeSources[48]; // 원천마다 세 개: (xy 위치 XZ, z 반지름 m, w 잠긴 비율), (xy 수평 속도 m/s, z 흘수 m: 항적 높이장용, w 물에 대한 수평 상대 속력 m/s),
                             // (xy 선체 첫 축 XZ 방향, z 첫 축 반길이 m, w 직교 축 반길이 m). DeferredSceneInputs::MaxWaterWakeSources = 16
+    float4 ImpactBounds;    // GPU PBF 실제 수면 접촉 맵(t12): xy 최소 월드 XZ(m), z 1/한변길이(m⁻¹, <=0이면 비활성), w 예약
 };
 ConstantBuffer<WaterFoamHistoryParams> gFoamParams : register(b0, space3);
 Texture2D<float4> gPreviousFoam : register(t15, space3);
+Texture2D<uint> gWaterImpact : register(t12, space3);
 [[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gFoamOutput : register(u2, space3);
+
+float SampleGpuWaterImpact(float2 worldXZ)
+{
+    if (gFoamParams.ImpactBounds.z <= 0.0f)
+        return 0.0f;
+    const float2 uv = (worldXZ - gFoamParams.ImpactBounds.xy) * gFoamParams.ImpactBounds.z;
+    if (any(uv <= 0.0f) || any(uv >= 1.0f))
+        return 0.0f;
+    uint w = 0u, h = 0u;
+    gWaterImpact.GetDimensions(w, h);
+    if (w == 0u || h == 0u)
+        return 0.0f;
+    const float2 p = uv * float2(w, h) - 0.5f;
+    const int2 base = int2(floor(p));
+    const float2 f = frac(p);
+    const int2 last = int2(int(w) - 1, int(h) - 1);
+    const float a = float(gWaterImpact.Load(int3(clamp(base, 0, last), 0)));
+    const float b = float(gWaterImpact.Load(int3(clamp(base + int2(1, 0), 0, last), 0)));
+    const float c = float(gWaterImpact.Load(int3(clamp(base + int2(0, 1), 0, last), 0)));
+    const float d = float(gWaterImpact.Load(int3(clamp(base + int2(1, 1), 0, last), 0)));
+    const float raw = lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+    return saturate(raw / 56.0f);
+}
 
 [numthreads(8, 8, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID)
@@ -99,13 +124,53 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
         wake = max(wake, strength * max(contact, 0.8f * stern));
     }
 
+    // Stage 2: GPU 실제 PBF 수면 접촉점 밀도장(t12) → 모든 분기 물줄기의 정확한 착수 거품·옥색 플룸 + 로컬 밀도 구배 기반 방사형 확산
+    if (gFoamParams.ImpactBounds.z > 0.0f)
+    {
+        const float impactC = SampleGpuWaterImpact(restXZ);
+        const float stepM = 0.85f;
+        const float impactL = SampleGpuWaterImpact(restXZ + float2(-stepM, 0.0f));
+        const float impactR = SampleGpuWaterImpact(restXZ + float2(stepM, 0.0f));
+        const float impactD = SampleGpuWaterImpact(restXZ + float2(0.0f, -stepM));
+        const float impactU = SampleGpuWaterImpact(restXZ + float2(0.0f, stepM));
+        const float impactBlur = impactC * 0.40f + (impactL + impactR + impactD + impactU) * 0.15f;
+        if (impactBlur > 0.008f)
+        {
+            const float n0 = WaterValueNoise2D(restXZ * 0.72f + float2(0.22f, -0.17f) * gFoamParams.Time);
+            const float n1 = WaterValueNoise2D(restXZ * 1.85f - float2(0.31f, 0.24f) * gFoamParams.Time + 9.3f);
+            const float organic = lerp(0.72f, 1.18f, n0 * 0.6f + n1 * 0.4f);
+            const float gpuPlunge = saturate(impactBlur * 1.15f * organic);
+            wake = max(wake, gpuPlunge);
+        }
+        // 밀도가 높은 착수 중심에서 바깥(낮은 밀도)으로 향하는 음의 구배 방향을 방사형 확산 유속으로 사용
+        const float2 negGrad = float2(impactL - impactR, impactD - impactU);
+        const float gradLen = length(negGrad);
+        if (gradLen > 0.012f)
+        {
+            const float outMag = clamp(gradLen * 2.8f, 0.0f, 1.95f);
+            radialOutflow += (negGrad / gradLen) * outMag;
+        }
+    }
+
     float4 previous = 0.0f;
     const int2 source = int2(dispatchId.xy) + gFoamParams.Shift;
     if (gFoamParams.HistoryValid != 0u)
     {
         // U1 + Phase Q4: Combine plunge radial outflow with gentle divergence-free curl-noise swirl for organic foam advection.
         const float2 curlVel = EvaluateUnifiedCurlNoise(restXZ, gFoamParams.Time) * 0.35f;
-        const float2 advectVel = radialOutflow + curlVel;
+        float2 advectVel = radialOutflow + curlVel;
+        // 2D 해안선 SDF: 거품 흐름이 절벽·바위를 뚫지 않고 벽면에서 반사 및 접선 방향으로 우회하도록 보정
+        const float4 shore = SampleWaterShoreSdf(restXZ);
+        if (shore.w > 0.01f && shore.x < 3.5f)
+        {
+            const float wallProx = smoothstep(3.5f, 0.0f, max(shore.x, 0.0f)) * shore.w;
+            const float inward = dot(advectVel, shore.yz);
+            if (inward < 0.0f)
+                advectVel -= shore.yz * (inward * (1.0f + 0.45f * wallProx));
+            // 벽 바로 앞에서는 미세한 바깥쪽 반사 밀어냄으로 거품 띠가 절벽 안쪽에 고이지 않게 함
+            if (shore.x < 0.8f)
+                advectVel += shore.yz * (0.35f * wallProx);
+        }
         const float advectLen = length(advectVel);
         if (advectLen > 1.0e-3f)
         {

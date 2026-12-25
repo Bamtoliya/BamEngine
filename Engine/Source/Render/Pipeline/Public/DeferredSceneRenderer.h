@@ -254,7 +254,8 @@ private:
 	// waterLighting은 파도 표가 든 WaterLightingData(b1, space3로 묶는다)이고 wind는 OceanRipple.xy다.
 	// wakeSources는 항적 원천(R5c-3) vec4 쌍 wakeSourceCount개다(DeferredSceneInputs::CollectWaterWakeSources).
 	RHITexture* UpdateWaterFoamHistory(RHI& rhi, RHIPipeline& pipeline, const void* waterLighting, uint32 waterLightingSize,
-		const vec2& wind, const vec3& cameraPosition, double frameTime, const vec4* wakeSources, uint32 wakeSourceCount, vec4& outParams);
+		const vec2& wind, const vec3& cameraPosition, double frameTime, const vec4* wakeSources, uint32 wakeSourceCount, vec4& outParams,
+		RHITexture* waterImpactMap = nullptr, const vec4& waterImpactBounds = vec4(0.0f));
 
 	// 물체 항적 높이장(B1, 계획 3.19절). 카메라 주변 월드 XZ의 iWave 상태를 두 장 번갈아 쓰며 고정 시간 간격으로 진행한다.
 	struct WaterWake
@@ -276,7 +277,23 @@ private:
 	// 이번 프레임 단계(0~4회)를 진행하고 물 패스가 읽을 최신 상태를 돌려준다. outParams는 WaterLightingData::WakeHeight 값이다.
 	// wakeSources는 CollectWaterWakeSources의 vec4 세 개 묶음이다(흘수는 둘째 vec4의 z). wakeSourceIds는 원천 엔티티 ID다.
 	RHITexture* UpdateWaterWake(RHI& rhi, RHIPipeline& pipeline, const vec3& cameraPosition, double frameTime, const vec4* wakeSources,
-		uint32 wakeSourceCount, vec4& outParams, const uint64* wakeSourceIds = nullptr);
+		uint32 wakeSourceCount, vec4& outParams, const uint64* wakeSourceIds = nullptr,
+		RHITexture* waterImpactMap = nullptr, const vec4& waterImpactBounds = vec4(0.0f),
+		RHITexture* shoreSdfTex = nullptr, const vec4& shoreSdfDomain = vec4(0.0f));
+
+	// 2D 해안선 SDF(R=signedDist m, GB=벽→물 법선 XZ, A=수심 m). 지형·수변 바위 경계에서 잔물결 반사·유동 우회·iWave 반사를 공유한다.
+	struct WaterShoreSdf
+	{
+		static constexpr uint32 Resolution = 256u;
+		static constexpr f32 CellSize = 0.5f;
+		static constexpr f32 Span = static_cast<f32>(Resolution) * CellSize; // 128.0m
+		RHITexture* Texture = nullptr;
+		vec2 OriginXZ{ 0.0f };
+		f32 WaterY = 0.0f;
+		const Scene* ScenePtr = nullptr;
+		bool Valid = false;
+	};
+	bool EnsureWaterShoreSdf(RHI& rhi, const Scene* scene, const vec3& cameraPosition, f32 standingWaterY);
 
 	// 식생 Hi-Z 오클루전 버퍼(8x8 Max-Depth, R32_FLOAT). 이전 프레임 GBuffer 위치에서 구워 다음 프레임 foliageCullCS가 읽는다.
 	struct FoliageHiZ
@@ -362,6 +379,7 @@ private:
 	bool m_WaterFoamShaderMissing = false;
 	WaterWake m_WaterWake;
 	bool m_WaterWakeShaderMissing = false;
+	WaterShoreSdf m_WaterShoreSdf;
 	// U3-1: GPU FFT 오션 스펙트럼·변위/법선 솔버 (Bindless space4로 수면 VS/PS에 전달)
 	OceanFFTSolver m_OceanFftSolver;
 	vec2 m_OceanFftWindDir{ 0.8f, 0.6f };
@@ -580,6 +598,7 @@ private:
 	bool m_WeatherMapDriftInitialized = false;
 	const Scene* m_LastGlobalParamScene = nullptr;
     bool m_LightingAltDxcRequested = false;
+    bool m_LightingWitnessRequested = false;
 };
 
 END

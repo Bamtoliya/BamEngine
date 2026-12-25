@@ -21,18 +21,62 @@ struct WaterWakeParams
     uint HistoryValid;      // 0이면 이전 상태를 읽지 않고 물체 아래를 평형(h = −D)으로 시작한다
     uint SourceCount;       // 최대 16
     float EdgeWidth;        // 흡수 띠 폭(m)
-    float Padding;
+    float ImpactPulseNow;   // GPU PBF 착수 임팩트 현재 단계 맥동 배율
     float4 Kernel[13];      // √(−∇²) 커널 (|i|, |j|) → [|i| × 7 + |j|], 텍셀⁻¹ 단위
     float4 Sources[16];     // 이번 단계 원천: xy 위치 XZ, z (쓰지 않음), w 흘수 m
     float4 NextSources[16]; // 다음 단계 원천(같은 순서)
     float4 Hulls[16];       // 선체 발자국 타원: xy 첫 축 XZ 방향(단위), z 첫 축 반길이 m, w 직교 축 반길이 m
+    float4 ImpactBounds;    // GPU PBF 실제 수면 접촉 맵(t12): xy 최소 월드 XZ(m), z 1/한변길이(m⁻¹, <=0이면 비활성), w 다음 단계 맥동 배율
+    float4 ShoreSdfBounds;  // 2D 해안선 SDF(t17): xy 최소 월드 XZ(m), z 1/한변길이(m⁻¹, <=0이면 비활성), w 장애물 반사율(0..1)
 };
 ConstantBuffer<WaterWakeParams> gWake : register(b0, space3);
+Texture2D<uint> gWaterImpact : register(t12, space3);
+Texture2D<float4> gShoreSdf : register(t17, space3);
 Texture2D<float4> gPreviousWake : register(t18, space3);
 [[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gWakeOutput : register(u2, space3);
 
 groupshared float gTile[WAKE_TILE * WAKE_TILE];
+groupshared uint gObsTile[WAKE_TILE * WAKE_TILE];
+
+uint IsShoreObstacleAt(float2 worldXZ)
+{
+    if (gWake.ShoreSdfBounds.z <= 0.0f)
+        return 0u;
+    const float2 uv = (worldXZ - gWake.ShoreSdfBounds.xy) * gWake.ShoreSdfBounds.z;
+    if (any(uv <= 0.0f) || any(uv >= 1.0f))
+        return 0u;
+    uint w = 0u, h = 0u;
+    gShoreSdf.GetDimensions(w, h);
+    if (w == 0u || h == 0u)
+        return 0u;
+    const int2 tc = clamp(int2(floor(uv * float2(w, h))), int2(0, 0), int2(int(w) - 1, int(h) - 1));
+    const float signedDist = gShoreSdf.Load(int3(tc, 0)).r;
+    return (signedDist <= 0.0f) ? 1u : 0u;
+}
+
+float SampleGpuImpactDraftRaw(float2 position)
+{
+    if (gWake.ImpactBounds.z <= 0.0f)
+        return 0.0f;
+    const float2 uv = (position - gWake.ImpactBounds.xy) * gWake.ImpactBounds.z;
+    if (any(uv <= 0.0f) || any(uv >= 1.0f))
+        return 0.0f;
+    uint w = 0u, h = 0u;
+    gWaterImpact.GetDimensions(w, h);
+    if (w == 0u || h == 0u)
+        return 0.0f;
+    const float2 p = uv * float2(w, h) - 0.5f;
+    const int2 base = int2(floor(p));
+    const float2 f = frac(p);
+    const int2 last = int2(int(w) - 1, int(h) - 1);
+    const float a = float(gWaterImpact.Load(int3(clamp(base, 0, last), 0)));
+    const float b = float(gWaterImpact.Load(int3(clamp(base + int2(1, 0), 0, last), 0)));
+    const float c = float(gWaterImpact.Load(int3(clamp(base + int2(0, 1), 0, last), 0)));
+    const float d = float(gWaterImpact.Load(int3(clamp(base + int2(1, 1), 0, last), 0)));
+    const float raw = lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+    return sqrt(saturate(raw / 72.0f));
+}
 
 float2 LoadWakeState(int2 texel, int2 size)
 {
@@ -62,6 +106,31 @@ float3 WakeHullDisplacement(float2 position, bool next)
         // ∂q/∂offset = 2(첫 축 거리/a²)·첫 축 + 2(직교 거리/b²)·직교 축
         result.yz += source.w * -4.0f * (1.0f - q) * (local.x * inverse2.x * hull.xy + local.y * inverse2.y * lateralAxis);
     }
+
+    // Stage 2: GPU 실제 PBF 수면 접촉점 밀도장(t12) → 선명한 파장을 살리면서 완만한 수두로 자연스러운 동심원 파동 방출
+    if (gWake.ImpactBounds.z > 0.0f)
+    {
+        const float pulse = next ? gWake.ImpactBounds.w : gWake.ImpactPulseNow;
+        const float stepM = max(gWake.TexelSize * 1.8f, 0.45f);
+        const float dC = SampleGpuImpactDraftRaw(position);
+        const float dL = SampleGpuImpactDraftRaw(position + float2(-stepM, 0.0f));
+        const float dR = SampleGpuImpactDraftRaw(position + float2(stepM, 0.0f));
+        const float dD = SampleGpuImpactDraftRaw(position + float2(0.0f, -stepM));
+        const float dU = SampleGpuImpactDraftRaw(position + float2(0.0f, stepM));
+        const float dLD = SampleGpuImpactDraftRaw(position + float2(-stepM, -stepM));
+        const float dRD = SampleGpuImpactDraftRaw(position + float2(stepM, -stepM));
+        const float dLU = SampleGpuImpactDraftRaw(position + float2(-stepM, stepM));
+        const float dRU = SampleGpuImpactDraftRaw(position + float2(stepM, stepM));
+        const float avg = dC * 0.28f + (dL + dR + dD + dU) * 0.12f + (dLD + dRD + dLU + dRU) * 0.06f;
+        const float draftScale = 0.115f * pulse;
+        const float smoothDraft = avg * draftScale;
+        if (smoothDraft > 1.0e-5f)
+        {
+            const float2 grad = float2(dR - dL, dU - dD) * (draftScale / (2.0f * stepM));
+            result.x += smoothDraft;
+            result.yz += grad;
+        }
+    }
     return result;
 }
 
@@ -79,27 +148,46 @@ void main(uint3 dispatchId : SV_DispatchThreadID, uint3 groupId : SV_GroupID, ui
     gWakeOutput.GetDimensions(width, height);
     const int2 size = int2(width, height);
 
-    // 13×13 합성곱의 이웃(r = h + D)을 그룹 공유 메모리에 한 번만 읽는다.
-    const int2 tileOrigin = int2(groupId.xy) * WAKE_GROUP - WAKE_RADIUS + gWake.Shift;
+    // 13×13 합성곱의 이웃(r = h + D)과 해안선 장애물 마스크를 그룹 공유 메모리에 한 번만 읽는다.
+    const int2 tileOriginPrev = int2(groupId.xy) * WAKE_GROUP - WAKE_RADIUS + gWake.Shift;
+    const int2 tileOriginCurr = int2(groupId.xy) * WAKE_GROUP - WAKE_RADIUS;
     for (uint i = groupIndex; i < WAKE_TILE * WAKE_TILE; i += WAKE_GROUP * WAKE_GROUP)
-        gTile[i] = LoadWakeState(tileOrigin + int2(i % WAKE_TILE, i / WAKE_TILE), size).x;
+    {
+        const int2 localOff = int2(int(i % WAKE_TILE), int(i / WAKE_TILE));
+        gTile[i] = LoadWakeState(tileOriginPrev + localOff, size).x;
+        const float2 cellWorldXZ = gWake.Origin + (float2(tileOriginCurr + localOff) + 0.5f) * gWake.TexelSize;
+        gObsTile[i] = IsShoreObstacleAt(cellWorldXZ);
+    }
     GroupMemoryBarrierWithGroupSync();
     if (dispatchId.x >= width || dispatchId.y >= height)
         return;
 
     const int2 local = int2(groupThreadId.xy) + WAKE_RADIUS;
+    const uint centerIdx = uint(local.y * WAKE_TILE + local.x);
+    if (gObsTile[centerIdx] != 0u)
+    {
+        gWakeOutput[dispatchId.xy] = float4(0.0f, 0.0f, 0.0f, 0.0f);
+        return;
+    }
+
+    const float centerTileVal = gTile[centerIdx];
+    const float obsReflectivity = clamp(gWake.ShoreSdfBounds.w, 0.0f, 1.0f);
     float convolved = 0.0f;
     [unroll]
     for (int y = -WAKE_RADIUS; y <= WAKE_RADIUS; ++y)
     {
         [unroll]
         for (int x = -WAKE_RADIUS; x <= WAKE_RADIUS; ++x)
-            convolved += WakeKernel(x, y) * gTile[(local.y + y) * WAKE_TILE + local.x + x];
+        {
+            const uint nIdx = uint((local.y + y) * WAKE_TILE + local.x + x);
+            const float sampleVal = (gObsTile[nIdx] != 0u) ? (centerTileVal * obsReflectivity) : gTile[nIdx];
+            convolved += WakeKernel(x, y) * sampleVal;
+        }
     }
 
     const float2 position = gWake.Origin + (float2(dispatchId.xy) + 0.5f) * gWake.TexelSize;
     const float3 hull = WakeHullDisplacement(position, false);
-    const float h = gTile[local.y * WAKE_TILE + local.x] - hull.x;
+    const float h = centerTileVal - hull.x;
     // 이력이 없으면 정지 상태(이전 높이 = 지금 높이)로 시작한다. 이전 높이를 0으로 두면 첫 단계에 물체 아래가 튀어 오른다.
     const float previous = gWake.HistoryValid != 0u ? LoadWakeState(int2(dispatchId.xy) + gWake.Shift, size).y : h;
     float next = gWake.CurrentWeight * h - gWake.PreviousWeight * previous - gWake.GravityWeight * convolved;
@@ -108,8 +196,17 @@ void main(uint3 dispatchId : SV_DispatchThreadID, uint3 groupId : SV_GroupID, ui
     const float2 extent = float2(size) * gWake.TexelSize;
     const float2 inside = min(position - gWake.Origin, gWake.Origin + extent - position);
     next *= lerp(0.9f, 1.0f, saturate(min(inside.x, inside.y) / max(gWake.EdgeWidth, 1.0e-3f)));
+    // iWave 공진으로 인한 과도한 뾰족 파고만 완만히 억제하고 파동·파장은 유지
+    next = clamp(next, -0.24f, 0.24f);
 
-    const float2 etaSlope = float2(gTile[local.y * WAKE_TILE + local.x + 1] - gTile[local.y * WAKE_TILE + local.x - 1],
-        gTile[(local.y + 1) * WAKE_TILE + local.x] - gTile[(local.y - 1) * WAKE_TILE + local.x]) / (2.0f * gWake.TexelSize);
-    gWakeOutput[dispatchId.xy] = float4(next + WakeHullDisplacement(position, true).x, h, etaSlope - hull.yz);
+    const uint idxL = uint(local.y * WAKE_TILE + local.x - 1);
+    const uint idxR = uint(local.y * WAKE_TILE + local.x + 1);
+    const uint idxD = uint((local.y - 1) * WAKE_TILE + local.x);
+    const uint idxU = uint((local.y + 1) * WAKE_TILE + local.x);
+    const float valL = (gObsTile[idxL] != 0u) ? (centerTileVal * obsReflectivity) : gTile[idxL];
+    const float valR = (gObsTile[idxR] != 0u) ? (centerTileVal * obsReflectivity) : gTile[idxR];
+    const float valD = (gObsTile[idxD] != 0u) ? (centerTileVal * obsReflectivity) : gTile[idxD];
+    const float valU = (gObsTile[idxU] != 0u) ? (centerTileVal * obsReflectivity) : gTile[idxU];
+    const float2 etaSlope = clamp(float2(valR - valL, valU - valD) / (2.0f * gWake.TexelSize), -0.85f, 0.85f);
+    gWakeOutput[dispatchId.xy] = float4(next + WakeHullDisplacement(position, true).x, clamp(h, -0.24f, 0.24f), etaSlope - hull.yz);
 }

@@ -33,6 +33,7 @@ namespace Engine
     inline constexpr uint32 PBF_FLAG_COLLIDER_COLLISION = 1u << 5u;
     inline constexpr uint32 PBF_FLAG_COHESIVE_BLOB = 1u << 6u;
     inline constexpr uint32 PBF_TERRAIN_HEIGHTMAP_DIM = 64u;
+    inline constexpr uint32 PBF_WATER_IMPACT_DIM = 128u;
 
     inline constexpr uint32 PBF_OBSTACLE_BOX = 0u;
     inline constexpr uint32 PBF_OBSTACLE_SPHERE = 1u;
@@ -248,6 +249,9 @@ namespace Engine
         RHITexture* GetSsfrAttrSRV() const noexcept { return m_SsfrAttrSmoothB; }
         RHITexture* GetSsfrThicknessSRV() const noexcept { return m_SsfrThicknessU32; }
         RHITexture* GetSsfrFoamSRV() const noexcept { return m_SsfrFoamU32; }
+        RHITexture* GetWaterImpactTexture() const noexcept { return m_HasWaterImpact ? m_WaterImpactU32 : nullptr; }
+        vec4 GetWaterImpactBounds() const noexcept { return m_HasWaterImpact ? m_WaterImpactBounds : vec4(0.0f); }
+        bool HasWaterImpact() const noexcept { return m_HasWaterImpact; }
         RHIPipeline* GetWhitewaterDrawPipeline() const noexcept { return m_WhitewaterDrawPipeline; }
         RHIPipeline* GetCoreSheetDrawPipeline() const noexcept { return m_CoreSheetDrawPipeline; }
         RHITexture* GetWhitewaterSplashFlipbookSRV() const noexcept;
@@ -315,6 +319,8 @@ namespace Engine
             const mat4& worldMatrix, const mat4& worldToLocal, const vec3& halfExtents, const vec3& emitWorld);
         bool EnsureSsfrTextures(RHI* rhi, uint32 width, uint32 height);
         void ReleaseSsfrTextures();
+        bool EnsureWaterImpactTexture(RHI* rhi);
+        void DispatchWaterImpactMap(RHI* rhi);
         void ReleaseSlotBuffers(VolumeSlot& slot);
         VolumeSlot* AcquireSlot(RHI* rhi, entt::entity entity, EParticleFluidBudget budget);
         bool DispatchPbfSimulation(RHI* rhi, VolumeSlot& slot, const PbfSimParams& params, bool splat3DSdf);
@@ -331,6 +337,7 @@ namespace Engine
         RHIPipeline* m_DensityLambdaPipeline = nullptr;
         RHIPipeline* m_SolveDeltaPosPipeline = nullptr;
         RHIPipeline* m_FinalizeVelocityPipeline = nullptr;
+        RHIPipeline* m_WaterImpactPipeline = nullptr;
         RHIPipeline* m_SplatSdfPipeline = nullptr;
         RHIPipeline* m_SsfrClearPipeline = nullptr;
         RHIPipeline* m_SsfrSplatPipeline = nullptr;
@@ -351,6 +358,9 @@ namespace Engine
         RHITexture* m_SsfrDepthSmoothB = nullptr;
         RHITexture* m_SsfrAttrSmoothA = nullptr;
         RHITexture* m_SsfrAttrSmoothB = nullptr;
+        RHITexture* m_WaterImpactU32 = nullptr;
+        vec4 m_WaterImpactBounds{ 0.0f };
+        bool m_HasWaterImpact = false;
         uint32 m_SsfrWidth = 0u;
         uint32 m_SsfrHeight = 0u;
         vec3 m_SsfrLiquidColor{ 0.12f, 0.42f, 0.52f };

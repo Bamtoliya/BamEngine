@@ -41,6 +41,7 @@
 ## Render
 
 - [렌더 패스와 GPU 자원 코드 지도](Core/RenderCodeMap.md) · [버전 오류와 패스 순서](Core/RenderCodeMap.md#버전-오류나-예상-밖의-패스-실행-순서-추적)
+- [차세대 렌더링 파이프라인 기술 블로그 (2026-12-25)](Render/NextGenRenderingTechBlog-2026-12-25.md)
 - [BuiltInResourcesAndShaders.md](Render/BuiltInResourcesAndShaders.md)
 - [GpuDrivenM1Stage1.md](Render/GpuDrivenM1Stage1.md)
 - [MaterialGraphSynchronizationAndStageDesign.md](Render/MaterialGraphSynchronizationAndStageDesign.md)

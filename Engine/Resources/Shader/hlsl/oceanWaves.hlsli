@@ -243,4 +243,41 @@ float4 SampleShallowWater2D(float2 worldXZ)
 #endif
 }
 
+// 2D 해안선 SDF(space4 Bindless): x = 벽까지 부호 있는 거리(m, >0 물 / <=0 육지·바위), yz = 벽→물 단위 법선 XZ, w = 도메인 유효 가중치(0..1).
+float4 SampleWaterShoreSdf(float2 worldXZ)
+{
+#if !defined(_WEBGPU_) && (defined(_DX12_) || defined(__spirv__))
+    const float4 domain = waterLighting.ShoreSdfDomain;
+    const uint texIdx = waterLighting.ShoreSdfTex;
+    if (domain.z <= 0.0f || texIdx == 0xFFFFFFFFu)
+        return float4(1000.0f, 0.0f, 0.0f, 0.0f);
+    const float2 local = (worldXZ - domain.xy) / domain.z;
+    if (any(local <= 0.0f) || any(local >= 1.0f))
+        return float4(1000.0f, 0.0f, 0.0f, 0.0f);
+
+    uint width = 0u, height = 0u;
+    g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].GetDimensions(width, height);
+    if (width < 2u || height < 2u)
+        return float4(1000.0f, 0.0f, 0.0f, 0.0f);
+
+    const float2 p = local * float2(width, height) - 0.5f;
+    const float2 f = frac(p);
+    const int2 base = int2(floor(p));
+    const int2 last = int2(width, height) - 1;
+
+    const float4 s00 = g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].Load(int3(clamp(base, 0, last), 0));
+    const float4 s10 = g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].Load(int3(clamp(base + int2(1, 0), 0, last), 0));
+    const float4 s01 = g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].Load(int3(clamp(base + int2(0, 1), 0, last), 0));
+    const float4 s11 = g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].Load(int3(clamp(base + int2(1, 1), 0, last), 0));
+    const float4 s = lerp(lerp(s00, s10, f.x), lerp(s01, s11, f.x), f.y);
+    const float nLen = length(s.gb);
+    const float2 n = nLen > 1.0e-4f ? (s.gb / nLen) : float2(0.0f, 0.0f);
+    const float edgeDist = min(min(local.x, 1.0f - local.x), min(local.y, 1.0f - local.y)) * domain.z;
+    const float weight = smoothstep(0.0f, 8.0f, edgeDist) * step(1.0e-4f, nLen);
+    return float4(s.r, n.x, n.y, weight);
+#else
+    return float4(1000.0f, 0.0f, 0.0f, 0.0f);
+#endif
+}
+
 #endif

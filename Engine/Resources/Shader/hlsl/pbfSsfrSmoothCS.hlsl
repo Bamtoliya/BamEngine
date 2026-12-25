@@ -45,9 +45,9 @@ void main(uint3 id : SV_DispatchThreadID)
         // Close only small interior gaps bracketed by compatible liquid samples.
         // Never extrapolate a silhouette into empty sky.
         const int2 dir = int2(int(round(BlurDirX)), int(round(BlurDirY)));
-        const float maxGapDepth = max(ParticleRadius * 4.0f, 0.20f);
+        const float maxGapDepth = max(ParticleRadius * 6.5f, 0.35f);
         [unroll]
-        for (int gap = 1; gap <= 2; ++gap)
+        for (int gap = 1; gap <= 4; ++gap)
         {
             const int2 lo = center - dir * gap;
             const int2 hi = center + dir * gap;

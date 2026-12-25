@@ -79,6 +79,17 @@ namespace Engine
         };
         static_assert(sizeof(WhitewaterSimParams) == 128, "WhitewaterSimParams must match pbfWhitewaterSimCS.hlsl (128 bytes)");
 
+        struct WaterImpactSplatParams
+        {
+            mat4 LocalToWorld{ 1.0f };
+            vec4 OriginAndInvSpan{ 0.0f };
+            uint32 Resolution = PBF_WATER_IMPACT_DIM;
+            uint32 MaxParticles = 0u;
+            uint32 PassMode = 0u;
+            uint32 Pad = 0u;
+        };
+        static_assert(sizeof(WaterImpactSplatParams) == 96, "WaterImpactSplatParams must match pbfWaterImpactCS.hlsl (96 bytes)");
+
         Shader* LoadTypedPbfShader(const wchar_t* key, const wchar_t* file, EShaderType type)
         {
             auto& resources = ResourceManager::Get();
@@ -572,6 +583,9 @@ namespace Engine
         for (auto& slot : m_Slots)
             ReleaseSlotBuffers(slot);
         ReleaseSsfrTextures();
+        Safe_Release(m_WaterImpactU32);
+        m_WaterImpactBounds = vec4(0.0f);
+        m_HasWaterImpact = false;
         m_ActiveViews.clear();
         m_PrevInteractorPositions.clear();
         m_PrevObstaclePositions.clear();
@@ -581,6 +595,7 @@ namespace Engine
         m_DensityLambdaPipeline = nullptr;
         m_SolveDeltaPosPipeline = nullptr;
         m_FinalizeVelocityPipeline = nullptr;
+        m_WaterImpactPipeline = nullptr;
         m_SplatSdfPipeline = nullptr;
         m_SsfrClearPipeline = nullptr;
         m_SsfrSplatPipeline = nullptr;
@@ -685,6 +700,8 @@ namespace Engine
             m_SolveDeltaPosPipeline = CreatePbfComputePipeline(L"Resources/Shader/pbfSolveDeltaPosCS", L"pbfSolveDeltaPosCS.cso");
         if (!m_FinalizeVelocityPipeline)
             m_FinalizeVelocityPipeline = CreatePbfComputePipeline(L"Resources/Shader/pbfFinalizeVelocityCS", L"pbfFinalizeVelocityCS.cso");
+        if (!m_WaterImpactPipeline)
+            m_WaterImpactPipeline = CreatePbfComputePipeline(L"Resources/Shader/pbfWaterImpactCS", L"pbfWaterImpactCS.cso");
         if (!m_SplatSdfPipeline)
             m_SplatSdfPipeline = CreatePbfComputePipeline(L"Resources/Shader/pbfSplatSdfCS", L"pbfSplatSdfCS.cso");
         if (!m_SsfrClearPipeline)
@@ -952,6 +969,98 @@ namespace Engine
         Safe_Release(m_SsfrAttrSmoothB);
         m_SsfrWidth = 0u;
         m_SsfrHeight = 0u;
+    }
+
+    bool ParticleFluidSimulationManager::EnsureWaterImpactTexture(RHI* rhi)
+    {
+        if (m_WaterImpactU32)
+            return true;
+        if (!rhi)
+            return false;
+        RHITextureDesc desc{};
+        desc.width = PBF_WATER_IMPACT_DIM;
+        desc.height = PBF_WATER_IMPACT_DIM;
+        desc.format = ETextureFormat::R32_UINT;
+        desc.dimension = ETextureDimension::Texture2D;
+        desc.usage = ETextureUsage::Sampler | ETextureUsage::ComputeReadWrite;
+        m_WaterImpactU32 = rhi->CreateTexture(desc);
+        return m_WaterImpactU32 != nullptr;
+    }
+
+    void ParticleFluidSimulationManager::DispatchWaterImpactMap(RHI* rhi)
+    {
+        m_HasWaterImpact = false;
+        if (!rhi || !m_WaterImpactPipeline || m_ActiveViews.empty())
+            return;
+        if (!EnsureWaterImpactTexture(rhi))
+            return;
+
+        vec2 minXZ(1.0e9f, 1.0e9f);
+        vec2 maxXZ(-1.0e9f, -1.0e9f);
+        RHIBuffer* firstParticleBuf = nullptr;
+        for (const auto& v : m_ActiveViews)
+        {
+            if (!v.ParticleBuffer || v.MaxParticles == 0u)
+                continue;
+            if (!firstParticleBuf)
+                firstParticleBuf = v.ParticleBuffer;
+            const vec3 center(v.LocalToWorld[3]);
+            const vec3 ax = vec3(v.LocalToWorld[0]) * v.BoundsHalfExtents.x;
+            const vec3 ay = vec3(v.LocalToWorld[1]) * v.BoundsHalfExtents.y;
+            const vec3 az = vec3(v.LocalToWorld[2]) * v.BoundsHalfExtents.z;
+            const f32 reachX = std::abs(ax.x) + std::abs(ay.x) + std::abs(az.x) + 2.5f;
+            const f32 reachZ = std::abs(ax.z) + std::abs(ay.z) + std::abs(az.z) + 2.5f;
+            minXZ.x = (std::min)(minXZ.x, center.x - reachX);
+            minXZ.y = (std::min)(minXZ.y, center.z - reachZ);
+            maxXZ.x = (std::max)(maxXZ.x, center.x + reachX);
+            maxXZ.y = (std::max)(maxXZ.y, center.z + reachZ);
+        }
+        if (!firstParticleBuf)
+            return;
+
+        const f32 span = (std::max)((std::max)(maxXZ.x - minXZ.x, maxXZ.y - minXZ.y), 8.0f);
+        const vec2 centerXZ = 0.5f * (minXZ + maxXZ);
+        const vec2 originXZ = centerXZ - vec2(span * 0.5f);
+        const f32 invSpan = 1.0f / span;
+
+        WaterImpactSplatParams params{};
+        params.OriginAndInvSpan = vec4(originXZ, invSpan, 0.0f);
+        params.Resolution = PBF_WATER_IMPACT_DIM;
+        params.PassMode = 0u;
+
+        const uint32 clearGroups = (PBF_WATER_IMPACT_DIM * PBF_WATER_IMPACT_DIM + 255u) / 256u;
+        bool ok =
+            IsSuccess(rhi->BindPipeline(m_WaterImpactPipeline)) &&
+            IsSuccess(rhi->BindConstantBuffer(&params, sizeof(params), 2)) &&
+            IsSuccess(rhi->BindComputeStorageBuffer(firstParticleBuf, 0u)) &&
+            IsSuccess(rhi->BindComputeStorageTexture(m_WaterImpactU32, 0u)) &&
+            IsSuccess(rhi->Dispatch(clearGroups, 1u, 1u)) &&
+            IsSuccess(rhi->ResourceBarrierUAV(m_WaterImpactU32));
+
+        for (const auto& v : m_ActiveViews)
+        {
+            if (!ok)
+                break;
+            if (!v.ParticleBuffer || v.MaxParticles == 0u)
+                continue;
+            params.LocalToWorld = v.LocalToWorld;
+            params.MaxParticles = v.MaxParticles;
+            params.PassMode = 1u;
+            const uint32 pGroups = GetParticleFluidDispatchGroups(v.MaxParticles);
+            ok =
+                IsSuccess(rhi->BindConstantBuffer(&params, sizeof(params), 2)) &&
+                IsSuccess(rhi->BindComputeStorageBuffer(v.ParticleBuffer, 0u)) &&
+                IsSuccess(rhi->BindComputeStorageTexture(m_WaterImpactU32, 0u)) &&
+                IsSuccess(rhi->Dispatch(pGroups, 1u, 1u)) &&
+                IsSuccess(rhi->ResourceBarrierUAV(m_WaterImpactU32));
+        }
+
+        (void)rhi->BindComputeStorageTexture(nullptr, 0u);
+        if (ok)
+        {
+            m_WaterImpactBounds = vec4(originXZ, invSpan, invSpan);
+            m_HasWaterImpact = true;
+        }
     }
 
     void ParticleFluidSimulationManager::ReleaseSlotBuffers(VolumeSlot& slot)
@@ -1376,6 +1485,7 @@ namespace Engine
                 if (slot.IsAllocated())
                     ReleaseSlotBuffers(slot);
             }
+            m_HasWaterImpact = false;
             m_PrevInteractorPositions.clear();
             m_PrevObstaclePositions.clear();
             return;
@@ -1569,6 +1679,7 @@ namespace Engine
             view.CoreWaterY = slot->HasPlungeWater ? slot->PlungeWorld.y : (transform->worldMatrix[3].y - params.BoundsHalfExtents.y);
             m_ActiveViews.push_back(view);
         }
+        DispatchWaterImpactMap(rhi);
         rhi->EndPassMetrics();
     }
 
