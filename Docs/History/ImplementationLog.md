@@ -2,6 +2,30 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-25] Track C-1 ReSTIR GI 스파클 마감 및 Track C-2 Virtual Shadow Maps (VSM) 라이브 GPU 배선 (`Engine`, `Shader`, `Docs`)
+
+- **배경 및 목적**: Phase 4 Track C-1(`restirGiResampleCS.hlsl` 1-spp 스파클) 최종 마감과 Track C-2(Virtual Shadow Maps 16K 가상 그림자 맵 + 영속 물리 페이지 풀 + 정적 캐싱)의 실파이프라인(`DeferredSceneRenderer` / `DeferredSceneLighting` / `lightingPS.hlsl`) 라이브 GPU 배선 및 실환경 MCP 검증을 완료했다.
+- **주요 변경 사항**:
+  1. **Track C-1 ReSTIR GI 1-spp 스파클 제거 (`restirGiResampleCS.hlsl`)**:
+     - `SampleCosineHemisphere`의 `u.x`를 `0.96`으로 클램프하고 PDF 하한(`>= 0.05`)을 보장해 grazing tail 발산을 제거했다.
+     - `GenerateInitialGISample`에서 `ndotwi > 0.12`, 뒷면 이미터 배제(`dot(tapNormal, -wi) > 0.05`), 실제 히트 방향 기준 `outSamplePdf = max(ndotwi, 0.15) / PI`로 정렬해 밝은 점 노이즈(fireflies)를 해소했다.
+  2. **Track C-2 VSM 셰이더 계약 및 WebGPU/DX12/Vulkan 호환 바인딩 (`virtualShadowMap.hlsli`, `vsmClearPageVS.hlsl`, `vsmClearRequestsCS.hlsl`, `vsmMarkPagesCS.hlsl`, `vsmResolveShadowCS.hlsl`, `lightingPS.hlsl`)**:
+     - 읽기 전용 메타데이터 3종(`ClipmapLevels[8]` + `LocalLights[32]` + `VirtualMaps[128]`)을 단일 `13,184 B` `ByteAddressBuffer`(`t6, space3`)로 패킹하고 GLM column-major 호환 `LoadVSMMatrix` / `LoadVSM*` 로더를 추가했다.
+     - 타일별 `128×128` 깊이만 `1.0`으로 초기화하는 `vsmClearPageVS.hlsl`(`ShadowDepthPS` 페어링), 요청 플래그·통계 초기화 `vsmClearRequestsCS.hlsl`을 신설했다.
+     - `vsmMarkPagesCS.hlsl`이 `startLevel`과 상위 폴백 1단계(`markedCount >= 2u`)를 함께 마킹해 예산 압박 시에도 미할당 흰색 영역이 생기지 않도록 보강했다.
+     - `vsmResolveShadowCS.hlsl`에서 미렌더링 지연 페이지(`VSM_PAGE_FLAG_UNCACHED`)의 상위 클립맵 계층 폴백 및 노멀·기울기 비례 깊이 바이어스를 적용하고, `lightingPS.hlsl`(`LightingPassData` `672B → 688B`)에서 `space4` Bindless 마스크 합성 및 `r.VSM.DebugView 1..3`을 구현했다.
+  3. **Track C-2 C++ 런타임 배선 및 Pass SRV 고갈·커버리지 결함 수정 (`VirtualShadowMapManager.{h,cpp}`, `DeferredProfileShaders.cpp`, `Renderer.h`, `RendererPasses.cpp`, `DeferredSceneRenderer.{h,cpp}`, `DeferredSceneLighting.cpp`, `ConsoleBindings.cpp`, `ShaderLayoutCheck.cpp`, `BINDING_LAYOUT.md`)**:
+     - 전역 토글(`r.VSM.Enabled`, 기본 `false` / OFF 시 0 VRAM · 0 ms)과 5종 CVar(`Enabled`, `MaxPhysicalPages=1024`, `MaxDirtyPagesPerFrame=16`, `PcfRadius=1.5`, `DebugView=0`)를 등록하고 `ShaderLayoutCheck` ABI 앵커(`lightingPS` 688B, VSM Compute 3종 176B) 및 `BINDING_LAYOUT.md`를 동기화했다.
+     - `VirtualShadowMapManager`에 0-stall 링 리드백 기반 페이지 요청 소비(`uint64` 스캔 + 콜드 스타트 `2×3×3` 부트스트랩), 거친 클립맵 우선 정렬 할당(`AllocateRequestedPages` 선행 정렬, 라이브 기본 `ClipmapBaseWorldExtent=32m` / `ClipmapFootprintScale=0.40`), 토로이달 역변환 서브프러스텀(`BuildDirtyPageViewProj`), `CommitRenderedDirtyPages`를 구현했다.
+     - `Renderer::RenderShadowCastersFromPass`를 신설하고 VSM 타일 루프 내 `CullFoliage` Compute 호출을 제외(`includeFoliage = false`)해 Pass SRV 테이블 고갈(`FRAME_SRV_DESCRIPTOR_COUNT` 초과) 및 Compute↔Graphics 스톨을 원천 차단했다.
+     - `DirectX12` MSVC `std::min` 템플릿 모호성(`MAX_SWAPCHAIN_BUFFERS` `uint32` 캐스팅)을 수정했다.
+- **검증 현황**:
+  - **통과 (사용자 빌드 & CTest 완료)**: `x64-ninja-release` 빌드 및 셰이더 전수 컴파일 완료.
+  - **통과 (MCP 라이브 실환경 GPU 검증, `03_NatureAndWater`, DX12)**:
+    - Track C-1: `r.ReSTIR.Enabled 1`, `r.ReSTIR.DebugView 1` 캡처(`Saved/Captures/restir_gi_after_fix.png`)에서 1-spp 스파클 완전 해소 확인.
+    - Track C-2: `r.VSM.Enabled 1`, `r.VSM.DebugView 0/1/2/3` 캡처(`Saved/Captures/vsm_v2_debug{0,1,2,3}.png`)에서 100% 화면 커버리지(미할당 영역 0%, 직선 타일 경계 해소), 워밍업 `4.089 ms GPU` → 정적 페이지 캐시 수렴 후 **`Scene View_ShadowPass_VSM: 0.000 ms GPU`** (레거시 `Scene View_ShadowPass: 10.797 ms`), `Scene View_Depth_VSMMarkAndResolve: 0.397 ms GPU`, `Warn/Error/Fatal: 0건`, `r.VSM.Enabled 0` 전환 시 패스 완전 제거 확인.
+  - **미검증/후속 항목**: VSM 더티 페이지 내 식생 캐스터 경량 연결(현재 Pass SRV 고갈 방지를 위해 임시 제외), Track C-3(Meshlet / VisibilityBuffer 라이브 배선).
+
 ### [2026-12-25] 최적화 검수 결함 수정 — 빌드·PCH 격리, 지형 RT 동기화·BLAS 회수, 수면 SSR 단축, 후처리 불변식 및 ImGui 재사용 (`Engine`, `Editor`, `Shader`, `Docs`)
 
 - **배경 및 목적**: 엔진·에디터 경계 개편 및 수면·지형 DXR 반사 통합 이후 작업 트리 전체를 대상으로 정확성·안전성·성능 정적 검수를 수행하고, 확인된 7건의 결함·병목(내부 RHI PCH 노출, 지형 RT 스레드 경합·BLAS VRAM 누수·메시/LUT 비효율, 수면 DXR 활성 시 중복 SSR 루프, 후처리 `ToneMapping` 순서 위반 가능성, DX12/ImGui 프레임당 힙 할당)을 일괄 수정했다.

@@ -269,7 +269,7 @@ Lighting의 Compute 명령이 출력에 성공하면 해당 프레임의 Forward
 | `t12`·`t13, space3`, `s0, space1` | `aerialPerspectiveLutCS` | 기존 대기 투과율·다중 산란과 Compute 샘플러 |
 | `u2, space3` | `aerialPerspectiveLutCS` | 128×1056 RGBA16F 2D 아틀라스. 64×33 방향에 32개 거리 슬라이스를 저장하며 각 슬라이스의 좌우에 각각 산란과 RGB 투과율을 기록 |
 | `t16, space3`, `s0, space3` | `lightingPS`, 물·파도·바다 PS | 아틀라스와 패스 샘플러. 지형의 같은 슬롯은 G-Buffer 패스에서 레이어 텍스처로 사용 |
-| `b1, space3` | 조명 PS / 수면 PS | `AerialPerspectiveData` 32바이트를 각각 바이트 624 / 144에 배치 (`LightingPassData` 총 672B: 오프셋 656~671에 `ReSTIRIndirectTex`/`ReSTIRDirectTex`/`ReSTIRGIBlend`/`ReSTIRDIBlendAndDebug` `space4` Bindless 인덱스 배치) |
+| `b1, space3` | 조명 PS / 수면 PS | `AerialPerspectiveData` 32바이트를 각각 바이트 624 / 144에 배치 (`LightingPassData` 총 688B: 오프셋 656~671에 `ReSTIR*`, 오프셋 672~687에 `VSMShadowMaskTex`/`VSMFlagsAndDebug`/`VSMPadding` `space4` Bindless 인덱스 배치) |
 
 아틀라스 출력 UAV를 해제한 뒤 조명과 수면에서 SRV로 읽는다. 2D 아틀라스는 현재 DX12 RHI의 Compute UAV가 지원하는 텍스처 형식을 사용한다.
 
@@ -341,6 +341,18 @@ Lighting의 Compute 명령이 출력에 성공하면 해당 프레임의 Forward
 | `t12`·`t13, space3` | `restirGiResampleCS` | 직전 프레임 장면 색(`t12`)·선택적 단일 옥타헤드럴 프로브 폴백(`t13`). `isLighting` 템플릿의 `TextureCube` 슬롯(`t7`/`t10`/`t11`) 회피 |
 | `u0, space3` | 세 ReSTIR Compute | 출력 리저버 `RWStructuredBuffer` (`BindComputeStorageBuffer` slot `0`) |
 | `u2, space3` | `restirDiSpatialCS`, `restirGiResampleCS` | 출력 조명 `RWTexture2D<float4>` (`RGBA16F`, 디스패치 후 `ShaderResource` 전이하여 `lightingPS`에서 `space4` Bindless로 샘플링) |
+
+### Virtual Shadow Maps (VSM) 바인딩 (D3D12/Vulkan Compute + Depth Raster, Q6-B)
+
+| Register | 셰이더 | 내용 |
+| --- | --- | --- |
+| `SV_VertexID` | `vsmClearPageVS` | 정점 버퍼 없는 3-정점 풀스크린 삼각형(`z = 1.0`). 활성 `128×128` 뷰포트/시저 타일만 `D32_FLOAT` 깊이를 `1.0`으로 초기화(`ShadowDepthPS` 페어링, `DepthCompareOp::Always`) |
+| `b0, space3` | `vsmClearRequestsCS`, `vsmMarkPagesCS`, `vsmResolveShadowCS` | `VSMParams` 176바이트 (`InvViewProj`, `CameraPosAndNear`, `ScreenSizeAndInv`, `PhysicalAtlasParams`, `ClipmapBaseAndPcf`, `DirectionalLightDir`, `Counts`, `AtlasGridAndFrame`) |
+| `t0`·`t1`·`t2, space3` | `vsmMarkPagesCS`(`t0`), `vsmResolveShadowCS`(`t0`~`t2`) | 씬 깊이 `D32_FLOAT`(`t0`), G-Buffer 법선(`t1`), 영속 물리 페이지 풀 `D32_FLOAT`(`t2`, 기본 1,024페이지 = `4096×4096`) |
+| `t6, space3` | `vsmMarkPagesCS`, `vsmResolveShadowCS` | `ByteAddressBuffer gVSMMetadata` 13,184바이트 (`BindStorageBuffer` slot `0`, 오프셋 `0`: `VSMClipmapLevelData[8]`, `896`: `VSMLightData[32]`, `2944`: `VSMVirtualMapData[128]`) |
+| `t8, space3` | `vsmResolveShadowCS` | `StructuredBuffer<VSMPageTableEntry> gPageTable` (`BindStorageBuffer` slot `1`, 16바이트 스트라이드, 활성 가상 맵 × 16,384 엔트리) |
+| `u0`·`u1, space3` | `vsmClearRequestsCS`, `vsmMarkPagesCS` | `RWStructuredBuffer<uint> gPageRequestFlags` (`u0`, 프레임당 요청 플래그, 0-stall 링 리드백 복사) 및 `gMarkStats` (`u1`, 16바이트 통계 카운터) |
+| `u2, space3` | `vsmResolveShadowCS` | 출력 그림자 마스크 `RWTexture2D<float4>` (`RGBA16F`: `r`=방향광, `g`=로컬광, `b`=합성, `a`=정규화 클립맵 레벨. 디스패치 후 `ShaderResource` 전이하여 `lightingPS`가 `space4` Bindless로 샘플링) |
 
 ### GPU 드리븐 지오메트리 바인딩 (D3D12 전용, 2026-11-29)
 

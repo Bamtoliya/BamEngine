@@ -337,7 +337,7 @@ int main()
         { "Bones", static_cast<std::uint32_t>(sizeof(GpuParticleSpawnConstants)) },
     });
 
-    CheckUboContract(spirvDir, "lightingPS", 3u, 1u, 672u, true, {
+    CheckUboContract(spirvDir, "lightingPS", 3u, 1u, 688u, true, {
         { "Shadow", 0u },
         { "Cloud", 336u },
         { "CloudShadowLight", 464u },
@@ -350,7 +350,23 @@ int main()
         { "Aerial", 624u },
         { "ReSTIRIndirectTex", 656u },
         { "ReSTIRDIBlendAndDebug", 668u },
+        { "VSMShadowMaskTex", 672u },
+        { "VSMFlagsAndDebug", 676u },
     });
+
+    for (const char* vsmShader : { "vsmClearRequestsCS", "vsmMarkPagesCS", "vsmResolveShadowCS" })
+    {
+        CheckUboContract(spirvDir, vsmShader, 3u, 0u, 176u, true, {
+            { "InvViewProj", 0u },
+            { "CameraPosAndNear", 64u },
+            { "ScreenSizeAndInv", 80u },
+            { "PhysicalAtlasParams", 96u },
+            { "ClipmapBaseAndPcf", 112u },
+            { "DirectionalLightDir", 128u },
+            { "Counts", 144u },
+            { "AtlasGridAndFrame", 160u },
+        });
+    }
 
     for (const char* restirShader : { "restirDiTemporalCS", "restirDiSpatialCS", "restirGiResampleCS" })
     {

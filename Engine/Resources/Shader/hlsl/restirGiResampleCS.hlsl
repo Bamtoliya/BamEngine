@@ -42,15 +42,17 @@ void BuildOrthonormalBasis(float3 n, out float3 t, out float3 b)
 
 float3 SampleCosineHemisphere(float3 normal, float2 u, out float outPdf)
 {
-    const float r = sqrt(saturate(u.x));
+    // Cap grazing cosine tail (z >= 0.20) so fallback weights never explode when reused by spatial neighbors.
+    const float uClamped = saturate(u.x) * 0.96f;
+    const float r = sqrt(uClamped);
     const float phi = RESTIR_TWO_PI * u.y;
     const float x = r * cos(phi);
     const float y = r * sin(phi);
-    const float z = sqrt(max(0.0f, 1.0f - u.x));
+    const float z = sqrt(max(0.04f, 1.0f - uClamped));
 
     float3 t, b;
     BuildOrthonormalBasis(normal, t, b);
-    outPdf = max(z / RESTIR_PI, 1.0e-5f);
+    outPdf = max(z / RESTIR_PI, 0.05f);
     return normalize(t * x + b * y + normal * z);
 }
 
@@ -140,7 +142,8 @@ void GenerateInitialGISample(
             continue;
 
         const float3 wi = delta * rsqrt(distSq);
-        if (dot(worldNormal, wi) <= 0.05f)
+        const float ndotwi = dot(worldNormal, wi);
+        if (ndotwi <= 0.12f || dot(tapNormal, -wi) <= 0.05f)
             continue;
 
         int2 colorTapPixel = tapPixel;
@@ -162,6 +165,8 @@ void GenerateInitialGISample(
             hitPos = tapPos;
             hitNormal = tapNormal;
             hitRadiance = SoftClampGIRadiance(tapColor * bounceScale, 8.0f);
+            // Match sample PDF to the actual screen-space hit direction rather than the unused cosine-hemisphere fallback direction.
+            outSamplePdf = max(ndotwi, 0.15f) / RESTIR_PI;
             break;
         }
     }

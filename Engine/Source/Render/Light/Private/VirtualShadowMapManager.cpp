@@ -1,14 +1,22 @@
 #include "VirtualShadowMapManager.h"
 
+#include "PipelineManager.h"
+#include "PlatformPath.h"
 #include "RHI.h"
+#include "RHIBuffer.h"
 #include "RHIPipeline.h"
+#include "RHITexture.h"
+#include "RenderTargetTypes.h"
+#include "Renderer.h"
 #include "ResourceManager.h"
 #include "Shader.h"
 #include "Unicode.h"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
+#include <cstring>
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_transform.hpp>
 
@@ -16,6 +24,8 @@ namespace Engine
 {
     namespace
     {
+        std::atomic<bool> g_VSMGlobalEnabled{ false };
+
         constexpr uint32 kVsmFormatD32Float = 11u;
         constexpr uint32 kVsmFormatRGBA16Float = 13u;
 
@@ -43,23 +53,43 @@ namespace Engine
             { 0u, 4u }, { 1u, 5u }, { 2u, 6u }, { 3u, 7u }
         } };
 
-        EResult VSMEnsureComputePipeline(RHI* rhi, const wchar_t* key, RHIPipeline*& pipeline)
+        Shader* VSMEnsureShader(const wchar_t* key, const wchar_t* file, EShaderType stage)
         {
-            if (pipeline)
-                return EResult::Success;
-
-            auto handle = ResourceManager::Get().GetResourceHandle<Shader>(key);
+            auto& resources = ResourceManager::Get();
+            auto handle = resources.GetResourceHandle<Shader>(key);
+            if (!handle.Get())
+            {
+                const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : DefaultHostRHIType();
+                ShaderDesc desc{};
+                desc.Key = key;
+                PopulateShaderDescBinaryPaths(desc, PlatformPath::GetEngineResourceRoot() / "Shader" / "bin", file, rhiType);
+                desc.shaderType = stage;
+                handle = resources.LoadResource<Shader>(&desc);
+            }
             Shader* shader = handle.Get();
             if (!shader || !shader->GetRHIShader())
             {
-                ENGINE_LOG_WARN("VSM compute shader unavailable: {}", Unicode::WideToUtf8(key));
-                return EResult::Fail;
+                ENGINE_LOG_WARN("VSM shader unavailable: {}", Unicode::WideToUtf8(key));
+                return nullptr;
             }
+            return shader;
+        }
+
+        EResult VSMEnsureComputePipeline(const wchar_t* key, const wchar_t* file, RHIPipeline*& pipeline)
+        {
+            if (pipeline)
+                return EResult::Success;
+            if (!PipelineManager::IsCreated())
+                return EResult::Fail;
+
+            Shader* shader = VSMEnsureShader(key, file, EShaderType::Compute);
+            if (!shader)
+                return EResult::Fail;
 
             RHIPipelineDesc desc{};
             desc.pipelineType = EPipelineType::Compute;
             desc.computeShader = shader->GetRHIShader();
-            pipeline = rhi->CreatePipeline(desc);
+            pipeline = PipelineManager::Get().GetOrCreatePipeline(desc);
             if (!pipeline)
             {
                 ENGINE_LOG_WARN("VSM compute pipeline creation failed: {}", Unicode::WideToUtf8(key));
@@ -321,8 +351,8 @@ namespace Engine
 
     void VirtualShadowMapManager::Free()
     {
-        Safe_Release(m_MarkPagesPipeline);
-        Safe_Release(m_ResolveShadowPipeline);
+        m_Initialized = false;
+        ShutdownGPU();
         m_RHI = nullptr;
         m_PipelineFailed = false;
 
@@ -340,10 +370,15 @@ namespace Engine
         m_LocalLightCache.clear();
         m_RequestedPages.clear();
         m_DirtyPages.clear();
+        m_PrevDynamicBounds.clear();
+        m_MetadataStaging.clear();
+        m_PageTableStaging.clear();
 
         m_ActiveVirtualMapCount = 0u;
         m_HasDirectionalHistory = false;
         m_FrameIndex = 0u;
+        m_GpuFrameCounter = 0u;
+        m_PoolClearedOnce = false;
         m_Stats = {};
         m_Initialized = false;
     }
@@ -400,6 +435,58 @@ namespace Engine
         m_Stats.ActiveVirtualMaps = m_ActiveVirtualMapCount;
     }
 
+    void VirtualShadowMapManager::SetGlobalEnabled(bool enabled) noexcept
+    {
+        g_VSMGlobalEnabled.store(enabled, std::memory_order_release);
+    }
+
+    bool VirtualShadowMapManager::IsGlobalEnabled() noexcept
+    {
+        return g_VSMGlobalEnabled.load(std::memory_order_acquire);
+    }
+
+    void VirtualShadowMapManager::ComputeAtlasDimensions(uint32 maxPhysicalPages, uint32& outWidth, uint32& outHeight) noexcept
+    {
+        const uint32 clamped = std::clamp(maxPhysicalPages, VSM_MIN_PHYSICAL_PAGES, VSM_MAX_PHYSICAL_PAGES);
+        const uint32 pagesX = ChooseAtlasPagesX(clamped);
+        const uint32 pagesY = (clamped + pagesX - 1u) / pagesX;
+        outWidth = pagesX * VSM_PAGE_SIZE;
+        outHeight = pagesY * VSM_PAGE_SIZE;
+    }
+
+    bool VirtualShadowMapManager::HasGpuResources() const noexcept
+    {
+        return m_ShadowMaskTex != nullptr || m_PageRequestBuffer != nullptr || m_MarkStatsBuffer != nullptr;
+    }
+
+    void VirtualShadowMapManager::ShutdownGPU()
+    {
+        Safe_Release(m_ShadowMaskTex);
+        for (RHIBuffer*& buf : m_MetadataBuffers)
+            Safe_Release(buf);
+        for (RHIBuffer*& buf : m_PageTableBuffers)
+            Safe_Release(buf);
+        Safe_Release(m_PageRequestBuffer);
+        Safe_Release(m_MarkStatsBuffer);
+        for (RHIBuffer*& buf : m_PageRequestReadbacks)
+            Safe_Release(buf);
+
+        m_ReadbackVirtualMaps.fill(0u);
+        m_ReadbackPending.fill(false);
+        m_ClearRequestsPipeline = nullptr;
+        m_MarkPagesPipeline = nullptr;
+        m_ResolveShadowPipeline = nullptr;
+        m_ClearPagePipeline = nullptr;
+        m_PipelineFailed = false;
+        m_GpuScreenWidth = 0u;
+        m_GpuScreenHeight = 0u;
+        m_GpuVirtualMapCapacity = 0u;
+        m_PoolClearedOnce = false;
+        m_PrevDynamicBounds.clear();
+        if (m_Initialized)
+            ResetPool();
+    }
+
     bool VirtualShadowMapManager::CanUseGPU()
     {
         if (!m_Initialized || !m_RHI || m_PipelineFailed)
@@ -412,9 +499,512 @@ namespace Engine
 
     EResult VirtualShadowMapManager::EnsureGPUPipelines()
     {
-        if (!IsSuccess(VSMEnsureComputePipeline(m_RHI, L"Resources/Shader/vsmMarkPagesCS", m_MarkPagesPipeline)))
+        if (!IsSuccess(VSMEnsureComputePipeline(L"Resources/Shader/vsmClearRequestsCS", L"vsmClearRequestsCS.cso", m_ClearRequestsPipeline)))
             return EResult::Fail;
-        return VSMEnsureComputePipeline(m_RHI, L"Resources/Shader/vsmResolveShadowCS", m_ResolveShadowPipeline);
+        if (!IsSuccess(VSMEnsureComputePipeline(L"Resources/Shader/vsmMarkPagesCS", L"vsmMarkPagesCS.cso", m_MarkPagesPipeline)))
+            return EResult::Fail;
+        return VSMEnsureComputePipeline(L"Resources/Shader/vsmResolveShadowCS", L"vsmResolveShadowCS.cso", m_ResolveShadowPipeline);
+    }
+
+    RHIPipeline* VirtualShadowMapManager::GetClearPagePipeline(RHI* rhi)
+    {
+        if (m_ClearPagePipeline)
+            return m_ClearPagePipeline;
+        if (!rhi || !PipelineManager::IsCreated())
+            return nullptr;
+
+        Shader* vs = VSMEnsureShader(L"Resources/Shader/vsmClearPageVS", L"vsmClearPageVS.cso", EShaderType::Vertex);
+        Shader* ps = VSMEnsureShader(L"Resources/Shader/ShadowDepthPS", L"shadowDepthPS.cso", EShaderType::Fragment);
+        if (!vs || !ps)
+            return nullptr;
+
+        RHIPipelineDesc desc{};
+        desc.pipelineType = EPipelineType::Graphics;
+        desc.vertexShader = vs->GetRHIShader();
+        desc.pixelShader = ps->GetRHIShader();
+        desc.topology = ETopology::TriangleList;
+        desc.cullMode = ECullMode::None;
+        desc.fillMode = EFillMode::Solid;
+        desc.depthStencilState.depthTestEnable = true;
+        desc.depthStencilState.depthWriteEnable = true;
+        desc.depthStencilState.depthCompareOp = ECompareOp::Always;
+        desc.depthStencilAttachmentFormat = ETextureFormat::D32_FLOAT;
+        desc.colorAttachmentCount = 0;
+        m_ClearPagePipeline = PipelineManager::Get().GetOrCreatePipeline(desc);
+        return m_ClearPagePipeline;
+    }
+
+    bool VirtualShadowMapManager::EnsureGpuResources(RHI* rhi, uint32 screenWidth, uint32 screenHeight, uint32 requiredVirtualMaps)
+    {
+        if (!rhi || screenWidth == 0u || screenHeight == 0u)
+            return false;
+        if (!rhi->GetCapabilities().SupportsCompute || !rhi->GetCapabilities().SupportsBindlessResources)
+            return false;
+
+        m_RHI = rhi;
+        if (!m_Initialized)
+        {
+            VirtualShadowMapConfig gpuCfg{};
+            gpuCfg.ClipmapBaseWorldExtent = 32.0f;
+            gpuCfg.ClipmapFootprintScale = 0.40f;
+            if (IsFailure(Initialize(gpuCfg, rhi)))
+                return false;
+        }
+        if (!CanUseGPU())
+            return false;
+
+        const uint32 alignedCap = std::clamp(
+            ((std::max)(requiredVirtualMaps, VSM_DEFAULT_GPU_VIRTUAL_MAP_CAPACITY) + 31u) & ~31u,
+            VSM_DEFAULT_GPU_VIRTUAL_MAP_CAPACITY,
+            VSM_MAX_VIRTUAL_MAPS);
+        const uint32 frameSlots = (std::min)(rhi->GetFrameResourceCount(), static_cast<uint32>(MAX_SWAPCHAIN_BUFFERS));
+
+        if (!m_ShadowMaskTex || m_GpuScreenWidth != screenWidth || m_GpuScreenHeight != screenHeight)
+        {
+            Safe_Release(m_ShadowMaskTex);
+            RHITextureDesc maskDesc{};
+            maskDesc.width = screenWidth;
+            maskDesc.height = screenHeight;
+            maskDesc.format = ETextureFormat::R16G16B16A16_FLOAT;
+            maskDesc.dimension = ETextureDimension::Texture2D;
+            maskDesc.usage = ETextureUsage::Sampler | ETextureUsage::ComputeReadWrite;
+            m_ShadowMaskTex = rhi->CreateTexture(maskDesc);
+            if (!m_ShadowMaskTex)
+            {
+                ShutdownGPU();
+                return false;
+            }
+            m_GpuScreenWidth = screenWidth;
+            m_GpuScreenHeight = screenHeight;
+        }
+
+        const bool needBuffers = !m_PageRequestBuffer || !m_MarkStatsBuffer || m_GpuVirtualMapCapacity < alignedCap;
+        if (needBuffers)
+        {
+            for (RHIBuffer*& buf : m_MetadataBuffers)
+                Safe_Release(buf);
+            for (RHIBuffer*& buf : m_PageTableBuffers)
+                Safe_Release(buf);
+            Safe_Release(m_PageRequestBuffer);
+            Safe_Release(m_MarkStatsBuffer);
+            for (RHIBuffer*& buf : m_PageRequestReadbacks)
+                Safe_Release(buf);
+            m_ReadbackVirtualMaps.fill(0u);
+            m_ReadbackPending.fill(false);
+
+            const uint32 pageCount = alignedCap * VSM_PAGES_PER_MAP;
+            const uint32 reqBytes = pageCount * static_cast<uint32>(sizeof(uint32));
+            const uint32 tableBytes = pageCount * static_cast<uint32>(sizeof(VSMPageTableEntry));
+
+            m_PageRequestBuffer = rhi->CreateBuffer(nullptr, reqBytes, sizeof(uint32), ERHIBufferType::Storage);
+            m_MarkStatsBuffer = rhi->CreateBuffer(nullptr, 16u, sizeof(uint32), ERHIBufferType::Storage);
+            if (!m_PageRequestBuffer || !m_MarkStatsBuffer)
+            {
+                ShutdownGPU();
+                return false;
+            }
+
+            for (uint32 i = 0u; i < frameSlots; ++i)
+            {
+                m_MetadataBuffers[i] = rhi->CreateBuffer(nullptr, VSM_META_TOTAL_BYTES, sizeof(uint32), ERHIBufferType::Structured);
+                m_PageTableBuffers[i] = rhi->CreateBuffer(nullptr, tableBytes, sizeof(VSMPageTableEntry), ERHIBufferType::Structured);
+                m_PageRequestReadbacks[i] = rhi->CreateBuffer(nullptr, reqBytes, sizeof(uint32), ERHIBufferType::Readback);
+                if (!m_MetadataBuffers[i] || !m_PageTableBuffers[i] || !m_PageRequestReadbacks[i])
+                {
+                    ShutdownGPU();
+                    return false;
+                }
+            }
+
+            m_GpuVirtualMapCapacity = alignedCap;
+            m_MetadataStaging.assign(VSM_META_TOTAL_BYTES, 0u);
+            m_PageTableStaging.assign(pageCount, VSMPageTableEntry{});
+        }
+
+        return true;
+    }
+
+    bool VirtualShadowMapManager::PrepareDirtyPagesForFrame(
+        RHI* rhi,
+        const VSMGpuFrameInputs& inputs,
+        std::span<const BoundingBox> dynamicCasterBounds,
+        std::vector<VSMDirtyPageJob>& outBatch,
+        bool& outNeedsFullPoolClear)
+    {
+        outBatch.clear();
+        outNeedsFullPoolClear = false;
+        if (!rhi)
+            return false;
+
+        const uint32 desiredPhysPages = std::clamp(inputs.MaxPhysicalPages, VSM_MIN_PHYSICAL_PAGES, VSM_MAX_PHYSICAL_PAGES);
+        if (!m_Initialized || m_Config.MaxPhysicalPages != desiredPhysPages)
+        {
+            // Reinitialize CPU virtual/physical page pool cleanly while keeping live GPU buffers intact.
+            VirtualShadowMapConfig cfg = m_Initialized ? m_Config : VirtualShadowMapConfig{};
+            cfg.MaxPhysicalPages = desiredPhysPages;
+            cfg.PcfRadiusTexels = std::clamp(inputs.PcfRadiusTexels, 0.5f, 4.0f);
+            // Balance 16K virtual precision (~1.95mm/texel at L0) against bounded 1024-page physical pool coverage.
+            cfg.ClipmapBaseWorldExtent = 32.0f;
+            cfg.ClipmapFootprintScale = 0.40f;
+
+            m_Config = cfg;
+            m_Config.ClipmapLevelCount = std::clamp(m_Config.ClipmapLevelCount, 1u, VSM_MAX_CLIPMAP_LEVELS);
+            m_RHI = rhi;
+            m_AtlasPagesX = ChooseAtlasPagesX(m_Config.MaxPhysicalPages);
+            m_AtlasPagesY = (m_Config.MaxPhysicalPages + m_AtlasPagesX - 1u) / m_AtlasPagesX;
+
+            m_VirtualMapSlotInUse.assign(VSM_MAX_VIRTUAL_MAPS, false);
+            m_VirtualMaps.assign(VSM_MAX_VIRTUAL_MAPS, VSMVirtualMapData{});
+            m_PageTables.clear();
+            m_PageTables.resize(VSM_MAX_VIRTUAL_MAPS);
+            m_LocalLights.clear();
+            m_LocalLightCache.clear();
+            m_ClipmapLevels.assign(m_Config.ClipmapLevelCount, VSMClipmapLevelData{});
+            m_ClipmapHistories.assign(m_Config.ClipmapLevelCount, ClipmapHistory{});
+            for (uint32 level = 0u; level < m_Config.ClipmapLevelCount; ++level)
+            {
+                m_VirtualMapSlotInUse[level] = true;
+                m_ClipmapLevels[level].VirtualMapIndex = level;
+                m_ClipmapLevels[level].LevelIndex = level;
+                EnsureVirtualMapTableAllocated(level);
+            }
+            m_ActiveVirtualMapCount = m_Config.ClipmapLevelCount;
+            ResetPool();
+            m_Initialized = true;
+            m_PoolClearedOnce = false;
+            m_PrevDynamicBounds.clear();
+            m_ReadbackPending.fill(false);
+        }
+
+        m_Config.PcfRadiusTexels = std::clamp(inputs.PcfRadiusTexels, 0.5f, 4.0f);
+        if (!m_PoolClearedOnce)
+        {
+            outNeedsFullPoolClear = true;
+            m_PoolClearedOnce = true;
+        }
+
+        BeginFrame(++m_GpuFrameCounter);
+        UpdateDirectionalClipmaps(inputs.DirectionalLight, inputs.CameraWorldPos);
+        UpdateLocalLights(inputs.LocalLights);
+
+        for (const BoundingBox& prevBounds : m_PrevDynamicBounds)
+            (void)InvalidateWorldBounds(prevBounds);
+        for (const BoundingBox& curBounds : dynamicCasterBounds)
+            (void)InvalidateWorldBounds(curBounds);
+        m_PrevDynamicBounds.assign(dynamicCasterBounds.begin(), dynamicCasterBounds.end());
+
+        // Consume zero-stall GPU page request readback from the ring slot whose fence already retired at BeginFrame.
+        const uint32 slot = rhi->GetFrameResourceIndex() % MAX_SWAPCHAIN_BUFFERS;
+        if (m_ReadbackPending[slot] && m_PageRequestReadbacks[slot])
+        {
+            const void* rawPtr = m_PageRequestReadbacks[slot]->GetMappedPointer();
+            const uint32 readMaps = (std::min)(m_ReadbackVirtualMaps[slot], m_ActiveVirtualMapCount);
+            if (rawPtr && readMaps > 0u)
+            {
+                const auto* words64 = static_cast<const uint64*>(rawPtr);
+                constexpr uint32 kPairsPerMap = VSM_PAGES_PER_MAP / 2u;
+                for (uint32 vmId = 0u; vmId < readMaps; ++vmId)
+                {
+                    if (!m_VirtualMapSlotInUse[vmId])
+                        continue;
+                    const uint32 basePair = vmId * kPairsPerMap;
+                    for (uint32 p = 0u; p < kPairsPerMap; ++p)
+                    {
+                        const uint64 pair = words64[basePair + p];
+                        if (pair == 0ull)
+                            continue;
+                        const uint32 lo = static_cast<uint32>(pair & 0xFFFFFFFFull);
+                        const uint32 hi = static_cast<uint32>(pair >> 32u);
+                        const uint32 idx0 = p * 2u;
+                        if ((lo & VSM_PAGE_FLAG_REQUESTED) != 0u)
+                            (void)MarkPage(vmId, idx0 & (VSM_PAGE_TABLE_DIM - 1u), idx0 / VSM_PAGE_TABLE_DIM);
+                        if ((hi & VSM_PAGE_FLAG_REQUESTED) != 0u)
+                        {
+                            const uint32 idx1 = idx0 + 1u;
+                            (void)MarkPage(vmId, idx1 & (VSM_PAGE_TABLE_DIM - 1u), idx1 / VSM_PAGE_TABLE_DIM);
+                        }
+                    }
+                }
+            }
+            m_ReadbackPending[slot] = false;
+        }
+
+        // Warm-start bootstrap for cold frames before the first GPU page-request readback arrives.
+        if (m_RequestedPages.empty() && VSMIsFiniteMat4(inputs.InvViewProj) && VSMIsFiniteVec3(inputs.CameraWorldPos))
+        {
+            (void)MarkPagesForWorldPoint(inputs.CameraWorldPos, inputs.CameraWorldPos);
+            constexpr f32 kSeedDepths[2] = { 0.85f, 0.965f };
+            for (f32 d : kSeedDepths)
+            {
+                for (uint32 sy = 0u; sy < 3u; ++sy)
+                {
+                    const f32 v = 0.25f + 0.25f * static_cast<f32>(sy);
+                    for (uint32 sx = 0u; sx < 3u; ++sx)
+                    {
+                        const f32 u = 0.25f + 0.25f * static_cast<f32>(sx);
+                        const vec3 wp = ReconstructWorldPositionCPU(vec2(u, v), d, inputs.InvViewProj);
+                        (void)MarkPagesForWorldPoint(wp, inputs.CameraWorldPos);
+                    }
+                }
+            }
+        }
+
+        // Allocate coarser directional clipmaps BEFORE finer ones so fallback levels are never starved under budget.
+        if (m_RequestedPages.size() > 1u)
+        {
+            const uint32 clipmapCount = m_Config.ClipmapLevelCount;
+            std::sort(m_RequestedPages.begin(), m_RequestedPages.end(), [clipmapCount](const PageRequestKey& a, const PageRequestKey& b)
+            {
+                const bool aClip = a.VirtualMapId < clipmapCount;
+                const bool bClip = b.VirtualMapId < clipmapCount;
+                if (aClip != bClip)
+                    return aClip;
+                if (a.VirtualMapId != b.VirtualMapId)
+                    return aClip ? (a.VirtualMapId > b.VirtualMapId) : (a.VirtualMapId < b.VirtualMapId);
+                if (a.WrappedPageY != b.WrappedPageY)
+                    return a.WrappedPageY < b.WrappedPageY;
+                return a.WrappedPageX < b.WrappedPageX;
+            });
+        }
+
+        AllocateRequestedPages();
+
+        if (!m_DirtyPages.empty())
+        {
+            outBatch = m_DirtyPages;
+            const uint32 clipmapCount = m_Config.ClipmapLevelCount;
+            // Render coarser directional clipmaps first so hierarchical fallback covers the whole screen immediately.
+            std::sort(outBatch.begin(), outBatch.end(), [clipmapCount](const VSMDirtyPageJob& a, const VSMDirtyPageJob& b)
+            {
+                const bool aClip = a.VirtualMapId < clipmapCount;
+                const bool bClip = b.VirtualMapId < clipmapCount;
+                if (aClip != bClip)
+                    return aClip;
+                if (a.VirtualMapId != b.VirtualMapId)
+                    return aClip ? (a.VirtualMapId > b.VirtualMapId) : (a.VirtualMapId < b.VirtualMapId);
+                if (a.WrappedPageY != b.WrappedPageY)
+                    return a.WrappedPageY < b.WrappedPageY;
+                return a.WrappedPageX < b.WrappedPageX;
+            });
+
+            const uint32 budget = std::clamp(inputs.MaxDirtyPagesPerFrame, 1u, VSM_MAX_PHYSICAL_PAGES);
+            if (outBatch.size() > budget)
+                outBatch.resize(budget);
+        }
+
+        return true;
+    }
+
+    void VirtualShadowMapManager::CommitRenderedDirtyPages(std::span<const VSMDirtyPageJob> renderedBatch)
+    {
+        if (!m_Initialized)
+            return;
+
+        for (const VSMDirtyPageJob& job : renderedBatch)
+        {
+            if (job.VirtualMapId < m_PageTables.size() && !m_PageTables[job.VirtualMapId].empty())
+            {
+                const uint32 localIdx = static_cast<uint32>(job.WrappedPageY) * VSM_PAGE_TABLE_DIM + job.WrappedPageX;
+                VSMPageTableEntry& entry = m_PageTables[job.VirtualMapId][localIdx];
+                if (IsVSMPageValid(entry.PackedState) && UnpackVSMPagePhysicalIndex(entry.PackedState) == job.PhysicalIndex)
+                {
+                    entry.PackedState &= ~(VSM_PAGE_FLAG_DIRTY | VSM_PAGE_FLAG_DYNAMIC_DIRTY | VSM_PAGE_FLAG_UNCACHED);
+                    entry.PackedState |= VSM_PAGE_FLAG_STATIC_CACHED;
+                }
+            }
+
+            if (job.PhysicalIndex < m_PhysicalPool.size())
+            {
+                PhysicalSlot& slot = m_PhysicalPool[job.PhysicalIndex];
+                if (slot.Info.Resident && slot.Info.OwnerVirtualMapId == job.VirtualMapId &&
+                    slot.Info.OwnerPageX == job.WrappedPageX && slot.Info.OwnerPageY == job.WrappedPageY)
+                {
+                    slot.Info.Dirty = false;
+                    slot.Info.StaticCached = true;
+                    slot.Info.LastRenderedFrame = m_FrameIndex;
+                }
+            }
+        }
+
+        m_DirtyPages.clear();
+        m_Stats.DirtyPagesToRender = static_cast<uint32>(renderedBatch.size());
+
+        uint32 staticCachedCount = 0u;
+        for (const PhysicalSlot& slot : m_PhysicalPool)
+        {
+            if (slot.Info.Resident && slot.Info.StaticCached && !slot.Info.Dirty)
+                ++staticCachedCount;
+        }
+        m_Stats.StaticCachedPhysicalPages = staticCachedCount;
+    }
+
+    mat4 VirtualShadowMapManager::BuildDirtyPageViewProj(
+        const VSMDirtyPageJob& job,
+        bool& outIsDirectional,
+        uint32& outLevelOrFace) const noexcept
+    {
+        outIsDirectional = false;
+        outLevelOrFace = 0u;
+        if (!m_Initialized || job.VirtualMapId >= m_VirtualMaps.size())
+            return mat4(1.0f);
+
+        const VSMVirtualMapData& vm = m_VirtualMaps[job.VirtualMapId];
+        outIsDirectional = (job.VirtualMapId < m_Config.ClipmapLevelCount);
+        outLevelOrFace = vm.FaceOrLevel;
+
+        // Exact inverse of ComputeWrappedVSMPageCoord: wx = (vpx + offsetX) & 127, wy = (vpy - offsetY) & 127.
+        const uint32 vpx = WrapVSMPageCoord(static_cast<int32>(job.WrappedPageX) - vm.PageOffsetX);
+        const uint32 vpy = WrapVSMPageCoord(static_cast<int32>(job.WrappedPageY) + vm.PageOffsetY);
+
+        mat4 tileMat(1.0f);
+        tileMat[0][0] = static_cast<f32>(VSM_PAGE_TABLE_DIM);
+        tileMat[1][1] = static_cast<f32>(VSM_PAGE_TABLE_DIM);
+        tileMat[3][0] = static_cast<f32>(VSM_PAGE_TABLE_DIM) - 1.0f - 2.0f * static_cast<f32>(vpx);
+        tileMat[3][1] = 2.0f * static_cast<f32>(vpy) + 1.0f - static_cast<f32>(VSM_PAGE_TABLE_DIM);
+        return tileMat * vm.ViewProj;
+    }
+
+    bool VirtualShadowMapManager::DispatchMarkAndResolveGPU(
+        RHI* rhi,
+        RHITexture* depthTex,
+        RHITexture* normalTex,
+        RHITexture* physicalPoolTex,
+        const VSMGpuFrameInputs& inputs,
+        VSMGpuOutputs& outOutputs)
+    {
+        outOutputs = {};
+        if (!rhi || !m_Initialized || !depthTex || !normalTex || !physicalPoolTex || !m_ShadowMaskTex)
+            return false;
+        if (!CanUseGPU() || m_GpuVirtualMapCapacity == 0u)
+            return false;
+
+        const uint32 screenW = depthTex->GetWidth();
+        const uint32 screenH = depthTex->GetHeight();
+        if (screenW == 0u || screenH == 0u || screenW != m_GpuScreenWidth || screenH != m_GpuScreenHeight)
+            return false;
+
+        const uint32 slot = rhi->GetFrameResourceIndex() % MAX_SWAPCHAIN_BUFFERS;
+        RHIBuffer* metaBuf = m_MetadataBuffers[slot];
+        RHIBuffer* pageTableBuf = m_PageTableBuffers[slot];
+        RHIBuffer* readbackBuf = m_PageRequestReadbacks[slot];
+        if (!metaBuf || !pageTableBuf || !readbackBuf || !m_PageRequestBuffer || !m_MarkStatsBuffer)
+            return false;
+
+        const uint32 gpuActiveMaps = (std::min)(m_ActiveVirtualMapCount, m_GpuVirtualMapCapacity);
+        if (gpuActiveMaps == 0u)
+            return false;
+
+        // 1. Pack read-only VSM metadata ByteAddressBuffer (13,184 B: Clipmaps + LocalLights + VirtualMaps).
+        if (m_MetadataStaging.size() < VSM_META_TOTAL_BYTES)
+            m_MetadataStaging.resize(VSM_META_TOTAL_BYTES, 0u);
+        std::memset(m_MetadataStaging.data(), 0, VSM_META_TOTAL_BYTES);
+        if (!m_ClipmapLevels.empty())
+        {
+            const uint32 count = (std::min)(static_cast<uint32>(m_ClipmapLevels.size()), VSM_MAX_CLIPMAP_LEVELS);
+            std::memcpy(m_MetadataStaging.data() + VSM_META_CLIPMAPS_OFFSET, m_ClipmapLevels.data(), count * sizeof(VSMClipmapLevelData));
+        }
+        if (!m_LocalLights.empty())
+        {
+            const uint32 count = (std::min)(static_cast<uint32>(m_LocalLights.size()), VSM_MAX_LOCAL_LIGHTS);
+            std::memcpy(m_MetadataStaging.data() + VSM_META_LOCAL_LIGHTS_OFFSET, m_LocalLights.data(), count * sizeof(VSMLightData));
+        }
+        if (!m_VirtualMaps.empty())
+        {
+            const uint32 count = (std::min)(gpuActiveMaps, static_cast<uint32>(m_VirtualMaps.size()));
+            std::memcpy(m_MetadataStaging.data() + VSM_META_VIRTUAL_MAPS_OFFSET, m_VirtualMaps.data(), count * sizeof(VSMVirtualMapData));
+        }
+        metaBuf->SetData(m_MetadataStaging.data(), VSM_META_TOTAL_BYTES);
+
+        // 2. Pack contiguous active virtual page tables into the frame's upload StructuredBuffer (16 B/entry).
+        const uint32 totalPages = gpuActiveMaps * VSM_PAGES_PER_MAP;
+        if (m_PageTableStaging.size() < totalPages)
+            m_PageTableStaging.resize(totalPages, VSMPageTableEntry{});
+        for (uint32 vmId = 0u; vmId < gpuActiveMaps; ++vmId)
+        {
+            VSMPageTableEntry* dst = m_PageTableStaging.data() + vmId * VSM_PAGES_PER_MAP;
+            if (vmId < m_PageTables.size() && m_PageTables[vmId].size() == VSM_PAGES_PER_MAP)
+            {
+                std::memcpy(dst, m_PageTables[vmId].data(), VSM_PAGES_PER_MAP * sizeof(VSMPageTableEntry));
+            }
+            else
+            {
+                for (uint32 k = 0u; k < VSM_PAGES_PER_MAP; ++k)
+                    dst[k] = VSMPageTableEntry{};
+            }
+        }
+        pageTableBuf->SetData(m_PageTableStaging.data(), totalPages * static_cast<uint32>(sizeof(VSMPageTableEntry)));
+
+        VSMParams params = BuildGPUParams(screenW, screenH, inputs.InvViewProj, inputs.CameraWorldPos, inputs.CameraNearZ);
+        params.Counts[2] = gpuActiveMaps;
+
+        const uint32 groupsX = (screenW + 7u) / 8u;
+        const uint32 groupsY = (screenH + 7u) / 8u;
+        const uint32 clearGroups = (totalPages + 63u) / 64u;
+        const uint32 reqCopyBytes = totalPages * static_cast<uint32>(sizeof(uint32));
+
+        // 3. Clear page request flags & atomic stats buffer.
+        bool ok = IsSuccess(rhi->BindPipeline(m_ClearRequestsPipeline)) &&
+            IsSuccess(rhi->BindConstantBuffer(&params, sizeof(VSMParams), 2)) &&
+            IsSuccess(rhi->BindComputeStorageBuffer(m_PageRequestBuffer, 0)) &&
+            IsSuccess(rhi->BindComputeStorageBuffer(m_MarkStatsBuffer, 1)) &&
+            IsSuccess(rhi->Dispatch(clearGroups, 1u, 1u)) &&
+            IsSuccess(rhi->ResourceBarrierUAV(m_PageRequestBuffer)) &&
+            IsSuccess(rhi->ResourceBarrierUAV(m_MarkStatsBuffer));
+
+        // 4. Mark visible screen pixels' virtual pages and schedule zero-stall async readback.
+        if (ok)
+        {
+            ok = IsSuccess(rhi->BindPipeline(m_MarkPagesPipeline)) &&
+                IsSuccess(rhi->BindConstantBuffer(&params, sizeof(VSMParams), 2)) &&
+                IsSuccess(rhi->BindTexture(depthTex, MAX_MATERIAL_TEXTURE_SLOTS + 0)) &&
+                IsSuccess(rhi->BindStorageBuffer(metaBuf, 0)) &&
+                IsSuccess(rhi->BindComputeStorageBuffer(m_PageRequestBuffer, 0)) &&
+                IsSuccess(rhi->BindComputeStorageBuffer(m_MarkStatsBuffer, 1)) &&
+                IsSuccess(rhi->Dispatch(groupsX, groupsY, 1u)) &&
+                IsSuccess(rhi->TransitionStorageBufferToCopySource(m_PageRequestBuffer)) &&
+                IsSuccess(rhi->CopyBufferToReadback(m_PageRequestBuffer, readbackBuf, reqCopyBytes));
+            if (ok)
+            {
+                m_ReadbackVirtualMaps[slot] = gpuActiveMaps;
+                m_ReadbackPending[slot] = true;
+            }
+        }
+
+        // 5. Resolve screen-space directional & local-light shadow mask via 9-tap cross-page PCF.
+        if (ok)
+        {
+            ok = IsSuccess(rhi->BindPipeline(m_ResolveShadowPipeline)) &&
+                IsSuccess(rhi->BindConstantBuffer(&params, sizeof(VSMParams), 2)) &&
+                IsSuccess(rhi->BindTexture(depthTex, MAX_MATERIAL_TEXTURE_SLOTS + 0)) &&
+                IsSuccess(rhi->BindTexture(normalTex, MAX_MATERIAL_TEXTURE_SLOTS + 1)) &&
+                IsSuccess(rhi->BindTexture(physicalPoolTex, MAX_MATERIAL_TEXTURE_SLOTS + 2)) &&
+                IsSuccess(rhi->BindStorageBuffer(metaBuf, 0)) &&
+                IsSuccess(rhi->BindStorageBuffer(pageTableBuf, 1)) &&
+                IsSuccess(rhi->BindComputeStorageTexture(m_ShadowMaskTex, 0)) &&
+                IsSuccess(rhi->Dispatch(groupsX, groupsY, 1u));
+        }
+
+        (void)rhi->BindComputeStorageTexture(nullptr, 0);
+        (void)rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + 2);
+        if (!ok)
+            return false;
+
+        // Transition ShadowMask UAV -> ShaderResource for subsequent Bindless space4 read in lightingPS.
+        RHI::RHIResourceBarrier maskBarrier{};
+        maskBarrier.texture = m_ShadowMaskTex;
+        maskBarrier.targetState = RHI::ERHIResourceState::ShaderResource;
+        if (IsFailure(rhi->ResourceBarriers(&maskBarrier, 1u)))
+            return false;
+
+        const uint32 maskIdx = rhi->GetBindlessIndex(m_ShadowMaskTex);
+        if (maskIdx == RHI::INVALID_BINDLESS_INDEX)
+            return false;
+
+        outOutputs.ShadowMaskBindlessIndex = maskIdx;
+        outOutputs.Active = true;
+        outOutputs.DebugView = inputs.DebugView;
+        outOutputs.Stats = m_Stats;
+        return true;
     }
 
     // -------------------------------------------------------------------------

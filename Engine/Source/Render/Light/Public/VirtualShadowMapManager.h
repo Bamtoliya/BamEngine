@@ -3,9 +3,11 @@
 #include "BoundingBox.h"
 #include "Engine_API.h"
 #include "RenderGraph.h"
+#include "RenderTypes.h"
 #include "Result.h"
 #include "Types.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -49,6 +51,12 @@ namespace Engine
 
     inline constexpr uint32 VSM_LIGHT_FLAG_ACTIVE = (1u << 0u);
     inline constexpr uint32 VSM_LIGHT_FLAG_DYNAMIC = (1u << 1u);
+
+    inline constexpr uint32 VSM_META_CLIPMAPS_OFFSET = 0u;
+    inline constexpr uint32 VSM_META_LOCAL_LIGHTS_OFFSET = VSM_MAX_CLIPMAP_LEVELS * 112u;
+    inline constexpr uint32 VSM_META_VIRTUAL_MAPS_OFFSET = VSM_META_LOCAL_LIGHTS_OFFSET + VSM_MAX_LOCAL_LIGHTS * 64u;
+    inline constexpr uint32 VSM_META_TOTAL_BYTES = VSM_META_VIRTUAL_MAPS_OFFSET + VSM_MAX_VIRTUAL_MAPS * 80u;
+    inline constexpr uint32 VSM_DEFAULT_GPU_VIRTUAL_MAP_CAPACITY = 32u;
 
     // -------------------------------------------------------------------------
     // Shared GPU Contract Structs (1:1 with virtualShadowMap.hlsli)
@@ -300,6 +308,29 @@ namespace Engine
         vec2 VirtualTexelCoord{ 0.0f };
     };
 
+    struct VSMGpuFrameInputs
+    {
+        VSMDirectionalLightDesc DirectionalLight{};
+        std::vector<VSMLocalLightDesc> LocalLights;
+        mat4 InvViewProj{ 1.0f };
+        vec3 CameraWorldPos{ 0.0f };
+        f32 CameraNearZ = 0.1f;
+        uint32 MaxPhysicalPages = 1024u;
+        uint32 MaxDirtyPagesPerFrame = 96u;
+        f32 PcfRadiusTexels = 1.5f;
+        uint32 ScreenWidth = 0u;
+        uint32 ScreenHeight = 0u;
+        uint32 DebugView = 0u;
+    };
+
+    struct VSMGpuOutputs
+    {
+        uint32 ShadowMaskBindlessIndex = 0xFFFFFFFFu;
+        bool Active = false;
+        uint32 DebugView = 0u;
+        VSMFrameStats Stats{};
+    };
+
     // -------------------------------------------------------------------------
     // VirtualShadowMapManager
     // Manages 16K virtual shadow map address space, bounded physical page pool
@@ -321,6 +352,35 @@ namespace Engine
 
         [[nodiscard]] bool IsInitialized() const noexcept { return m_Initialized; }
         [[nodiscard]] bool CanUseGPU();
+
+        // Global runtime toggle (wired to r.VSM.Enabled CVar, default false for zero cost when OFF)
+        static void SetGlobalEnabled(bool enabled) noexcept;
+        [[nodiscard]] static bool IsGlobalEnabled() noexcept;
+
+        // Live GPU execution lifecycle (called from DeferredSceneRenderer shadow & lighting passes)
+        [[nodiscard]] bool HasGpuResources() const noexcept;
+        void ShutdownGPU();
+        [[nodiscard]] bool EnsureGpuResources(RHI* rhi, uint32 screenWidth, uint32 screenHeight, uint32 requiredVirtualMaps);
+        [[nodiscard]] RHIPipeline* GetClearPagePipeline(RHI* rhi);
+        bool PrepareDirtyPagesForFrame(
+            RHI* rhi,
+            const VSMGpuFrameInputs& inputs,
+            std::span<const BoundingBox> dynamicCasterBounds,
+            std::vector<VSMDirtyPageJob>& outBatch,
+            bool& outNeedsFullPoolClear);
+        void CommitRenderedDirtyPages(std::span<const VSMDirtyPageJob> renderedBatch);
+        [[nodiscard]] mat4 BuildDirtyPageViewProj(const VSMDirtyPageJob& job, bool& outIsDirectional, uint32& outLevelOrFace) const noexcept;
+        bool DispatchMarkAndResolveGPU(
+            RHI* rhi,
+            RHITexture* depthTex,
+            RHITexture* normalTex,
+            RHITexture* physicalPoolTex,
+            const VSMGpuFrameInputs& inputs,
+            VSMGpuOutputs& outOutputs);
+        [[nodiscard]] uint32 GetGpuVirtualMapCapacity() const noexcept { return m_GpuVirtualMapCapacity; }
+        [[nodiscard]] uint32 GetGpuScreenWidth() const noexcept { return m_GpuScreenWidth; }
+        [[nodiscard]] uint32 GetGpuScreenHeight() const noexcept { return m_GpuScreenHeight; }
+        static void ComputeAtlasDimensions(uint32 maxPhysicalPages, uint32& outWidth, uint32& outHeight) noexcept;
 
         // Frame lifecycle
         void BeginFrame(uint32 frameIndex);
@@ -458,11 +518,31 @@ namespace Engine
         std::vector<VSMDirtyPageJob> m_DirtyPages;
         VSMFrameStats m_Stats{};
 
-        // Optional RHI compute pipelines (non-owning RHI pointer)
+        // Optional RHI compute & clear pipelines (non-owning pointers cached by PipelineManager)
         RHI* m_RHI = nullptr;
+        RHIPipeline* m_ClearRequestsPipeline = nullptr;
         RHIPipeline* m_MarkPagesPipeline = nullptr;
         RHIPipeline* m_ResolveShadowPipeline = nullptr;
+        RHIPipeline* m_ClearPagePipeline = nullptr;
         bool m_PipelineFailed = false;
+
+        // Live GPU resource buffers/textures (allocated lazily only when r.VSM.Enabled == true)
+        RHITexture* m_ShadowMaskTex = nullptr;
+        std::array<RHIBuffer*, MAX_SWAPCHAIN_BUFFERS> m_MetadataBuffers{};
+        std::array<RHIBuffer*, MAX_SWAPCHAIN_BUFFERS> m_PageTableBuffers{};
+        RHIBuffer* m_PageRequestBuffer = nullptr;
+        RHIBuffer* m_MarkStatsBuffer = nullptr;
+        std::array<RHIBuffer*, MAX_SWAPCHAIN_BUFFERS> m_PageRequestReadbacks{};
+        std::array<uint32, MAX_SWAPCHAIN_BUFFERS> m_ReadbackVirtualMaps{};
+        std::array<bool, MAX_SWAPCHAIN_BUFFERS> m_ReadbackPending{};
+        uint32 m_GpuScreenWidth = 0u;
+        uint32 m_GpuScreenHeight = 0u;
+        uint32 m_GpuVirtualMapCapacity = 0u;
+        uint32 m_GpuFrameCounter = 0u;
+        bool m_PoolClearedOnce = false;
+        std::vector<BoundingBox> m_PrevDynamicBounds;
+        std::vector<uint8> m_MetadataStaging;
+        std::vector<VSMPageTableEntry> m_PageTableStaging;
     };
 
     // -------------------------------------------------------------------------

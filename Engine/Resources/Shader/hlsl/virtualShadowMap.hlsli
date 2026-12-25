@@ -38,6 +38,18 @@ static const uint VSM_PAGE_FLAG_UNCACHED     = (1u << 21u);
 static const uint VSM_LIGHT_FLAG_ACTIVE      = (1u << 0u);
 static const uint VSM_LIGHT_FLAG_DYNAMIC     = (1u << 1u);
 
+// Packed read-only VSM metadata ByteAddressBuffer layout (t6, space3; matches VirtualShadowMapManager.cpp):
+//   [0    .. 895]   VSMClipmapLevelData[8]   (8 * 112B = 896B)
+//   [896  .. 2943]  VSMLightData[32]         (32 * 64B = 2048B)
+//   [2944 .. 13183] VSMVirtualMapData[128]   (128 * 80B = 10240B)
+static const uint VSM_CLIPMAP_STRIDE_BYTES     = 112u;
+static const uint VSM_LIGHT_STRIDE_BYTES       = 64u;
+static const uint VSM_VIRTUAL_MAP_STRIDE_BYTES = 80u;
+static const uint VSM_META_CLIPMAPS_OFFSET     = 0u;
+static const uint VSM_META_LOCAL_LIGHTS_OFFSET = VSM_MAX_CLIPMAP_LEVELS * VSM_CLIPMAP_STRIDE_BYTES;
+static const uint VSM_META_VIRTUAL_MAPS_OFFSET = VSM_META_LOCAL_LIGHTS_OFFSET + VSM_MAX_LOCAL_LIGHTS * VSM_LIGHT_STRIDE_BYTES;
+static const uint VSM_META_TOTAL_BYTES         = VSM_META_VIRTUAL_MAPS_OFFSET + VSM_MAX_VIRTUAL_MAPS * VSM_VIRTUAL_MAP_STRIDE_BYTES;
+
 // 16 bytes; matches Engine::VSMPageTableEntry.
 struct VSMPageTableEntry
 {
@@ -231,6 +243,55 @@ float2 VirtualUVToPhysicalAtlasTexel(VSMPageTableEntry entry, float2 virtualUV)
         float2(0.5f, 0.5f),
         float2(float(VSM_PAGE_SIZE) - 0.5f, float(VSM_PAGE_SIZE) - 0.5f));
     return float2(float(atlasPage.x * VSM_PAGE_SIZE), float(atlasPage.y * VSM_PAGE_SIZE)) + pageTexel;
+}
+
+// Loads a GLM column-major float4x4 from a raw ByteAddressBuffer so mul(M, v) matches ConstantBuffer/StructuredBuffer.
+float4x4 LoadVSMMatrix(ByteAddressBuffer buf, uint byteOffset)
+{
+    const float4 c0 = asfloat(buf.Load4(byteOffset + 0u));
+    const float4 c1 = asfloat(buf.Load4(byteOffset + 16u));
+    const float4 c2 = asfloat(buf.Load4(byteOffset + 32u));
+    const float4 c3 = asfloat(buf.Load4(byteOffset + 48u));
+    return transpose(float4x4(c0, c1, c2, c3));
+}
+
+VSMClipmapLevelData LoadVSMClipmapLevel(ByteAddressBuffer meta, uint levelIndex)
+{
+    const uint base = VSM_META_CLIPMAPS_OFFSET + levelIndex * VSM_CLIPMAP_STRIDE_BYTES;
+    VSMClipmapLevelData d;
+    d.ViewProj = LoadVSMMatrix(meta, base);
+    d.WorldCenterAndExtent = asfloat(meta.Load4(base + 64u));
+    d.ResolutionParams = asfloat(meta.Load4(base + 80u));
+    const uint4 tail = meta.Load4(base + 96u);
+    d.PageOffsetX = asint(tail.x);
+    d.PageOffsetY = asint(tail.y);
+    d.VirtualMapIndex = tail.z;
+    d.LevelIndex = tail.w;
+    return d;
+}
+
+VSMLightData LoadVSMLocalLight(ByteAddressBuffer meta, uint lightIndex)
+{
+    const uint base = VSM_META_LOCAL_LIGHTS_OFFSET + lightIndex * VSM_LIGHT_STRIDE_BYTES;
+    VSMLightData d;
+    d.PositionAndRange = asfloat(meta.Load4(base + 0u));
+    d.DirectionAndStrength = asfloat(meta.Load4(base + 16u));
+    d.SpotCosAndBias = asfloat(meta.Load4(base + 32u));
+    d.VirtualMapInfo = meta.Load4(base + 48u);
+    return d;
+}
+
+VSMVirtualMapData LoadVSMVirtualMap(ByteAddressBuffer meta, uint virtualMapIndex)
+{
+    const uint base = VSM_META_VIRTUAL_MAPS_OFFSET + virtualMapIndex * VSM_VIRTUAL_MAP_STRIDE_BYTES;
+    VSMVirtualMapData d;
+    d.ViewProj = LoadVSMMatrix(meta, base);
+    const uint4 tail = meta.Load4(base + 64u);
+    d.PageOffsetX = asint(tail.x);
+    d.PageOffsetY = asint(tail.y);
+    d.LightIndex = tail.z;
+    d.FaceOrLevel = tail.w;
+    return d;
 }
 
 #endif

@@ -13,6 +13,7 @@
 #include "SceneManager.h"
 #include "TimeManager.h"
 #include "Unicode.h"
+#include "VirtualShadowMapManager.h"
 
 #include <algorithm>
 #include <cctype>
@@ -262,6 +263,55 @@ namespace Engine
         console.RegisterVariable({
             .Name = "r.ReSTIR.DebugView",
             .Description = "ReSTIR debug visualization (0=Off, 1=ReSTIR GI, 2=ReSTIR DI, 3=DI+GI Composite).",
+            .DefaultValue = std::int32_t{ 0 },
+            .MinValue = 0.0,
+            .MaxValue = 3.0,
+            .Owner = owner
+        });
+
+        // 7. r.VSM.*: Virtual Shadow Maps (16K 가상 그림자 맵 + 영속 물리 페이지 풀 + 정적 캐싱)
+        console.RegisterVariable({
+            .Name = "r.VSM.Enabled",
+            .Description = "Enable Virtual Shadow Maps (16K clipmaps + local lights with persistent physical page pool).",
+            .DefaultValue = VirtualShadowMapManager::IsGlobalEnabled(),
+            .Flags = ECVarFlags::Archive,
+            .OnChanged = [](const CVarValue& val)
+            {
+                VirtualShadowMapManager::SetGlobalEnabled(std::get<bool>(val));
+            },
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.VSM.MaxPhysicalPages",
+            .Description = "Maximum physical 128x128 shadow pages in the VSM atlas pool (256..4096).",
+            .DefaultValue = std::int32_t{ 1024 },
+            .MinValue = 256.0,
+            .MaxValue = 4096.0,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.VSM.MaxDirtyPagesPerFrame",
+            .Description = "Maximum dirty VSM physical pages rasterized per frame (4..256).",
+            .DefaultValue = std::int32_t{ 16 },
+            .MinValue = 4.0,
+            .MaxValue = 256.0,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.VSM.PcfRadius",
+            .Description = "VSM 9-tap PCF filter radius in virtual texels (0.5..4.0).",
+            .DefaultValue = 1.5f,
+            .MinValue = 0.5,
+            .MaxValue = 4.0,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.VSM.DebugView",
+            .Description = "VSM debug visualization (0=Off, 1=DirMask, 2=ClipmapHeatmap, 3=Dir/Local/Level RGB).",
             .DefaultValue = std::int32_t{ 0 },
             .MinValue = 0.0,
             .MaxValue = 3.0,

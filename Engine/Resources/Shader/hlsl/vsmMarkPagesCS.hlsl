@@ -8,9 +8,7 @@
 ConstantBuffer<VSMParams> gVSMParams : register(b0, space3);
 
 Texture2D<float> gSceneDepth : register(t0, space3);
-StructuredBuffer<VSMClipmapLevelData> gClipmapLevels : register(t1, space3);
-StructuredBuffer<VSMLightData> gLocalLights : register(t2, space3);
-StructuredBuffer<VSMVirtualMapData> gVirtualMaps : register(t3, space3);
+ByteAddressBuffer gVSMMetadata : register(t6, space3);
 
 // u0: flat array of virtual page request flags [activeVirtualMaps * VSM_PAGES_PER_MAP].
 RWStructuredBuffer<uint> gPageRequestFlags : register(u0, space3);
@@ -61,9 +59,10 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
             gVSMParams.ClipmapBaseAndPcf.y,
             clipmapCount);
 
+        uint markedCount = 0u;
         for (uint level = startLevel; level < clipmapCount; ++level)
         {
-            const VSMClipmapLevelData clip = gClipmapLevels[level];
+            const VSMClipmapLevelData clip = LoadVSMClipmapLevel(gVSMMetadata, level);
             const float margin = (level + 1u < clipmapCount) ? (1.0f / float(VSM_PAGE_TABLE_DIM)) : 0.0f;
             float2 vsmUV;
             float vsmDepth;
@@ -72,7 +71,10 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
                 const uint2 vPage = VirtualUVToPageCoord(vsmUV);
                 const uint2 wrapped = ComputeWrappedVSMPageCoord(vPage, int2(clip.PageOffsetX, clip.PageOffsetY));
                 MarkVirtualPageAtomic(clip.VirtualMapIndex, wrapped, 1u);
-                break;
+                ++markedCount;
+                // Always mark one coarser fallback level as well so pixels never fall through to unmapped white.
+                if (markedCount >= 2u || level + 1u >= clipmapCount)
+                    break;
             }
         }
     }
@@ -81,7 +83,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     const uint localLightCount = min(gVSMParams.Counts.y, VSM_MAX_LOCAL_LIGHTS);
     for (uint i = 0u; i < localLightCount; ++i)
     {
-        const VSMLightData light = gLocalLights[i];
+        const VSMLightData light = LoadVSMLocalLight(gVSMMetadata, i);
         if ((light.VirtualMapInfo.w & VSM_LIGHT_FLAG_ACTIVE) == 0u)
             continue;
 
@@ -115,7 +117,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
         if (virtualMapIdx >= gVSMParams.Counts.z)
             continue;
 
-        const VSMVirtualMapData vm = gVirtualMaps[virtualMapIdx];
+        const VSMVirtualMapData vm = LoadVSMVirtualMap(gVSMMetadata, virtualMapIdx);
         float2 vsmUV;
         float vsmDepth;
         if (ProjectWorldToVSM(worldPos, vm.ViewProj, 0.0f, vsmUV, vsmDepth))

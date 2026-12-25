@@ -9,11 +9,9 @@ ConstantBuffer<VSMParams> gVSMParams : register(b0, space3);
 
 Texture2D<float> gSceneDepth : register(t0, space3);
 Texture2D<float4> gSceneNormal : register(t1, space3);
-StructuredBuffer<VSMClipmapLevelData> gClipmapLevels : register(t2, space3);
-StructuredBuffer<VSMLightData> gLocalLights : register(t3, space3);
-StructuredBuffer<VSMVirtualMapData> gVirtualMaps : register(t4, space3);
-StructuredBuffer<VSMPageTableEntry> gPageTable : register(t5, space3);
-Texture2D<float> gPhysicalPagePool : register(t6, space3);
+Texture2D<float> gPhysicalPagePool : register(t2, space3);
+ByteAddressBuffer gVSMMetadata : register(t6, space3);
+StructuredBuffer<VSMPageTableEntry> gPageTable : register(t8, space3);
 
 [[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gShadowMask : register(u2, space3);
@@ -36,7 +34,7 @@ float SampleVSMDepthTap(
 
     VSMPageTableEntry entry = gPageTable[flatIdx];
     float2 sampleUV = clampedUV;
-    if (!IsVSMPageValid(entry.PackedState))
+    if (!IsVSMPageValid(entry.PackedState) || (entry.PackedState & VSM_PAGE_FLAG_UNCACHED) != 0u)
     {
         entry = fallbackEntry;
         sampleUV = clampedUV;
@@ -110,11 +108,15 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     const float4 encodedN = gSceneNormal.Load(int3(int2(dispatchId.xy), 0));
     float3 worldNormal = encodedN.xyz * 2.0f - 1.0f;
     const float nLenSq = dot(worldNormal, worldNormal);
-    const bool hasNormal = (encodedN.w > 0.0f) && (nLenSq > 1.0e-4f);
+    const bool hasNormal = (nLenSq > 1.0e-4f);
     worldNormal = hasNormal ? (worldNormal * rsqrt(nLenSq)) : float3(0.0f, 1.0f, 0.0f);
 
     const int2 atlasSizeTexels = max(int2(gVSMParams.PhysicalAtlasParams.xy), int2(int(VSM_PAGE_SIZE), int(VSM_PAGE_SIZE)));
     const float pcfRadius = gVSMParams.ClipmapBaseAndPcf.z;
+    const float3 dirLightTravel = gVSMParams.DirectionalLightDir.xyz;
+    const float dirLenSq = dot(dirLightTravel, dirLightTravel);
+    const float3 toSunDir = (dirLenSq > 1.0e-6f) ? (-dirLightTravel * rsqrt(dirLenSq)) : float3(0.0f, 1.0f, 0.0f);
+    const float sunNdotL = hasNormal ? saturate(dot(worldNormal, toSunDir)) : 1.0f;
 
     // 1. Directional Clipmap resolve (with hierarchical fallback to coarser resident clipmap levels)
     float dirVisibility = 1.0f;
@@ -131,8 +133,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
 
         for (uint level = startLevel; level < clipmapCount; ++level)
         {
-            const VSMClipmapLevelData clip = gClipmapLevels[level];
-            const float normalBiasScale = hasNormal ? (clip.ResolutionParams.y * 2.0f) : 0.0f;
+            const VSMClipmapLevelData clip = LoadVSMClipmapLevel(gVSMMetadata, level);
+            const float normalBiasScale = hasNormal ? max(clip.ResolutionParams.y * 2.5f, 0.025f) : 0.0f;
             const float3 biasedPos = worldPos + worldNormal * normalBiasScale;
             const float margin = (level + 1u < clipmapCount) ? (1.0f / float(VSM_PAGE_TABLE_DIM)) : 0.0f;
 
@@ -145,15 +147,17 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
             const uint2 wrapped = ComputeWrappedVSMPageCoord(vPage, int2(clip.PageOffsetX, clip.PageOffsetY));
             const uint flatIdx = ComputeVSMFlatPageIndex(clip.VirtualMapIndex, wrapped);
             const VSMPageTableEntry entry = gPageTable[flatIdx];
-            if (!IsVSMPageValid(entry.PackedState))
+            if (!IsVSMPageValid(entry.PackedState) || (entry.PackedState & VSM_PAGE_FLAG_UNCACHED) != 0u)
                 continue; // Hierarchically fall back to coarser clipmap level
 
+            const float baseDepthBias = (clip.ResolutionParams.w > 0.0f) ? clip.ResolutionParams.w : gVSMParams.ClipmapBaseAndPcf.w;
+            const float slopeDepthBias = (1.0f - sunNdotL) * (max(clip.ResolutionParams.y * 4.0f, 0.03f) / max(clip.ResolutionParams.z, 1.0f));
             const float rawVis = SampleVSMPcf(
                 clip.VirtualMapIndex,
                 int2(clip.PageOffsetX, clip.PageOffsetY),
                 vsmUV,
                 vsmDepth,
-                max(clip.ResolutionParams.w, gVSMParams.ClipmapBaseAndPcf.w),
+                baseDepthBias + slopeDepthBias,
                 pcfRadius,
                 entry,
                 atlasSizeTexels);
@@ -171,7 +175,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     const uint localLightCount = min(gVSMParams.Counts.y, VSM_MAX_LOCAL_LIGHTS);
     for (uint i = 0u; i < localLightCount; ++i)
     {
-        const VSMLightData light = gLocalLights[i];
+        const VSMLightData light = LoadVSMLocalLight(gVSMMetadata, i);
         if ((light.VirtualMapInfo.w & VSM_LIGHT_FLAG_ACTIVE) == 0u)
             continue;
 
@@ -210,7 +214,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
         if (virtualMapIdx >= gVSMParams.Counts.z)
             continue;
 
-        const VSMVirtualMapData vm = gVirtualMaps[virtualMapIdx];
+        const VSMVirtualMapData vm = LoadVSMVirtualMap(gVSMMetadata, virtualMapIdx);
         const float3 biasedPos = worldPos + (hasNormal ? worldNormal * light.SpotCosAndBias.w : float3(0.0f, 0.0f, 0.0f));
         float2 vsmUV;
         float vsmDepth;
@@ -221,7 +225,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
         const uint2 wrapped = ComputeWrappedVSMPageCoord(vPage, int2(vm.PageOffsetX, vm.PageOffsetY));
         const uint flatIdx = ComputeVSMFlatPageIndex(virtualMapIdx, wrapped);
         const VSMPageTableEntry entry = gPageTable[flatIdx];
-        if (!IsVSMPageValid(entry.PackedState))
+        if (!IsVSMPageValid(entry.PackedState) || (entry.PackedState & VSM_PAGE_FLAG_UNCACHED) != 0u)
             continue;
 
         const float rawVis = SampleVSMPcf(

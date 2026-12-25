@@ -3,11 +3,14 @@
 #include "AtmosphereTransmittance.h"
 #include "CloudResources.h"
 #include "ComponentEnable.h"
+#include "ConsoleRegistry.h"
 
 #include "DeferredProfileShaders.h"
 #include "PipelineManager.h"
 #include "FlagComponent.h"
+#include "LightComponent.h"
 #include "WorldTransformComponent.h"
+#include "TimeManager.h"
 #include "RaytracingSceneManager.h"
 #include "RenderTarget.h"
 #include "RHI.h"
@@ -561,7 +564,9 @@ void Engine::DeferredSceneRenderer::Free()
 	m_ReSTIRManager.Free();
 	m_ReSTIRPrevInvViewProj = mat4(1.0f);
 	m_ReSTIRPrevValid = false;
-	for (RenderPassID* pass : { &m_WeatherOcclusionPassID, &m_SssBlurPassID, &m_SssCompositePassID, &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_TranslucentDepthPassID, &m_LiquidSurfacePassID, &m_OitAccumPassID, &m_OitCompositePassID, &m_ShadowTransmittancePassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
+	m_VSMManager.Free();
+	m_VsmFrameActive = false;
+	for (RenderPassID* pass : { &m_WeatherOcclusionPassID, &m_SssBlurPassID, &m_SssCompositePassID, &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_TranslucentDepthPassID, &m_LiquidSurfacePassID, &m_OitAccumPassID, &m_OitCompositePassID, &m_ShadowTransmittancePassID, &m_VsmShadowPassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
 	{
 		if (*pass != INVALID_PASS_ID && Engine::RenderPassManager::IsCreated())
 			Engine::RenderPassManager::Get().RemoveRenderPass(*pass);
@@ -599,6 +604,7 @@ void Engine::DeferredSceneRenderer::Free()
 	m_OitActive = false;
 	removeTarget(m_TranslucentShadowTargetName);
 	m_TranslucentShadowActive = false;
+	removeTarget(m_VsmPoolTargetName);
 	for (auto& name : m_ReflectionTargetNames)
 		removeTarget(name);
 	removeTarget(m_WaterReflectionTargetName);
@@ -684,6 +690,29 @@ void Engine::DeferredSceneRenderer::ResetSceneTemporalState()
 	m_ReSTIRManager.ResetHistory();
 	m_ReSTIRPrevInvViewProj = mat4(1.0f);
 	m_ReSTIRPrevValid = false;
+	if (m_VSMManager.HasGpuResources() || m_VsmShadowPassID != INVALID_PASS_ID || !m_VsmPoolTargetName.empty())
+	{
+		if (Engine::Renderer::IsCreated())
+		{
+			Engine::Renderer::Get().FlushRenderThread();
+			if (auto* rhi = Engine::Renderer::Get().GetRHI())
+				rhi->WaitForGPU();
+		}
+		m_VSMManager.ShutdownGPU();
+		if (m_VsmShadowPassID != INVALID_PASS_ID && Engine::RenderPassManager::IsCreated())
+		{
+			Engine::RenderPassManager::Get().RemoveRenderPass(m_VsmShadowPassID);
+			m_VsmShadowPassID = INVALID_PASS_ID;
+		}
+		if (!m_VsmPoolTargetName.empty() && Engine::RenderTargetManager::IsCreated())
+		{
+			Engine::RenderTargetManager::Get().RemoveRenderTarget(m_VsmPoolTargetName);
+			m_VsmPoolTargetName.clear();
+		}
+	}
+	if (m_VSMManager.IsInitialized())
+		m_VSMManager.ResetPool();
+	m_VsmFrameActive = false;
 	m_LastGlobalParamScene = nullptr;
 }
 
@@ -936,6 +965,7 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	if (shadowPass && shadowPass->IsEnabled())
 		renderer.RegisterShadowPassForView(shadowPass, viewCamera, passes.Geometry, passes.AcceptSceneMeshes);
 	SubmitTranslucentShadowMap(shadowPass, viewCamera, passes);
+	SubmitVirtualShadowMapPass(shadowPass, viewCamera, sceneToQuery, passes);
 
 	auto* pointShadowPass = rpm.GetRenderPassByID(passes.PointShadow);
 	if (pointShadowPass)
@@ -2259,4 +2289,298 @@ Engine::RenderTarget* Engine::DeferredSceneRenderer::EnsureOwnedTarget(const std
 			return nullptr;
 	}
 	return target && target->GetTexture() ? target : nullptr;
+}
+
+void Engine::DeferredSceneRenderer::SubmitVirtualShadowMapPass(RenderPass* shadowPass, const CameraBuffer& viewCamera,
+	Scene* scene, const DeferredScenePassBindings& passes)
+{
+	m_VsmFrameActive = false;
+	auto& rpm = Engine::RenderPassManager::Get();
+	auto& rtm = Engine::RenderTargetManager::Get();
+	auto& renderer = Engine::Renderer::Get();
+	auto* rhi = renderer.GetRHI();
+
+	const auto deactivate = [&]()
+	{
+		if (m_VSMManager.HasGpuResources() || m_VsmShadowPassID != INVALID_PASS_ID || !m_VsmPoolTargetName.empty())
+		{
+			renderer.FlushRenderThread();
+			if (rhi)
+				rhi->WaitForGPU();
+			m_VSMManager.ShutdownGPU();
+			if (m_VsmShadowPassID != INVALID_PASS_ID)
+			{
+				rpm.RemoveRenderPass(m_VsmShadowPassID);
+				m_VsmShadowPassID = INVALID_PASS_ID;
+			}
+			if (!m_VsmPoolTargetName.empty())
+			{
+				rtm.RemoveRenderTarget(m_VsmPoolTargetName);
+				m_VsmPoolTargetName.clear();
+			}
+		}
+	};
+
+	const bool vsmEnabled = passes.AcceptSceneMeshes && VirtualShadowMapManager::IsGlobalEnabled() &&
+		scene && shadowPass && shadowPass->IsEnabled() && rhi &&
+		rhi->GetCapabilities().SupportsCompute && rhi->GetCapabilities().SupportsBindlessResources;
+	auto* depthRT = rtm.GetRenderTarget(passes.LightingInputs[4]);
+	const uint32 screenW = depthRT ? depthRT->GetWidth() : 0u;
+	const uint32 screenH = depthRT ? depthRT->GetHeight() : 0u;
+	if (!vsmEnabled || screenW == 0u || screenH == 0u)
+	{
+		deactivate();
+		return;
+	}
+
+	auto& console = ConsoleRegistry::Get();
+	VSMGpuFrameInputs inputs{};
+	inputs.DirectionalLight.Enabled = false;
+	inputs.InvViewProj = viewCamera.invViewProjMatrix;
+	inputs.CameraWorldPos = viewCamera.cameraPosition;
+	inputs.CameraNearZ = 0.1f;
+	inputs.MaxPhysicalPages = static_cast<uint32>(std::clamp(console.GetInt("r.VSM.MaxPhysicalPages", 1024), 256, 4096));
+	inputs.MaxDirtyPagesPerFrame = static_cast<uint32>(std::clamp(console.GetInt("r.VSM.MaxDirtyPagesPerFrame", 16), 4, 256));
+	inputs.PcfRadiusTexels = std::clamp(console.GetFloat("r.VSM.PcfRadius", 1.5f), 0.5f, 4.0f);
+	inputs.ScreenWidth = screenW;
+	inputs.ScreenHeight = screenH;
+	inputs.DebugView = static_cast<uint32>(std::clamp(console.GetInt("r.VSM.DebugView", 0), 0, 3));
+
+	struct LocalLightCandidate
+	{
+		f32 DistSq = 0.0f;
+		VSMLocalLightDesc Desc{};
+	};
+	std::vector<LocalLightCandidate> localCandidates;
+	const auto& reg = scene->GetRegistry();
+	for (auto [entity, light] : reg.view<const Engine::LightComponent>().each())
+	{
+		if (!IsComponentEnabled(reg, entity, light))
+			continue;
+		if (const auto* flag = reg.try_get<FlagComponent>(entity);
+			flag && (!flag->IsActiveInHierarchy() || !flag->IsVisibleInHierarchy() || HasFlag(flag->effectiveFlags, EEntityFlag::Dead)))
+			continue;
+		if (!HasFlag(light.Flags, ELightFlags::CastShadows) || !HasFlag(light.Flags, ELightFlags::UseInDeferredRendering))
+			continue;
+		const auto optGpu = light.GetGPULightDesc();
+		if (!optGpu.has_value())
+			continue;
+
+		if (light.LightType == ELightType::Directional)
+		{
+			if (!inputs.DirectionalLight.Enabled)
+			{
+				inputs.DirectionalLight.Enabled = true;
+				inputs.DirectionalLight.Direction = optGpu->Direction;
+				inputs.DirectionalLight.ShadowStrength = std::clamp(optGpu->ShadowStrength, 0.0f, 1.0f);
+				inputs.DirectionalLight.DepthBias = std::clamp(light.ShadowBias * 0.03f, 1.5e-5f, 0.00012f);
+				inputs.DirectionalLight.NormalBias = std::clamp(light.ShadowNormalBias, 0.005f, 0.1f);
+			}
+		}
+		else if (light.LightType == ELightType::Spot || light.LightType == ELightType::Point)
+		{
+			if (!std::isfinite(optGpu->Range) || optGpu->Range <= 0.1f)
+				continue;
+			VSMLocalLightDesc local{};
+			local.LightId = static_cast<uint32>(entt::to_integral(entity)) + 1u;
+			local.LightType = (light.LightType == ELightType::Spot) ? VSM_LIGHT_TYPE_SPOT : VSM_LIGHT_TYPE_POINT;
+			local.Position = optGpu->Position;
+			local.Direction = optGpu->Direction;
+			local.Range = optGpu->Range;
+			local.SpotInnerAngleDeg = light.SpotInnerAngle;
+			local.SpotOuterAngleDeg = light.SpotOuterAngle;
+			local.ShadowStrength = std::clamp(optGpu->ShadowStrength, 0.0f, 1.0f);
+			local.DepthBias = std::clamp(light.ShadowBias, 0.0001f, 0.01f);
+			local.NormalBias = std::clamp(light.ShadowNormalBias, 0.005f, 0.2f);
+			local.IsDynamic = true;
+			const vec3 d = local.Position - viewCamera.cameraPosition;
+			localCandidates.push_back({ glm::dot(d, d), local });
+		}
+	}
+
+	if (!inputs.DirectionalLight.Enabled && localCandidates.empty())
+	{
+		deactivate();
+		return;
+	}
+
+	std::sort(localCandidates.begin(), localCandidates.end(),
+		[](const LocalLightCandidate& a, const LocalLightCandidate& b) { return a.DistSq < b.DistSq; });
+
+	uint32 neededVirtualMaps = 7u;
+	inputs.LocalLights.reserve((std::min)(localCandidates.size(), static_cast<std::size_t>(VSM_MAX_LOCAL_LIGHTS)));
+	for (const auto& cand : localCandidates)
+	{
+		if (inputs.LocalLights.size() >= VSM_MAX_LOCAL_LIGHTS)
+			break;
+		const uint32 maps = (cand.Desc.LightType == VSM_LIGHT_TYPE_POINT) ? 6u : 1u;
+		if (neededVirtualMaps + maps > VSM_MAX_VIRTUAL_MAPS)
+			continue;
+		inputs.LocalLights.push_back(cand.Desc);
+		neededVirtualMaps += maps;
+	}
+
+	uint32 atlasW = 0u;
+	uint32 atlasH = 0u;
+	VirtualShadowMapManager::ComputeAtlasDimensions(inputs.MaxPhysicalPages, atlasW, atlasH);
+	const std::wstring poolName = shadowPass->GetName() + L"_VSMPhysicalPool";
+	auto* existingPool = !m_VsmPoolTargetName.empty() ? rtm.GetRenderTarget(m_VsmPoolTargetName) : nullptr;
+	const bool poolMismatch = !existingPool || !existingPool->GetTexture() ||
+		m_VsmPoolTargetName != poolName || existingPool->GetWidth() != atlasW || existingPool->GetHeight() != atlasH;
+	const bool gpuMismatch = !m_VSMManager.HasGpuResources() ||
+		m_VSMManager.GetGpuScreenWidth() != screenW || m_VSMManager.GetGpuScreenHeight() != screenH ||
+		neededVirtualMaps > m_VSMManager.GetGpuVirtualMapCapacity();
+
+	if (poolMismatch || gpuMismatch)
+	{
+		renderer.FlushRenderThread();
+		rhi->WaitForGPU();
+		if (poolMismatch)
+		{
+			if (!m_VsmPoolTargetName.empty())
+			{
+				rtm.RemoveRenderTarget(m_VsmPoolTargetName);
+				m_VsmPoolTargetName.clear();
+			}
+			RenderTargetDesc poolDesc{};
+			poolDesc.name = poolName;
+			poolDesc.fixedSize = true;
+			poolDesc.textureDesc.width = atlasW;
+			poolDesc.textureDesc.height = atlasH;
+			poolDesc.textureDesc.format = ETextureFormat::D32_FLOAT;
+			poolDesc.textureDesc.dimension = ETextureDimension::Texture2D;
+			poolDesc.textureDesc.usage = ETextureUsage::DepthStencilTarget | ETextureUsage::Sampler;
+			poolDesc.textureDesc.clearColor = vec4(1.0f);
+			if (!rtm.CreateRenderTarget(&poolDesc))
+			{
+				deactivate();
+				return;
+			}
+			m_VsmPoolTargetName = poolName;
+		}
+		if (!m_VSMManager.EnsureGpuResources(rhi, screenW, screenH, neededVirtualMaps))
+		{
+			deactivate();
+			return;
+		}
+	}
+
+	if (m_VsmShadowPassID == INVALID_PASS_ID)
+	{
+		// 같은 우선순위에 나중에 등록하므로 방향 섀도 패스 직후, 지오메트리·조명 패스 이전에 실행된다.
+		RenderPassDesc desc{};
+		desc.name = shadowPass->GetName() + L"_VSM";
+		desc.priority = shadowPass->GetPriority();
+		desc.clearFlag = ERenderPassClearFlag::None;
+		desc.loadOperation = ERenderPassLoadOperation::RPLO_Load;
+		desc.stencilLoadOperation = ERenderPassLoadOperation::RPLO_Load;
+		desc.sortType = ERenderSortType::None;
+		desc.passType = ERenderPassType::Shadow;
+		desc.acceptedBlendModes = EBlendMode::None;
+		desc.depthStencilName = m_VsmPoolTargetName;
+		m_VsmShadowPassID = rpm.RegisterRenderPass(std::move(desc));
+		if (m_VsmShadowPassID == INVALID_PASS_ID)
+		{
+			deactivate();
+			return;
+		}
+	}
+
+	auto* vsmPass = rpm.GetRenderPassByID(m_VsmShadowPassID);
+	if (!vsmPass)
+	{
+		deactivate();
+		return;
+	}
+	vsmPass->SetDepthStencilAttachment(m_VsmPoolTargetName);
+	vsmPass->SetEnabled(true);
+
+	m_VsmFrameInputs = inputs;
+	m_VsmFrameActive = true;
+
+	renderer.RegisterViewportCamera(viewCamera, vsmPass, false, passes.Geometry);
+	renderer.SubmitCustomCommand(
+		[this, inputs, viewCamera, sourceShadowPassID = passes.DirectionalShadow, poolName = m_VsmPoolTargetName](f32 dt, RenderPass* pass) -> EResult
+		{
+			auto* rhiPtr = Renderer::Get().GetRHI();
+			if (!rhiPtr || !pass)
+				return EResult::Success;
+			auto* poolRT = RenderTargetManager::Get().GetRenderTarget(poolName);
+			RHITexture* poolTex = poolRT ? poolRT->GetTexture() : nullptr;
+			if (!poolTex)
+				return EResult::Success;
+
+			std::vector<BoundingBox> dynamicBounds;
+			const auto& skinnedCasters = Renderer::Get().GetSkinnedDrawCommands(sourceShadowPassID);
+			if (!skinnedCasters.empty())
+			{
+				dynamicBounds.reserve(skinnedCasters.size());
+				for (const auto& cmd : skinnedCasters)
+				{
+					if (!cmd.mesh)
+						continue;
+					const vec3 lmin = cmd.mesh->GetMin();
+					const vec3 lmax = cmd.mesh->GetMax();
+					const vec3 lcenter = (lmin + lmax) * 0.5f;
+					const vec3 lext = glm::max((lmax - lmin) * 0.5f, vec3(0.5f)) + vec3(0.5f);
+					const vec3 wcenter = vec3(cmd.worldMatrix * vec4(lcenter, 1.0f));
+					const vec3 wext(
+						std::abs(cmd.worldMatrix[0][0]) * lext.x + std::abs(cmd.worldMatrix[1][0]) * lext.y + std::abs(cmd.worldMatrix[2][0]) * lext.z,
+						std::abs(cmd.worldMatrix[0][1]) * lext.x + std::abs(cmd.worldMatrix[1][1]) * lext.y + std::abs(cmd.worldMatrix[2][1]) * lext.z,
+						std::abs(cmd.worldMatrix[0][2]) * lext.x + std::abs(cmd.worldMatrix[1][2]) * lext.y + std::abs(cmd.worldMatrix[2][2]) * lext.z);
+					BoundingBox box;
+					box.min = wcenter - wext;
+					box.max = wcenter + wext;
+					dynamicBounds.push_back(box);
+				}
+			}
+
+			std::vector<VSMDirtyPageJob> dirtyBatch;
+			bool needsFullClear = false;
+			if (!m_VSMManager.PrepareDirtyPagesForFrame(rhiPtr, inputs, dynamicBounds, dirtyBatch, needsFullClear))
+				return EResult::Success;
+
+			if (needsFullClear)
+				(void)rhiPtr->ClearDepthStencil(poolTex, 1.0f, 0);
+
+			if (dirtyBatch.empty())
+				return EResult::Success;
+
+			RHIPipeline* clearPagePipeline = m_VSMManager.GetClearPagePipeline(rhiPtr);
+			if (!clearPagePipeline)
+				return EResult::Success;
+
+			auto& rendererRef = Renderer::Get();
+			const f32 activeTime = TimeManager::IsCreated() ? static_cast<f32>(TimeManager::Get().GetTotalTime()) : viewCamera.time;
+			for (const VSMDirtyPageJob& job : dirtyBatch)
+			{
+				bool isDirectional = false;
+				uint32 levelOrFace = 0u;
+				const mat4 pageVP = m_VSMManager.BuildDirtyPageViewProj(job, isDirectional, levelOrFace);
+
+				CameraBuffer pageCam = viewCamera;
+				pageCam.viewMatrix = mat4(1.0f);
+				pageCam.projMatrix = pageVP;
+				pageCam.viewProjMatrix = pageVP;
+				pageCam.invViewProjMatrix = glm::inverse(pageVP);
+				pageCam.time = activeTime;
+
+				const int32 vpX = static_cast<int32>(job.AtlasPageX * VSM_PAGE_SIZE);
+				const int32 vpY = static_cast<int32>(job.AtlasPageY * VSM_PAGE_SIZE);
+				if (IsFailure(rhiPtr->SetViewport(vpX, vpY, VSM_PAGE_SIZE, VSM_PAGE_SIZE)))
+					return EResult::Fail;
+				if (IsFailure(rhiPtr->BindConstantBuffer(&pageCam, sizeof(CameraBuffer), 0)))
+					return EResult::Fail;
+				if (IsFailure(rhiPtr->BindPipeline(clearPagePipeline)) || IsFailure(rhiPtr->Draw(3u)))
+					return EResult::Fail;
+
+				// 타일 루프 안에서 GPU CullFoliage Compute를 반복 실행하면 Pass SRV 테이블이 고갈되고 Compute↔Graphics 스톨이 발생하므로 순수 그래픽스 캐스터만 래스터한다.
+				if (IsFailure(rendererRef.RenderShadowCastersFromPass(dt, sourceShadowPassID, pass, pageCam, false, isDirectional)))
+					return EResult::Fail;
+			}
+
+			m_VSMManager.CommitRenderedDirtyPages(dirtyBatch);
+			return EResult::Success;
+		},
+		m_VsmShadowPassID);
 }

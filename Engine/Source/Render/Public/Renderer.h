@@ -157,6 +157,9 @@ private: //Entity Render
 public:
 	// 뷰의 Geometry 패스에 제출된 물체를 기록하고, 직전 프레임에서 움직인 물체만 renderPass에 그린다. 패스의 커스텀 명령 안에서 호출한다.
 	EResult RenderMotionVectors(const MotionVectorInfo& info, MotionHistory& history, RenderPass* renderPass);
+	// sourceShadowPassID에 제출된 그림자 캐스터를 targetShadowPass에 지정한 광원 타일 카메라로 그린다(VSM 더티 페이지 래스터용).
+	EResult RenderShadowCastersFromPass(f32 dt, RenderPassID sourceShadowPassID, RenderPass* targetShadowPass,
+		const CameraBuffer& lightCamera, bool includeFoliage = true, bool directionalPancaking = false);
 #pragma endregion
 
 #pragma region Render Thread & Snapshot Pipelining

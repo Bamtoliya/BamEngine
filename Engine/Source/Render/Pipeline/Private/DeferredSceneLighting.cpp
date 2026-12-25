@@ -413,9 +413,14 @@ namespace
 		uint32 ReSTIRDirectTex = 0xFFFFFFFFu;
 		f32 ReSTIRGIBlend = 0.0f;
 		uint32 ReSTIRDIBlendAndDebug = 0u;
+		// Q6-B Virtual Shadow Maps 출력(space4 Bindless, 0xFFFFFFFF이면 비활성)
+		uint32 VSMShadowMaskTex = 0xFFFFFFFFu;
+		uint32 VSMFlagsAndDebug = 0u;
+		uint32 VSMPadding[2] = {};
 	};
-	static_assert(sizeof(DeferredLightingPassData) == 672 && offsetof(DeferredLightingPassData, Aerial) == 624);
+	static_assert(sizeof(DeferredLightingPassData) == 688 && offsetof(DeferredLightingPassData, Aerial) == 624);
 	static_assert(offsetof(DeferredLightingPassData, ReSTIRIndirectTex) == 656 && offsetof(DeferredLightingPassData, ReSTIRDIBlendAndDebug) == 668);
+	static_assert(offsetof(DeferredLightingPassData, VSMShadowMaskTex) == 672 && offsetof(DeferredLightingPassData, VSMFlagsAndDebug) == 676);
 	static_assert(offsetof(DeferredLightingPassData, ProbeGI) == 560);
 	static_assert(offsetof(DeferredLightingPassData, UseAmbientOcclusion) == 544);
 	static_assert(offsetof(DeferredLightingPassData, CloudShadowStrength) == 552);
@@ -837,7 +842,8 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			acceptSceneMeshes = passes.AcceptSceneMeshes, viewID = passes.Geometry, useRaytracedShadow, useRaytracedReflection,
 			raytracedOverrides = m_RaytracedShadowOverrides, ambientOcclusion, previousJitterNDC, useProbeGI,
 			jitterNDC = m_TemporalJitterNDC,
-			probeGIVolume = m_ProbeGIVolume, probeGIDebugView = m_ProbeGIDebugView, useSubsurface = m_SubsurfaceActive](f32, Engine::RenderPass* lightingPass) -> Engine::EResult
+			probeGIVolume = m_ProbeGIVolume, probeGIDebugView = m_ProbeGIDebugView, useSubsurface = m_SubsurfaceActive,
+			vsmFrameActive = m_VsmFrameActive, vsmFrameInputs = m_VsmFrameInputs, vsmPoolName = m_VsmPoolTargetName](f32, Engine::RenderPass* lightingPass) -> Engine::EResult
 		{
 			// 실패로 일찍 끝난 프레임에 대기 패스가 지난 프레임의 텍스처 포인터를 쓰지 않도록 먼저 비운다.
 			m_WaterView = {};
@@ -1345,12 +1351,42 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 					}
 				}
 			}
+			// 8-2d. Q6-B Virtual Shadow Maps 페이지 요청 마킹(0-stall 비동기 리드백) + 9-tap PCF 리졸브
+			bool vsmDispatched = false;
+			if (acceptSceneMeshes && vsmFrameActive && VirtualShadowMapManager::IsGlobalEnabled() &&
+				!vsmPoolName.empty() && rhi->GetCapabilities().SupportsCompute && rhi->GetCapabilities().SupportsBindlessResources)
+			{
+				auto* normalRT = rtMgr.GetRenderTarget(sourceNames[1]);
+				auto* depthRT = rtMgr.GetRenderTarget(sourceNames[4]);
+				auto* poolRT = rtMgr.GetRenderTarget(vsmPoolName);
+				auto* normalTex = normalRT ? normalRT->GetTexture() : nullptr;
+				auto* depthTex = depthRT ? depthRT->GetTexture() : nullptr;
+				auto* poolTex = poolRT ? poolRT->GetTexture() : nullptr;
+				if (normalTex && depthTex && poolTex)
+				{
+					VSMGpuFrameInputs resolveInputs = vsmFrameInputs;
+					resolveInputs.InvViewProj = sceneCamBuf.invViewProjMatrix;
+					resolveInputs.CameraWorldPos = sceneCamBuf.cameraPosition;
+					resolveInputs.ScreenWidth = depthTex->GetWidth();
+					resolveInputs.ScreenHeight = depthTex->GetHeight();
+					VSMGpuOutputs vsmOutputs{};
+					rhi->BeginPassMetrics(sourceNames[4] + L"_VSMMarkAndResolve");
+					vsmDispatched = true;
+					const bool vsmOk = m_VSMManager.DispatchMarkAndResolveGPU(rhi, depthTex, normalTex, poolTex, resolveInputs, vsmOutputs);
+					rhi->EndPassMetrics();
+					if (vsmOk && vsmOutputs.Active)
+					{
+						lightingData.VSMShadowMaskTex = vsmOutputs.ShadowMaskBindlessIndex;
+						lightingData.VSMFlagsAndDebug = 1u | ((vsmOutputs.DebugView & 0xFu) << 16u);
+					}
+				}
+			}
 			// A compute dispatch can fail after binding its pipeline.
 			if (Engine::IsFailure(rhi->BindPipeline(m_LightingPipeline)))
 				return Engine::EResult::Fail;
-			if (restirDispatched)
+			if (restirDispatched || vsmDispatched)
 			{
-				// ReSTIR Compute가 b0/b1(space3), t0..t5/t12/t13 및 StorageBuffer 슬롯 1·2를 사용하므로 조명 패스 입력을 복원한다.
+				// ReSTIR/VSM Compute가 b0/b1(space3), t0..t5/t12/t13 및 StorageBuffer 슬롯 0·1·2를 사용하므로 조명 패스 입력을 복원한다.
 				if (Engine::IsFailure(rhi->BindConstantBuffer(&sceneCamBuf, sizeof(CameraBuffer), 0)) ||
 					Engine::IsFailure(rhi->BindConstantBuffer(&fogData, sizeof(fogData), 2)))
 					return Engine::EResult::Fail;
@@ -1364,6 +1400,16 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				}
 				if (auto* pointShadowRT = rtMgr.GetRenderTarget(pointDepth); pointShadowRT && pointShadowRT->GetTexture())
 					(void)rhi->BindTextureSampler(pointShadowRT->GetTexture(), sampler, MAX_MATERIAL_TEXTURE_SLOTS + 7);
+				if (vsmDispatched)
+				{
+					if (acceptSceneMeshes)
+					{
+						if (Engine::IsFailure(lightManager.Bind(0)))
+							return Engine::EResult::Fail;
+					}
+					else if (Engine::IsFailure(rhi->BindStorageBuffer(m_LocalLightBuffer[rhi->GetFrameResourceIndex()], 0)))
+						return Engine::EResult::Fail;
+				}
 				if (useTiledCulling)
 				{
 					(void)rhi->BindStorageBuffer(lightManager.GetTileLightGridBuffer(), 1);

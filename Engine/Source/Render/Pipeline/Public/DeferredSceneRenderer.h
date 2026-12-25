@@ -18,6 +18,7 @@
 #include "ParticleFluidSimulationManager.h"
 #include "ReSTIRManager.h"
 #include "ShallowWater2DSolver.h"
+#include "VirtualShadowMapManager.h"
 #include "VolumetricCloudComponent.h"
 #include <memory>
 #include <array>
@@ -206,6 +207,8 @@ private:
 	bool SubmitSubsurfaceScattering(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes);
 	// 반투명 투과율 섀도맵: 방향 섀도 패스 뒤에 같은 아틀라스(캐스케이드·스포트)를 투과율로 한 번 더 그리는 섀도 패스를 둔다.
 	void SubmitTranslucentShadowMap(RenderPass* shadowPass, const CameraBuffer& viewCamera, const DeferredScenePassBindings& passes);
+	// Q6-B Virtual Shadow Maps: r.VSM.Enabled가 켜진 메인 뷰에서만 영속 물리 페이지 풀과 더티 페이지 래스터 패스를 제출한다.
+	void SubmitVirtualShadowMapPass(RenderPass* shadowPass, const CameraBuffer& viewCamera, Scene* scene, const DeferredScenePassBindings& passes);
 	void SubmitOrderIndependentTransparency(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes);
 	bool EnsureTemporalAAPasses(RenderPassID geometryPass, RenderPassID transparentPass, const std::wstring& prefix);
 	// Pre-TAA 3D 입자 액체(SDF/SSFR/CoreSheet/Whitewater) 패스. TranslucentDepth 뒤, Distortion·TAA 앞에 실행된다.
@@ -416,6 +419,13 @@ private:
 	mat4 m_ReSTIRPrevInvViewProj{ 1.0f };
 	vec3 m_ReSTIRPrevCameraPos{ 0.0f };
 	bool m_ReSTIRPrevValid = false;
+
+	// Q6-B: Virtual Shadow Maps (r.VSM.Enabled 시 지연 할당, 비활성 시 0 VRAM / 0 ms)
+	VirtualShadowMapManager m_VSMManager;
+	RenderPassID m_VsmShadowPassID = INVALID_PASS_ID;
+	std::wstring m_VsmPoolTargetName;
+	VSMGpuFrameInputs m_VsmFrameInputs{};
+	bool m_VsmFrameActive = false;
 
 	RaytracedShadowOverrides m_ProbeGIOverrides;
 	bool m_ProbeGIActive = false;

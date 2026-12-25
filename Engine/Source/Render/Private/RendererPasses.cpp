@@ -406,6 +406,52 @@ EResult Renderer::RenderShadowJob(f32 dt, RenderPass* pass, RenderPassID pid, co
 	return EResult::Success;
 }
 
+EResult Renderer::RenderShadowCastersFromPass(f32 dt, RenderPassID sourceShadowPassID, RenderPass* targetShadowPass,
+	const CameraBuffer& lightCamera, bool includeFoliage, bool directionalPancaking)
+{
+	if (!m_RHI || !targetShadowPass)
+		return EResult::Fail;
+
+	if (IsFailure(m_RHI->BindConstantBuffer(&lightCamera, sizeof(CameraBuffer), 0)))
+		return EResult::Fail;
+
+	struct ScopedPancaking
+	{
+		bool& flag;
+		bool prev;
+		ScopedPancaking(bool& f, bool v) : flag(f), prev(f) { flag = v; }
+		~ScopedPancaking() { flag = prev; }
+	};
+	const ScopedPancaking pancakingScope(m_DirectionalShadowPancaking, directionalPancaking);
+
+	const auto meshIt = m_StaticDrawCommands.find(sourceShadowPassID);
+	if (meshIt != m_StaticDrawCommands.end() && !meshIt->second.empty())
+	{
+		const Frustum frustum = FrustumCuller::ExtractFrustum(lightCamera.viewProjMatrix);
+		if (const EResult res = RenderMeshes(meshIt->second, targetShadowPass, &frustum); IsFailure(res))
+			return res;
+	}
+
+	if (includeFoliage)
+	{
+		const auto foliageIt = m_FoliageDrawCommands.find(sourceShadowPassID);
+		if (foliageIt != m_FoliageDrawCommands.end() && !foliageIt->second.empty())
+		{
+			if (const EResult res = RenderFoliageBatches(foliageIt->second, targetShadowPass, lightCamera); IsFailure(res))
+				return res;
+		}
+	}
+
+	const auto skinnedIt = m_SkinnedDrawCommands.find(sourceShadowPassID);
+	if (skinnedIt != m_SkinnedDrawCommands.end() && !skinnedIt->second.empty())
+	{
+		if (const EResult res = RenderSkinnedMeshes(dt, skinnedIt->second, targetShadowPass->GetSortType(), targetShadowPass); IsFailure(res))
+			return res;
+	}
+
+	return EResult::Success;
+}
+
 EResult Renderer::RenderColorJob(f32 dt, RenderPass* pass, ERenderPassType passType, const ViewportJob& job,
 	uint32 rtWidth, uint32 rtHeight)
 {

@@ -71,6 +71,10 @@ struct LightingPassData
     uint ReSTIRDirectTex;
     float ReSTIRGIBlend;
     uint ReSTIRDIBlendAndDebug; // [15:0]=DI 블렌드(0..1000), [19:16]=DebugView(0=Off,1=GI,2=DI,3=Composite)
+    // Q6-B Virtual Shadow Maps 출력(space4 Bindless, 0xFFFFFFFF이면 비활성)
+    uint VSMShadowMaskTex;
+    uint VSMFlagsAndDebug; // bit 0=Active, [19:16]=DebugView(0=Off,1=DirMask,2=ClipmapHeatmap,3=Combined)
+    uint2 VSMPadding;
 };
 
 Texture2D gDiffuse : register(t0, space3);
@@ -1234,6 +1238,37 @@ PS_OUTPUT main(PS_INPUT input)
     bool hasSkyLight = false;
     const bool hasRaytracedShadow = lightingDiagnosticMode != 18u && gLightingData.RaytracedShadowLights.x != INVALID_LIGHT_INDEX;
     const float4 raytracedShadow = hasRaytracedShadow ? gRaytracedShadowMask.Load(pixelCoord) : float4(1.0f, 1.0f, 1.0f, 1.0f);
+#if !defined(_WEBGPU_)
+    const bool hasVsmShadow = (lightingDiagnosticMode == 0u || lightingDiagnosticMode == 25u) &&
+        gLightingData.VSMShadowMaskTex != 0xFFFFFFFFu && ((gLightingData.VSMFlagsAndDebug & 1u) != 0u);
+    const float4 vsmShadowSample = hasVsmShadow
+        ? g_BindlessTextures2D[NonUniformResourceIndex(gLightingData.VSMShadowMaskTex)].Load(pixelCoord)
+        : float4(1.0f, 1.0f, 1.0f, 1.0f);
+    const uint vsmDebugView = hasVsmShadow ? ((gLightingData.VSMFlagsAndDebug >> 16u) & 0xFu) : 0u;
+#else
+    const bool hasVsmShadow = false;
+    const float4 vsmShadowSample = float4(1.0f, 1.0f, 1.0f, 1.0f);
+    const uint vsmDebugView = 0u;
+#endif
+    if (vsmDebugView == 1u)
+        return MakeOutput(float4(saturate(vsmShadowSample.r).xxx, diffuseSample.a));
+    if (vsmDebugView == 2u)
+    {
+        static const float3 kVsmLevelColors[7] = {
+            float3(0.95f, 0.22f, 0.22f), // L0: 16m
+            float3(0.95f, 0.58f, 0.15f), // L1: 32m
+            float3(0.92f, 0.90f, 0.20f), // L2: 64m
+            float3(0.22f, 0.85f, 0.35f), // L3: 128m
+            float3(0.18f, 0.78f, 0.90f), // L4: 256m
+            float3(0.32f, 0.45f, 0.96f), // L5: 512m
+            float3(0.75f, 0.32f, 0.92f)  // L6: 1024m
+        };
+        const uint lvl = min(uint(saturate(vsmShadowSample.a) * 7.0f + 0.01f), 6u);
+        const float vis = saturate(vsmShadowSample.r);
+        return MakeOutput(float4(lerp(albedo * (0.25f + 0.75f * vis), kVsmLevelColors[lvl] * (0.35f + 0.65f * vis), 0.55f), diffuseSample.a));
+    }
+    if (vsmDebugView == 3u)
+        return MakeOutput(float4(saturate(vsmShadowSample.r), saturate(vsmShadowSample.g), saturate(vsmShadowSample.a), diffuseSample.a));
     uint numLights = gLightBuffer.Load(0u);
     if (lightingDiagnosticMode == 26u)
     {
@@ -1330,11 +1365,11 @@ PS_OUTPUT main(PS_INPUT input)
                     ? normalize(lerp(normal, normalize(-light.Direction), 0.70f))
                     : normal;
                 if (lightIndex == gLightingData.CascadeShadowLight)
-                    rawShadow = CalcShadowFactor(light, worldPosition, shadowBiasNormal, input.Position.xy, isFoliageShadow);
+                    rawShadow = hasVsmShadow ? saturate(vsmShadowSample.r) : CalcShadowFactor(light, worldPosition, shadowBiasNormal, input.Position.xy, isFoliageShadow);
                 else if (lightIndex == gLightingData.SpotShadowLight && lightingDiagnosticMode != 19u)
-                    rawShadow = CalcSpotShadowFactor(light, worldPosition, normal, input.Position.xy);
+                    rawShadow = hasVsmShadow ? min(CalcSpotShadowFactor(light, worldPosition, normal, input.Position.xy), saturate(vsmShadowSample.g)) : CalcSpotShadowFactor(light, worldPosition, normal, input.Position.xy);
                 else if (lightIndex == gLightingData.PointShadowLight && lightingDiagnosticMode != 20u)
-                    rawShadow = CalcPointShadowFactor(light, worldPosition, normal, input.Position.xy);
+                    rawShadow = hasVsmShadow ? min(CalcPointShadowFactor(light, worldPosition, normal, input.Position.xy), saturate(vsmShadowSample.g)) : CalcPointShadowFactor(light, worldPosition, normal, input.Position.xy);
 
                 if (raytracedChannel.x) rawShadow = min(rawShadow, raytracedShadow.x);
                 if (raytracedChannel.y) rawShadow = min(rawShadow, raytracedShadow.y);
@@ -1349,6 +1384,10 @@ PS_OUTPUT main(PS_INPUT input)
                     rawShadow = min(rawShadow, lerp(0.15f, 1.0f, contactShadow));
                 }
                 shadowFactor = lerp(1.0f - light.ShadowStrength, 1.0f, rawShadow);
+            }
+            else if (hasVsmShadow && (lightType == LIGHT_TYPE_SPOT || lightType == LIGHT_TYPE_POINT))
+            {
+                shadowFactor = lerp(1.0f - light.ShadowStrength, 1.0f, saturate(vsmShadowSample.g));
             }
         }
 
