@@ -1580,6 +1580,13 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 					terrain.IsFoliageDirty = true;
 					terrain.IsUsingProxyLod = false;
 					terrain.ProxyMesh.reset();
+					if (terrain.RaytracedMesh)
+					{
+						if (Renderer::IsCreated())
+							Renderer::Get().FlushRenderThread();
+						terrain.RaytracedMesh.reset();
+						terrain.RaytracedMeshSignature = 0;
+					}
 					for (auto& chunk : terrain.Chunks)
 					{
 						chunk.IsLoaded = false;
@@ -1678,6 +1685,54 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 			baseHeightfield.maxHeight = terrain.MaxHeight;
 			baseHeightfield.cellSpacing = cellSpacing;
 			RequestTerrainColorBake(terrain, baseHeightfield, worldTransform.worldMatrix);
+
+			// DXR 반사·ProbeGI TLAS용 지형 베이킹 메시 유지(높이·ColorBake 갱신 시에만 Submit 스레드에서 재빌드).
+			const auto* rhiForRt = Renderer::IsCreated() ? Renderer::Get().GetRHI() : nullptr;
+			const bool wantTerrainRt = rhiForRt && rhiForRt->GetCapabilities().SupportsRaytracing &&
+				ConsoleRegistry::Get().GetBool("r.Raytracing.TerrainReflections", true);
+			if (wantTerrainRt)
+			{
+				uint64 rtSig = 14695981039346656037ull;
+				const auto mixRt = [&](const void* ptr, std::size_t bytes)
+				{
+					const auto* p = static_cast<const uint8*>(ptr);
+					for (std::size_t i = 0; i < bytes; ++i)
+					{
+						rtSig ^= p[i];
+						rtSig *= 1099511628211ull;
+					}
+				};
+				mixRt(&terrain.Resolution, sizeof(terrain.Resolution));
+				mixRt(&terrain.Width, sizeof(terrain.Width));
+				mixRt(&terrain.Length, sizeof(terrain.Length));
+				mixRt(&terrain.MaxHeight, sizeof(terrain.MaxHeight));
+				mixRt(&terrain.ColorBakeDataVersion, sizeof(terrain.ColorBakeDataVersion));
+				const uint64 bakeGen = terrain.ColorBake ? terrain.ColorBake->generation : 0ull;
+				mixRt(&bakeGen, sizeof(bakeGen));
+				if (rtSig == 0ull) rtSig = 1ull;
+
+				if (!terrain.RaytracedMesh || terrain.RaytracedMeshSignature != rtSig)
+				{
+					if (terrain.RaytracedMesh && Renderer::IsCreated())
+						Renderer::Get().FlushRenderThread();
+					if (Mesh* builtRtMesh = TerrainUtility::CreateRaytracedTerrainMesh(terrain, 128u))
+					{
+						terrain.RaytracedMesh = std::shared_ptr<Mesh>(builtRtMesh, [](Mesh* value)
+						{
+							value->Free();
+							delete value;
+						});
+						terrain.RaytracedMeshSignature = rtSig;
+					}
+				}
+			}
+			else if (terrain.RaytracedMesh)
+			{
+				if (Renderer::IsCreated())
+					Renderer::Get().FlushRenderThread();
+				terrain.RaytracedMesh.reset();
+				terrain.RaytracedMeshSignature = 0;
+			}
 
 			std::shared_ptr<HeightfieldNormalNeighbors> normalNeighbors;
 			const entt::entity landscape = TerrainUtility::FindOwningLandscape(scene->GetRegistry(), entity);

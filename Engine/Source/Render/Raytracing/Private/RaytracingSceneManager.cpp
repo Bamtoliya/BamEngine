@@ -1,4 +1,5 @@
 ﻿#include "RaytracingSceneManager.h"
+#include "ConsoleRegistry.h"
 #include "EngineServiceSlot.h"
 #include "RHI.h"
 #include "RHIBuffer.h"
@@ -755,6 +756,52 @@ EResult RaytracingSceneManager::BuildScene(Scene& scene, uint32 viewID, bool ref
     }
 
 	std::erase_if(entry.StableLODs, [this](const auto& pair) { return pair.second.LastSeenFrame != m_FrameCounter; });
+
+	// 지형(TerrainComponent) 반사·ProbeGI 전용 TLAS 인스턴스 추가(LAY-01: RenderDomainHooks 경유, 섀도맵 경로와 독립).
+	std::vector<RenderRaytracedTerrainMesh> terrainRtMeshes;
+	if (reflections && allowBindless && ConsoleRegistry::Get().GetBool("r.Raytracing.TerrainReflections", true))
+	{
+		if (const auto& terrainHooks = RenderDomainHooks::GetTerrainWaterHooks(); terrainHooks.CollectRaytracedTerrainMeshes)
+			terrainHooks.CollectRaytracedTerrainMeshes(world, terrainRtMeshes);
+
+		for (const auto& item : terrainRtMeshes)
+		{
+			Mesh* mesh = item.MeshHandle.get();
+			if (!mesh || !mesh->GetPositionBuffer() || !mesh->GetMaterialBuffer() || !mesh->GetIndexBuffer() ||
+				mesh->GetVertexCount() == 0u || mesh->GetIndexCount() == 0u)
+				continue;
+
+			RHIAccelerationStructure* bottomLevel = nullptr;
+			if (GetOrBuildBottomLevel(*mesh, stats, bottomLevel) != EBottomLevelState::Ready || !bottomLevel)
+				continue;
+
+			RaytracingInstanceData instanceData{};
+			instanceData.PositionBuffer = m_RHI->GetBindlessIndex(mesh->GetPositionBuffer());
+			instanceData.MaterialBuffer = m_RHI->GetBindlessIndex(mesh->GetMaterialBuffer());
+			instanceData.IndexBuffer = m_RHI->GetBindlessIndex(mesh->GetIndexBuffer());
+			instanceData.PositionStride = mesh->GetStreamStride(EMeshStream::Position);
+			instanceData.MaterialStride = mesh->GetStreamStride(EMeshStream::Material);
+			instanceData.IndexStride = mesh->GetIndexStride();
+			if (instanceData.PositionBuffer == RHI::INVALID_BINDLESS_INDEX ||
+				instanceData.MaterialBuffer == RHI::INVALID_BINDLESS_INDEX ||
+				instanceData.IndexBuffer == RHI::INVALID_BINDLESS_INDEX)
+				continue;
+			instanceData.Roughness = std::clamp(item.Roughness, 0.04f, 1.0f);
+			instanceData.Metallic = 0.0f;
+			instanceData.BaseColor = vec4(1.0f);
+			instanceData.EmissiveColor = vec3(0.0f);
+			instanceData.AmbientOcclusion = 1.0f;
+
+			RHIRaytracingInstanceDesc instance{};
+			instance.worldMatrix = item.WorldMatrix;
+			instance.bottomLevel = bottomLevel;
+			instance.instanceMask = RAYTRACING_MASK_REFLECTION | RAYTRACING_MASK_REFLECTION_SHADOW;
+			instance.forceNonOpaque = false;
+			instance.instanceID = static_cast<uint32>(m_InstanceDataScratch.size());
+			m_InstanceDataScratch.push_back(instanceData);
+			m_InstanceScratch.push_back(instance);
+		}
+	}
 
 	const EResult result = m_RHI->BuildTopLevelAS(entry.AccelerationStructure, m_InstanceScratch.data(),
 		static_cast<uint32>(m_InstanceScratch.size()));

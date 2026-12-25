@@ -10,6 +10,7 @@
 #include "Types.h"
 #include <entt/entity/registry.hpp>
 #include <functional>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -74,6 +75,13 @@ struct RenderShallowWaterDomain
 	uint32 GridSize = 64u;
 };
 
+struct RenderRaytracedTerrainMesh
+{
+	std::shared_ptr<Mesh> MeshHandle;
+	mat4 WorldMatrix{ 1.0f };
+	f32 Roughness = 0.88f;
+};
+
 struct RenderTerrainWaterHooks
 {
 	bool (*SampleTerrainHeightWorld)(const entt::registry& world, f32 worldX, f32 worldZ, f32& outWorldY) = nullptr;
@@ -95,6 +103,9 @@ struct RenderTerrainWaterHooks
 		const entt::registry& world,
 		const vec3& cameraPosition,
 		RenderShallowWaterDomain& outDomain) = nullptr;
+	void (*CollectRaytracedTerrainMeshes)(
+		const entt::registry& world,
+		std::vector<RenderRaytracedTerrainMesh>& outMeshes) = nullptr;
 };
 
 class ENGINE_API RenderDomainHooks final

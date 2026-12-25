@@ -1024,6 +1024,155 @@ Mesh* TerrainUtility::CreateProxyGridMesh(float width, float length, uint32 reso
 	return CreateChunkGridMesh(width, length, resolution, 0u, resolution, 0u, resolution, lodStep, skirtDepth);
 }
 
+Mesh* TerrainUtility::CreateRaytracedTerrainMesh(const TerrainComponent& terrain, uint32 maxSegments)
+{
+	uint32 axisCount = 0;
+	std::size_t sampleCount = 0;
+	if (!TryGetHeightDataLayout(terrain, axisCount, sampleCount) ||
+		!std::isfinite(terrain.Width) || terrain.Width <= 0.0f ||
+		!std::isfinite(terrain.Length) || terrain.Length <= 0.0f ||
+		!std::isfinite(terrain.MaxHeight) || terrain.MaxHeight <= 0.0f)
+		return nullptr;
+
+	const uint32 clampedMax = std::clamp(maxSegments, 16u, 256u);
+	const uint32 segments = (std::min)(terrain.Resolution, clampedMax);
+	const uint32 lodStep = (std::max)(1u, terrain.Resolution / segments);
+
+	std::vector<uint32> xs;
+	std::vector<uint32> zs;
+	xs.reserve(segments + 2u);
+	zs.reserve(segments + 2u);
+	for (uint32 x = 0u; x < terrain.Resolution; x += lodStep) xs.push_back(x);
+	xs.push_back(terrain.Resolution);
+	for (uint32 z = 0u; z < terrain.Resolution; z += lodStep) zs.push_back(z);
+	zs.push_back(terrain.Resolution);
+
+	const uint32 cols = static_cast<uint32>(xs.size());
+	const uint32 rows = static_cast<uint32>(zs.size());
+	const uint32 vertexCount = cols * rows;
+	if (vertexCount == 0u)
+		return nullptr;
+
+	const f32 startX = -terrain.Width * 0.5f;
+	const f32 startZ = -terrain.Length * 0.5f;
+	const f32 invRes = 1.0f / static_cast<f32>(terrain.Resolution);
+	const f32 cellX = terrain.Width * invRes;
+	const f32 cellZ = terrain.Length * invRes;
+	const bool hasHoles = terrain.AttributeData.size() == sampleCount;
+	const auto* bake = terrain.ColorBake.get();
+	const bool hasColorBake = bake && bake->axisCount == axisCount && bake->pixels.size() == sampleCount;
+
+	const auto sampleHeight = [&](uint32 gx, uint32 gz) -> f32
+	{
+		const f32 h = terrain.HeightData[static_cast<std::size_t>(gz) * axisCount + gx];
+		return std::isfinite(h) ? (h * terrain.MaxHeight) : 0.0f;
+	};
+	const auto decodeBakeLinear = [&](uint32 gx, uint32 gz) -> vec3
+	{
+		const uint32 pixel = bake->pixels[static_cast<std::size_t>(gz) * axisCount + gx];
+		vec3 c(static_cast<f32>(pixel & 0xFFu), static_cast<f32>((pixel >> 8) & 0xFFu), static_cast<f32>((pixel >> 16) & 0xFFu));
+		c /= 255.0f;
+		for (int i = 0; i < 3; ++i)
+			c[i] = (c[i] <= 0.04045f) ? (c[i] / 12.92f) : std::pow((c[i] + 0.055f) / 1.055f, 2.4f);
+		return c;
+	};
+
+	std::vector<VertexPosition> positions(vertexCount);
+	std::vector<VertexMaterial> materials(vertexCount);
+	f32 minY = FLT_MAX;
+	f32 maxY = -FLT_MAX;
+
+	for (uint32 iz = 0u; iz < rows; ++iz)
+	{
+		const uint32 gz = zs[iz];
+		const f32 v = static_cast<f32>(gz) * invRes;
+		const f32 localZ = startZ + v * terrain.Length;
+		const uint32 gzPrev = gz > 0u ? (gz - 1u) : gz;
+		const uint32 gzNext = gz < terrain.Resolution ? (gz + 1u) : gz;
+		const f32 spanZ = (std::max)(static_cast<f32>(gzNext - gzPrev) * cellZ, 1.0e-3f);
+
+		for (uint32 ix = 0u; ix < cols; ++ix)
+		{
+			const uint32 gx = xs[ix];
+			const f32 u = static_cast<f32>(gx) * invRes;
+			const f32 localX = startX + u * terrain.Width;
+			const uint32 gxPrev = gx > 0u ? (gx - 1u) : gx;
+			const uint32 gxNext = gx < terrain.Resolution ? (gx + 1u) : gx;
+			const f32 spanX = (std::max)(static_cast<f32>(gxNext - gxPrev) * cellX, 1.0e-3f);
+
+			const f32 h = sampleHeight(gx, gz);
+			minY = (std::min)(minY, h);
+			maxY = (std::max)(maxY, h);
+
+			const f32 dhdx = (sampleHeight(gxNext, gz) - sampleHeight(gxPrev, gz)) / spanX;
+			const f32 dhdz = (sampleHeight(gx, gzNext) - sampleHeight(gx, gzPrev)) / spanZ;
+			const vec3 normal = glm::normalize(vec3(-dhdx, 1.0f, -dhdz));
+			const vec3 tangent = glm::normalize(vec3(1.0f, dhdx, 0.0f));
+			const vec3 binormal = glm::normalize(glm::cross(normal, tangent));
+
+			const uint32 vIdx = iz * cols + ix;
+			positions[vIdx].position = vec3(localX, h, localZ);
+			auto& mat = materials[vIdx];
+			mat.texCoord = vec2(u, v);
+			mat.texCoord1 = mat.texCoord;
+			mat.normal = normal;
+			mat.tangent = tangent;
+			mat.binormal = binormal;
+			if (hasColorBake)
+			{
+				mat.color = vec4(decodeBakeLinear(gx, gz), 1.0f);
+			}
+			else
+			{
+				const f32 slopeT = std::clamp((1.0f - normal.y - 0.12f) / 0.35f, 0.0f, 1.0f);
+				const vec3 fallbackLinear = glm::mix(vec3(0.14f, 0.17f, 0.09f), vec3(0.20f, 0.14f, 0.10f), slopeT);
+				mat.color = vec4(fallbackLinear, 1.0f);
+			}
+		}
+	}
+
+	std::vector<uint32> indices;
+	indices.reserve(static_cast<std::size_t>(cols - 1u) * (rows - 1u) * 6u);
+	const auto isHole = [&](uint32 ix, uint32 iz) -> bool
+	{
+		if (!hasHoles) return false;
+		const std::size_t sIdx = static_cast<std::size_t>(zs[iz]) * axisCount + xs[ix];
+		return terrain.AttributeData[sIdx] == static_cast<uint8>(ETerrainAttribute::Hole);
+	};
+
+	for (uint32 iz = 0u; iz + 1u < rows; ++iz)
+	{
+		for (uint32 ix = 0u; ix + 1u < cols; ++ix)
+		{
+			if (isHole(ix, iz) && isHole(ix + 1u, iz) && isHole(ix, iz + 1u) && isHole(ix + 1u, iz + 1u))
+				continue;
+			const uint32 i0 = iz * cols + ix;
+			const uint32 i1 = i0 + 1u;
+			const uint32 i2 = i0 + cols;
+			const uint32 i3 = i2 + 1u;
+			indices.push_back(i0);
+			indices.push_back(i2);
+			indices.push_back(i1);
+			indices.push_back(i1);
+			indices.push_back(i2);
+			indices.push_back(i3);
+		}
+	}
+	if (indices.empty())
+		return nullptr;
+
+	MeshCreateDesc desc{};
+	desc.Streams[static_cast<uint32>(EMeshStream::Position)] = { positions.data(), vertexCount, sizeof(VertexPosition) };
+	desc.Streams[static_cast<uint32>(EMeshStream::Material)] = { materials.data(), vertexCount, sizeof(VertexMaterial) };
+	desc.IndexData = indices.data();
+	desc.IndexCount = static_cast<uint32>(indices.size());
+	desc.IndexStride = sizeof(uint32);
+	desc.BoundingBoxMin = vec3(startX, minY, startZ);
+	desc.BoundingBoxMax = vec3(-startX, maxY, -startZ);
+	desc.Flags = EMeshFlag::HasPosition | EMeshFlag::HasNormal | EMeshFlag::HasTexCoord | EMeshFlag::HasTangent;
+	return Mesh::Create(&desc);
+}
+
 bool TerrainUtility::SyncTileEdgeSeam(TerrainComponent& a, TerrainComponent& b, int32 dirX, int32 dirZ)
 {
 	if ((std::abs(dirX) + std::abs(dirZ)) != 1)

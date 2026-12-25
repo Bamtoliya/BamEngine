@@ -186,12 +186,12 @@ bool WaterProjectAboveWaterReflection(float3 p, float3 waterOriginPos, float2 wa
 }
 
 // 수면 위에서 바라본 화면 공간 육지 반사(U1-2): 수중 바닥 오히트를 원천 배제하고, 비스듬한 그레이징 각도에서
-// 호수·강 너머 절벽, 침엽수, 수변 바위를 32단계 비선형 행진 + 5회 이분 탐색으로 선명하고 안정되게 추적한다.
+// 호수·강 너머 절벽, 침엽수, 수변 바위를 40단계 비선형 행진 + 화면 경계 클리핑 + 5회 이분 탐색으로 선명하고 안정되게 추적한다.
 float3 WaterAboveSurfaceReflection(float3 reflectionDir, float3 worldPos, float2 waterPlaneGradXZ, float standingLakeY,
     float roughness, out float outConfidence)
 {
     outConfidence = 0.0f;
-    const float roughnessFade = 1.0f - smoothstep(0.24f, 0.64f, roughness);
+    const float roughnessFade = 1.0f - smoothstep(0.32f, 0.78f, roughness);
     if (roughnessFade <= 0.001f || reflectionDir.y < -0.02f)
         return 0.0f.xxx;
 
@@ -200,16 +200,48 @@ float3 WaterAboveSurfaceReflection(float3 reflectionDir, float3 worldPos, float2
     const float3 startPos = worldPos + float3(0.0f, 0.04f, 0.0f);
     float previous = 0.0f;
 
-    [loop] for (int i = 1; i <= 32; ++i)
+    [loop] for (int i = 1; i <= 40; ++i)
     {
-        const float s = (float)i / 32.0f;
-        const float t = maxReach * (0.06f * s + 0.94f * s * s);
+        const float s = (float)i / 40.0f;
+        float t = maxReach * (0.10f * s + 0.90f * s * s);
         float2 uv;
         float4 hit;
         float behind;
         float minAboveYAtHit;
-        if (!WaterProjectAboveWaterReflection(startPos + reflectionDir * t, worldPos, waterPlaneGradXZ, standingLakeY, uv, hit, behind, minAboveYAtHit))
-            break;
+        bool projected = WaterProjectAboveWaterReflection(startPos + reflectionDir * t, worldPos, waterPlaneGradXZ, standingLakeY, uv, hit, behind, minAboveYAtHit);
+        if (!projected)
+        {
+            // 광선이 한 스텝에서 화면 상단 밖으로 건너뛴 경우 [previous, t] 구간을 이분 클리핑해 화면 상단 지형 절벽 교차를 회수한다.
+            if (i <= 1)
+                break;
+            float inLo = previous;
+            float outHi = t;
+            bool foundIn = false;
+            [unroll] for (int c = 0; c < 4; ++c)
+            {
+                const float mid = 0.5f * (inLo + outHi);
+                float2 cUV;
+                float4 cHit;
+                float cBehind;
+                float cMinAboveY;
+                if (WaterProjectAboveWaterReflection(startPos + reflectionDir * mid, worldPos, waterPlaneGradXZ, standingLakeY, cUV, cHit, cBehind, cMinAboveY))
+                {
+                    inLo = mid;
+                    uv = cUV;
+                    hit = cHit;
+                    behind = cBehind;
+                    minAboveYAtHit = cMinAboveY;
+                    foundIn = true;
+                }
+                else
+                {
+                    outHi = mid;
+                }
+            }
+            if (!foundIn || behind <= 0.0f)
+                break;
+            t = inLo;
+        }
         if (behind > 0.0f)
         {
             float lo = previous;
@@ -243,13 +275,15 @@ float3 WaterAboveSurfaceReflection(float3 reflectionDir, float3 worldPos, float2
             if (behind > 0.0f && behind < thicknessLimit && hit.y > minAboveYAtHit && validForeground)
             {
                 const float2 edge = min(uv, 1.0f - uv);
-                const float edgeFade = smoothstep(0.01f, 0.09f, min(edge.x, edge.y));
+                const float edgeFade = smoothstep(0.005f, 0.055f, min(edge.x, edge.y));
                 const float distFade = 1.0f - smoothstep(maxReach * 0.80f, maxReach, hi);
                 const float heightConfidence = smoothstep(minAboveYAtHit, minAboveYAtHit + 0.22f, hit.y);
                 outConfidence = saturate(edgeFade * distFade * roughnessFade * heightConfidence);
                 return g_SceneColor.SampleLevel(g_PassSampler, uv, 0.0f).rgb;
             }
         }
+        if (!projected)
+            break;
         previous = t;
     }
     return 0.0f.xxx;

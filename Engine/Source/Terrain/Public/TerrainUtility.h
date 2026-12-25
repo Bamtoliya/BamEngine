@@ -356,6 +356,8 @@ public:
 	static Mesh* CreateChunkGridMesh(float width, float length, uint32 resolution, uint32 minVertexX, uint32 maxVertexX, uint32 minVertexZ, uint32 maxVertexZ, uint32 lodStep, float skirtDepth = 0.0f);
 	// 초원거리 타일 대체용 저해상도 프록시 메시(최대 16x16 분할)를 생성한다(L4-2).
 	static Mesh* CreateProxyGridMesh(float width, float length, uint32 resolution, float skirtDepth = 0.0f);
+	// DXR 반사·ProbeGI TLAS용 3D 높이·법선·ColorBake 정점 색이 구워진 지형 메시를 생성한다.
+	static Mesh* CreateRaytracedTerrainMesh(const TerrainComponent& terrain, uint32 maxSegments = 128u);
 	// 청크 또는 전체 타일 범위에서 수면이 지형보다 높은 셀만 모아 수면 Mesh를 생성한다(W2). 수면이 없으면 nullptr.
 	static Mesh* CreateWaterMesh(const TerrainComponent& terrain, uint32 minVertexX, uint32 maxVertexX, uint32 minVertexZ, uint32 maxVertexZ);
 	// 스플라인 경로를 따라 강(River) 수면 리본 메시(VertexMaterial::color에 Flow Vector 인코딩)를 생성한다(W3).

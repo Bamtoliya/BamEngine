@@ -268,6 +268,13 @@ namespace Engine
             .Owner = owner
         });
 
+        console.RegisterVariable({
+            .Name = "r.Raytracing.TerrainReflections",
+            .Description = "Include baked-height TerrainComponent meshes in the DXR reflection/ProbeGI TLAS.",
+            .DefaultValue = true,
+            .Owner = owner
+        });
+
         // 5. log.level [category] <trace|info|warn|error|fatal>
         console.RegisterCommand({
             .Name = "log.level",

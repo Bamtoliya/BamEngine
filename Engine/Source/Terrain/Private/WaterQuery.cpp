@@ -561,6 +561,17 @@ namespace Engine
 					}
 					return found;
 				};
+				hooks.CollectRaytracedTerrainMeshes = [](const entt::registry& registry, std::vector<RenderRaytracedTerrainMesh>& outMeshes)
+				{
+					for (auto [entity, terrain, transform] : registry.view<const TerrainComponent, const WorldTransformComponent>().each())
+					{
+						if (!terrain.RaytracedMesh || terrain.TileStreamState != ETerrainTileStreamState::Loaded)
+							continue;
+						if (!IsComponentEnabled(registry, entity, terrain) || !IsWaterEntityActive(registry, entity))
+							continue;
+						outMeshes.push_back({ terrain.RaytracedMesh, transform.worldMatrix, 0.88f });
+					}
+				};
 				RenderDomainHooks::SetTerrainWaterHooks(hooks);
 			}
 		};

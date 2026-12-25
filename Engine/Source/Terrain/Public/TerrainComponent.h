@@ -418,6 +418,9 @@ namespace Engine
 		// ── 런타임 GPU/CPU 리소스 (직렬화 제외) ──
 		std::shared_ptr<Mesh> GridMesh;
 		std::shared_ptr<Mesh> ProxyMesh;
+		// DXR 반사·ProbeGI TLAS용 높이·ColorBake 베이킹 지형 메시(직렬화 제외).
+		std::shared_ptr<Mesh> RaytracedMesh;
+		uint64 RaytracedMeshSignature = 0;
 		std::shared_ptr<Mesh> SingleWaterMesh;
 		ETerrainTileStreamState TileStreamState = ETerrainTileStreamState::Loaded;
 		bool IsTileManuallyUnloaded = false;
