@@ -16,6 +16,7 @@
 #include "TemporalUpscaling.h"
 #include "OceanFFTSolver.h"
 #include "ParticleFluidSimulationManager.h"
+#include "ReSTIRManager.h"
 #include "ShallowWater2DSolver.h"
 #include "VolumetricCloudComponent.h"
 #include <memory>
@@ -408,6 +409,13 @@ private:
 	bool m_ReflectionTemporalShaderMissing = false;
 	bool m_ReflectionFilterShaderMissing = false;
 	bool m_RaytracedReflectionFailureLogged = false;
+
+	// Q6-C: ReSTIR DI/GI GPU 시공간 리저버 리샘플링 (r.ReSTIR.Enabled 시 지연 할당)
+	ReSTIRManager m_ReSTIRManager;
+	mat4 m_ReSTIRPrevViewProj{ 1.0f };
+	mat4 m_ReSTIRPrevInvViewProj{ 1.0f };
+	vec3 m_ReSTIRPrevCameraPos{ 0.0f };
+	bool m_ReSTIRPrevValid = false;
 
 	RaytracedShadowOverrides m_ProbeGIOverrides;
 	bool m_ProbeGIActive = false;

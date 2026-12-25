@@ -228,6 +228,47 @@ namespace Engine
         });
 
         console.RegisterVariable({
+            .Name = "r.ReSTIR.EnableDI",
+            .Description = "Enable ReSTIR Direct Illumination (DI) spatiotemporal reservoir pass.",
+            .DefaultValue = true,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.ReSTIR.EnableGI",
+            .Description = "Enable ReSTIR Global Illumination (GI) 1-bounce spatiotemporal reservoir pass.",
+            .DefaultValue = true,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.ReSTIR.GIBlend",
+            .Description = "Blend weight of ReSTIR GI indirect diffuse lighting into DeferredLighting (0..1).",
+            .DefaultValue = 0.75f,
+            .MinValue = 0.0,
+            .MaxValue = 1.0,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.ReSTIR.DIBlend",
+            .Description = "Blend weight of ReSTIR DI direct lighting into DeferredLighting (0..1).",
+            .DefaultValue = 0.0f,
+            .MinValue = 0.0,
+            .MaxValue = 1.0,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.ReSTIR.DebugView",
+            .Description = "ReSTIR debug visualization (0=Off, 1=ReSTIR GI, 2=ReSTIR DI, 3=DI+GI Composite).",
+            .DefaultValue = std::int32_t{ 0 },
+            .MinValue = 0.0,
+            .MaxValue = 3.0,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
             .Name = "r.Water.SsfrScale",
             .Description = "Screen-space fluid render scale (0.5 half, 0.75 balanced, 1.0 full; capped at 1080p pixels).",
             .DefaultValue = 0.75f,

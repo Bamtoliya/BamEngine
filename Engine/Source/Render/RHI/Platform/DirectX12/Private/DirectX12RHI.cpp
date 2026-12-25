@@ -19,6 +19,13 @@ namespace
 {
     enum class Dx12ValidationMode { Off, DebugLayer, GpuBased };
 
+    struct Dx12DiagnosticOptions
+    {
+        bool noSm66Heap = false;
+        bool noPsoCache = false;
+        bool rootSig11 = false;
+    };
+
     Dx12ValidationMode GetDx12ValidationMode()
     {
 #if BAM_SHIPPING
@@ -39,6 +46,28 @@ namespace
         LocalFree(argv);
         return mode;
 #endif
+    }
+
+    Dx12DiagnosticOptions GetDx12DiagnosticOptions()
+    {
+        Dx12DiagnosticOptions opts{};
+#if !BAM_SHIPPING
+        int argc = 0;
+        LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        if (!argv) return opts;
+        for (int i = 1; i < argc; ++i)
+        {
+            const std::wstring_view arg(argv[i]);
+            if (arg == L"--dx12-no-sm66-heap")
+                opts.noSm66Heap = true;
+            else if (arg == L"--dx12-no-pso-cache")
+                opts.noPsoCache = true;
+            else if (arg == L"--dx12-root-sig-1-1")
+                opts.rootSig11 = true;
+        }
+        LocalFree(argv);
+#endif
+        return opts;
     }
 
     void CALLBACK LogDx12ValidationMessage(D3D12_MESSAGE_CATEGORY category, D3D12_MESSAGE_SEVERITY severity,
@@ -405,6 +434,7 @@ EResult DirectX12RHI::Initialize(void* arg)
     if (m_FenceEvent == nullptr)
         return EResult::Fail;
 
+    const auto diagOptions = GetDx12DiagnosticOptions();
     {
         // SRV/Sampler는 여전히 Descriptor Table로 유지 (여러 개를 묶어서 바인딩)
         CD3DX12_DESCRIPTOR_RANGE srvRanges[4];
@@ -468,7 +498,7 @@ EResult DirectX12RHI::Initialize(void* arg)
         D3D12_FEATURE_DATA_SHADER_MODEL sm66Check = { D3D_SHADER_MODEL_6_6 };
         const bool hasSM66 = SUCCEEDED(m_Device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm66Check, sizeof(sm66Check))) &&
             sm66Check.HighestShaderModel >= D3D_SHADER_MODEL_6_6;
-        m_SM66DynamicResourcesSupported = hasOptions &&
+        m_SM66DynamicResourcesSupported = !diagOptions.noSm66Heap && hasOptions &&
             (bindingOptions.ResourceBindingTier >= D3D12_RESOURCE_BINDING_TIER_3) && hasSM66;
 
         CD3DX12_DESCRIPTOR_RANGE bindlessRanges[2];
@@ -492,21 +522,128 @@ EResult DirectX12RHI::Initialize(void* arg)
                 D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED;
         }
 
-        CD3DX12_ROOT_SIGNATURE_DESC rootSigDesc;
-        rootSigDesc.Init(rootParameterCount, rootParameters, m_BindlessSupported ? 1 : 0, m_BindlessSupported ? &bindlessSampler : nullptr,
-            rootFlags);
         ComPtr<ID3DBlob> signature;
         ComPtr<ID3DBlob> error;
-        HRESULT serializeHr = D3D12SerializeRootSignature(&rootSigDesc, D3D_ROOT_SIGNATURE_VERSION_1, &signature, &error);
-        if (FAILED(serializeHr) && m_SM66DynamicResourcesSupported)
+        HRESULT serializeHr = E_FAIL;
+        bool usedRootSig11 = false;
+
+        if (diagOptions.rootSig11)
         {
-            // Fallback for older D3D12 runtimes that reject SM 6.6 directly-indexed heap flags.
-            m_SM66DynamicResourcesSupported = false;
-            rootFlags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+            D3D12_FEATURE_DATA_ROOT_SIGNATURE rootSigFeature = { D3D_ROOT_SIGNATURE_VERSION_1_1 };
+            const bool supportsRootSig11 = SUCCEEDED(m_Device->CheckFeatureSupport(D3D12_FEATURE_ROOT_SIGNATURE, &rootSigFeature, sizeof(rootSigFeature))) &&
+                rootSigFeature.HighestVersion >= D3D_ROOT_SIGNATURE_VERSION_1_1;
+            if (supportsRootSig11)
+            {
+                constexpr auto volatileSrvUavFlags = D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE | D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE;
+                constexpr auto volatileSamplerFlags = D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE;
+
+                auto makeRange1 = [](D3D12_DESCRIPTOR_RANGE_TYPE type, UINT num, UINT baseReg, UINT space, D3D12_DESCRIPTOR_RANGE_FLAGS flags)
+                {
+                    D3D12_DESCRIPTOR_RANGE1 r = {};
+                    r.RangeType = type;
+                    r.NumDescriptors = num;
+                    r.BaseShaderRegister = baseReg;
+                    r.RegisterSpace = space;
+                    r.Flags = flags;
+                    r.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+                    return r;
+                };
+                auto makeTable1 = [](const D3D12_DESCRIPTOR_RANGE1* range, D3D12_SHADER_VISIBILITY vis)
+                {
+                    D3D12_ROOT_PARAMETER1 p = {};
+                    p.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+                    p.DescriptorTable.NumDescriptorRanges = 1;
+                    p.DescriptorTable.pDescriptorRanges = range;
+                    p.ShaderVisibility = vis;
+                    return p;
+                };
+                auto makeRootDesc1 = [](D3D12_ROOT_PARAMETER_TYPE type, UINT reg, UINT space, D3D12_SHADER_VISIBILITY vis)
+                {
+                    D3D12_ROOT_PARAMETER1 p = {};
+                    p.ParameterType = type;
+                    p.Descriptor.ShaderRegister = reg;
+                    p.Descriptor.RegisterSpace = space;
+                    p.Descriptor.Flags = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE;
+                    p.ShaderVisibility = vis;
+                    return p;
+                };
+
+                const D3D12_DESCRIPTOR_RANGE1 matSrv1 = makeRange1(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 16, 0, 1, volatileSrvUavFlags);
+                const D3D12_DESCRIPTOR_RANGE1 matSamp1 = makeRange1(D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, 8, 0, 1, volatileSamplerFlags);
+                const D3D12_DESCRIPTOR_RANGE1 passSrv1 = makeRange1(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, MAX_PASS_TEXTURE_SLOTS, 0, 3, volatileSrvUavFlags);
+                const D3D12_DESCRIPTOR_RANGE1 passSamp1 = makeRange1(D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER, 8, 0, 3, volatileSamplerFlags);
+                const D3D12_DESCRIPTOR_RANGE1 compUav1 = makeRange1(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, UAV_TABLE_SIZE, 2, 3, volatileSrvUavFlags);
+                const D3D12_DESCRIPTOR_RANGE1 bindlessTex1 = makeRange1(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, UINT_MAX, 0, 4, volatileSrvUavFlags);
+                const D3D12_DESCRIPTOR_RANGE1 bindlessBuf1 = makeRange1(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, UINT_MAX, 0, 5, volatileSrvUavFlags);
+
+                D3D12_ROOT_PARAMETER1 rootParams1[15] = {};
+                rootParams1[0] = makeRootDesc1(D3D12_ROOT_PARAMETER_TYPE_CBV, 0, 0, D3D12_SHADER_VISIBILITY_ALL);
+                rootParams1[1] = makeTable1(&matSrv1, D3D12_SHADER_VISIBILITY_ALL);
+                rootParams1[2] = makeTable1(&matSamp1, D3D12_SHADER_VISIBILITY_ALL);
+                rootParams1[3] = makeRootDesc1(D3D12_ROOT_PARAMETER_TYPE_CBV, 0, 2, D3D12_SHADER_VISIBILITY_ALL);
+                rootParams1[4] = makeRootDesc1(D3D12_ROOT_PARAMETER_TYPE_SRV, 0, 2, D3D12_SHADER_VISIBILITY_VERTEX);
+                rootParams1[5] = makeRootDesc1(D3D12_ROOT_PARAMETER_TYPE_CBV, 0, 3, D3D12_SHADER_VISIBILITY_ALL);
+                rootParams1[6] = makeRootDesc1(D3D12_ROOT_PARAMETER_TYPE_CBV, 1, 3, D3D12_SHADER_VISIBILITY_ALL);
+                rootParams1[7] = makeTable1(&passSrv1, D3D12_SHADER_VISIBILITY_ALL);
+                rootParams1[8] = makeTable1(&passSamp1, D3D12_SHADER_VISIBILITY_PIXEL);
+                rootParams1[9] = makeRootDesc1(D3D12_ROOT_PARAMETER_TYPE_UAV, 0, 3, D3D12_SHADER_VISIBILITY_ALL);
+                rootParams1[10] = makeRootDesc1(D3D12_ROOT_PARAMETER_TYPE_UAV, 1, 3, D3D12_SHADER_VISIBILITY_ALL);
+                rootParams1[COMPUTE_UAV_TABLE_ROOT_INDEX] = makeTable1(&compUav1, D3D12_SHADER_VISIBILITY_ALL);
+                if (m_BindlessSupported)
+                {
+                    rootParams1[BINDLESS_TEXTURE_ROOT_INDEX] = makeTable1(&bindlessTex1, D3D12_SHADER_VISIBILITY_ALL);
+                    rootParams1[BINDLESS_BUFFER_ROOT_INDEX] = makeTable1(&bindlessBuf1, D3D12_SHADER_VISIBILITY_ALL);
+                    rootParams1[BINDLESS_CONSTANTS_ROOT_INDEX].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+                    rootParams1[BINDLESS_CONSTANTS_ROOT_INDEX].Constants.ShaderRegister = 0;
+                    rootParams1[BINDLESS_CONSTANTS_ROOT_INDEX].Constants.RegisterSpace = 4;
+                    rootParams1[BINDLESS_CONSTANTS_ROOT_INDEX].Constants.Num32BitValues = MAX_BINDLESS_ROOT_CONSTANTS;
+                    rootParams1[BINDLESS_CONSTANTS_ROOT_INDEX].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+                }
+
+                D3D12_VERSIONED_ROOT_SIGNATURE_DESC versionedDesc = {};
+                versionedDesc.Version = D3D_ROOT_SIGNATURE_VERSION_1_1;
+                versionedDesc.Desc_1_1.NumParameters = rootParameterCount;
+                versionedDesc.Desc_1_1.pParameters = rootParams1;
+                versionedDesc.Desc_1_1.NumStaticSamplers = m_BindlessSupported ? 1 : 0;
+                versionedDesc.Desc_1_1.pStaticSamplers = m_BindlessSupported ? &bindlessSampler : nullptr;
+                versionedDesc.Desc_1_1.Flags = rootFlags;
+
+                serializeHr = D3D12SerializeVersionedRootSignature(&versionedDesc, &signature, &error);
+                if (FAILED(serializeHr) && m_SM66DynamicResourcesSupported)
+                {
+                    m_SM66DynamicResourcesSupported = false;
+                    rootFlags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+                    versionedDesc.Desc_1_1.Flags = rootFlags;
+                    error.Reset();
+                    serializeHr = D3D12SerializeVersionedRootSignature(&versionedDesc, &signature, &error);
+                }
+                usedRootSig11 = SUCCEEDED(serializeHr);
+                if (!usedRootSig11 && error)
+                    ENGINE_LOG_WARN("DX12Diagnostic: Root Signature 1.1 serialization failed ({}); falling back to 1.0.", static_cast<const char*>(error->GetBufferPointer()));
+            }
+            else
+            {
+                ENGINE_LOG_WARN("DX12Diagnostic: --dx12-root-sig-1-1 requested but device does not support Root Signature 1.1.");
+            }
+        }
+
+        if (!usedRootSig11)
+        {
+            CD3DX12_ROOT_SIGNATURE_DESC rootSigDesc;
             rootSigDesc.Init(rootParameterCount, rootParameters, m_BindlessSupported ? 1 : 0, m_BindlessSupported ? &bindlessSampler : nullptr,
                 rootFlags);
             error.Reset();
             serializeHr = D3D12SerializeRootSignature(&rootSigDesc, D3D_ROOT_SIGNATURE_VERSION_1, &signature, &error);
+            if (FAILED(serializeHr) && m_SM66DynamicResourcesSupported)
+            {
+                // Fallback for older D3D12 runtimes that reject SM 6.6 directly-indexed heap flags.
+                m_SM66DynamicResourcesSupported = false;
+                rootFlags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+                rootSigDesc.Init(rootParameterCount, rootParameters, m_BindlessSupported ? 1 : 0, m_BindlessSupported ? &bindlessSampler : nullptr,
+                    rootFlags);
+                error.Reset();
+                serializeHr = D3D12SerializeRootSignature(&rootSigDesc, D3D_ROOT_SIGNATURE_VERSION_1, &signature, &error);
+            }
         }
         if (FAILED(serializeHr))
         {
@@ -516,6 +653,12 @@ EResult DirectX12RHI::Initialize(void* arg)
         if (FAILED(m_Device->CreateRootSignature(0, signature->GetBufferPointer(), signature->GetBufferSize(), IID_PPV_ARGS(&m_GlobalRootSignature))))
         {
             return EResult::Fail;
+        }
+        if (diagOptions.noSm66Heap || diagOptions.noPsoCache || diagOptions.rootSig11)
+        {
+            ENGINE_LOG_INFO("DX12Diagnostic: rootSig={} sm66Heap={} psoCache={} (flags: noSm66Heap={} noPsoCache={} rootSig11={})",
+                usedRootSig11 ? "1.1" : "1.0", m_SM66DynamicResourcesSupported ? "on" : "off",
+                "disabled", diagOptions.noSm66Heap, diagOptions.noPsoCache, diagOptions.rootSig11);
         }
     }
 
@@ -539,7 +682,10 @@ EResult DirectX12RHI::Initialize(void* arg)
     }
 
     InitializeTimestampQueries();
-    InitializePipelineLibrary();
+    if (!diagOptions.noPsoCache && !diagOptions.noSm66Heap && !diagOptions.rootSig11)
+        InitializePipelineLibrary();
+    else
+        ENGINE_LOG_INFO("DX12Diagnostic: skipping Pipeline Library cache for diagnostic root signature / PSO run.");
     InitializeCapabilities();
     InitializeExplicitRHI();
     return EResult::Success;
@@ -777,6 +923,7 @@ EResult DirectX12RHI::BeginFrame()
 	m_MaterialSrvDirty = true;
 	m_PassSrvDirty = true;
 	m_ComputeUavDirty = true;
+	m_LastMaterialTableWasLighting = false;
 	m_LastPassTableWasLighting = false;
 	m_LastAppliedMaterialTableIndex = UINT32_MAX;
 	m_LastAppliedPassTableIndex = UINT32_MAX;
@@ -2537,7 +2684,7 @@ bool DirectX12RHI::AllocateImGuiSrvDescriptor(uint64& outCpuHandle, uint64& outG
 
 void DirectX12RHI::FreeImGuiSrvDescriptor(uint64 cpuHandle)
 {
-    if (!m_Device || !m_SrvAllocator || !m_SrvAllocator->GetHeap())
+    if (cpuHandle == 0ull || !m_Device || !m_SrvAllocator || !m_SrvAllocator->GetHeap())
         return;
 
     const uint32 descriptorSize = m_Device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -2549,8 +2696,14 @@ void DirectX12RHI::FreeImGuiSrvDescriptor(uint64 cpuHandle)
         return;
 
     const uint64 delta = cpuHandle - static_cast<uint64>(start.ptr);
-    const uint32 index = static_cast<uint32>(delta / descriptorSize);
-    DeferDescriptorFree(m_SrvAllocator, index);
+    if ((delta % descriptorSize) != 0ull)
+        return;
+
+    const uint64 index = delta / descriptorSize;
+    if (index >= m_SrvAllocator->GetMaxCount())
+        return;
+
+    DeferDescriptorFree(m_SrvAllocator, static_cast<uint32>(index));
 }
 
 EResult DirectX12RHI::BeginImGuiBackbufferPass(std::span<RHITexture* const> sampledTextures, const vec4& clearColor)
@@ -2572,8 +2725,8 @@ EResult DirectX12RHI::BeginImGuiBackbufferPass(std::span<RHITexture* const> samp
         backBuffer->SetCurrentState(D3D12_RESOURCE_STATE_RENDER_TARGET);
     }
 
-    std::vector<D3D12_RESOURCE_BARRIER> srvBarriers;
-    srvBarriers.reserve(sampledTextures.size());
+    m_ImGuiBarrierScratch.clear();
+    m_ImGuiBarrierScratch.reserve(sampledTextures.size());
     for (RHITexture* tex : sampledTextures)
     {
         auto* dxTex = static_cast<DirectX12Texture*>(tex);
@@ -2588,11 +2741,11 @@ EResult DirectX12RHI::BeginImGuiBackbufferPass(std::span<RHITexture* const> samp
         barrier.Transition.StateBefore = before;
         barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
         barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        srvBarriers.push_back(barrier);
+        m_ImGuiBarrierScratch.push_back(barrier);
         dxTex->SetCurrentState(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     }
-    if (!srvBarriers.empty())
-        m_CommandList->ResourceBarrier(static_cast<UINT>(srvBarriers.size()), srvBarriers.data());
+    if (!m_ImGuiBarrierScratch.empty())
+        m_CommandList->ResourceBarrier(static_cast<UINT>(m_ImGuiBarrierScratch.size()), m_ImGuiBarrierScratch.data());
 
     const D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = backBuffer->GetRTVHandle();
     m_CommandList->OMSetRenderTargets(1, &rtvHandle, FALSE, nullptr);
@@ -2932,7 +3085,8 @@ EResult DirectX12RHI::ApplyShaderResources()
     // 영속 전역 Bindless 힙 테이블([12]/[13])과 루트 상수([14])를 Graphics/Compute 공통으로 먼저 보장한다.
     EnsureBindlessRootTablesBound(isCompute);
 
-    const bool isLighting = isCompute || (m_CurrentRenderPass && m_CurrentRenderPass->GetPassType() == ERenderPassType::Lighting);
+    const bool isLightingGraphics = !isCompute && m_CurrentRenderPass && m_CurrentRenderPass->GetPassType() == ERenderPassType::Lighting;
+    const bool isLighting = isCompute || isLightingGraphics;
     const bool isWaterTransparent = !isCompute && m_CurrentRenderPass &&
         m_CurrentRenderPass->GetPassType() == ERenderPassType::ForwardTransparent;
     const bool hasComputeTlas = isCompute && (m_ComputeAccelerationStructure != nullptr);
@@ -2960,7 +3114,8 @@ EResult DirectX12RHI::ApplyShaderResources()
         return false;
     };
 
-    bool needMaterialUpdate = m_MaterialSrvDirty || pipelineDomainChanged || (m_LastAppliedMaterialTableIndex == UINT32_MAX);
+    bool needMaterialUpdate = m_MaterialSrvDirty || pipelineDomainChanged || (m_LastAppliedMaterialTableIndex == UINT32_MAX) ||
+        (m_LastMaterialTableWasLighting != isLightingGraphics);
     if (!needMaterialUpdate && hasUntransitionedSlot(0u, MAX_MATERIAL_TEXTURE_SLOTS, false))
         needMaterialUpdate = true;
     bool needPassUpdate = m_PassSrvDirty || pipelineDomainChanged || (m_LastAppliedPassTableIndex == UINT32_MAX) ||
@@ -3097,6 +3252,7 @@ EResult DirectX12RHI::ApplyShaderResources()
 
         uint64 hA = 14695981039346656037ull;
         uint64 hB = 0x243f6a8885a308d3ull;
+        hashCombinePair(hA, hB, isLightingGraphics ? 1ull : 0ull);
         for (uint32 slot = 0; slot < MAX_MATERIAL_TEXTURE_SLOTS; ++slot)
         {
             auto& view = matViews[slot];
@@ -3110,6 +3266,18 @@ EResult DirectX12RHI::ApplyShaderResources()
 
             hashCombinePair(hA, hB, reinterpret_cast<uintptr_t>(matResources[slot]));
             hashCombinePair(hA, hB, reinterpret_cast<uintptr_t>(matTextures[slot]));
+        }
+
+        // lightingPS.hlsl declares Texture3D<float4> gCloudBaseShape at t0, space1.
+        // When unbound, write a TEXTURE3D null SRV instead of copying a TEXTURE2D null SRV.
+        const bool needLightingCloud3DNull = isLightingGraphics && (matResources[0] == nullptr);
+        if (needLightingCloud3DNull)
+        {
+            auto& view0 = matViews[0];
+            view0.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE3D;
+            view0.Texture3D.MostDetailedMip = 0;
+            view0.Texture3D.MipLevels = 1;
+            view0.Texture3D.ResourceMinLODClamp = 0.0f;
         }
 
         transitionSampledTextures(matTextures, MAX_MATERIAL_TEXTURE_SLOTS, false);
@@ -3136,7 +3304,7 @@ EResult DirectX12RHI::ApplyShaderResources()
                 m_Device->CopyDescriptorsSimple(MAX_MATERIAL_TEXTURE_SLOTS, destination, tmplHandle, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
                 for (uint32 slot = 0; slot < MAX_MATERIAL_TEXTURE_SLOTS; ++slot)
                 {
-                    if (matResources[slot] != nullptr)
+                    if (matResources[slot] != nullptr || (slot == 0u && needLightingCloud3DNull))
                     {
                         D3D12_CPU_DESCRIPTOR_HANDLE slotDst = destination;
                         slotDst.ptr += static_cast<SIZE_T>(slot) * descriptorSize;
@@ -3158,6 +3326,7 @@ EResult DirectX12RHI::ApplyShaderResources()
         }
 
         m_LastAppliedMaterialTableIndex = matTableIndex;
+        m_LastMaterialTableWasLighting = isLightingGraphics;
         m_MaterialSrvDirty = false;
     }
 
@@ -3221,15 +3390,17 @@ EResult DirectX12RHI::ApplyShaderResources()
                 {
                     passResources[passSlot] = static_cast<ID3D12Resource*>(buffer->GetNativeHandle());
                     const auto bufferDesc = passResources[passSlot]->GetDesc();
-                    if (bufferDesc.Width >= 8)
+                    const uint32 stride = buffer->GetStride() > 0u ? buffer->GetStride() : 8u;
+                    if (bufferDesc.Width >= stride && (bufferDesc.Width / stride) <= 0xFFFFFFFFull)
                     {
                         view.Format = DXGI_FORMAT_UNKNOWN;
                         view.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
                         view.Buffer.FirstElement = 0;
-                        view.Buffer.NumElements = static_cast<UINT>(bufferDesc.Width / 8);
-                        view.Buffer.StructureByteStride = 8;
+                        view.Buffer.NumElements = static_cast<UINT>(bufferDesc.Width / stride);
+                        view.Buffer.StructureByteStride = stride;
                         view.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_NONE;
                         hashCombinePair(hA, hB, reinterpret_cast<uintptr_t>(passResources[passSlot]) ^ 0x1002ull);
+                        hashCombinePair(hA, hB, static_cast<uint64>(stride));
                         continue;
                     }
                     passResources[passSlot] = nullptr;
@@ -3243,15 +3414,17 @@ EResult DirectX12RHI::ApplyShaderResources()
                 {
                     passResources[passSlot] = static_cast<ID3D12Resource*>(buffer->GetNativeHandle());
                     const auto bufferDesc = passResources[passSlot]->GetDesc();
-                    if (bufferDesc.Width >= 4)
+                    const uint32 stride = buffer->GetStride() > 0u ? buffer->GetStride() : 4u;
+                    if (bufferDesc.Width >= stride && (bufferDesc.Width / stride) <= 0xFFFFFFFFull)
                     {
                         view.Format = DXGI_FORMAT_UNKNOWN;
                         view.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
                         view.Buffer.FirstElement = 0;
-                        view.Buffer.NumElements = static_cast<UINT>(bufferDesc.Width / 4);
-                        view.Buffer.StructureByteStride = 4;
+                        view.Buffer.NumElements = static_cast<UINT>(bufferDesc.Width / stride);
+                        view.Buffer.StructureByteStride = stride;
                         view.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_NONE;
                         hashCombinePair(hA, hB, reinterpret_cast<uintptr_t>(passResources[passSlot]) ^ 0x1003ull);
+                        hashCombinePair(hA, hB, static_cast<uint64>(stride));
                         continue;
                     }
                     passResources[passSlot] = nullptr;

@@ -1,7 +1,14 @@
 #include "ReSTIRManager.h"
 
+#include "Functions.h"
+#include "PipelineManager.h"
+#include "PlatformPath.h"
 #include "RHI.h"
+#include "RHIBuffer.h"
 #include "RHIPipeline.h"
+#include "RHITexture.h"
+#include "RenderTargetTypes.h"
+#include "Renderer.h"
 #include "ResourceManager.h"
 #include "Shader.h"
 #include "Unicode.h"
@@ -86,12 +93,22 @@ namespace Engine
             return std::pow(t, falloff);
         }
 
-        EResult ReSTIREnsureComputePipeline(RHI* rhi, const wchar_t* key, RHIPipeline*& pipeline)
+        EResult ReSTIREnsureComputePipeline(const wchar_t* key, const wchar_t* file, RHIPipeline*& pipeline)
         {
             if (pipeline)
                 return EResult::Success;
 
-            auto handle = ResourceManager::Get().GetResourceHandle<Shader>(key);
+            auto& resources = ResourceManager::Get();
+            auto handle = resources.GetResourceHandle<Shader>(key);
+            if (!handle.Get())
+            {
+                const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : DefaultHostRHIType();
+                ShaderDesc desc{};
+                desc.Key = key;
+                PopulateShaderDescBinaryPaths(desc, PlatformPath::GetEngineResourceRoot() / "Shader" / "bin", file, rhiType);
+                desc.shaderType = EShaderType::Compute;
+                handle = resources.LoadResource<Shader>(&desc);
+            }
             Shader* shader = handle.Get();
             if (!shader || !shader->GetRHIShader())
             {
@@ -102,7 +119,7 @@ namespace Engine
             RHIPipelineDesc desc{};
             desc.pipelineType = EPipelineType::Compute;
             desc.computeShader = shader->GetRHIShader();
-            pipeline = rhi->CreatePipeline(desc);
+            pipeline = PipelineManager::Get().GetOrCreatePipeline(desc);
             if (!pipeline)
             {
                 ENGINE_LOG_WARN("ReSTIR compute pipeline creation failed: {}", Unicode::WideToUtf8(key));
@@ -952,23 +969,43 @@ namespace Engine
         return EResult::Success;
     }
 
+    void ReSTIRManager::ShutdownGPU()
+    {
+        for (auto*& buf : m_DIReservoirBuffers)
+            Safe_Release(buf);
+        Safe_Release(m_DITemporalBuffer);
+        for (auto*& buf : m_GIReservoirBuffers)
+            Safe_Release(buf);
+        Safe_Release(m_DirectLightingTex);
+        Safe_Release(m_IndirectLightingTex);
+        Safe_Release(m_PrevDepthTex);
+        Safe_Release(m_PrevNormalTex);
+        m_GpuWidth = 0u;
+        m_GpuHeight = 0u;
+        m_GpuAllocatedDI = false;
+        m_GpuAllocatedGI = false;
+        m_HistoryValid = false;
+        m_FrameIndex = 0u;
+        m_PingPongIndex = 0u;
+    }
+
     void ReSTIRManager::Free()
     {
-        Safe_Release(m_DiTemporalPipeline);
-        Safe_Release(m_DiSpatialPipeline);
-        Safe_Release(m_GiResamplePipeline);
-        Safe_Release(m_CompositePipeline);
+        ShutdownGPU();
+        m_DiTemporalPipeline = nullptr;
+        m_DiSpatialPipeline = nullptr;
+        m_GiResamplePipeline = nullptr;
+        m_CompositePipeline = nullptr;
         m_RHI = nullptr;
         m_PipelineFailed = false;
         m_Initialized = false;
-        m_HistoryValid = false;
-        m_FrameIndex = 0u;
         m_Stats = {};
     }
 
     void ReSTIRManager::ResetHistory() noexcept
     {
         m_HistoryValid = false;
+        m_FrameIndex = 0u;
     }
 
     bool ReSTIRManager::CanUseGPU()
@@ -987,15 +1024,277 @@ namespace Engine
     {
         if (!m_RHI)
             return EResult::Fail;
-        if (IsFailure(ReSTIREnsureComputePipeline(m_RHI, L"restirDiTemporalCS", m_DiTemporalPipeline)))
+        if (IsFailure(ReSTIREnsureComputePipeline(L"Resources/Shader/restirDiTemporalCS", L"restirDiTemporalCS.cso", m_DiTemporalPipeline)))
             return EResult::Fail;
-        if (IsFailure(ReSTIREnsureComputePipeline(m_RHI, L"restirDiSpatialCS", m_DiSpatialPipeline)))
+        if (IsFailure(ReSTIREnsureComputePipeline(L"Resources/Shader/restirDiSpatialCS", L"restirDiSpatialCS.cso", m_DiSpatialPipeline)))
             return EResult::Fail;
-        if (IsFailure(ReSTIREnsureComputePipeline(m_RHI, L"restirGiResampleCS", m_GiResamplePipeline)))
+        if (IsFailure(ReSTIREnsureComputePipeline(L"Resources/Shader/restirGiResampleCS", L"restirGiResampleCS.cso", m_GiResamplePipeline)))
             return EResult::Fail;
-        if (IsFailure(ReSTIREnsureComputePipeline(m_RHI, L"restirCompositeCS", m_CompositePipeline)))
+        if (IsFailure(ReSTIREnsureComputePipeline(L"Resources/Shader/restirCompositeCS", L"restirCompositeCS.cso", m_CompositePipeline)))
             return EResult::Fail;
         return EResult::Success;
+    }
+
+    bool ReSTIRManager::EnsureGpuResources(RHI* rhi, uint32 width, uint32 height, RHITexture* depthTex, RHITexture* normalTex)
+    {
+        if (!rhi || width == 0u || height == 0u || !depthTex || !normalTex)
+            return false;
+        m_RHI = rhi;
+        if (!CanUseGPU())
+            return false;
+
+        const bool wantDI = m_Config.EnableDI;
+        const bool wantGI = m_Config.EnableGI;
+        if (!wantDI && !wantGI)
+            return false;
+
+        if (m_GpuWidth != width || m_GpuHeight != height || m_GpuAllocatedDI != wantDI || m_GpuAllocatedGI != wantGI)
+        {
+            ShutdownGPU();
+            const uint64 pixelCount = static_cast<uint64>(width) * static_cast<uint64>(height);
+            if (pixelCount == 0u || pixelCount > (4096ull * 4096ull))
+                return false;
+
+            RHITextureDesc colorDesc{};
+            colorDesc.width = width;
+            colorDesc.height = height;
+            colorDesc.format = ETextureFormat::R16G16B16A16_FLOAT;
+            colorDesc.dimension = ETextureDimension::Texture2D;
+            colorDesc.usage = ETextureUsage::Sampler | ETextureUsage::ComputeReadWrite;
+
+            RHITextureDesc prevDepthDesc{};
+            prevDepthDesc.width = width;
+            prevDepthDesc.height = height;
+            prevDepthDesc.format = depthTex->GetFormat();
+            prevDepthDesc.dimension = ETextureDimension::Texture2D;
+            prevDepthDesc.usage = ETextureUsage::Sampler | ETextureUsage::DepthStencilTarget;
+
+            RHITextureDesc prevNormalDesc{};
+            prevNormalDesc.width = width;
+            prevNormalDesc.height = height;
+            prevNormalDesc.format = normalTex->GetFormat();
+            prevNormalDesc.dimension = ETextureDimension::Texture2D;
+            prevNormalDesc.usage = ETextureUsage::Sampler;
+
+            m_PrevDepthTex = rhi->CreateTexture(prevDepthDesc);
+            m_PrevNormalTex = rhi->CreateTexture(prevNormalDesc);
+            if (!m_PrevDepthTex || !m_PrevNormalTex)
+            {
+                ShutdownGPU();
+                return false;
+            }
+
+            if (wantDI)
+            {
+                const uint32 diBytes = static_cast<uint32>(pixelCount * sizeof(ReSTIRDIReservoir));
+                m_DIReservoirBuffers[0] = rhi->CreateBuffer(nullptr, diBytes, sizeof(ReSTIRDIReservoir), ERHIBufferType::Storage);
+                m_DIReservoirBuffers[1] = rhi->CreateBuffer(nullptr, diBytes, sizeof(ReSTIRDIReservoir), ERHIBufferType::Storage);
+                m_DITemporalBuffer = rhi->CreateBuffer(nullptr, diBytes, sizeof(ReSTIRDIReservoir), ERHIBufferType::Storage);
+                m_DirectLightingTex = rhi->CreateTexture(colorDesc);
+                if (!m_DIReservoirBuffers[0] || !m_DIReservoirBuffers[1] || !m_DITemporalBuffer || !m_DirectLightingTex)
+                {
+                    ShutdownGPU();
+                    return false;
+                }
+            }
+
+            if (wantGI)
+            {
+                const uint32 giBytes = static_cast<uint32>(pixelCount * sizeof(ReSTIRGIReservoir));
+                m_GIReservoirBuffers[0] = rhi->CreateBuffer(nullptr, giBytes, sizeof(ReSTIRGIReservoir), ERHIBufferType::Storage);
+                m_GIReservoirBuffers[1] = rhi->CreateBuffer(nullptr, giBytes, sizeof(ReSTIRGIReservoir), ERHIBufferType::Storage);
+                m_IndirectLightingTex = rhi->CreateTexture(colorDesc);
+                if (!m_GIReservoirBuffers[0] || !m_GIReservoirBuffers[1] || !m_IndirectLightingTex)
+                {
+                    ShutdownGPU();
+                    return false;
+                }
+            }
+
+            m_GpuWidth = width;
+            m_GpuHeight = height;
+            m_GpuAllocatedDI = wantDI;
+            m_GpuAllocatedGI = wantGI;
+            m_HistoryValid = false;
+            m_FrameIndex = 0u;
+            m_PingPongIndex = 0u;
+        }
+        return true;
+    }
+
+    bool ReSTIRManager::DispatchGPU(RHI* rhi, const ReSTIRGpuInputs& inputs, ReSTIRGpuOutputs& outOutputs)
+    {
+        outOutputs = {};
+        if (!rhi || !inputs.DepthTex || !inputs.NormalTex || !inputs.AlbedoTex)
+            return false;
+        if (!m_Initialized)
+            Initialize(m_Config, rhi);
+        if (!EnsureGpuResources(rhi, inputs.Width, inputs.Height, inputs.DepthTex, inputs.NormalTex))
+            return false;
+
+        const uint32 groupsX = (inputs.Width + 7u) / 8u;
+        const uint32 groupsY = (inputs.Height + 7u) / 8u;
+        const uint32 prevIdx = m_PingPongIndex ^ 1u;
+        const uint32 currIdx = m_PingPongIndex;
+
+        // FrameIndex == 0 when history is not yet populated so shaders never read uninitialized previous reservoirs.
+        const uint32 effectiveFrameIndex = m_HistoryValid ? (m_FrameIndex + 1u) : 0u;
+        const uint32 savedFrameIndex = m_FrameIndex;
+        m_FrameIndex = effectiveFrameIndex;
+        const ReSTIRParams params = BuildGPUParams(
+            inputs.Width,
+            inputs.Height,
+            inputs.InvViewProj,
+            inputs.PrevViewProj,
+            inputs.CameraPos,
+            inputs.LightCount,
+            inputs.NearZ,
+            inputs.FarZ,
+            inputs.ProbeGridOrigin,
+            inputs.ProbeGridBlend,
+            inputs.ProbeGridSpacing);
+        m_FrameIndex = savedFrameIndex;
+
+        struct alignas(16) ReSTIRPrevCameraData
+        {
+            mat4 PrevInvViewProj{ 1.0f };
+            vec4 PrevCameraPosAndPad{ 0.0f };
+        };
+        static_assert(sizeof(ReSTIRPrevCameraData) == 80u, "ReSTIRPrevCameraData must match HLSL b1, space3 layout.");
+        ReSTIRPrevCameraData prevCamera{};
+        prevCamera.PrevInvViewProj = inputs.PrevInvViewProj;
+        prevCamera.PrevCameraPosAndPad = vec4(inputs.PrevCameraPos, 0.0f);
+
+        bool anyExecuted = false;
+
+        // 1. ReSTIR DI (Initial RIS + Temporal -> Spatial + Shading)
+        if (m_Config.EnableDI && m_DIReservoirBuffers[currIdx] && m_DITemporalBuffer && m_DirectLightingTex)
+        {
+            const RHI::RHIResourceBarrier diTempPreBarriers[] = {
+                { nullptr, m_DIReservoirBuffers[prevIdx], RHI::ERHIResourceState::ShaderResource },
+                { nullptr, m_DITemporalBuffer, RHI::ERHIResourceState::UnorderedAccess }
+            };
+            rhi->BeginPassMetrics(L"ReSTIR_DI_Temporal");
+            bool diOk = IsSuccess(rhi->ResourceBarriers(diTempPreBarriers, 2u)) &&
+                IsSuccess(rhi->BindPipeline(m_DiTemporalPipeline)) &&
+                IsSuccess(rhi->BindConstantBuffer(&params, sizeof(params), 2)) &&
+                IsSuccess(rhi->BindConstantBuffer(&prevCamera, sizeof(prevCamera), 3)) &&
+                IsSuccess(rhi->BindTexture(inputs.DepthTex, MAX_MATERIAL_TEXTURE_SLOTS + 0u)) &&
+                IsSuccess(rhi->BindTexture(inputs.NormalTex, MAX_MATERIAL_TEXTURE_SLOTS + 1u)) &&
+                IsSuccess(rhi->BindTexture(inputs.AlbedoTex, MAX_MATERIAL_TEXTURE_SLOTS + 2u)) &&
+                IsSuccess(rhi->BindTexture(inputs.MotionVectorsTex, MAX_MATERIAL_TEXTURE_SLOTS + 3u)) &&
+                IsSuccess(rhi->BindTexture(m_HistoryValid ? m_PrevDepthTex : inputs.DepthTex, MAX_MATERIAL_TEXTURE_SLOTS + 4u)) &&
+                IsSuccess(rhi->BindTexture(m_HistoryValid ? m_PrevNormalTex : inputs.NormalTex, MAX_MATERIAL_TEXTURE_SLOTS + 5u)) &&
+                IsSuccess(rhi->BindStorageBuffer(m_DIReservoirBuffers[prevIdx], 1u)) &&
+                IsSuccess(rhi->BindComputeStorageBuffer(m_DITemporalBuffer, 0u)) &&
+                IsSuccess(rhi->Dispatch(groupsX, groupsY, 1u));
+            rhi->EndPassMetrics();
+
+            (void)rhi->BindComputeStorageBuffer(nullptr, 0u);
+            (void)rhi->BindStorageBuffer(nullptr, 1u);
+
+            if (diOk)
+            {
+                const RHI::RHIResourceBarrier diSpatPreBarriers[] = {
+                    { nullptr, m_DITemporalBuffer, RHI::ERHIResourceState::ShaderResource },
+                    { nullptr, m_DIReservoirBuffers[currIdx], RHI::ERHIResourceState::UnorderedAccess }
+                };
+                const RHI::RHIResourceBarrier diSpatPostBarriers[] = {
+                    { nullptr, m_DIReservoirBuffers[currIdx], RHI::ERHIResourceState::ShaderResource },
+                    { m_DirectLightingTex, nullptr, RHI::ERHIResourceState::ShaderResource }
+                };
+                rhi->BeginPassMetrics(L"ReSTIR_DI_Spatial");
+                diOk = IsSuccess(rhi->ResourceBarriers(diSpatPreBarriers, 2u)) &&
+                    IsSuccess(rhi->BindPipeline(m_DiSpatialPipeline)) &&
+                    IsSuccess(rhi->BindConstantBuffer(&params, sizeof(params), 2)) &&
+                    IsSuccess(rhi->BindTexture(inputs.DepthTex, MAX_MATERIAL_TEXTURE_SLOTS + 0u)) &&
+                    IsSuccess(rhi->BindTexture(inputs.NormalTex, MAX_MATERIAL_TEXTURE_SLOTS + 1u)) &&
+                    IsSuccess(rhi->BindTexture(inputs.AlbedoTex, MAX_MATERIAL_TEXTURE_SLOTS + 2u)) &&
+                    IsSuccess(rhi->BindStorageBuffer(m_DITemporalBuffer, 1u)) &&
+                    IsSuccess(rhi->BindComputeStorageBuffer(m_DIReservoirBuffers[currIdx], 0u)) &&
+                    IsSuccess(rhi->BindComputeStorageTexture(m_DirectLightingTex, 0u)) &&
+                    IsSuccess(rhi->Dispatch(groupsX, groupsY, 1u)) &&
+                    IsSuccess(rhi->ResourceBarriers(diSpatPostBarriers, 2u));
+                rhi->EndPassMetrics();
+            }
+
+            for (uint32 slot = 0u; slot <= 5u; ++slot)
+                (void)rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + slot);
+            (void)rhi->BindStorageBuffer(nullptr, 1u);
+            (void)rhi->BindComputeStorageBuffer(nullptr, 0u);
+            (void)rhi->BindComputeStorageTexture(nullptr, 0u);
+
+            if (diOk)
+            {
+                const uint32 idx = rhi->GetBindlessIndex(m_DirectLightingTex);
+                if (idx != RHI::INVALID_BINDLESS_INDEX)
+                {
+                    outOutputs.DirectLightingTex = m_DirectLightingTex;
+                    outOutputs.DirectBindlessIndex = idx;
+                    anyExecuted = true;
+                }
+            }
+        }
+
+        // 2. ReSTIR GI (1-Bounce Screen-Space + Hemisphere Fallback + Spatiotemporal Resampling)
+        // t12/t13, space3 are Texture2D null-safe slots (unlike t7/t10 which are TextureCube null slots in isLighting).
+        if (m_Config.EnableGI && m_GIReservoirBuffers[currIdx] && m_IndirectLightingTex)
+        {
+            const RHI::RHIResourceBarrier giPreBarriers[] = {
+                { nullptr, m_GIReservoirBuffers[prevIdx], RHI::ERHIResourceState::ShaderResource },
+                { nullptr, m_GIReservoirBuffers[currIdx], RHI::ERHIResourceState::UnorderedAccess }
+            };
+            const RHI::RHIResourceBarrier giPostBarriers[] = {
+                { nullptr, m_GIReservoirBuffers[currIdx], RHI::ERHIResourceState::ShaderResource },
+                { m_IndirectLightingTex, nullptr, RHI::ERHIResourceState::ShaderResource }
+            };
+            rhi->BeginPassMetrics(L"ReSTIR_GI_Resample");
+            const bool giOk = IsSuccess(rhi->ResourceBarriers(giPreBarriers, 2u)) &&
+                IsSuccess(rhi->BindPipeline(m_GiResamplePipeline)) &&
+                IsSuccess(rhi->BindConstantBuffer(&params, sizeof(params), 2)) &&
+                IsSuccess(rhi->BindConstantBuffer(&prevCamera, sizeof(prevCamera), 3)) &&
+                IsSuccess(rhi->BindTexture(inputs.DepthTex, MAX_MATERIAL_TEXTURE_SLOTS + 0u)) &&
+                IsSuccess(rhi->BindTexture(inputs.NormalTex, MAX_MATERIAL_TEXTURE_SLOTS + 1u)) &&
+                IsSuccess(rhi->BindTexture(inputs.AlbedoTex, MAX_MATERIAL_TEXTURE_SLOTS + 2u)) &&
+                IsSuccess(rhi->BindTexture(inputs.MotionVectorsTex, MAX_MATERIAL_TEXTURE_SLOTS + 3u)) &&
+                IsSuccess(rhi->BindTexture(m_HistoryValid ? m_PrevDepthTex : inputs.DepthTex, MAX_MATERIAL_TEXTURE_SLOTS + 4u)) &&
+                IsSuccess(rhi->BindTexture(m_HistoryValid ? m_PrevNormalTex : inputs.NormalTex, MAX_MATERIAL_TEXTURE_SLOTS + 5u)) &&
+                IsSuccess(rhi->BindTexture(inputs.PrevSceneColorTex, MAX_MATERIAL_TEXTURE_SLOTS + 12u)) &&
+                IsSuccess(rhi->BindTexture(inputs.ProbeIrradianceTex, MAX_MATERIAL_TEXTURE_SLOTS + 13u)) &&
+                IsSuccess(rhi->BindStorageBuffer(m_GIReservoirBuffers[prevIdx], 2u)) &&
+                IsSuccess(rhi->BindComputeStorageBuffer(m_GIReservoirBuffers[currIdx], 0u)) &&
+                IsSuccess(rhi->BindComputeStorageTexture(m_IndirectLightingTex, 0u)) &&
+                IsSuccess(rhi->Dispatch(groupsX, groupsY, 1u)) &&
+                IsSuccess(rhi->ResourceBarriers(giPostBarriers, 2u));
+            rhi->EndPassMetrics();
+
+            for (const uint32 slot : { 0u, 1u, 2u, 3u, 4u, 5u, 12u, 13u })
+                (void)rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS + slot);
+            (void)rhi->BindStorageBuffer(nullptr, 2u);
+            (void)rhi->BindComputeStorageBuffer(nullptr, 0u);
+            (void)rhi->BindComputeStorageTexture(nullptr, 0u);
+
+            if (giOk)
+            {
+                const uint32 idx = rhi->GetBindlessIndex(m_IndirectLightingTex);
+                if (idx != RHI::INVALID_BINDLESS_INDEX)
+                {
+                    outOutputs.IndirectLightingTex = m_IndirectLightingTex;
+                    outOutputs.IndirectBindlessIndex = idx;
+                    anyExecuted = true;
+                }
+            }
+        }
+
+        if (anyExecuted)
+        {
+            (void)rhi->CopyTexture(inputs.DepthTex, m_PrevDepthTex);
+            (void)rhi->CopyTexture(inputs.NormalTex, m_PrevNormalTex);
+            m_PingPongIndex ^= 1u;
+            m_HistoryValid = true;
+            m_FrameIndex = effectiveFrameIndex + 1u;
+        }
+        return anyExecuted;
     }
 
     void ReSTIRManager::SetConfig(const ReSTIRConfig& config) noexcept

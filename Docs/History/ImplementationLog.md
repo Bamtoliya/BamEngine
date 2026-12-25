@@ -2,6 +2,31 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-25] Track C-1 ReSTIR DI/GI 라이브 GPU 배선·DX12 결함 7건 수정 및 RF-01A/B 진단 분기 (`Engine`, `Shader`, `Docs`)
+
+- **배경 및 목적**: Phase 4 Track C-1(ReSTIR DI/GI 시공간 리저버 리샘플링)을 `DeferredSceneRenderer` 실파이프라인에 라이브 배선하는 과정에서 발견된 GPU TDR·3중 쉬머·Bindless UAV 읽기 해저드·DX12 기저 결함 총 7건을 일괄 수정하고, 기존 미해결 P0 간헐 점멸(`RF-01A/B`)에 대해 `PreDraw` 계측 및 Root Signature 1.1 / SM6.6 / PSO 캐시 / Debug Layer / GBV / Vulkan 교차 분기를 수행했다.
+- **주요 변경 사항**:
+  1. **Track C-1 ReSTIR DI/GI 라이브 배선 및 안정화 (`ReSTIRManager.{h,cpp}`, `DeferredSceneLighting.cpp`, `DeferredSceneRenderer.{h,cpp}`, `DeferredProfileShaders.cpp`, `lightingPS.hlsl`, `restirDiTemporalCS.hlsl`, `restirDiSpatialCS.hlsl`, `restirGiResampleCS.hlsl`, `ConsoleBindings.cpp`, `ShaderLayoutCheck.cpp`, `BINDING_LAYOUT.md`)**:
+     - `DeferredLightingPassData`를 `656B → 672B`로 확장(`ReSTIRIndirectTex`, `ReSTIRDirectTex`, `ReSTIRGIBlend`, `ReSTIRDIBlendAndDebug`)하고 `r.ReSTIR.*` CVar 6종(`Enabled`, `EnableDI`, `EnableGI`, `GIBlend`, `DIBlend`, `DebugView`)과 `ShaderLayoutCheck` ABI 앵커를 동기화했다.
+     - 리저버 버퍼 디스패치 전후 명시적 `ResourceBarriers(...)` 및 `m_DirectLightingTex`/`m_IndirectLightingTex`의 `UNORDERED_ACCESS → ShaderResource` 전이(Bindless `space4` 합법 읽기)를 추가하고, `PrevSceneColorTex`/`ProbeIrradianceTex`를 `TextureCube` null 슬롯(`t7/t10`)에서 `Texture2D` 슬롯(`t12/t13, space3`)으로 이동했다.
+     - `ReSTIRPrevCameraData`(`b1, space3`, 80B: `PrevInvViewProj`, `PrevCameraPos`)와 `PrevViewProj` 재투영을 추가해 정적 픽셀(`NO_MOTION`) 카메라·TAA 지터 쉬머를 해소하고, `SoftClampGIRadiance` 파이어플라이 클램프와 Submit 단계 `FlushRenderThread()` + `ShutdownGPU()` 자원 회수 경로를 연결했다.
+  2. **DX12 RHI 기저 결함 수정 및 진단 플래그 추가 (`DirectX12RHI.{h,cpp}`, `DirectX12Texture.cpp`, `DirectX12DescriptorAllocator.h`)**:
+     - `ApplyShaderResources()`의 `t8/t9(space3)` 고정 `8B/4B` 스트라이드를 `buffer->GetStride()` 동적 반영 + `m_PassTableCache` 해시로 수정하고, `lightingPS` 미바인딩 `t0(space1)`(`Texture3D gCloudBaseShape`)에 `TEXTURE3D` null SRV를 기록하도록 보강(`m_LastMaterialTableWasLighting` 캐시 키 추가)했다.
+     - `DirectX12Texture::Free()`의 `RTV`/`DSV`/`CubeDSV` 즉시 해제를 `DeferDescriptorFree(...)` 지연 해제로 전환해 GPU 인플라이트 디스크립터 해제 위험을 제거했다.
+     - Non-Shipping 시작 진단 플래그 `--dx12-no-sm66-heap`, `--dx12-no-pso-cache`, `--dx12-root-sig-1-1`을 추가했다.
+  3. **`RF-01A/B` `PreDraw` 계측 확장 및 분기 기록 (`Renderer.h`, `RendererFlickerTrace.cpp`, `RenderingFlickerDiagnostics.md`)**:
+     - 비가상 `Renderer::TraceLightingPreDraw()`를 추가해 `Draw(3)` 직전 `LightingColor` 8×8 ROI를 리드백(`TraceTargetBytes * 12`)하고 CSV 컬럼을 확장했다.
+- **검증 현황**:
+  - **통과 (사용자 빌드 & CTest 완료)**: 셰이더 전체 컴파일, `x64-ninja-release` 빌드, `ReSTIRCheck` · `ShaderLayoutCheck` · `RHIConformanceCheck` 통과.
+  - **통과 (MCP 라이브 실환경 GPU & `--dx12-debug` 검증, RTX 4090 / 드라이버 `621.47`)**:
+    - `04_SponzaGIAndVSM` ReSTIR DI/GI ON: **82 FPS**, `11.76 ms` GPU(`+1.02 ms`), TDR/행 0건, `r.ReSTIR.Enabled 0` 전환 시 **747 MB VRAM**·디스크립터 7개 즉시 회수.
+    - `--dx12-debug` CPU Debug Layer 전 구간(`03_NatureAndWater`, `04_SponzaGIAndVSM`, ReSTIR ON/OFF, Mode 13 60/60): D3D12 경고/오류 **0건**.
+  - **`RF-01A/B` 분기 결과 (미해결 / Open — 상세: [RenderingFlickerDiagnostics.md](../Testing/RenderingFlickerDiagnostics.md))**:
+    - 일반 Release DX12에서 **Run A**(300/300 Mode 13 → Mode 0 PBR 출력) 및 **Run G**(30/30 `b1, space3` 정상 + `b0, space0` 단독 매직 소실 `camMiss=64/64`) 포착.
+    - `--dx12-root-sig-1-1 --dx12-no-sm66-heap --dx12-no-pso-cache`에서도 **Run J**(완전 정상상태 38초 경과 시점, Frame 1~6 실패 → Frame 7 동일 `cbvAddress=0x0AE3E100` / `tableIndex=44744` / `pipelineId`에서 자가 복구)가 재현되어 **Root Signature 1.0, SM 6.6 `HEAP_DIRECTLY_INDEXED`, `pipeline_v2.library` PSO 캐시, D3D12 CPU Debug Layer 오류, BLAS 빌드 과도기**를 실측 배제.
+    - `--dx12-gpu-validation`(GBV)은 `03_NatureAndWater` 첫 프레임 60초+ 정체로 대형 씬 부적합, `--rhi vulkan`은 프레임이 **한 자릿수(< 10 FPS)** 로 급락해 고FPS·중첩 A/B 비교 **실험 불가능 판정**.
+  - **잔여 항목**: (1) `restirGiResampleCS.hlsl` 원시 GI 1-spp 스파클(`GenerateInitialGISample` PDF 보정) 미세 폴리시, (2) `RF-01A/B` 차기 DX12 내부 분기(Descriptor Table CBV vs Root CBV A/B 및 NVIDIA 드라이버 버전 대조).
+
 ### [2026-12-25] 통합 수면·액체 파이프라인 Track B 마감 — 지형 DXR TLAS 반사(`b0fed04e`) · 수면 SSR 절벽 클리핑 · 카메라 추종 `OceanClipmapMesh`(`U3-2`) (`Engine`, `Terrain`, `Shader`, `Docs`)
 
 - **배경 및 목적**: Track B-1(`U3-1` GPU OceanFFT) · B-2(`U3-3` GPU ShallowWater2D) 라이브 배선 이후, MCP 실환경 검증에서 확인된 "지형 미포함으로 인해 수면 반사에 바위만 공중에 떠 보이는 현상"과 비-RT 수면 SSR의 상단 절벽 누락을 해소하고, Track B 마지막 항목인 카메라 추종 동심원 LOD 바다 그리드(`U3-2` `OceanClipmapMesh`)를 실파이프라인에 연결했다.

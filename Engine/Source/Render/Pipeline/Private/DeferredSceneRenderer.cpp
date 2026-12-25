@@ -558,6 +558,9 @@ void Engine::DeferredSceneRenderer::Free()
 	m_LightingPipeline = nullptr;
 	m_ParticleFluidManager.Shutdown();
 	m_ParticleFluidActive = false;
+	m_ReSTIRManager.Free();
+	m_ReSTIRPrevInvViewProj = mat4(1.0f);
+	m_ReSTIRPrevValid = false;
 	for (RenderPassID* pass : { &m_WeatherOcclusionPassID, &m_SssBlurPassID, &m_SssCompositePassID, &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_TranslucentDepthPassID, &m_LiquidSurfacePassID, &m_OitAccumPassID, &m_OitCompositePassID, &m_ShadowTransmittancePassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
 	{
 		if (*pass != INVALID_PASS_ID && Engine::RenderPassManager::IsCreated())
@@ -672,6 +675,15 @@ void Engine::DeferredSceneRenderer::ResetSceneTemporalState()
 		m_ParticleFluidManager.Shutdown();
 	}
 	m_ParticleFluidActive = false;
+	if (m_ReSTIRManager.HasGpuResources())
+	{
+		if (Engine::Renderer::IsCreated())
+			Engine::Renderer::Get().FlushRenderThread();
+		m_ReSTIRManager.ShutdownGPU();
+	}
+	m_ReSTIRManager.ResetHistory();
+	m_ReSTIRPrevInvViewProj = mat4(1.0f);
+	m_ReSTIRPrevValid = false;
 	m_LastGlobalParamScene = nullptr;
 }
 

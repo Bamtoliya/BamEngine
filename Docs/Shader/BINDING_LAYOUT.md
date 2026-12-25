@@ -269,7 +269,7 @@ Lighting의 Compute 명령이 출력에 성공하면 해당 프레임의 Forward
 | `t12`·`t13, space3`, `s0, space1` | `aerialPerspectiveLutCS` | 기존 대기 투과율·다중 산란과 Compute 샘플러 |
 | `u2, space3` | `aerialPerspectiveLutCS` | 128×1056 RGBA16F 2D 아틀라스. 64×33 방향에 32개 거리 슬라이스를 저장하며 각 슬라이스의 좌우에 각각 산란과 RGB 투과율을 기록 |
 | `t16, space3`, `s0, space3` | `lightingPS`, 물·파도·바다 PS | 아틀라스와 패스 샘플러. 지형의 같은 슬롯은 G-Buffer 패스에서 레이어 텍스처로 사용 |
-| `b1, space3` | 조명 PS / 수면 PS | `AerialPerspectiveData` 32바이트를 각각 바이트 624 / 144에 배치 |
+| `b1, space3` | 조명 PS / 수면 PS | `AerialPerspectiveData` 32바이트를 각각 바이트 624 / 144에 배치 (`LightingPassData` 총 672B: 오프셋 656~671에 `ReSTIRIndirectTex`/`ReSTIRDirectTex`/`ReSTIRGIBlend`/`ReSTIRDIBlendAndDebug` `space4` Bindless 인덱스 배치) |
 
 아틀라스 출력 UAV를 해제한 뒤 조명과 수면에서 SRV로 읽는다. 2D 아틀라스는 현재 DX12 RHI의 Compute UAV가 지원하는 텍스처 형식을 사용한다.
 
@@ -327,6 +327,20 @@ Lighting의 Compute 명령이 출력에 성공하면 해당 프레임의 Forward
 
 아틀라스에서 프로브 (x, y, z)의 칸은 열 `x + y × 개수X`, 행 `z`이며 `ProbeGrid.h`와 `probeGI.hlsli`가 같은 규칙을 쓴다.
 `lightingPS`는 조명 패스의 기본 슬롯 `t0~t15, space3`이 모두 쓰이고 `t16`은 Aerial Perspective가 사용하므로(`t6`은 광원 버퍼) 재질 슬롯 `t2`(조도)·`t3`(거리)·`t4`(프로브 상태) `space1`에 묶는다(구름이 `t0`·`t1`을 씀). 아틀라스는 `gBufferSampler`(`s0, space3`, 기본 선형)로 읽는다(작성 당시 재질 샘플러 표 문제 때문이었으며 2026-12-06 G6 이후에도 그대로 둔다). `LightingPassData.ProbeGI`(`ProbeGILightingData`, 64바이트)의 `Enabled`가 1일 때만 읽고, 그리기 뒤 세 슬롯을 비운다.
+
+### ReSTIR DI/GI 바인딩 (D3D12/Vulkan Compute, Q6-C)
+
+| Register | 셰이더 | 내용 |
+| --- | --- | --- |
+| `b0, space0` | `restirDiTemporalCS`, `restirGiResampleCS` | `CommonData` (`ViewProjection`으로 정적 픽셀 재투영 및 TAA 지터 상쇄) |
+| `b0, space3` | 세 ReSTIR Compute | `ReSTIRParams` 256바이트 (`InvViewProj`, `PrevViewProj` 정방향 행렬 포함) |
+| `b1, space3` | `restirDiTemporalCS`, `restirGiResampleCS` | `ReSTIRPrevCameraData` 80바이트 (`PrevInvViewProj`, `PrevCameraPosAndPad`) |
+| `t0`~`t5, space3` | `restirDiTemporalCS`, `restirGiResampleCS` | 현재 깊이·법선·알베도·모션벡터 및 이전 깊이·법선 (`restirDiSpatialCS`는 `t0`~`t2`) |
+| `t6, space3` | `restirDiTemporalCS`, `restirDiSpatialCS` | 광원 버퍼 `gLightBuffer` (`BindStorageBuffer` slot `0`) |
+| `t8` / `t9, space3` | DI(`t8`, 32B) / GI(`t9`, 64B) | 이전·임시 리저버 `StructuredBuffer` (`BindStorageBuffer` slot `1`·`2`, 버퍼 stride 동적 반영) |
+| `t12`·`t13, space3` | `restirGiResampleCS` | 직전 프레임 장면 색(`t12`)·선택적 단일 옥타헤드럴 프로브 폴백(`t13`). `isLighting` 템플릿의 `TextureCube` 슬롯(`t7`/`t10`/`t11`) 회피 |
+| `u0, space3` | 세 ReSTIR Compute | 출력 리저버 `RWStructuredBuffer` (`BindComputeStorageBuffer` slot `0`) |
+| `u2, space3` | `restirDiSpatialCS`, `restirGiResampleCS` | 출력 조명 `RWTexture2D<float4>` (`RGBA16F`, 디스패치 후 `ShaderResource` 전이하여 `lightingPS`에서 `space4` Bindless로 샘플링) |
 
 ### GPU 드리븐 지오메트리 바인딩 (D3D12 전용, 2026-11-29)
 

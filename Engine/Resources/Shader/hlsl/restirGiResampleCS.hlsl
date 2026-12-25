@@ -4,18 +4,26 @@
 // temporal + spatial reservoir resampling with Jacobian correction & unbiased MIS.
 // Uses pure Compute (no RT-only intrinsics) so DXIL, SPIR-V, and WebGPU WGSL all compile cleanly.
 
+#include "common.hlsli"
 #include "restirCommon.hlsli"
 
-ConstantBuffer<ReSTIRParams> gReSTIRParams : register(b0, space3);
+struct ReSTIRPrevCameraData
+{
+    float4x4 PrevInvViewProj;
+    float4   PrevCameraPosAndPad;
+};
 
-Texture2D<float>  gSceneDepth          : register(t0, space3);
-Texture2D<float4> gSceneNormal         : register(t1, space3);
-Texture2D<float4> gSceneAlbedo         : register(t2, space3);
-Texture2D<float2> gMotionVectors       : register(t3, space3);
-Texture2D<float>  gPrevSceneDepth      : register(t4, space3);
-Texture2D<float4> gPrevSceneNormal     : register(t5, space3);
-Texture2D<float4> gPrevSceneColor      : register(t7, space3);
-Texture2D<float4> gProbeIrradianceAtlas : register(t8, space3);
+ConstantBuffer<ReSTIRParams> gReSTIRParams : register(b0, space3);
+ConstantBuffer<ReSTIRPrevCameraData> gReSTIRPrevCamera : register(b1, space3);
+
+Texture2D<float>  gSceneDepth           : register(t0, space3);
+Texture2D<float4> gSceneNormal          : register(t1, space3);
+Texture2D<float4> gSceneAlbedo          : register(t2, space3);
+Texture2D<float2> gMotionVectors        : register(t3, space3);
+Texture2D<float>  gPrevSceneDepth       : register(t4, space3);
+Texture2D<float4> gPrevSceneNormal      : register(t5, space3);
+Texture2D<float4> gPrevSceneColor       : register(t12, space3);
+Texture2D<float4> gProbeIrradianceAtlas : register(t13, space3);
 StructuredBuffer<ReSTIRGIReservoir> gPrevGIReservoirs : register(t9, space3);
 
 RWStructuredBuffer<ReSTIRGIReservoir> gOutGIReservoirs : register(u0, space3);
@@ -46,7 +54,15 @@ float3 SampleCosineHemisphere(float3 normal, float2 u, out float outPdf)
     return normalize(t * x + b * y + normal * z);
 }
 
-// Samples fallback radiance from Probe GI octahedral atlas or hemisphere sky gradient
+float3 SoftClampGIRadiance(float3 rgb, float maxLum)
+{
+    const float lum = ReSTIRLuminance(rgb);
+    if (lum <= maxLum || lum <= 1.0e-6f)
+        return max(rgb, float3(0.0f, 0.0f, 0.0f));
+    return max(rgb, float3(0.0f, 0.0f, 0.0f)) * (maxLum / lum);
+}
+
+// Samples fallback radiance from a single-probe octahedral texture (if enabled) or hemisphere sky gradient
 float3 SampleProbeGIFallback(float3 worldNormal)
 {
     const float probeBlend = saturate(gReSTIRParams.ProbeGridOriginAndBlend.w);
@@ -54,13 +70,16 @@ float3 SampleProbeGIFallback(float3 worldNormal)
     {
         uint atlasW = 1u, atlasH = 1u;
         gProbeIrradianceAtlas.GetDimensions(atlasW, atlasH);
-        const float2 octUV = ReSTIREncodeOctahedral(worldNormal) * 0.5f + 0.5f;
-        const int2 texel = clamp(
-            int2(floor(octUV * float2(max(atlasW, 1u), max(atlasH, 1u)))),
-            int2(0, 0),
-            int2(int(max(atlasW, 1u)) - 1, int(max(atlasH, 1u)) - 1));
-        const float3 probeRad = max(gProbeIrradianceAtlas.Load(int3(texel, 0)).rgb, float3(0.0f, 0.0f, 0.0f));
-        return probeRad * probeBlend;
+        if (atlasW > 1u && atlasH > 1u)
+        {
+            const float2 octUV = ReSTIREncodeOctahedral(worldNormal) * 0.5f + 0.5f;
+            const int2 texel = clamp(
+                int2(floor(octUV * float2(atlasW, atlasH))),
+                int2(0, 0),
+                int2(int(atlasW) - 1, int(atlasH) - 1));
+            const float3 probeRad = SoftClampGIRadiance(gProbeIrradianceAtlas.Load(int3(texel, 0)).rgb, 8.0f);
+            return probeRad * probeBlend;
+        }
     }
 
     // Analytic ambient hemisphere bounce fallback when no Probe GI atlas is bound
@@ -124,13 +143,25 @@ void GenerateInitialGISample(
         if (dot(worldNormal, wi) <= 0.05f)
             continue;
 
-        const float3 tapColor = max(gPrevSceneColor.Load(int3(tapPixel, 0)).rgb, float3(0.0f, 0.0f, 0.0f));
+        int2 colorTapPixel = tapPixel;
+        if (gReSTIRParams.FrameIndex > 0u)
+        {
+            const float4 tapPrevClip = mul(gReSTIRParams.PrevViewProj, float4(tapPos, 1.0f));
+            if (tapPrevClip.w > 0.0f)
+            {
+                const float2 tapPrevUV = tapPrevClip.xy / tapPrevClip.w * float2(0.5f, -0.5f) + 0.5f;
+                if (all(tapPrevUV >= 0.0f) && all(tapPrevUV < 1.0f))
+                    colorTapPixel = clamp(int2(floor(tapPrevUV * float2(resolution))), int2(0, 0), int2(int(resolution.x) - 1, int(resolution.y) - 1));
+            }
+        }
+
+        const float3 tapColor = SoftClampGIRadiance(gPrevSceneColor.Load(int3(colorTapPixel, 0)).rgb, 8.0f);
         if (ReSTIRLuminance(tapColor) > 1.0e-4f)
         {
             hitFound = true;
             hitPos = tapPos;
             hitNormal = tapNormal;
-            hitRadiance = tapColor * bounceScale;
+            hitRadiance = SoftClampGIRadiance(tapColor * bounceScale, 8.0f);
             break;
         }
     }
@@ -204,24 +235,44 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     currentRes.Flags |= initFlags;
     FinalizeGIReservoir(currentRes, false, gReSTIRParams.TemporalHistoryLimit, gReSTIRParams.MaxWeightClamp);
 
-    // 2. Temporal Reuse via Motion Vectors + Disocclusion Rejection + Jacobian MIS
+    // 2. Temporal Reuse via Motion Vectors & Camera Reprojection + Disocclusion Rejection + Jacobian MIS
+    // BamEngine _MotionVectors stores (prevUV - currUV) for dynamic objects and NO_MOTION(100.0) for static pixels.
     ReSTIRGIReservoir temporalRes = currentRes;
-    const float2 motion = gMotionVectors.Load(int3(pixel, 0));
-    const bool motionValid = ReSTIRIsFiniteFloat(motion.x) && ReSTIRIsFiniteFloat(motion.y) &&
+    const float2 rawMotion = gMotionVectors.Load(int3(pixel, 0));
+    const bool isStaticSentinel = (abs(rawMotion.x) >= 50.0f || abs(rawMotion.y) >= 50.0f);
+    float2 motion = float2(0.0f, 0.0f);
+    bool projectedOk = true;
+    if (isStaticSentinel)
+    {
+        const float4 currClip = mul(commonData.ViewProjection, float4(worldPos, 1.0f));
+        const float4 prevClip = mul(gReSTIRParams.PrevViewProj, float4(worldPos, 1.0f));
+        if (currClip.w > 0.0f && prevClip.w > 0.0f)
+            motion = (prevClip.xy / prevClip.w - currClip.xy / currClip.w) * float2(0.5f, -0.5f);
+        else
+            projectedOk = false;
+    }
+    else
+    {
+        motion = rawMotion;
+    }
+
+    const bool motionValid = projectedOk && ReSTIRIsFiniteFloat(motion.x) && ReSTIRIsFiniteFloat(motion.y) &&
         (gReSTIRParams.MotionRejectionThreshold <= 0.0f || length(motion) <= gReSTIRParams.MotionRejectionThreshold);
-    const float2 prevUV = screenUV - (motionValid ? motion : float2(0.0f, 0.0f));
+    const float2 prevUV = screenUV + (motionValid ? motion : float2(0.0f, 0.0f));
+    int2 spatialCenterPixel = pixel;
 
     if (motionValid && gReSTIRParams.FrameIndex > 0u &&
         prevUV.x >= 0.0f && prevUV.x < 1.0f && prevUV.y >= 0.0f && prevUV.y < 1.0f)
     {
         const int2 prevPixel = clamp(int2(floor(prevUV * float2(width, height))), int2(0, 0), int2(int(width) - 1, int(height) - 1));
+        spatialCenterPixel = prevPixel;
         const float prevDepth = gPrevSceneDepth.Load(int3(prevPixel, 0));
         bool hasPrevNormal = false;
         const float3 prevNormal = ReSTIRDecodeNormal(gPrevSceneNormal.Load(int3(prevPixel, 0)), hasPrevNormal);
 
         if (prevDepth > 0.0f && prevDepth < 0.99999f && hasPrevNormal)
         {
-            const float3 prevWorldPos = ReSTIRReconstructWorldPosition(prevUV, prevDepth, gReSTIRParams.PrevViewProj);
+            const float3 prevWorldPos = ReSTIRReconstructWorldPosition(prevUV, prevDepth, gReSTIRPrevCamera.PrevInvViewProj);
             const float prevLinearDepth = length(camPos - prevWorldPos);
 
             if (ReSTIRIsNeighborValid(
@@ -283,9 +334,9 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
         {
             const float angle = (float(n) + ReSTIRNextRand(rng)) * (RESTIR_TWO_PI / float(spatialCount));
             const float dist = sqrt(ReSTIRNextRand(rng)) * radius;
-            const int2 nbrPixel = pixel + int2(int(round(cos(angle) * dist)), int(round(sin(angle) * dist)));
+            const int2 nbrPixel = spatialCenterPixel + int2(int(round(cos(angle) * dist)), int(round(sin(angle) * dist)));
             if (nbrPixel.x < 0 || nbrPixel.x >= int(width) || nbrPixel.y < 0 || nbrPixel.y >= int(height) ||
-                (nbrPixel.x == pixel.x && nbrPixel.y == pixel.y))
+                (nbrPixel.x == spatialCenterPixel.x && nbrPixel.y == spatialCenterPixel.y))
             {
                 continue;
             }
@@ -300,7 +351,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
                 continue;
 
             const float2 nbrUV = (float2(nbrPixel) + 0.5f) * gReSTIRParams.InvResolutionAndFar.xy;
-            const float3 nbrPos = ReSTIRReconstructWorldPosition(nbrUV, nbrDepth, gReSTIRParams.PrevViewProj);
+            const float3 nbrPos = ReSTIRReconstructWorldPosition(nbrUV, nbrDepth, gReSTIRPrevCamera.PrevInvViewProj);
             const float nbrLinearDepth = length(camPos - nbrPos);
             if (!ReSTIRIsNeighborValid(
                 linearDepth, nbrLinearDepth, worldNormal, nbrNormal,
@@ -360,6 +411,8 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
             indirectLighting = (max(albedo, float3(0.0f, 0.0f, 0.0f)) / RESTIR_PI) * finalRes.SampleRadiance * (ndotwi * finalRes.FinalWeight * giIntensity);
             if (!ReSTIRIsFiniteFloat3(indirectLighting))
                 indirectLighting = float3(0.0f, 0.0f, 0.0f);
+            else
+                indirectLighting = SoftClampGIRadiance(indirectLighting, 6.0f);
         }
     }
 

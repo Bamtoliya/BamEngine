@@ -15,7 +15,9 @@
 namespace Engine
 {
     class RHI;
+    class RHIBuffer;
     class RHIPipeline;
+    class RHITexture;
 
     // -------------------------------------------------------------------------
     // ReSTIR DI / GI Constants (1:1 with restirCommon.hlsli)
@@ -327,6 +329,37 @@ namespace Engine
 
     // -------------------------------------------------------------------------
     // ReSTIRManager
+    struct ReSTIRGpuInputs
+    {
+        RHITexture* DepthTex = nullptr;
+        RHITexture* NormalTex = nullptr;
+        RHITexture* AlbedoTex = nullptr;
+        RHITexture* MotionVectorsTex = nullptr;
+        RHITexture* PrevSceneColorTex = nullptr;
+        RHITexture* ProbeIrradianceTex = nullptr;
+        uint32 Width = 0u;
+        uint32 Height = 0u;
+        mat4 InvViewProj{ 1.0f };
+        mat4 PrevViewProj{ 1.0f };
+        mat4 PrevInvViewProj{ 1.0f };
+        vec3 CameraPos{ 0.0f };
+        vec3 PrevCameraPos{ 0.0f };
+        uint32 LightCount = 0u;
+        f32 NearZ = 0.1f;
+        f32 FarZ = 500.0f;
+        vec3 ProbeGridOrigin{ 0.0f };
+        f32 ProbeGridBlend = 0.0f;
+        vec3 ProbeGridSpacing{ 1.0f };
+    };
+
+    struct ReSTIRGpuOutputs
+    {
+        RHITexture* DirectLightingTex = nullptr;
+        RHITexture* IndirectLightingTex = nullptr;
+        uint32 DirectBindlessIndex = 0xFFFFFFFFu;
+        uint32 IndirectBindlessIndex = 0xFFFFFFFFu;
+    };
+
     // Coordinates ReSTIR DI & ReSTIR GI configuration, GPU parameter export,
     // optional RHI compute pipelines, CPU reference resampling, and CVar toggle.
     // -------------------------------------------------------------------------
@@ -345,10 +378,17 @@ namespace Engine
 
         EResult Initialize(const ReSTIRConfig& config = {}, RHI* rhi = nullptr);
         void Free();
+        void ShutdownGPU();
         void ResetHistory() noexcept;
 
         [[nodiscard]] bool IsInitialized() const noexcept { return m_Initialized; }
+        [[nodiscard]] bool HasGpuResources() const noexcept
+        {
+            return m_DirectLightingTex != nullptr || m_IndirectLightingTex != nullptr ||
+                m_PrevDepthTex != nullptr || m_DIReservoirBuffers[0] != nullptr || m_GIReservoirBuffers[0] != nullptr;
+        }
         [[nodiscard]] bool CanUseGPU();
+        bool DispatchGPU(RHI* rhi, const ReSTIRGpuInputs& inputs, ReSTIRGpuOutputs& outOutputs);
 
         void BeginFrame(uint32 frameIndex) noexcept;
         void SetConfig(const ReSTIRConfig& config) noexcept;
@@ -398,20 +438,35 @@ namespace Engine
 
     private:
         EResult EnsureGPUPipelines();
+        bool EnsureGpuResources(RHI* rhi, uint32 width, uint32 height, RHITexture* depthTex, RHITexture* normalTex);
 
         ReSTIRConfig m_Config{};
         ReSTIRFrameStats m_Stats{};
         bool m_Initialized = false;
         bool m_HistoryValid = false;
         uint32 m_FrameIndex = 0u;
+        uint32 m_PingPongIndex = 0u;
+        uint32 m_GpuWidth = 0u;
+        uint32 m_GpuHeight = 0u;
+        bool m_GpuAllocatedDI = false;
+        bool m_GpuAllocatedGI = false;
 
-        // Optional RHI compute pipelines (non-owning RHI pointer)
+        // Optional RHI compute pipelines (non-owning PipelineManager-cached pointers)
         RHI* m_RHI = nullptr;
         RHIPipeline* m_DiTemporalPipeline = nullptr;
         RHIPipeline* m_DiSpatialPipeline = nullptr;
         RHIPipeline* m_GiResamplePipeline = nullptr;
         RHIPipeline* m_CompositePipeline = nullptr;
         bool m_PipelineFailed = false;
+
+        // GPU ping-pong reservoir buffers & outputs (lazily allocated when r.ReSTIR.Enabled == true)
+        RHIBuffer* m_DIReservoirBuffers[2]{ nullptr, nullptr };
+        RHIBuffer* m_DITemporalBuffer = nullptr;
+        RHIBuffer* m_GIReservoirBuffers[2]{ nullptr, nullptr };
+        RHITexture* m_DirectLightingTex = nullptr;
+        RHITexture* m_IndirectLightingTex = nullptr;
+        RHITexture* m_PrevDepthTex = nullptr;
+        RHITexture* m_PrevNormalTex = nullptr;
     };
 
     // -------------------------------------------------------------------------

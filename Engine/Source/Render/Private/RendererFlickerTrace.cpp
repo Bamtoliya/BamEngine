@@ -75,7 +75,7 @@ bool Renderer::StartFlickerTrace(uint32 frames, float x, float y, uint32 capture
     for (uint32 i = 0; i < count; ++i)
     {
         auto& slot = m_FlickerTraceSlots[i];
-        if (!slot.buffer) slot.buffer = m_RHI->CreateBuffer(nullptr, TraceTargetBytes * 11u, 0, ERHIBufferType::Readback);
+        if (!slot.buffer) slot.buffer = m_RHI->CreateBuffer(nullptr, TraceTargetBytes * 12u, 0, ERHIBufferType::Readback);
         if (!slot.buffer) return false;
     }
     m_FlickerTraceRow = {};
@@ -224,6 +224,42 @@ void Renderer::BeginFlickerTraceFrame()
                 row.drawEndScatterComparedPixels, row.drawEndScatterDifferentPixels);
         }
         else { row.drawCopied = false; row.drawScatterCopied = false; }
+        if (slot.submitted && row.preDrawCopied)
+        {
+            const auto* bytes = static_cast<const uint8*>(slot.buffer->GetMappedPointer());
+            if (bytes)
+            {
+                const auto format = static_cast<ETextureFormat>(row.preDrawFormat);
+                const uint32 pixelBytes = PixelSize(format);
+                const bool comparePost = row.drawCopied && row.preDrawColor == row.drawColor &&
+                    row.preDrawRoiX == row.drawRoiX && row.preDrawRoiY == row.drawRoiY &&
+                    row.preDrawFormat == row.drawFormat;
+                double red = 0.0, green = 0.0, blue = 0.0, alpha = 0.0;
+                for (uint32 y = 0; y < TraceExtent; ++y)
+                    for (uint32 x = 0; x < TraceExtent; ++x)
+                    {
+                        const uint32 offset = y * TracePitch + x * pixelBytes;
+                        const uint8* prePtr = bytes + TraceTargetBytes * 11u + offset;
+                        vec4 value{};
+                        if (!DecodePixel(prePtr, format, value) ||
+                            !std::isfinite(value.r) || !std::isfinite(value.g) || !std::isfinite(value.b) || !std::isfinite(value.a))
+                            continue;
+                        ++row.preDrawFinitePixels;
+                        red += value.r; green += value.g; blue += value.b; alpha += value.a;
+                        if (comparePost && std::memcmp(prePtr, bytes + TraceTargetBytes * 2u + offset, pixelBytes) == 0)
+                            ++row.preDrawEqualsPostDrawPixels;
+                    }
+                if (row.preDrawFinitePixels)
+                {
+                    row.preDrawMeanR = red / row.preDrawFinitePixels;
+                    row.preDrawMeanG = green / row.preDrawFinitePixels;
+                    row.preDrawMeanB = blue / row.preDrawFinitePixels;
+                    row.preDrawMeanA = alpha / row.preDrawFinitePixels;
+                }
+            }
+            else row.preDrawCopied = false;
+        }
+        else row.preDrawCopied = false;
         if (slot.submitted && (row.inputCopyMask || row.bufferCopyMask))
         {
             const auto* bytes = static_cast<const uint8*>(slot.buffer->GetMappedPointer());
@@ -309,6 +345,41 @@ void Renderer::TraceLightingInput(const RenderPass* pass, uint32 owner, const Li
     m_FlickerTraceRow.consumerAtlas = AtlasID(atlas);
     m_FlickerTraceRow.consumerMatrices = ShadowHash(shadow);
     m_FlickerTraceRow.lightingSeen = true;
+}
+
+void Renderer::TraceLightingPreDraw(const RenderPass* pass)
+{
+    if (!m_FlickerTraceActive || m_FlickerTraceCaptureLevel == 0u || !pass ||
+        pass->GetName() != L"Scene View_LightingPass") return;
+    auto& row = m_FlickerTraceRow;
+    if (row.preDrawCopied || pass->GetRenderTargetCount() != 2u || !pass->GetDepthStencilName().empty()) return;
+#if defined(_WIN32)
+    if (m_RHIType == ERHIType::DirectX12)
+    {
+        auto* dx = static_cast<DirectX12RHI*>(m_RHI);
+        auto& slot = m_FlickerTraceSlots[row.slot];
+        if (!slot.buffer || slot.pending) return;
+        RHITexture* outputs[2]{};
+        for (uint32 i = 0; i < 2u; ++i)
+        {
+            auto* target = RenderTargetManager::Get().GetRenderTarget(pass->GetRenderTargetName(i));
+            outputs[i] = target ? target->GetTexture() : nullptr;
+            if (!outputs[i] || outputs[i]->GetWidth() < TraceExtent || outputs[i]->GetHeight() < TraceExtent)
+                return;
+        }
+        if (outputs[0]->GetWidth() != outputs[1]->GetWidth() || outputs[0]->GetHeight() != outputs[1]->GetHeight())
+            return;
+        const auto x = static_cast<uint32>(m_FlickerTraceX * (outputs[0]->GetWidth() - TraceExtent));
+        const auto y = static_cast<uint32>(m_FlickerTraceY * (outputs[0]->GetHeight() - TraceExtent));
+        row.preDrawRoiX = x; row.preDrawRoiY = y;
+        row.preDrawColor = AtlasID(outputs[0]);
+        row.preDrawFormat = static_cast<uint32>(outputs[0]->GetFormat());
+        if (IsFailure(dx->BindRenderTargets(0u, nullptr, nullptr))) return;
+        row.preDrawCopied = IsSuccess(dx->CopyDiagnosticColorRoi(outputs[0], slot.buffer, x, y, TraceTargetBytes * 11u, true));
+        if (IsFailure(dx->BindRenderTargets(2u, outputs, nullptr)))
+            ENGINE_LOG_ERROR("Lighting pre-draw diagnostic could not restore MRT bindings.");
+    }
+#endif
 }
 
 void Renderer::TraceLightingDraw(const RenderPass* pass, uint32 expectedMode, uint32 debugOffset, uint32 lightingSize)
@@ -419,7 +490,7 @@ void Renderer::EndFlickerTraceFrame(bool submitted)
 {
     if (!m_FlickerTraceActive || m_FlickerTraceRow.frame == 0) return;
     auto& slot = m_FlickerTraceSlots[m_FlickerTraceRow.slot];
-    if (m_FlickerTraceRow.copied || m_FlickerTraceRow.drawCopied || m_FlickerTraceRow.drawScatterCopied || m_FlickerTraceRow.inputCopyMask || m_FlickerTraceRow.bufferCopyMask)
+    if (m_FlickerTraceRow.copied || m_FlickerTraceRow.preDrawCopied || m_FlickerTraceRow.drawCopied || m_FlickerTraceRow.drawScatterCopied || m_FlickerTraceRow.inputCopyMask || m_FlickerTraceRow.bufferCopyMask)
     {
         slot.row = m_FlickerTraceRow;
         slot.pending = true; slot.submitted = submitted;
@@ -457,6 +528,7 @@ std::string Renderer::DumpFlickerTrace()
         out << ',' << name << "Native," << name << "Hash," << name << "Finite," << name << "R," << name << "G," << name << "B," << name << "A";
     for (auto name : {"camera", "lighting", "lightList"})
         out << ',' << name << "CpuHash," << name << "GpuHash";
+    out << ",preDrawCopied,preDrawFinitePixels,preDrawEqualsPostDrawPixels,preDrawMeanR,preDrawMeanG,preDrawMeanB,preDrawMeanA";
     out << '\n';
     std::sort(m_FlickerTraceRows.begin(),m_FlickerTraceRows.end(),[](const auto& a,const auto& b){return a.frame<b.frame;});
     out << std::setprecision(12);
@@ -480,6 +552,8 @@ std::string Renderer::DumpFlickerTrace()
             for (auto mean : r.inputMean[i]) out << ',' << mean;
         }
         for (uint32 i = 0; i < 3u; ++i) out << ',' << r.cpuBufferHash[i] << ',' << r.gpuBufferHash[i];
+        out << ',' << r.preDrawCopied << ',' << r.preDrawFinitePixels << ',' << r.preDrawEqualsPostDrawPixels
+            << ',' << r.preDrawMeanR << ',' << r.preDrawMeanG << ',' << r.preDrawMeanB << ',' << r.preDrawMeanA;
         out << '\n';
     }
     out.close();

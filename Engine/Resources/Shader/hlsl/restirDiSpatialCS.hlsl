@@ -13,7 +13,7 @@ Texture2D<float>  gSceneDepth  : register(t0, space3);
 Texture2D<float4> gSceneNormal : register(t1, space3);
 Texture2D<float4> gSceneAlbedo : register(t2, space3);
 // t6, space3 is gLightBuffer declared in light.hlsli
-StructuredBuffer<ReSTIRDIReservoir> gTemporalDIReservoirs : register(t7, space3);
+StructuredBuffer<ReSTIRDIReservoir> gTemporalDIReservoirs : register(t8, space3);
 
 RWStructuredBuffer<ReSTIRDIReservoir> gOutSpatialDIReservoirs : register(u0, space3);
 [[vk::image_format("rgba16f")]]

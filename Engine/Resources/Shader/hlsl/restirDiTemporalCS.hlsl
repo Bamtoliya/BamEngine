@@ -4,10 +4,18 @@
 // and combines with unbiased Talbot / Pairwise MIS.
 // Compatible with Slang DXIL (cs_6_0), SPIR-V (vulkan1.3), and WebGPU WGSL.
 
+#include "common.hlsli"
 #include "light.hlsli"
 #include "restirCommon.hlsli"
 
+struct ReSTIRPrevCameraData
+{
+    float4x4 PrevInvViewProj;
+    float4   PrevCameraPosAndPad;
+};
+
 ConstantBuffer<ReSTIRParams> gReSTIRParams : register(b0, space3);
+ConstantBuffer<ReSTIRPrevCameraData> gReSTIRPrevCamera : register(b1, space3);
 
 Texture2D<float>  gSceneDepth     : register(t0, space3);
 Texture2D<float4> gSceneNormal    : register(t1, space3);
@@ -16,7 +24,7 @@ Texture2D<float2> gMotionVectors  : register(t3, space3);
 Texture2D<float>  gPrevSceneDepth : register(t4, space3);
 Texture2D<float4> gPrevSceneNormal : register(t5, space3);
 // t6, space3 is gLightBuffer declared in light.hlsli
-StructuredBuffer<ReSTIRDIReservoir> gPrevDIReservoirs : register(t7, space3);
+StructuredBuffer<ReSTIRDIReservoir> gPrevDIReservoirs : register(t8, space3);
 
 RWStructuredBuffer<ReSTIRDIReservoir> gOutDIReservoirs : register(u0, space3);
 
@@ -132,13 +140,32 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     }
     FinalizeDIReservoir(initialRes, false, gReSTIRParams.TemporalHistoryLimit, gReSTIRParams.MaxWeightClamp);
 
-    // 2. Motion-Vector Temporal Reprojection & Disocclusion Rejection
-    const float2 motion = gMotionVectors.Load(int3(pixel, 0));
+    // 2. Motion-Vector & Camera Temporal Reprojection + Disocclusion Rejection
+    // BamEngine _MotionVectors stores (prevUV - currUV) for dynamic objects and NO_MOTION(100.0) for static pixels.
+    // For static pixels, project worldPos with current/previous ViewProjection so camera motion and TAA jitter reproject cleanly.
+    const float2 rawMotion = gMotionVectors.Load(int3(pixel, 0));
+    const bool isStaticSentinel = (abs(rawMotion.x) >= 50.0f || abs(rawMotion.y) >= 50.0f);
+    float2 motion = float2(0.0f, 0.0f);
+    bool projectedOk = true;
+    if (isStaticSentinel)
+    {
+        const float4 currClip = mul(commonData.ViewProjection, float4(worldPos, 1.0f));
+        const float4 prevClip = mul(gReSTIRParams.PrevViewProj, float4(worldPos, 1.0f));
+        if (currClip.w > 0.0f && prevClip.w > 0.0f)
+            motion = (prevClip.xy / prevClip.w - currClip.xy / currClip.w) * float2(0.5f, -0.5f);
+        else
+            projectedOk = false;
+    }
+    else
+    {
+        motion = rawMotion;
+    }
+
     const float motionLen = length(motion);
-    const bool motionValid = ReSTIRIsFiniteFloat(motion.x) && ReSTIRIsFiniteFloat(motion.y) &&
+    const bool motionValid = projectedOk && ReSTIRIsFiniteFloat(motion.x) && ReSTIRIsFiniteFloat(motion.y) &&
         (gReSTIRParams.MotionRejectionThreshold <= 0.0f || motionLen <= gReSTIRParams.MotionRejectionThreshold);
 
-    const float2 prevUV = screenUV - (motionValid ? motion : float2(0.0f, 0.0f));
+    const float2 prevUV = screenUV + (motionValid ? motion : float2(0.0f, 0.0f));
     const bool inBounds = motionValid &&
         prevUV.x >= 0.0f && prevUV.x < 1.0f &&
         prevUV.y >= 0.0f && prevUV.y < 1.0f;
@@ -164,7 +191,7 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
         return;
     }
 
-    const float3 prevWorldPos = ReSTIRReconstructWorldPosition(prevUV, prevNdcDepth, gReSTIRParams.PrevViewProj);
+    const float3 prevWorldPos = ReSTIRReconstructWorldPosition(prevUV, prevNdcDepth, gReSTIRPrevCamera.PrevInvViewProj);
     const float prevLinearDepth = length(camPos - prevWorldPos);
 
     if (!ReSTIRIsNeighborValid(

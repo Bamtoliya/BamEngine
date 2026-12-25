@@ -408,8 +408,14 @@ namespace
 		f32 CloudShadowScale = 0.0f;
 		ProbeGILightingData ProbeGI{};
 		Engine::DeferredSceneInputs::AerialPerspectiveData Aerial;
+		// Q6-C ReSTIR DI/GI 출력(space4 Bindless, 0xFFFFFFFF이면 비활성)
+		uint32 ReSTIRIndirectTex = 0xFFFFFFFFu;
+		uint32 ReSTIRDirectTex = 0xFFFFFFFFu;
+		f32 ReSTIRGIBlend = 0.0f;
+		uint32 ReSTIRDIBlendAndDebug = 0u;
 	};
-	static_assert(sizeof(DeferredLightingPassData) == 656 && offsetof(DeferredLightingPassData, Aerial) == 624);
+	static_assert(sizeof(DeferredLightingPassData) == 672 && offsetof(DeferredLightingPassData, Aerial) == 624);
+	static_assert(offsetof(DeferredLightingPassData, ReSTIRIndirectTex) == 656 && offsetof(DeferredLightingPassData, ReSTIRDIBlendAndDebug) == 668);
 	static_assert(offsetof(DeferredLightingPassData, ProbeGI) == 560);
 	static_assert(offsetof(DeferredLightingPassData, UseAmbientOcclusion) == 544);
 	static_assert(offsetof(DeferredLightingPassData, CloudShadowStrength) == 552);
@@ -782,6 +788,12 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 		m_SweCachedExtent = vec2(0.0f);
 		m_SweCachedGridSize = 0u;
 		m_SweLastTime = 0.0;
+	}
+	if (!ReSTIRManager::IsGlobalEnabled() && m_ReSTIRManager.HasGpuResources())
+	{
+		Renderer::Get().FlushRenderThread();
+		m_ReSTIRManager.ShutdownGPU();
+		m_ReSTIRPrevValid = false;
 	}
 	RHIPipeline* hizPipeline = nullptr;
 	RHIPipeline* foliageTrailPipeline = nullptr;
@@ -1262,9 +1274,108 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 					rhi->EndPassMetrics();
 				}
 			}
+			// 8-2c. Q6-C ReSTIR DI / GI 시공간 리저버 리샘플링 (r.ReSTIR.Enabled 시 Compute 실행, 비활성 시 0 ms · Submit 단계에서 VRAM 해제)
+			bool restirDispatched = false;
+			if (acceptSceneMeshes && ReSTIRManager::IsGlobalEnabled() &&
+				rhi->GetCapabilities().SupportsCompute && rhi->GetCapabilities().SupportsBindlessResources)
+			{
+				auto* albedoRT = rtMgr.GetRenderTarget(sourceNames[0]);
+				auto* normalRT = rtMgr.GetRenderTarget(sourceNames[1]);
+				auto* depthRT = rtMgr.GetRenderTarget(sourceNames[4]);
+				auto* albedoTex = albedoRT ? albedoRT->GetTexture() : nullptr;
+				auto* normalTex = normalRT ? normalRT->GetTexture() : nullptr;
+				auto* depthTex = depthRT ? depthRT->GetTexture() : nullptr;
+				if (albedoTex && normalTex && depthTex && depthTex->GetWidth() > 0u && depthTex->GetHeight() > 0u)
+				{
+					auto& console = ConsoleRegistry::Get();
+					ReSTIRConfig restirCfg = m_ReSTIRManager.GetConfig();
+					restirCfg.EnableDI = console.GetBool("r.ReSTIR.EnableDI", true);
+					restirCfg.EnableGI = console.GetBool("r.ReSTIR.EnableGI", true);
+					m_ReSTIRManager.SetConfig(restirCfg);
+
+					RHITexture* motionTex = nullptr;
+					if (!m_TemporalTargetNames[TemporalMotion].empty())
+					{
+						if (auto* motionRT = rtMgr.GetRenderTarget(m_TemporalTargetNames[TemporalMotion]))
+							motionTex = motionRT->GetTexture();
+					}
+					RHITexture* prevSceneColorTex = ssrCopy ? ssrCopy->GetTexture() : nullptr;
+
+					ReSTIRGpuInputs restirInputs{};
+					restirInputs.DepthTex = depthTex;
+					restirInputs.NormalTex = normalTex;
+					restirInputs.AlbedoTex = albedoTex;
+					restirInputs.MotionVectorsTex = motionTex;
+					restirInputs.PrevSceneColorTex = prevSceneColorTex;
+					// 다중 프로브 DDGI 아틀라스는 단일 옥타헤드럴 샘플링과 호환되지 않으므로 트릴리니어 프로브 조회 연결 전까지 반구 폴백을 사용한다.
+					restirInputs.ProbeIrradianceTex = nullptr;
+					restirInputs.Width = depthTex->GetWidth();
+					restirInputs.Height = depthTex->GetHeight();
+					restirInputs.InvViewProj = sceneCamBuf.invViewProjMatrix;
+					restirInputs.PrevViewProj = m_ReSTIRPrevValid ? m_ReSTIRPrevViewProj : sceneCamBuf.viewProjMatrix;
+					restirInputs.PrevInvViewProj = m_ReSTIRPrevValid ? m_ReSTIRPrevInvViewProj : sceneCamBuf.invViewProjMatrix;
+					restirInputs.CameraPos = sceneCamBuf.cameraPosition;
+					restirInputs.PrevCameraPos = m_ReSTIRPrevValid ? m_ReSTIRPrevCameraPos : sceneCamBuf.cameraPosition;
+					restirInputs.LightCount = 0u; // GPU gLightBuffer.Load(0u) 헤더 광원 수 직접 사용
+					restirInputs.NearZ = 0.1f;
+					restirInputs.FarZ = 500.0f;
+					restirInputs.ProbeGridBlend = 0.0f;
+
+					// 정적 픽셀 재투영(commonData.ViewProjection)이 지터 포함 G-Buffer 카메라와 일치하도록 보장한다.
+					if (Engine::IsSuccess(rhi->BindConstantBuffer(&sceneCamBuf, sizeof(CameraBuffer), 0)))
+					{
+						restirDispatched = true;
+						ReSTIRGpuOutputs restirOutputs{};
+						if (m_ReSTIRManager.DispatchGPU(rhi, restirInputs, restirOutputs))
+						{
+							const f32 giBlend = std::clamp(console.GetFloat("r.ReSTIR.GIBlend", 0.75f), 0.0f, 1.0f);
+							const f32 diBlend = std::clamp(console.GetFloat("r.ReSTIR.DIBlend", 0.0f), 0.0f, 1.0f);
+							const uint32 debugView = static_cast<uint32>(std::clamp(console.GetInt("r.ReSTIR.DebugView", 0), 0, 3));
+							lightingData.ReSTIRIndirectTex = restirOutputs.IndirectBindlessIndex;
+							lightingData.ReSTIRDirectTex = restirOutputs.DirectBindlessIndex;
+							lightingData.ReSTIRGIBlend = giBlend;
+							lightingData.ReSTIRDIBlendAndDebug =
+								(static_cast<uint32>(std::lround(diBlend * 1000.0f)) & 0xFFFFu) |
+								((debugView & 0xFu) << 16u);
+							m_ReSTIRPrevViewProj = sceneCamBuf.viewProjMatrix;
+							m_ReSTIRPrevInvViewProj = sceneCamBuf.invViewProjMatrix;
+							m_ReSTIRPrevCameraPos = sceneCamBuf.cameraPosition;
+							m_ReSTIRPrevValid = true;
+						}
+					}
+				}
+			}
 			// A compute dispatch can fail after binding its pipeline.
 			if (Engine::IsFailure(rhi->BindPipeline(m_LightingPipeline)))
 				return Engine::EResult::Fail;
+			if (restirDispatched)
+			{
+				// ReSTIR Compute가 b0/b1(space3), t0..t5/t12/t13 및 StorageBuffer 슬롯 1·2를 사용하므로 조명 패스 입력을 복원한다.
+				if (Engine::IsFailure(rhi->BindConstantBuffer(&sceneCamBuf, sizeof(CameraBuffer), 0)) ||
+					Engine::IsFailure(rhi->BindConstantBuffer(&fogData, sizeof(fogData), 2)))
+					return Engine::EResult::Fail;
+				for (uint32 i = 0; i < sourceNames.size(); ++i)
+				{
+					auto* source = rtMgr.GetRenderTarget(sourceNames[i]);
+					if (!source || !source->GetTexture()) return Engine::EResult::Fail;
+					const uint32 slot = i < 5 ? i : (i == 5 ? 17u : 5u);
+					if (Engine::IsFailure(rhi->BindTextureSampler(source->GetTexture(), sampler, MAX_MATERIAL_TEXTURE_SLOTS + slot)))
+						return Engine::EResult::Fail;
+				}
+				if (auto* pointShadowRT = rtMgr.GetRenderTarget(pointDepth); pointShadowRT && pointShadowRT->GetTexture())
+					(void)rhi->BindTextureSampler(pointShadowRT->GetTexture(), sampler, MAX_MATERIAL_TEXTURE_SLOTS + 7);
+				if (useTiledCulling)
+				{
+					(void)rhi->BindStorageBuffer(lightManager.GetTileLightGridBuffer(), 1);
+					(void)rhi->BindStorageBuffer(lightManager.GetTileLightIndexBuffer(), 2);
+				}
+				if (lightingData.HasIBLMaps != 0u && irradianceCube && prefilteredCube && resolvedLut && resolvedLut->GetRHITexture())
+				{
+					(void)rhi->BindTextureSampler(irradianceCube, sampler, MAX_MATERIAL_TEXTURE_SLOTS + 10);
+					(void)rhi->BindTextureSampler(prefilteredCube, sampler, MAX_MATERIAL_TEXTURE_SLOTS + 11);
+					(void)rhi->BindTextureSampler(resolvedLut->GetRHITexture(), sampler, MAX_MATERIAL_TEXTURE_SLOTS + 12);
+				}
+			}
 			if (reflectionTexture)
 			{
 				if (Engine::IsSuccess(rhi->BindTextureSampler(reflectionTexture, sampler, RaytracedReflectionSlot)))
@@ -1537,6 +1648,7 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
                 }
                 if (Engine::IsFailure(rhi->BindRenderTargets(2u, outputs, nullptr))) return Engine::EResult::Fail;
             }
+            Engine::Renderer::Get().TraceLightingPreDraw(lightingPass);
 			if (Engine::IsFailure(rhi->Draw(3)))
 				return Engine::EResult::Fail;
             Engine::Renderer::Get().TraceLightingDraw(lightingPass, lightingData.DebugModeAndFrameSlot,

@@ -418,6 +418,7 @@ private:
 	bool m_MaterialSrvDirty = true;
 	bool m_PassSrvDirty = true;
 	bool m_ComputeUavDirty = true;
+	bool m_LastMaterialTableWasLighting = false;
 	bool m_LastPassTableWasLighting = false;
 	uint32 m_LastAppliedMaterialTableIndex = UINT32_MAX;
 	uint32 m_LastAppliedPassTableIndex = UINT32_MAX;
@@ -444,6 +445,7 @@ private:
 	DirectX12DescriptorAllocator* m_DsvAllocator = nullptr; // 뎁스용 주차장
 	DirectX12DescriptorAllocator* m_SrvAllocator = nullptr; // 일반 텍스처(셰이더 리소스)용 주차장
 	DirectX12DescriptorAllocator* m_SamplerAllocator = nullptr; // 샘플러용 주차장
+	std::vector<D3D12_RESOURCE_BARRIER> m_ImGuiBarrierScratch;
 
 	Microsoft::WRL::ComPtr<ID3D12RootSignature> m_GlobalRootSignature = nullptr;
 

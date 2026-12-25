@@ -6,6 +6,7 @@
 #include "probeGISample.hlsli"
 #include "aerialPerspective.hlsli"
 #include "anisotropy.hlsli"
+#include "bindlessSpace4.hlsli"
 #include "worldPosition.hlsli"
 
 struct PS_INPUT
@@ -65,6 +66,11 @@ struct LightingPassData
     float CloudShadowScale;
     ProbeGILightingData ProbeGI;  // Enabled가 1이면 space1 t2·t3의 아틀라스로 볼륨 안의 확산 환경광을 바꾼다
     AerialPerspectiveData Aerial;
+    // Q6-C ReSTIR DI/GI 출력(space4 Bindless, 0xFFFFFFFF이면 비활성)
+    uint ReSTIRIndirectTex;
+    uint ReSTIRDirectTex;
+    float ReSTIRGIBlend;
+    uint ReSTIRDIBlendAndDebug; // [15:0]=DI 블렌드(0..1000), [19:16]=DebugView(0=Off,1=GI,2=DI,3=Composite)
 };
 
 Texture2D gDiffuse : register(t0, space3);
@@ -1550,6 +1556,30 @@ PS_OUTPUT main(PS_INPUT input)
             }
         }
     }
+
+    // ── 4-2. ReSTIR GI / DI 합성 (Q6-C, r.ReSTIR.Enabled 시 space4 Bindless로 읽기) ──
+#if !defined(_WEBGPU_) && (defined(_DX12_) || defined(__spirv__))
+    const uint restirDebugView = (gLightingData.ReSTIRDIBlendAndDebug >> 16u) & 0xFu;
+    float3 restirGI = float3(0.0f, 0.0f, 0.0f);
+    float3 restirDI = float3(0.0f, 0.0f, 0.0f);
+    const bool hasRestirGI = (gLightingData.ReSTIRIndirectTex != INVALID_LIGHT_INDEX);
+    const bool hasRestirDI = (gLightingData.ReSTIRDirectTex != INVALID_LIGHT_INDEX);
+    if (hasRestirGI)
+        restirGI = max(g_BindlessTextures2D[NonUniformResourceIndex(gLightingData.ReSTIRIndirectTex)].Load(pixelCoord).rgb, float3(0.0f, 0.0f, 0.0f));
+    if (hasRestirDI)
+        restirDI = max(g_BindlessTextures2D[NonUniformResourceIndex(gLightingData.ReSTIRDirectTex)].Load(pixelCoord).rgb, float3(0.0f, 0.0f, 0.0f));
+    if (restirDebugView == 1u && hasRestirGI)
+        return MakeOutput(float4(restirGI, diffuseSample.a));
+    if (restirDebugView == 2u && hasRestirDI)
+        return MakeOutput(float4(restirDI, diffuseSample.a));
+    if (restirDebugView == 3u && (hasRestirGI || hasRestirDI))
+        return MakeOutput(float4(restirDI + restirGI, diffuseSample.a));
+    if (hasRestirGI && gLightingData.ReSTIRGIBlend > 0.001f)
+        diffuseIBL = lerp(diffuseIBL, restirGI * kd, saturate(gLightingData.ReSTIRGIBlend));
+    const float restirDIBlend = saturate(float(gLightingData.ReSTIRDIBlendAndDebug & 0xFFFFu) * 0.001f);
+    if (hasRestirDI && restirDIBlend > 0.001f)
+        directLighting = lerp(directLighting, restirDI, restirDIBlend);
+#endif
 
     // ── 5. 레이트레이싱 반사: 추적한 만큼 환경광 반사를 대신한다. 실제 가림을 추적했으므로 AO는 곱하지 않는다. ──
     float3 raytracedSpecular = float3(0.0f, 0.0f, 0.0f);

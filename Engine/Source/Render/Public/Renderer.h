@@ -306,6 +306,7 @@ public:
     std::string FlickerTraceStatus() const;
     std::string DumpFlickerTrace();
     void TraceLightingInput(const RenderPass* pass, uint32 owner, const LightShadowData& shadow, RHITexture* atlas);
+    void TraceLightingPreDraw(const RenderPass* pass);
     void TraceLightingDraw(const RenderPass* pass, uint32 expectedMode, uint32 debugOffset, uint32 lightingSize);
 	RenderDelegate& GetRenderPassDelegate(RenderPassID passID)
 	{
@@ -492,6 +493,11 @@ private:
         uint32 inputBufferSize[3]{}, gpuDebugWord = UINT32_MAX, gpuCameraMagic = 0, gpuCameraWord = UINT32_MAX, gpuLightCount = UINT32_MAX;
         uint32 debugByteOffset = 0;
         double inputMean[4][4]{};
+        bool preDrawCopied = false;
+        uint32 preDrawFormat = 0, preDrawRoiX = 0, preDrawRoiY = 0;
+        uint32 preDrawFinitePixels = 0, preDrawEqualsPostDrawPixels = 0;
+        uint64 preDrawColor = 0;
+        double preDrawMeanR = 0.0, preDrawMeanG = 0.0, preDrawMeanB = 0.0, preDrawMeanA = 0.0;
     };
     struct FlickerTraceSlot
     {

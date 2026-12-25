@@ -301,3 +301,33 @@ User reported brighter sky-like flicker at new fixed camera. All traces had prod
 ## 2026-12-23 17:47-17:49 KST: investigation paused by user
 - New Release confirmed r.DX12LightingFullRebind and capture level 2. Nature scene, moving camera or changing scene; _17980156617008589.csv: 701 valid rows with all four input captures and all three buffer captures, 701/701 CPU/GPU copy hashes equal, 99 rows no valid lighting capture. Within fixed-matrix subsets sampled normal values were stable; no robust bad frame classification and no proof of actual shader reads.
 - Rebind OFF _17980157083870701.csv at changing view, ON _17980157270909325.csv also changed view before settling, final OFF _17980157444153219.csv. Not valid fixed-view A/B/A; do not claim rebind fix. User reported recurrence and requested to resume model work. Script stopped, active trace drained, debug mode 0, rebind false, serialization false and alternative compiler false restored. All traces preserved. Resume only on user's priority change, using fixed view and matched FPS.
+
+## 2026-12-25: ReSTIR/DX12 검증, PreDraw·RootSig 1.1/SM6.6/PSO 캐시 배제 및 Vulkan 실험 불가능 판정
+
+- **환경**: `NVIDIA GeForce RTX 4090` / 드라이버 `621.47`, Release DX12 (`x64-ninja-release`), `r.RenderThread=false`, 1920×1080.
+- **선행 확정 결함 7건 수정 (ReSTIR DI/GI + DX12, CTest 및 `--dx12-debug` 0경고 통과)**:
+  - `DirectX12RHI.cpp`: `t8/t9(space3)` 고정 `8B/4B` 스트라이드 하드코딩을 `buffer->GetStride()` 동적 반영 + `m_PassTableCache` 해시로 수정; `lightingPS` 미바인딩 `t0(space1)`(`Texture3D gCloudBaseShape`)에 `TEXTURE3D` null SRV 기록 + `m_LastMaterialTableWasLighting` 캐시 키 추가.
+  - `DirectX12Texture.cpp`: `Free()`의 `RTV`/`DSV`/`CubeDSV` 즉시 해제를 `DeferDescriptorFree(...)` 지연 해제로 전환.
+  - `ReSTIRManager.{h,cpp}`, `DeferredSceneLighting.cpp`, `restirDiTemporalCS.hlsl`, `restirGiResampleCS.hlsl`: 리저버·출력 텍스처 UAV/SRV 배리어 및 Bindless `ERHIResourceState::ShaderResource` 전이, `PrevViewProj`/`PrevInvViewProj`(`b1, space3`) 기반 정적 픽셀·이웃 재투영, `PrevSceneColor`/`ProbeIrradiance` `t12/t13` 분리, 파이어플라이 클램프, Submit 단계 `ShutdownGPU()` 이동. `04_SponzaGIAndVSM` ReSTIR ON/OFF 82 FPS (`+1.02 ms` GPU), 0 TDR/Warn/Error, OFF 시 747 MB VRAM 회수 검증.
+- **추가 진단 계측 (`RendererFlickerTrace.cpp`, `DirectX12RHI.{h,cpp}`)**:
+  - `Renderer::TraceLightingPreDraw()` 신설(`Draw(3)` 직전 `LightingColor` 8×8 ROI 캡처, vtable 무변경, readback `TraceTargetBytes * 12`).
+  - Non-Shipping 시작 진단 플래그 `--dx12-no-sm66-heap`, `--dx12-no-pso-cache`, `--dx12-root-sig-1-1`(`DATA_VOLATILE` / `DESCRIPTORS_VOLATILE`, 진단 오버라이드 시 `InitializePipelineLibrary()` 생략) 추가.
+- **실측 트레이스 및 배제 결과**:
+  1. **세션 1 (일반 Release DX12, RS 1.0 + SM6.6 + `pipeline_v2.library`)**:
+     - `04_SponzaGIAndVSM` Level 2 + `PreDraw` (`FlickerTrace_17981877765942018.csv`, 400f): 400/400 `preDrawMean=(0,0,0)` → `drawMean=(0.033,0.024,0.018)`, 이상 0건.
+     - **Run A** (`FlickerTrace_17981880307386862.csv`, `03_NatureAndWater`, Mode 13, Level 0, 300f): **300/300 실패**. `expectedDebugMode == cpuDebugMode` (`0x269D000D..0x27C8010D`, 하위 `0x0D`)인데 GPU는 매 프레임 TAA 지터로 미세 변동하는 Mode 0 PBR 출력(`meanR≈0.0067, meanG≈0.0060, meanB≈0.0048, meanA=1.0, scatterMeanA=0, tagged=0`). 드로우 스킵이나 이전 RT 잔존이 아니라 `lightingPS`가 실행되면서 `DebugModeAndFrameSlot == 0`을 읽은 상태.
+     - **Run G** (`FlickerTrace_17981888237173688.csv`, `03_NatureAndWater`, Mode 13, Level 0, 30f): **30/30 `cameraWitnessMissingPixels=64/64` 최초 포착**. 같은 `Draw(3)`에서 `gLightingData`(`b1, space3`, 루트 파라미터 6)는 30/30 최신 Mode 13 + 교대 슬롯 비트(`0.109375 / 0.609375`)를 정상 수신했으나, 4줄 뒤에 같은 링 버퍼(`m_DynamicConstantBuffers[slot]`)에 기록한 `commonData`(`b0, space0`, 루트 파라미터 0)만 30프레임 연속 `0x42414D46` 매직을 놓침.
+     - Level 2 + `PreDraw` 반복(`17981881155897779`, `17981882535557821`, `17981885100036090`, `17981890889022163`, `17981915807177382`): 총 110/110 정상(`gpuCameraMagic=0x42414D46`, CPU/GPU 버퍼 해시 100% 일치). `TraceLightingPreDraw`의 `Draw(3)` 직전 `BindRenderTargets(0)` + `RT→COPY_SOURCE→RT` 배리어 + `BindRenderTargets(2)` 개입이 타이밍/상태를 교란했을 가능성을 고려해 수정 근거로 삼지 않음.
+  2. **세션 2 (`--dx12-debug` CPU Debug Layer)**:
+     - `03_NatureAndWater`, `04_SponzaGIAndVSM`, ReSTIR ON/OFF, Mode 13(`FlickerTrace_17981903752059787.csv`, 60/60 정상) 전 구간 D3D12 경고/오류 **0건** → **D3D12 CPU Debug Layer API 위반 배제**.
+  3. **세션 3 (`--dx12-gpu-validation` GBV)**:
+     - 콜백 활성·경고/오류/덤프 0건 확인. 다만 `03_NatureAndWater` 첫 프레임 GBV 계측에서 60초 이상 정체되어 대형 씬 타이밍 재현 수단으로는 중단.
+  4. **세션 4 (`--dx12-root-sig-1-1 --dx12-no-sm66-heap --dx12-no-pso-cache`)**:
+     - **Run J** (`FlickerTrace_17981914809951424.csv`, `03_NatureAndWater`, Mode 13, Level 0, 300f): **Frame 1~6 실패(Mode 0, `meanR≈0.01135, meanG≈0.00920, meanB≈0.00693`) → Frame 7~300 정상 복구(`0.25, tagged=64, scatterTagged=64`)**. Frame 5(`slot 1`, FAIL)와 Frame 7(`slot 1`, PASS)의 CPU 상태(`cbvAddress=0x0AE3E100`, `tableIndex=44744`, `pipelineId=2662908699632`, `boundColor/boundScatter`, 행렬 해시, 배치/인스턴스 수, `lightingDrawCount=1`)가 100% 비트 일치. `Editor.log` 대조 결과 씬 로드(`18:37:07`) 및 마지막 `Raytracing AS`(`18:37:20.164`) 완료 후 38초 뒤 완전 정상상태(`18:37:58~18:38:01`, 로그 0건)에서 발생.
+     - → **Root Signature 1.0, SM 6.6 `HEAP_DIRECTLY_INDEXED`, `pipeline_v2.library` PSO 캐시, 씬 전환 직후 BLAS 점진 빌드 과도기 모두 실측으로 배제**.
+     - 이어진 추가 A/B 6회(`FlickerTrace_17981914273380693` ChestQA 1500f, `_17981916824434205` Sponza Mode 34 800f, `_17981928807001078` Nature 200f, `_17981929408278263` `r.DX12LightingFullRebind=true` 200f, `_17981930347039242` `r.vsync=false` Nature Mode 13 800f, `_17981932850102341` Nature Mode 34 1000f, `_17981933931259522` ChestQA Mode 34 1500f, `_17981934294498897` Mode 0→13 60f): 총 6,060프레임 0건(간헐 버스트 특성상 억제 증명으로 판정하지 않음).
+  5. **Vulkan 백엔드 A/B (`--rhi vulkan --enable-bridge`) — 실험 불가능 판정**:
+     - `lightingPS.spv` 최신 동기화 상태에서 사용자가 `--rhi vulkan`을 실행했으나, **프레임 레이트가 한 자릿수(< 10 FPS)까지 저하**되어 고FPS·프레임 중첩 조건이 성립하지 않으므로 **실험 불가능 판정**으로 종료.
+- **현시점 결론 및 후속 후보 (상태: 미해결 / Open)**:
+  - 2026-12-23과 2026-12-25의 모든 증상(어두운 그림자 잔류, 하늘빛 과노출, Sponza 벽 밝아짐+바닥 어두워짐, Mode 13/14/34/35 마커 소실, Run A/J의 `b1, space3` 0 읽기, Run G의 `b0, space0` 단독 매직 소실)은 **`lightingPS`에 바인딩되는 두 Root CBV(`D3D12_ROOT_PARAMETER_TYPE_CBV`, 루트 파라미터 `0`·`6`)가 2프레임 중첩 DX12 경로에서 간헐적으로 잘못 관측되는 단일 메커니즘**으로 수렴한다.
+  - 동일 GPU/드라이버(`RTX 4090` / `621.47`)에서 PIX 2612.15가 `nvwgf2umx.dll+0x7c9a4a` 4회 동일 크래시를 보인 정황과 맞물려, 차기 분기는 (1) DX12에서 Root CBV 대신 **Descriptor Table CBV(또는 `DEFAULT`-힙 스테이징 복사)** A/B 비교, (2) NVIDIA 다른 드라이버 버전 대조, (3) Vulkan 백엔드 성능 개선 후 재검증으로 진행한다.

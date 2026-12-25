@@ -226,10 +226,10 @@ void DirectX12Texture::Free()
         dxRHI->DeferRelease(m_Texture.Get());
 
         if (m_RTVDescriptorIndex != INVALID_DESCRIPTOR_INDEX)
-            dxRHI->GetRTVAllocator()->Free(m_RTVDescriptorIndex);
+            dxRHI->DeferDescriptorFree(dxRHI->GetRTVAllocator(), m_RTVDescriptorIndex);
 
         if (m_DSVDescriptorIndex != INVALID_DESCRIPTOR_INDEX)
-            dxRHI->GetDSVAllocator()->Free(m_DSVDescriptorIndex);
+            dxRHI->DeferDescriptorFree(dxRHI->GetDSVAllocator(), m_DSVDescriptorIndex);
 
         dxRHI->DeferDescriptorFree(dxRHI->GetSRVAllocator(), m_SRVDescriptorIndex);
 
@@ -243,7 +243,7 @@ void DirectX12Texture::Free()
         for (auto& index : m_CubeDSVDescriptorIndices)
         {
             if (index != INVALID_DESCRIPTOR_INDEX)
-                dxRHI->GetDSVAllocator()->Free(index);
+                dxRHI->DeferDescriptorFree(dxRHI->GetDSVAllocator(), index);
 
             index = INVALID_DESCRIPTOR_INDEX;
         }
