@@ -8,10 +8,12 @@ BEGIN(Engine)
 class ENGINE_API RenderTargetManager final : public Base
 {
 	NO_COPY(RenderTargetManager)
-public:
+private:
+	friend class Runtime;
 	static RenderTargetManager* CreateInstance(void* arg = nullptr);
 	static void BindActiveInstance(RenderTargetManager* instance) noexcept;
 	static void UnbindActiveInstance(RenderTargetManager* instance) noexcept;
+public:
 	static RenderTargetManager* Create(void* arg = nullptr);
 	static RenderTargetManager& Get();
 	static int32_t Destroy();

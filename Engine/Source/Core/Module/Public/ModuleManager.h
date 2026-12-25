@@ -6,23 +6,9 @@
 #include <string>
 #include <unordered_map>
 
-#if defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <Windows.h>
-#endif
-
 BEGIN(Engine)
 
-#if defined(_WIN32)
-using NativeModuleHandle = HMODULE;
-#else
 using NativeModuleHandle = void*;
-#endif
 
 struct LoadedModuleInfo
 {
@@ -36,10 +22,12 @@ struct LoadedModuleInfo
 class ENGINE_API ModuleManager final : public Base
 {
     NO_COPY(ModuleManager)
-public:
+private:
+    friend class Runtime;
     static ModuleManager* CreateInstance(void* arg = nullptr);
     static void BindActiveInstance(ModuleManager* instance) noexcept;
     static void UnbindActiveInstance(ModuleManager* instance) noexcept;
+public:
     static ModuleManager* Create(void* arg = nullptr);
     static ModuleManager& Get();
     static int32_t Destroy();
@@ -68,6 +56,7 @@ public:
     [[nodiscard]] IModule* GetModule(const std::wstring& moduleName) const;
     [[nodiscard]] bool IsModuleLoaded(const std::wstring& moduleName) const;
     [[nodiscard]] const LoadedModuleInfo* GetModuleInfo(const std::wstring& moduleName) const;
+    [[nodiscard]] void* GetSymbolAddress(const std::wstring& moduleName, const char* symbolName) const;
     [[nodiscard]] const std::unordered_map<std::wstring, LoadedModuleInfo>& GetAllModules() const { return m_Modules; }
 
 private:

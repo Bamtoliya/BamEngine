@@ -76,6 +76,8 @@ public:
 	{
 		m_Texture = static_cast<ID3D12Resource*>(nativeHandle);
 	}
+	virtual uint64 GetImGuiTextureHandle() const override { return static_cast<uint64>(m_SRVGPUHandle.ptr); }
+	virtual uint32 GetNativeResourceState() const override { return static_cast<uint32>(m_CurrentState); }
 private:
 	Microsoft::WRL::ComPtr<ID3D12Resource> m_Texture = { nullptr };
 	RHITransientHeap* m_PlacedHeapOwner = nullptr;

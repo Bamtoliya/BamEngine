@@ -7,6 +7,15 @@
 #include "RHICommandList.h"
 #include "RHITransientHeap.h"
 #include <chrono>
+#include <span>
+
+enum class EGraphicsBackend : Engine::uint8
+{
+    Unknown = 0,
+    DirectX12,
+    Vulkan,
+    Metal
+};
 
 struct RHIDesc
 {
@@ -14,6 +23,7 @@ struct RHIDesc
     Engine::uint32 width = { 0 };
     Engine::uint32 height = { 0 };
     bool isVSync = { true };
+    EGraphicsBackend graphicsBackend = EGraphicsBackend::Unknown;
 };
 
 struct RHIBufferDesc;
@@ -55,6 +65,26 @@ struct DynamicVertexBinding
     bool   isActive = false;
 };
 
+struct RHIDx12ImGuiInteropInfo
+{
+    void* Device = nullptr;
+    void* CommandQueue = nullptr;
+    void* SrvDescriptorHeap = nullptr;
+    uint32 SrvDescriptorSize = 0u;
+    uint32 FramesInFlight = 0u;
+};
+
+struct RHIVulkanImGuiInteropInfo
+{
+    void* Instance = nullptr;
+    void* PhysicalDevice = nullptr;
+    void* Device = nullptr;
+    void* GraphicsQueue = nullptr;
+    uint32 GraphicsQueueFamilyIndex = 0u;
+    uint32 SwapchainFormat = 0u;
+    uint32 SwapchainImageCount = 0u;
+};
+
 class ENGINE_API RHI : public Base
 {
 protected:
@@ -74,6 +104,7 @@ public:
 public:
     virtual EResult BeginFrame() BAM_PURE;
     virtual EResult EndFrame() BAM_PURE;
+    virtual EResult WaitForGPU() { return EResult::Success; }
 
 #pragma region Presentation
 public:
@@ -279,6 +310,7 @@ public:
 
 #pragma region Getter
     virtual void* GetNativeRHI() const BAM_PURE;
+    virtual void* GetNativeGraphicsQueue() const { return nullptr; }
     virtual void* GetNativeCommandList() const { return nullptr; }
     // Restores RHI-owned descriptor heaps and invalidates cached pipeline state after external SDK dispatches (e.g. FSR/DLSS).
     virtual void RestoreDescriptorHeaps() {}
@@ -290,6 +322,23 @@ public:
 	virtual RenderPass* GetCurrentRenderPass() const { return m_CurrentRenderPass; }
     uint32 GetFrameResourceCount() const { return m_SwapChainBufferCount > 0 ? m_SwapChainBufferCount : 1; }
     uint32 GetFrameResourceIndex() const { return m_CurrentBackBufferIndex; }
+#pragma endregion
+
+#pragma region UI Interop
+public:
+    virtual bool GetDX12ImGuiInteropInfo(RHIDx12ImGuiInteropInfo& outInfo) const { outInfo = {}; return false; }
+    virtual bool AllocateImGuiSrvDescriptor(uint64& outCpuHandle, uint64& outGpuHandle) { outCpuHandle = 0ull; outGpuHandle = 0ull; return false; }
+    virtual void FreeImGuiSrvDescriptor(uint64 cpuHandle) { (void)cpuHandle; }
+    virtual bool GetVulkanImGuiInteropInfo(RHIVulkanImGuiInteropInfo& outInfo) const { outInfo = {}; return false; }
+    virtual void* GetImGuiVulkanTextureView(RHITexture* texture) const { (void)texture; return nullptr; }
+    virtual void* GetImGuiVulkanDefaultSampler() const { return nullptr; }
+    virtual EResult BeginImGuiBackbufferPass(std::span<RHITexture* const> sampledTextures, const vec4& clearColor = vec4(0.11f, 0.11f, 0.12f, 1.0f))
+    {
+        (void)sampledTextures;
+        (void)clearColor;
+        return EResult::NotImplemented;
+    }
+    virtual void EndImGuiBackbufferPass() {}
 #pragma endregion
 
 #pragma region Explicit RHI 2.0

@@ -44,10 +44,12 @@ struct AsyncLoadRequest
 class ENGINE_API AsyncResourceLoader : public Base
 {
 	NO_COPY(AsyncResourceLoader)
-public:
+private:
+	friend class Runtime;
 	static AsyncResourceLoader* CreateInstance(void* arg = nullptr);
 	static void BindActiveInstance(AsyncResourceLoader* instance) noexcept;
 	static void UnbindActiveInstance(AsyncResourceLoader* instance) noexcept;
+public:
 	static AsyncResourceLoader* Create(void* arg = nullptr);
 	static AsyncResourceLoader& Get();
 	static int32_t Destroy();

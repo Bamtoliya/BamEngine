@@ -21,10 +21,12 @@ namespace Engine
     class ENGINE_API ResourceStreamer final : public Base
     {
         NO_COPY(ResourceStreamer)
-    public:
+    private:
+        friend class Runtime;
         static ResourceStreamer* CreateInstance(void* arg = nullptr);
         static void BindActiveInstance(ResourceStreamer* instance) noexcept;
         static void UnbindActiveInstance(ResourceStreamer* instance) noexcept;
+    public:
         static ResourceStreamer* Create(void* arg = nullptr);
         static ResourceStreamer& Get();
         static int32_t Destroy();

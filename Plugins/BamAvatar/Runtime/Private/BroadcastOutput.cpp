@@ -14,8 +14,6 @@
 #include <dxgi1_2.h>
 #include <wrl/client.h>
 
-#include "DirectX12RHI.h"
-#include "DirectX12Texture.h"
 #include "Renderer.h"
 #include "RHI.h"
 #include "RHITexture.h"
@@ -164,10 +162,10 @@ namespace Engine::Avatar
 			ID3D12CommandQueue* rawQueue12 = static_cast<ID3D12CommandQueue*>(explicitQueue12);
 			if ((!rawDev12 || !rawQueue12) && Renderer::IsCreated() && Renderer::Get().GetRHIType() == ERHIType::DirectX12)
 			{
-				if (auto* dx12Rhi = dynamic_cast<DirectX12RHI*>(Renderer::Get().GetRHI()))
+				if (RHI* rhi = Renderer::Get().GetRHI())
 				{
-					if (!rawDev12) rawDev12 = static_cast<ID3D12Device*>(dx12Rhi->GetNativeRHI());
-					if (!rawQueue12) rawQueue12 = dx12Rhi->GetCommandQueue();
+					if (!rawDev12) rawDev12 = static_cast<ID3D12Device*>(rhi->GetNativeRHI());
+					if (!rawQueue12) rawQueue12 = static_cast<ID3D12CommandQueue*>(rhi->GetNativeGraphicsQueue());
 				}
 			}
 
@@ -626,15 +624,14 @@ namespace Engine::Avatar
 			return false;
 		}
 #if defined(BAM_ENABLE_SPOUT2) && BAM_ENABLE_SPOUT2 && defined(_WIN32)
-		auto* dxTex = dynamic_cast<DirectX12Texture*>(sourceTexture);
-		if (!dxTex || (Renderer::IsCreated() && Renderer::Get().GetRHIType() != ERHIType::DirectX12))
+		if (!sourceTexture->GetNativeHandle() || (Renderer::IsCreated() && Renderer::Get().GetRHIType() != ERHIType::DirectX12))
 		{
 			++m_Stats.framesDropped;
 			return false;
 		}
 		return SubmitNativeD3D12Resource(
-			dxTex->GetNativeHandle(),
-			static_cast<uint32>(dxTex->GetCurrentState()),
+			sourceTexture->GetNativeHandle(),
+			sourceTexture->GetNativeResourceState(),
 			frameIndex,
 			timestampSeconds);
 #else

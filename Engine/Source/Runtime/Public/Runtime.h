@@ -7,6 +7,7 @@
 #include "SystemPhase.h"
 #include "PlatformPath.h"
 #include <entt/entity/registry.hpp>
+#include <utility>
 
 BEGIN(Engine)
 class AudioManager;
@@ -52,6 +53,25 @@ private:
 	void ReleaseServices();
 	void ReleaseWorldServices();
 	void ReleaseRenderingServices();
+	template<typename T, typename... Args>
+	static bool CreateOwnedService(T*& target, Args&&... args)
+	{
+		target = T::CreateInstance(std::forward<Args>(args)...);
+		if (!target)
+			return false;
+		T::BindActiveInstance(target);
+		return true;
+	}
+	template<typename T>
+	static void ReleaseOwnedService(T*& ptr)
+	{
+		if (!ptr)
+			return;
+		T* raw = ptr;
+		ptr = nullptr;
+		if (raw->Release() == 0)
+			T::UnbindActiveInstance(raw);
+	}
 public:
 	virtual void Free() override;
 #pragma endregion

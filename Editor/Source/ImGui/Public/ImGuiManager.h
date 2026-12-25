@@ -270,13 +270,6 @@ private:
 	std::unordered_set<Engine::RHITexture*> m_FrameTextures;
 private:
 	PluginHost m_PluginHost;
-#pragma region DirectX12
-	struct ID3D12DescriptorHeap* m_ImGuiSrvDescHeap = nullptr;
-	uint32 m_ImGuiSrvDescriptorSize = 0;
-	uint32 m_ImGuiSrvDescriptorCursor = 0;
-	uint32 m_ImGuiSrvDescriptorCapacity = 1024;
-	bool m_ImGuiOwnsSrvHeap = false; // 공유 heap이면 false
-#pragma endregion
 #pragma region VulkanData
 	struct VulkanImGuiTextureEntry
 	{

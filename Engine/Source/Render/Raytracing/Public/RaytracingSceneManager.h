@@ -29,10 +29,12 @@ struct MaterialConstants;
 class ENGINE_API RaytracingSceneManager : public Base
 {
 	NO_COPY(RaytracingSceneManager)
-public:
+private:
+	friend class Runtime;
 	static RaytracingSceneManager* CreateInstance(void* arg = nullptr);
 	static void BindActiveInstance(RaytracingSceneManager* instance) noexcept;
 	static void UnbindActiveInstance(RaytracingSceneManager* instance) noexcept;
+public:
 	static RaytracingSceneManager* Create(void* arg = nullptr);
 	static RaytracingSceneManager& Get();
 	static int32_t Destroy();

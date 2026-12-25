@@ -144,10 +144,14 @@ public:
 #pragma endregion
 
 #pragma region Handle Management
-public:
+private:
+	friend bool ResourceHandleAccess::TryAddRef(const Handle& handle, ResourceHandleAccess::TypeValidator validator);
+	friend bool ResourceHandleAccess::AddRef(const Handle& handle);
+	friend void ResourceHandleAccess::Release(const Handle& handle);
 	bool TryAddRefResource(const Handle& handle, ResourceHandleAccess::TypeValidator validator);
 	bool AddRefResource(const Handle& handle);
 	void ReleaseResource(const Handle& handle);
+public:
 	bool ReleaseManagerReference(const Handle& handle);
 	bool IsValid(const Handle& handle);
 	Resource* GetResource(const Handle& handle);
@@ -161,6 +165,8 @@ public:
 	// Prepares the full index before calling commitFiles; preserves resource objects, handles and refcounts.
 	// Call only while no worker accesses resource properties through previously obtained raw pointers.
 	bool RelocateFileResources(const std::vector<FilePathChange>& changes, const std::function<bool()>& commitFiles);
+#else
+	inline bool RelocateFileResources(const std::vector<FilePathChange>&, const std::function<bool()>&) { return false; }
 #endif
 #pragma endregion
 

@@ -89,17 +89,18 @@ struct MotionVectorInfo
 class ENGINE_API Renderer final : public Base
 {
 	NO_COPY(Renderer)
-public:
+private:
+	friend class Runtime;
 	static Renderer* CreateInstance(void* arg = nullptr);
 	static void BindActiveInstance(Renderer* instance) noexcept;
 	static void UnbindActiveInstance(Renderer* instance) noexcept;
+public:
 	static Renderer* Create(void* arg = nullptr);
 	static Renderer& Get();
 	static int32_t Destroy();
 	static bool IsCreated() noexcept;
 private:
 	using DESC = RendererDesc;
-	friend class Runtime;
 	using RenderDelegate = MulticastDelegate<f32>;
 	using CustomRenderCommand = std::function<EResult(f32, RenderPass*)>;
 #pragma region Constructor&Destructor
@@ -167,8 +168,10 @@ public:
 	void FlushRenderThread();
 	EResult WaitForRenderThreadFrame(uint64 sequenceId = 0u);
 	EResult GetLastAsyncFrameResult() const noexcept { return m_RenderThread.GetLastFrameResult(); }
-	DoubleBufferedRenderSnapshot& GetSnapshotBuffers() noexcept { return m_SnapshotBuffers; }
 	const DoubleBufferedRenderSnapshot& GetSnapshotBuffers() const noexcept { return m_SnapshotBuffers; }
+private:
+	DoubleBufferedRenderSnapshot& GetSnapshotBuffers() noexcept { return m_SnapshotBuffers; }
+public:
 	const RenderThread& GetRenderThread() const noexcept { return m_RenderThread; }
 	uint64 GetSubmittedSnapshotFrame() const noexcept { return m_SubmittedSnapshotFrame.load(std::memory_order_acquire); }
 	uint64 GetRenderedSnapshotFrame() const noexcept { return m_RenderedSnapshotFrame.load(std::memory_order_acquire); }
@@ -226,7 +229,7 @@ public:
 	void RegisterUICanvas(class Scene* scene, entt::entity canvas, RenderPass* renderPass);
 	void UnregisterViewportCamera(RenderPassID passID);
 	void SetViewportCameraAttachedVFXEnabled(RenderPassID viewID, bool enabled);
-	std::vector<ViewportCameraInfo>& GetActiveViewportCameras() { return m_ViewportCameras; }
+	const std::vector<ViewportCameraInfo>& GetActiveViewportCameras() const { return m_ViewportCameras; }
 	std::vector<ViewportCameraInfo> CollectGeometryViewportCameras() const;
 	std::vector<ViewportCameraInfo> CollectSpriteViewportCameras() const;
 #pragma endregion

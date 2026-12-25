@@ -104,7 +104,7 @@ target_compile_definitions(Editor PRIVATE
 if(WIN32)
     target_compile_definitions(Editor PRIVATE "BAM_EDITOR_CMAKE_COMMAND=L\"${CMAKE_COMMAND}\"")
     target_compile_definitions(Editor PRIVATE "BAM_EDITOR_CMAKE_VERSION=\"${CMAKE_VERSION}\"")
-    target_link_libraries(Editor PRIVATE bcrypt)
+    target_link_libraries(Editor PRIVATE bcrypt d3d12 dxgi gdi32)
     if(BAMENGINE_WITH_EDITOR_AUTOMATION)
         target_link_libraries(Editor PRIVATE ws2_32)
     endif()
@@ -239,6 +239,7 @@ target_link_libraries(Editor
         BamTools::ModelConverter
         TextureConverter
         imgui::imgui
+        Vulkan::Vulkan
         Freetype::Freetype
         imgui-node-editor
         libvterm

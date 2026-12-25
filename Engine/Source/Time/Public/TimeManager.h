@@ -11,10 +11,12 @@ BEGIN(Engine)
 class ENGINE_API TimeManager final : public Base
 {
 	NO_COPY(TimeManager)
-public:
+private:
+	friend class Runtime;
 	static TimeManager* CreateInstance(void* arg = nullptr);
 	static void BindActiveInstance(TimeManager* instance) noexcept;
 	static void UnbindActiveInstance(TimeManager* instance) noexcept;
+public:
 	static TimeManager* Create(void* arg = nullptr);
 	static TimeManager& Get();
 	static int32_t Destroy();

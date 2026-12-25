@@ -18,10 +18,12 @@ namespace Engine
     class ENGINE_API RuntimeSettingsManager final : public Base
     {
         NO_COPY(RuntimeSettingsManager)
-    public:
+    private:
+        friend class Runtime;
         static RuntimeSettingsManager* CreateInstance(void* arg = nullptr);
         static void BindActiveInstance(RuntimeSettingsManager* instance) noexcept;
         static void UnbindActiveInstance(RuntimeSettingsManager* instance) noexcept;
+    public:
         static RuntimeSettingsManager* Create(void* arg = nullptr);
         static RuntimeSettingsManager& Get();
         static int32_t Destroy();

@@ -445,20 +445,22 @@ int main()
 #endif
 
     auto clientOrder = SystemOrder<
-        TransformSystem, SpringArmSystem, CameraSystem, LightSystem, MeshRenderSystem, SpriteRenderSystem,
-        SpriteAnimationSystem, AnimationSystem,
+        TransformSystem, MeshRenderSystem, SpriteRenderSystem, SpriteAnimationSystem, AnimationSystem,
 #if BAM_WITH_TILEMAP_MODULE
         TilemapRenderSystem,
 #endif
 #if BAM_WITH_AVATAR_MODULE
         AvatarSystem,
 #endif
-        ParticleSystem, CompositeVFXSystem, ScreenEffectSystem,
+#if BAM_WITH_GAMEPLAY_PACK
+        ThirdPersonControllerSystem,
+#endif
+        RagdollSystem, BuoyancySystem, ParticleSystem, CompositeVFXSystem, ScreenEffectSystem,
 #if BAM_WITH_TIMELINE_MODULE
         ActionTimelineSystem,
 #endif
-#if BAM_WITH_GAMEPLAY_PACK
-        ThirdPersonControllerSystem,
+#if BAM_WITH_NETWORK_MODULE
+        NetworkSystem,
 #endif
 #if BAM_WITH_NAVIGATION_MODULE
         NavigationSystem,
@@ -466,10 +468,7 @@ int main()
 #if BAM_WITH_AI_MODULE
         AIDecisionSystem,
 #endif
-        KinematicCharacterSystem, RagdollSystem, BuoyancySystem,
-#if BAM_WITH_NETWORK_MODULE
-        NetworkSystem,
-#endif
+        KinematicCharacterSystem, SpringArmSystem, CameraSystem, LightSystem,
         UIRenderSystem, UISettingsMenuSystem, UITweenSystem, AudioSystem,
 #if BAM_WITH_TERRAIN_MODULE
         TerrainSystem,

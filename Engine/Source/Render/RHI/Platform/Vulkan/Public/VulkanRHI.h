@@ -160,9 +160,15 @@ public:
 
 public:
 	virtual void* GetNativeRHI() const override { return m_Device; }
+	virtual void* GetNativeGraphicsQueue() const override { return m_GraphicsQueue; }
 	virtual void* GetNativeCommandList() const override { return m_ActiveCommandBuffer; }
 	virtual void* GetWindowHandle() const override { return m_WindowHandle; }
 	virtual void* GetCurrentCommandBuffer() const override { return m_ActiveCommandBuffer; }
+	virtual bool GetVulkanImGuiInteropInfo(RHIVulkanImGuiInteropInfo& outInfo) const override;
+	virtual void* GetImGuiVulkanTextureView(RHITexture* texture) const override;
+	virtual void* GetImGuiVulkanDefaultSampler() const override;
+	virtual EResult BeginImGuiBackbufferPass(std::span<RHITexture* const> sampledTextures, const vec4& clearColor = vec4(0.11f, 0.11f, 0.12f, 1.0f)) override;
+	virtual void EndImGuiBackbufferPass() override;
 
 public:
 	virtual RHIDevice* GetRHIDevice() const override;
@@ -216,8 +222,6 @@ public:
 	VkSampler GetDefaultImGuiSampler() const;
 	VkImageView GetTextureVkImageView(RHITexture* texture) const;
 	void TransitionTextureForShaderRead(RHITexture* texture);
-	EResult BeginImGuiBackbufferPass(vec4 clearColor);
-	void EndImGuiBackbufferPass();
 	bool IsFrameRecording() const { return m_FrameRecording; }
 	bool IsBindlessSupported() const { return m_BindlessSupported; }
 	bool IsRayQuerySupported() const { return m_RayQuerySupported; }
@@ -241,7 +245,7 @@ public:
 	void InvalidateSamplerBinding(const RHISampler* sampler);
 	void SuspendDynamicRenderingForComputeOrRT();
 	bool FindMemoryType(uint32 typeFilter, VkMemoryPropertyFlags properties, uint32& outIndex) const;
-	EResult WaitForGPU();
+	EResult WaitForGPU() override;
 
 private:
 	struct DeferredBufferRelease

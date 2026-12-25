@@ -8,11 +8,13 @@ BEGIN(Engine)
 class ENGINE_API SamplerManager final : public Base
 {
 	NO_COPY(SamplerManager)
-public:
+private:
+	friend class Runtime;
 	static SamplerManager* CreateInstance(void* arg = nullptr);
 	static SamplerManager* CreateInstance(RHI* rhi, void* arg = nullptr);
 	static void BindActiveInstance(SamplerManager* instance) noexcept;
 	static void UnbindActiveInstance(SamplerManager* instance) noexcept;
+public:
 	static SamplerManager* Create(void* arg = nullptr);
 	static SamplerManager& Get();
 	static int32_t Destroy();

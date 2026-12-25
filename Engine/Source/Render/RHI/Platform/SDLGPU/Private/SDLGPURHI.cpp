@@ -25,7 +25,7 @@ EResult SDLGPURHI::Initialize(void* arg)
 		const char* backendName = nullptr;
 		SDL_GPUShaderFormat shaderFormat = 0; // SDL_GPU_SHADERFORMAT_INVALID 역할을 위해 0으로 초기화
 
-		switch (desc->backendType)
+		switch (desc->graphicsBackend)
 		{
 		case EGraphicsBackend::Vulkan:
 			backendName = "vulkan";
@@ -184,6 +184,13 @@ EResult SDLGPURHI::EndFrame()
 	}
 	
 	return result;
+}
+
+EResult SDLGPURHI::WaitForGPU()
+{
+	if (!m_Device)
+		return EResult::Success;
+	return SDL_WaitForGPUIdle(m_Device) ? EResult::Success : EResult::Fail;
 }
 #pragma endregion
 

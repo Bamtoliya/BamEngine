@@ -41,6 +41,9 @@ public:
 	IPostProcessEffect* AddMaterialEffect(const ResourceHandle<MaterialInterface>& material);
 	// AddMaterialEffect로 넣은 효과만 지운다(엔진 내장 효과는 false).
 	bool RemoveEffect(IPostProcessEffect* effect);
+	// 외부 플러그인 효과를 보호하면서 파이프라인 내 효과 순서를 안전하게 변경한다.
+	bool MoveEffect(size_t fromIndex, size_t toIndex);
+	bool SwapEffects(size_t indexA, size_t indexB);
 	static bool IsMaterialEffect(const IPostProcessEffect* effect);
 	static bool IsExternalEffect(const IPostProcessEffect* effect);
 	// 외부 플러그인/게임 모듈이 모든 뷰포트의 HDR/후처리 파이프라인에 커스텀 효과를 등록·해제하는 범용 확장 지점(메인 스레드 전용).
@@ -62,7 +65,6 @@ public:
 	// 이번 프레임에 그릴 씬. 이전 프레임과 다른 씬이면 ResetHistory를 호출한다.
 	void SetHistoryScene(const void* scene);
 
-	std::vector<IPostProcessEffect*>& GetEffects() { return m_Effects; }
 	const std::vector<IPostProcessEffect*>& GetEffects() const { return m_Effects; }
 	uint32 GetWidth() const { return m_Width; }
 	uint32 GetHeight() const { return m_Height; }

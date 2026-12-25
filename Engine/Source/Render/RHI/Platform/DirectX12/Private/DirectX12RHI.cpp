@@ -2504,6 +2504,104 @@ void DirectX12RHI::DeferDescriptorFree(DirectX12DescriptorAllocator* allocator, 
     entry.descriptorIndex = index;
 }
 
+bool DirectX12RHI::GetDX12ImGuiInteropInfo(RHIDx12ImGuiInteropInfo& outInfo) const
+{
+    outInfo = {};
+    if (!m_Device || !m_CommandQueue || !m_SrvAllocator || !m_SrvAllocator->GetHeap())
+        return false;
+
+    outInfo.Device = m_Device.Get();
+    outInfo.CommandQueue = m_CommandQueue.Get();
+    outInfo.SrvDescriptorHeap = m_SrvAllocator->GetHeap();
+    outInfo.SrvDescriptorSize = m_Device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    outInfo.FramesInFlight = GetFrameResourceCount();
+    return outInfo.SrvDescriptorSize > 0u;
+}
+
+bool DirectX12RHI::AllocateImGuiSrvDescriptor(uint64& outCpuHandle, uint64& outGpuHandle)
+{
+    outCpuHandle = 0ull;
+    outGpuHandle = 0ull;
+    if (!m_SrvAllocator)
+        return false;
+
+    D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle{};
+    uint32 index = 0u;
+    if (!m_SrvAllocator->Allocate(cpuHandle, index))
+        return false;
+
+    outCpuHandle = static_cast<uint64>(cpuHandle.ptr);
+    outGpuHandle = static_cast<uint64>(m_SrvAllocator->GetGPUHandle(index).ptr);
+    return true;
+}
+
+void DirectX12RHI::FreeImGuiSrvDescriptor(uint64 cpuHandle)
+{
+    if (!m_Device || !m_SrvAllocator || !m_SrvAllocator->GetHeap())
+        return;
+
+    const uint32 descriptorSize = m_Device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    if (descriptorSize == 0u)
+        return;
+
+    const D3D12_CPU_DESCRIPTOR_HANDLE start = m_SrvAllocator->GetHeap()->GetCPUDescriptorHandleForHeapStart();
+    if (cpuHandle < static_cast<uint64>(start.ptr))
+        return;
+
+    const uint64 delta = cpuHandle - static_cast<uint64>(start.ptr);
+    const uint32 index = static_cast<uint32>(delta / descriptorSize);
+    DeferDescriptorFree(m_SrvAllocator, index);
+}
+
+EResult DirectX12RHI::BeginImGuiBackbufferPass(std::span<RHITexture* const> sampledTextures, const vec4& clearColor)
+{
+    (void)clearColor;
+    if (!m_CommandList || !m_BackBuffer || !m_SrvAllocator || !m_SrvAllocator->GetHeap())
+        return EResult::Fail;
+
+    auto* backBuffer = static_cast<DirectX12Texture*>(m_BackBuffer);
+    if (backBuffer->GetCurrentState() != D3D12_RESOURCE_STATE_RENDER_TARGET)
+    {
+        D3D12_RESOURCE_BARRIER barrier = {};
+        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrier.Transition.pResource = static_cast<ID3D12Resource*>(backBuffer->GetNativeHandle());
+        barrier.Transition.StateBefore = backBuffer->GetCurrentState();
+        barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        m_CommandList->ResourceBarrier(1, &barrier);
+        backBuffer->SetCurrentState(D3D12_RESOURCE_STATE_RENDER_TARGET);
+    }
+
+    std::vector<D3D12_RESOURCE_BARRIER> srvBarriers;
+    srvBarriers.reserve(sampledTextures.size());
+    for (RHITexture* tex : sampledTextures)
+    {
+        auto* dxTex = static_cast<DirectX12Texture*>(tex);
+        if (!dxTex || !dxTex->GetNativeHandle())
+            continue;
+        const D3D12_RESOURCE_STATES before = dxTex->GetCurrentState();
+        if ((before & D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) != 0)
+            continue;
+        D3D12_RESOURCE_BARRIER barrier{};
+        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrier.Transition.pResource = static_cast<ID3D12Resource*>(dxTex->GetNativeHandle());
+        barrier.Transition.StateBefore = before;
+        barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        srvBarriers.push_back(barrier);
+        dxTex->SetCurrentState(D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    }
+    if (!srvBarriers.empty())
+        m_CommandList->ResourceBarrier(static_cast<UINT>(srvBarriers.size()), srvBarriers.data());
+
+    const D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = backBuffer->GetRTVHandle();
+    m_CommandList->OMSetRenderTargets(1, &rtvHandle, FALSE, nullptr);
+
+    ID3D12DescriptorHeap* heaps[] = { m_SrvAllocator->GetHeap() };
+    m_CommandList->SetDescriptorHeaps(1, heaps);
+    return EResult::Success;
+}
+
 EResult DirectX12RHI::SignalFence(uint64& fenceValue)
 {
     if (!m_CommandQueue || !m_Fence) return EResult::Fail;

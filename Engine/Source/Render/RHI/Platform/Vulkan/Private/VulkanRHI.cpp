@@ -5056,6 +5056,31 @@ void VulkanRHI::SuspendDynamicRenderingForComputeOrRT()
 		SuspendDynamicRendering();
 }
 
+bool VulkanRHI::GetVulkanImGuiInteropInfo(RHIVulkanImGuiInteropInfo& outInfo) const
+{
+	outInfo = {};
+	if (!m_Instance || !m_PhysicalDevice || !m_Device || !m_GraphicsQueue)
+		return false;
+	outInfo.Instance = m_Instance;
+	outInfo.PhysicalDevice = m_PhysicalDevice;
+	outInfo.Device = m_Device;
+	outInfo.GraphicsQueue = m_GraphicsQueue;
+	outInfo.GraphicsQueueFamilyIndex = m_GraphicsQueueFamilyIndex;
+	outInfo.SwapchainFormat = static_cast<uint32>(m_SwapchainFormat);
+	outInfo.SwapchainImageCount = GetSwapchainImageCount();
+	return true;
+}
+
+void* VulkanRHI::GetImGuiVulkanTextureView(RHITexture* texture) const
+{
+	return ToNativeVkHandle(GetTextureVkImageView(texture));
+}
+
+void* VulkanRHI::GetImGuiVulkanDefaultSampler() const
+{
+	return ToNativeVkHandle(GetDefaultImGuiSampler());
+}
+
 VkSampler VulkanRHI::GetDefaultImGuiSampler() const
 {
 	return m_FallbackSampler ? m_FallbackSampler->GetVkSampler() : VK_NULL_HANDLE;
@@ -5084,12 +5109,15 @@ void VulkanRHI::TransitionTextureForShaderRead(RHITexture* texture)
 	vkTex->TransitionLayout(m_ActiveCommandBuffer, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
-EResult VulkanRHI::BeginImGuiBackbufferPass(vec4 clearColor)
+EResult VulkanRHI::BeginImGuiBackbufferPass(std::span<RHITexture* const> sampledTextures, const vec4& clearColor)
 {
 	if (!m_ActiveCommandBuffer || !m_FrameRecording || !m_BackBuffer)
 		return EResult::Fail;
 	if (m_DynamicRenderingActive)
 		SuspendDynamicRendering();
+
+	for (RHITexture* tex : sampledTextures)
+		TransitionTextureForShaderRead(tex);
 
 	auto* backBuffer = static_cast<VulkanTexture*>(m_BackBuffer);
 	if (backBuffer->GetVkImage() == VK_NULL_HANDLE || backBuffer->GetVkImageView() == VK_NULL_HANDLE)

@@ -21,7 +21,7 @@ foreach(_dir IN LISTS _sdk_includes)
     cmake_path(IS_PREFIX _source_root "${_dir}" NORMALIZE _inside_engine)
     if(_inside_engine)
         file(RELATIVE_PATH _relative "${_source_root}" "${_dir}")
-        if(_relative STREQUAL "" OR _relative STREQUAL "." OR _relative MATCHES "(^|/)Private(/|$)")
+        if(_relative STREQUAL "" OR _relative STREQUAL "." OR _relative MATCHES "(^|/)Private(/|$)" OR _relative MATCHES "^Render/RHI/Platform(/|$)")
             message(FATAL_ERROR "SDK exposes an internal Engine include directory: ${_dir}")
         endif()
     endif()
@@ -75,8 +75,7 @@ foreach(header IN ITEMS Entity EntityPool SceneManager PrefabFile ModelInstance 
         NetworkAddress SocketTransport PacketStream PacketDispatcher NetworkConnection NetworkDriver
         NetworkRpc NetworkInterpolation NetworkPrediction
         ModelSubfolderHelper StartupResourceLoader CompositeVFXSystem
-        ShaderCompiler PostProcessPipeline ScenePostProcessSettings SDLGPUTypes SDLGPURHI
-        DirectX12Types DirectX12RHI DirectX12DescriptorAllocator DirectX12Texture)
+        ShaderCompiler PostProcessPipeline ScenePostProcessSettings RHI RHITexture)
     set(source "${CMAKE_CURRENT_BINARY_DIR}/${header}HeaderCheck.cpp")
     file(GENERATE OUTPUT "${source}" CONTENT "#include \"${header}.h\"\n")
     target_sources(SDKConsumerCheck PRIVATE "${source}")

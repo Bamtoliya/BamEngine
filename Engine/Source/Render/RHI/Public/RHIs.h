@@ -1,6 +1,8 @@
 ﻿#pragma once
 
-#if !defined(__EMSCRIPTEN__)
+#if !defined(ENGINE_EXPORTS)
+#error "RHIs.h is an internal Engine header; external code must depend on RHI.h only."
+#elif !defined(__EMSCRIPTEN__)
 #include "SDLGPURHI.h"
 #include "VulkanRHI.h"
 #include "MetalRHI.h"

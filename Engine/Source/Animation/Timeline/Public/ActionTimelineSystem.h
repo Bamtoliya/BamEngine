@@ -48,6 +48,8 @@ public:
 	static void PrepareSceneResources(const Scene& scene);
 #if BAM_EDITOR
 	static void PreviewSocketAttachments(Scene& scene);
+#else
+	static inline void PreviewSocketAttachments(Scene&) {}
 #endif
 	virtual void Free() override {}
 	virtual void OnUpdate(entt::registry& registry, const std::vector<Scene*>& activeScenes, f32 dt) override;

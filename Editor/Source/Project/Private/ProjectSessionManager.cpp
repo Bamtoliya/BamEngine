@@ -38,13 +38,6 @@
 #include <SDL3/SDL.h>
 #include "ResourcePreloader.h"
 
-#ifdef _WIN32
-#include "DirectX12RHI.h"
-#endif
-#if !defined(__EMSCRIPTEN__)
-#include "VulkanRHI.h"
-#endif
-
 #include <algorithm>
 #include <chrono>
 #include <thread>
@@ -622,32 +615,8 @@ void ProjectSessionManager::WaitForGPUIdle()
     if (!Engine::Renderer::IsCreated())
         return;
 
-    auto& renderer = Engine::Renderer::Get();
-    Engine::RHI* rhi = renderer.GetRHI();
-    if (!rhi)
-        return;
-
-    switch (renderer.GetRHIType())
-    {
-#ifdef _WIN32
-    case Engine::ERHIType::DirectX12:
-        if (auto* dxRhi = dynamic_cast<Engine::DirectX12RHI*>(rhi))
-            dxRhi->WaitForGPU();
-        break;
-#endif
-    case Engine::ERHIType::SDLGPU:
-        if (auto* device = reinterpret_cast<SDL_GPUDevice*>(rhi->GetNativeRHI()))
-            SDL_WaitForGPUIdle(device);
-        break;
-#if !defined(__EMSCRIPTEN__)
-    case Engine::ERHIType::Vulkan:
-        if (auto* vkRhi = dynamic_cast<Engine::VulkanRHI*>(rhi))
-            (void)vkRhi->WaitForGPU();
-        break;
-#endif
-    default:
-        break;
-    }
+    if (Engine::RHI* rhi = Engine::Renderer::Get().GetRHI())
+        (void)rhi->WaitForGPU();
 }
 
 void ProjectSessionManager::RebindPathsAndMounts(const std::filesystem::path& newProjectRoot,

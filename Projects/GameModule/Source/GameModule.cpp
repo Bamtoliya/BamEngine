@@ -240,10 +240,8 @@ private:
 			m_OwnsScoreModule = true;
 		}
 
-		const auto* module = modules.GetModuleInfo(GameplayScore::ModuleName);
-		const auto getApi = module && module->Handle
-			? reinterpret_cast<GameplayScore::GetApiV1Fn>(GetProcAddress(module->Handle, GameplayScore::EntryPoint))
-			: nullptr;
+		const auto getApi = reinterpret_cast<GameplayScore::GetApiV1Fn>(
+			modules.GetSymbolAddress(GameplayScore::ModuleName, GameplayScore::EntryPoint));
 		const auto* api = getApi ? getApi() : nullptr;
 		if (!api || api->Size != sizeof(GameplayScore::ApiV1) || !api->CalculateComboScore)
 		{

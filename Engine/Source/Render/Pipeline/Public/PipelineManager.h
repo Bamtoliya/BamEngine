@@ -16,10 +16,12 @@ BEGIN(Engine)
 class ENGINE_API PipelineManager : public Base
 {
 	NO_COPY(PipelineManager)
-public:
+private:
+	friend class Runtime;
 	static PipelineManager* CreateInstance(void* arg = nullptr);
 	static void BindActiveInstance(PipelineManager* instance) noexcept;
 	static void UnbindActiveInstance(PipelineManager* instance) noexcept;
+public:
 	static PipelineManager* Create(void* arg = nullptr);
 	static PipelineManager& Get();
 	static int32_t Destroy();

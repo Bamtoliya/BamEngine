@@ -100,6 +100,11 @@ bool ActionTimelineAsset::IsProjectJsonDocument(const std::filesystem::path& pat
 	return PlatformPath::IsProjectUri(PlatformPath::ToVirtualUri(path)) &&
 		(extension == ".json" || extension == ".actiontimeline");
 }
+#else
+bool ActionTimelineAsset::PrepareFilePathRelocation(const vector<FilePathChange>&, vector<Utf8FilePathUpdate>&)
+{
+	return true;
+}
 #endif
 
 ActionTimelineAsset* ActionTimelineAsset::Create(void* arg)

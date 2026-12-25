@@ -8,10 +8,12 @@ BEGIN(Engine)
 class ENGINE_API RenderPassManager final : public Base
 {
 	NO_COPY(RenderPassManager)
-public:
+private:
+	friend class Runtime;
 	static RenderPassManager* CreateInstance(void* arg = nullptr);
 	static void BindActiveInstance(RenderPassManager* instance) noexcept;
 	static void UnbindActiveInstance(RenderPassManager* instance) noexcept;
+public:
 	static RenderPassManager* Create(void* arg = nullptr);
 	static RenderPassManager& Get();
 	static int32_t Destroy();

@@ -28,13 +28,7 @@
 #include "ConsoleRegistry.h"
 #include "ClientGameRuntime.h"
 #include "ClientStartupSplash.h"
-#if defined(_WIN32)
-#include "DirectX12RHI.h"
-#endif
-#if !defined(__EMSCRIPTEN__)
-#include "SDLGPURHI.h"
-#include "VulkanRHI.h"
-#endif
+#include "RHI.h"
 #include "RenderTargetManager.h"
 #include "Renderer.h"
 #include "RuntimeSettingsManager.h"
@@ -182,13 +176,7 @@ public:
         nativeWindowHandle = m_Window;
 #endif
 
-#if defined(_WIN32)
-        DirectX12RHIDesc dx12Desc = {};
-#endif
-#if !defined(__EMSCRIPTEN__)
-        SDLGPURHIDesc sdlgpuDesc = {};
-#endif
-        RHIDesc genericRhiDesc = {};
+        RHIDesc rhiDesc = {};
 
         Engine::RendererDesc rendererDesc = {};
         rendererDesc.rhiType = selectedRhi;
@@ -196,19 +184,19 @@ public:
         {
 #if defined(_WIN32)
         case Engine::ERHIType::DirectX12:
-            dx12Desc.windowHandle = nativeWindowHandle;
-            rendererDesc.rhiDesc = &dx12Desc;
+            rhiDesc.windowHandle = nativeWindowHandle;
+            rendererDesc.rhiDesc = &rhiDesc;
             break;
 #endif
 #if !defined(__EMSCRIPTEN__)
         case Engine::ERHIType::Vulkan:
-            genericRhiDesc.windowHandle = nativeWindowHandle;
-            rendererDesc.rhiDesc = &genericRhiDesc;
+            rhiDesc.windowHandle = nativeWindowHandle;
+            rendererDesc.rhiDesc = &rhiDesc;
             break;
         case Engine::ERHIType::SDLGPU:
-            sdlgpuDesc.backendType = EGraphicsBackend::Vulkan;
-            sdlgpuDesc.windowHandle = m_Window;
-            rendererDesc.rhiDesc = &sdlgpuDesc;
+            rhiDesc.graphicsBackend = EGraphicsBackend::Vulkan;
+            rhiDesc.windowHandle = m_Window;
+            rendererDesc.rhiDesc = &rhiDesc;
             break;
 #endif
         default:
@@ -320,9 +308,9 @@ public:
             return firstFrame;
         }
 
-        // Keep the splash visible while the initial D3D12 frame finishes on the GPU.
-        auto* dx12 = static_cast<Engine::DirectX12RHI*>(Engine::Renderer::Get().GetRHI());
-        const auto presented = dx12->WaitForGPU();
+        // Keep the splash visible while the initial GPU frame finishes across any active RHI backend.
+        auto* rhi = Engine::Renderer::Get().GetRHI();
+        const auto presented = rhi ? rhi->WaitForGPU() : Engine::EResult::Fail;
         if (presented != Engine::EResult::Success)
         {
             BAM_LOG(Error, "Client", "Startup", "The GPU did not complete the first game frame: {}", Engine::ResultToString(presented));
@@ -357,8 +345,7 @@ public:
 
             if (auto* rhi = Engine::Renderer::IsCreated() ? Engine::Renderer::Get().GetRHI() : nullptr)
             {
-                auto* dx12 = static_cast<Engine::DirectX12RHI*>(rhi);
-                const auto waited = dx12->WaitForGPU();
+                const auto waited = rhi->WaitForGPU();
                 if (waited != Engine::EResult::Success)
                 {
                     BAM_LOG(Error, "Client", "Automation", "WaitForGPU failed before capture: {}", Engine::ResultToString(waited));

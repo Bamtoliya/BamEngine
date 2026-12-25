@@ -3,25 +3,14 @@
 #include "RHI.h"
 #include "SDLGPUTypes.h"
 
-enum class EGraphicsBackend : Engine::uint8
-{
-	Unknown = 0,
-	DirectX12,
-	Vulkan,
-	Metal
-};
-
-struct SDLGPURHIDesc : public RHIDesc
-{
-	EGraphicsBackend backendType = EGraphicsBackend::Unknown;
-};
+using SDLGPURHIDesc = RHIDesc;
 
 BEGIN(Engine)
 class ENGINE_API SDLGPURHI final : public RHI
 {
 #pragma region Constructor&Destructor
 private:
-	using DESC = SDLGPURHIDesc;
+	using DESC = RHIDesc;
 	SDLGPURHI() {}
 	virtual ~SDLGPURHI() = default;
 	virtual EResult Initialize(void* arg = nullptr) override;
@@ -34,6 +23,7 @@ public:
 public:
 	virtual EResult BeginFrame() override;
 	virtual EResult EndFrame() override;
+	virtual EResult WaitForGPU() override;
 
 #pragma region Presentation
 public:

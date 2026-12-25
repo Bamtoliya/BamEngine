@@ -63,8 +63,8 @@ void ImGuiManager::SDLGPU3End()
 }
 void ImGuiManager::ShutdownImGuiSDLGPU3()
 {
-	SDL_GPUDevice* device = reinterpret_cast<SDL_GPUDevice*>(m_RHI->GetNativeRHI());
-	SDL_WaitForGPUIdle(device);
+	if (m_RHI)
+		(void)m_RHI->WaitForGPU();
 	ImGui_ImplSDLGPU3_Shutdown();
 	// [Multi-Viewport 처리] 모든 추가 창들을 닫음
 }

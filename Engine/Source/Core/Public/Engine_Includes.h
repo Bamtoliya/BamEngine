@@ -109,6 +109,7 @@
 #include <glm/gtx/quaternion.hpp>
 using namespace glm;
 
+#if defined(ENGINE_EXPORTS)
 // Vulkan
 #if !defined(__EMSCRIPTEN__)
 #include <vulkan/vulkan.h>
@@ -121,6 +122,7 @@ using namespace glm;
 #include <wrl.h>
 using Microsoft::WRL::ComPtr;
 #include <directx/d3dx12.h>
+#endif
 #endif
 
 // Glaze

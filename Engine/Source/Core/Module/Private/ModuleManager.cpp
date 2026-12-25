@@ -5,6 +5,12 @@
 #include "Unicode.h"
 #include <vector>
 #if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <Windows.h>
 #endif
 
@@ -155,7 +161,7 @@ EResult ModuleManager::UnloadModule(const std::wstring& moduleName)
 #if defined(_WIN32)
     if (info.Handle)
     {
-        FreeLibrary(info.Handle);
+        FreeLibrary(static_cast<HMODULE>(info.Handle));
         info.Handle = nullptr;
     }
 #endif
@@ -232,4 +238,20 @@ const LoadedModuleInfo* ModuleManager::GetModuleInfo(const std::wstring& moduleN
 {
     const auto it = m_Modules.find(moduleName);
     return (it != m_Modules.end()) ? &it->second : nullptr;
+}
+
+void* ModuleManager::GetSymbolAddress(const std::wstring& moduleName, const char* symbolName) const
+{
+#if defined(_WIN32)
+    if (!symbolName || symbolName[0] == '\0')
+        return nullptr;
+    const auto it = m_Modules.find(moduleName);
+    if (it == m_Modules.end() || !it->second.Handle)
+        return nullptr;
+    return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(it->second.Handle), symbolName));
+#else
+    (void)moduleName;
+    (void)symbolName;
+    return nullptr;
+#endif
 }

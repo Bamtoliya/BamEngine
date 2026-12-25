@@ -1467,8 +1467,8 @@ static bool CheckReferenceCounting()
         return false;
 
     // 3. 외부 참조가 없는 상태에서 잘못된 Release
-    manager.ReleaseResource(raw);
-    manager.ReleaseResource(raw);
+    ResourceHandleAccess::Release(raw);
+    ResourceHandleAccess::Release(raw);
 
     // 기본 참조가 잘못 제거되어서는 안 된다.
     if (!manager.IsValid(raw))
@@ -1525,7 +1525,7 @@ static bool CheckReferenceCounting()
         return false;
 
     // 9. 이미 삭제된 핸들에 대한 반복 해제
-    manager.ReleaseResource(raw);
+    ResourceHandleAccess::Release(raw);
 
     if (manager.ReleaseManagerReference(raw))
         return false;
@@ -1538,7 +1538,7 @@ static bool CheckReferenceCounting()
         return false;
 
     // 이전 핸들 해제가 신규 객체에 영향을 주면 안 된다.
-    manager.ReleaseResource(raw);
+    ResourceHandleAccess::Release(raw);
 
     if (!replacement.IsValid())
         return false;

@@ -24,7 +24,7 @@ void PostProcessChain::DrawImGuiMenu()
 		ImGui::SeparatorText(LOCAL_CSTR("PostProcess.Effects"));
 
 		// 2. 빠른 On/Off 토글
-		auto& effects = m_Pipeline.GetEffects();
+		const auto& effects = m_Pipeline.GetEffects();
 		for (size_t i = 0; i < effects.size(); ++i)
 		{
 			auto* effect = effects[i];

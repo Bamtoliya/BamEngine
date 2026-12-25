@@ -9,8 +9,7 @@
 #include "RenderPassManager.h"
 #include "RenderTargetManager.h"
 #include "Renderer.h"
-#include "SDLGPURHI.h"
-#include "DirectX12RHI.h"
+#include "RHI.h"
 #include "ResourceManager.h"
 #include "SceneManager.h"
 #include "SceneTransitionManager.h"
@@ -582,9 +581,7 @@ EResult Application::InitializeRuntime()
     if (!m_Window) return EResult::InvalidArgument;
 
     RUNTIMEDESC runtimeDesc = {};
-    SDLGPURHIDesc sdlgpuDesc = {};
-    DirectX12RHIDesc directX12Desc = {};
-    RHIDesc genericRhiDesc = {};
+    RHIDesc rhiDesc = {};
 
     runtimeDesc.RendererDesc.rhiType = m_RequestedRHI;
 
@@ -609,9 +606,9 @@ EResult Application::InitializeRuntime()
     {
     case ERHIType::SDLGPU:
     {
-        sdlgpuDesc.backendType = EGraphicsBackend::Vulkan;
-        sdlgpuDesc.windowHandle = m_Window;
-        runtimeDesc.RendererDesc.rhiDesc = &sdlgpuDesc;
+        rhiDesc.graphicsBackend = EGraphicsBackend::Vulkan;
+        rhiDesc.windowHandle = m_Window;
+        runtimeDesc.RendererDesc.rhiDesc = &rhiDesc;
         break;
     }
     case ERHIType::DirectX12:
@@ -619,8 +616,8 @@ EResult Application::InitializeRuntime()
         void* nativeHandle = extractNativeWindowHandle();
         if (!nativeHandle)
             return EResult::Fail;
-        directX12Desc.windowHandle = nativeHandle;
-        runtimeDesc.RendererDesc.rhiDesc = &directX12Desc;
+        rhiDesc.windowHandle = nativeHandle;
+        runtimeDesc.RendererDesc.rhiDesc = &rhiDesc;
         break;
     }
     case ERHIType::Vulkan:
@@ -628,8 +625,8 @@ EResult Application::InitializeRuntime()
         void* nativeHandle = extractNativeWindowHandle();
         if (!nativeHandle)
             return EResult::Fail;
-        genericRhiDesc.windowHandle = nativeHandle;
-        runtimeDesc.RendererDesc.rhiDesc = &genericRhiDesc;
+        rhiDesc.windowHandle = nativeHandle;
+        runtimeDesc.RendererDesc.rhiDesc = &rhiDesc;
         break;
     }
     default:

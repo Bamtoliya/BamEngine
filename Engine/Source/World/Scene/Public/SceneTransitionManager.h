@@ -18,10 +18,12 @@ class ENGINE_API SceneTransitionManager : public Base
 {
 #pragma region Constructor&Destructor
 	NO_COPY(SceneTransitionManager)
-public:
+private:
+	friend class Runtime;
 	static SceneTransitionManager* CreateInstance(void* arg = nullptr);
 	static void BindActiveInstance(SceneTransitionManager* instance) noexcept;
 	static void UnbindActiveInstance(SceneTransitionManager* instance) noexcept;
+public:
 	static SceneTransitionManager* Create(void* arg = nullptr);
 	static SceneTransitionManager& Get();
 	static int32_t Destroy();

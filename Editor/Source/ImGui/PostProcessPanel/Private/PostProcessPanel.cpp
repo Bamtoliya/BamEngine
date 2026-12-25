@@ -255,7 +255,7 @@ void PostProcessPanel::Draw()
 		[this, chain] { DrawPipelineList(chain); },
 		[this, chain]
 		{
-			auto& effects = chain->GetPipeline().GetEffects();
+			const auto& effects = chain->GetPipeline().GetEffects();
 			if (m_SelectedEffectIndex >= 0 &&
 				(m_SelectedEffectIndex >= static_cast<int32>(effects.size()) || !IsUserVisibleEffect(effects[m_SelectedEffectIndex])))
 			{
@@ -328,7 +328,7 @@ void PostProcessPanel::DrawPipelineList(PostProcessChain* chain)
 {
 	ImGui::TextUnformatted(LOCAL_CSTR("PostProcess.Effects"));
 
-	auto& effects = chain->GetPipeline().GetEffects();
+	const auto& effects = chain->GetPipeline().GetEffects();
 	bool changed = false;
 	if (FindFirstVisibleEffect(effects) < 0)
 	{
@@ -404,11 +404,9 @@ void PostProcessPanel::DrawPipelineList(PostProcessChain* chain)
 		}
 
 		// 드래그 앤 드롭 순서 변경 반영
-		if (dragSourceIdx >= 0 && dragTargetIdx >= 0 && dragSourceIdx != dragTargetIdx)
+		if (dragSourceIdx >= 0 && dragTargetIdx >= 0 && dragSourceIdx != dragTargetIdx &&
+			chain->GetPipeline().MoveEffect(static_cast<size_t>(dragSourceIdx), static_cast<size_t>(dragTargetIdx)))
 		{
-			auto* movingEffect = effects[dragSourceIdx];
-			effects.erase(effects.begin() + dragSourceIdx);
-			effects.insert(effects.begin() + dragTargetIdx, movingEffect);
 			m_SelectedEffectIndex = dragTargetIdx;
 			changed = true;
 		}
@@ -454,9 +452,9 @@ void PostProcessPanel::DrawPipelineList(PostProcessChain* chain)
 	moveUpOptions.Enabled = canMoveUp;
 	moveUpOptions.FullWidth = true;
 	moveUpOptions.MaxWidth = halfWidth;
-	if (EditorUI::TextButton("MoveEffectUp", "PostProcess.MoveEffectUp", moveUpOptions))
+	if (EditorUI::TextButton("MoveEffectUp", "PostProcess.MoveEffectUp", moveUpOptions) &&
+		chain->GetPipeline().SwapEffects(static_cast<size_t>(m_SelectedEffectIndex), static_cast<size_t>(prevVisibleIdx)))
 	{
-		std::swap(effects[m_SelectedEffectIndex], effects[prevVisibleIdx]);
 		m_SelectedEffectIndex = prevVisibleIdx;
 		changed = true;
 	}
@@ -468,9 +466,9 @@ void PostProcessPanel::DrawPipelineList(PostProcessChain* chain)
 	moveDownOptions.Enabled = canMoveDown;
 	moveDownOptions.FullWidth = true;
 	moveDownOptions.MaxWidth = halfWidth;
-	if (EditorUI::TextButton("MoveEffectDown", "PostProcess.MoveEffectDown", moveDownOptions))
+	if (EditorUI::TextButton("MoveEffectDown", "PostProcess.MoveEffectDown", moveDownOptions) &&
+		chain->GetPipeline().SwapEffects(static_cast<size_t>(m_SelectedEffectIndex), static_cast<size_t>(nextVisibleIdx)))
 	{
-		std::swap(effects[m_SelectedEffectIndex], effects[nextVisibleIdx]);
 		m_SelectedEffectIndex = nextVisibleIdx;
 		changed = true;
 	}

@@ -7,7 +7,7 @@
 BEGIN(Engine)
 
 // Runtime / EngineContext가 소유하는 비-싱글턴 엔진 서비스를 위한 활성 인스턴스 슬롯.
-// CreateInstance()로 독립 인스턴스를 생성하고 BindActiveInstance()로 활성 컨텍스트 조회를 연결한다.
+// 각 서비스의 CreateInstance() / BindActiveInstance() / UnbindActiveInstance()는 friend class Runtime으로 제한된다.
 template<typename T>
 struct EngineServiceSlot
 {

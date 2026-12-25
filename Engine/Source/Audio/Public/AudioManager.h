@@ -20,10 +20,12 @@ BEGIN(Engine)
 class ENGINE_API AudioManager final : public Base
 {
 	NO_COPY(AudioManager)
-public:
+private:
+	friend class Runtime;
 	static AudioManager* CreateInstance(void* arg = nullptr);
 	static void BindActiveInstance(AudioManager* instance) noexcept;
 	static void UnbindActiveInstance(AudioManager* instance) noexcept;
+public:
 	static AudioManager* Create(void* arg = nullptr);
 	static AudioManager& Get();
 	static int32_t Destroy();

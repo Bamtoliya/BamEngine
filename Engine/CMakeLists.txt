@@ -189,6 +189,14 @@ source_group(TREE "${ENGINE_SOURCE_DIR}" FILES ${ENGINE_HEADERS} ${ENGINE_SOURCE
 
 include(EnginePublicIncludes)
 bamengine_collect_public_includes(ENGINE_PUBLIC_INCLUDE_DIRS ENGINE_HEADERS ENGINE_INLINE)
+set(ENGINE_RHI_PLATFORM_INCLUDE_DIRS "")
+foreach(_engine_header IN LISTS ENGINE_HEADERS ENGINE_INLINE)
+    get_filename_component(_engine_header_dir "${_engine_header}" DIRECTORY)
+    if(_engine_header_dir MATCHES "/Render/RHI/Platform/[^/]+/Public(/|$)")
+        list(APPEND ENGINE_RHI_PLATFORM_INCLUDE_DIRS "${_engine_header_dir}")
+    endif()
+endforeach()
+list(REMOVE_DUPLICATES ENGINE_RHI_PLATFORM_INCLUDE_DIRS)
 if(_bamengine_need_network_core AND NOT BAMENGINE_WITH_NETWORK_MODULE)
     list(APPEND ENGINE_PUBLIC_INCLUDE_DIRS "${ENGINE_SOURCE_DIR}/Network/Public")
 endif()
@@ -398,6 +406,7 @@ target_include_directories(Engine
         $<$<BOOL:${BAMENGINE_WITH_AVATAR_MODULE}>:${CMAKE_SOURCE_DIR}/Plugins/BamAvatar/Runtime/Public>
     PRIVATE
         ${ENGINE_SOURCE_DIR}
+        ${ENGINE_RHI_PLATFORM_INCLUDE_DIRS}
         "${CMAKE_SOURCE_DIR}/ThirdParty/FMOD/inc"
 )
 
@@ -450,15 +459,13 @@ if(NOT EMSCRIPTEN)
         enkiTS::enkiTS
         Jolt::Jolt
         box2d::box2d
-    )
-    target_link_libraries(Engine PUBLIC
         Vulkan::Vulkan
     )
 endif()
 
 if(WIN32)
-    target_link_libraries(Engine PRIVATE ole32.lib)
-    target_link_libraries(Engine PUBLIC
+    target_link_libraries(Engine PRIVATE
+        ole32.lib
         Microsoft::DirectX-Headers
         d3d12.lib
         dxgi.lib

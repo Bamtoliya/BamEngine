@@ -99,11 +99,10 @@ namespace RuntimeSystemManifest
 #endif
     }
 
-#if !defined(__EMSCRIPTEN__)
+    // Editor와 Client가 동일한 시뮬레이션·카메라·렌더링 순서를 공유하도록 통합된 호스트 등록 순서.
     template<typename Manager>
-    bool RegisterEditor(Manager& manager)
+    bool RegisterHost(Manager& manager, ERuntimeSystemTarget target, bool registerLight)
     {
-        constexpr auto target = ERuntimeSystemTarget::Editor;
         return Add<TransformSystem>(manager) &&
             RegisterSlot(manager, ERuntimeSystemSlot::PostTransform, target) &&
             RegisterRendering(manager, target) &&
@@ -112,11 +111,20 @@ namespace RuntimeSystemManifest
             RegisterEffects(manager, target) &&
             RegisterNetwork(manager, target) &&
             RegisterNavigation(manager, target) &&
-            Add<KinematicCharacterSystem, SpringArmSystem, CameraSystem, LightSystem, UIRenderSystem, UISettingsMenuSystem, UITweenSystem>(manager) &&
+            Add<KinematicCharacterSystem, SpringArmSystem, CameraSystem>(manager) &&
+            (!registerLight || Add<LightSystem>(manager)) &&
+            Add<UIRenderSystem, UISettingsMenuSystem, UITweenSystem>(manager) &&
             RegisterWorld(manager, target) &&
             RegisterGameplayCombat(manager) &&
             Add<NativeScriptSystem, GraphSystem>(manager) &&
             RegisterSlot(manager, ERuntimeSystemSlot::PostAll, target);
+    }
+
+#if !defined(__EMSCRIPTEN__)
+    template<typename Manager>
+    bool RegisterEditor(Manager& manager)
+    {
+        return RegisterHost(manager, ERuntimeSystemTarget::Editor, true);
     }
 #endif
 
@@ -130,20 +138,7 @@ namespace RuntimeSystemManifest
     template<typename Manager>
     bool RegisterClient(Manager& manager, bool registerLight)
     {
-        constexpr auto target = ERuntimeSystemTarget::Client;
-        return RegisterView(manager, registerLight) &&
-            RegisterSlot(manager, ERuntimeSystemSlot::PostTransform, target) &&
-            RegisterRendering(manager, target) &&
-            RegisterEffects(manager, target) &&
-            RegisterThirdPersonController(manager) &&
-            RegisterNavigation(manager, target) &&
-            Add<KinematicCharacterSystem, RagdollSystem, BuoyancySystem>(manager) &&
-            RegisterNetwork(manager, target) &&
-            Add<UIRenderSystem, UISettingsMenuSystem, UITweenSystem>(manager) &&
-            RegisterWorld(manager, target) &&
-            RegisterGameplayCombat(manager) &&
-            Add<NativeScriptSystem, GraphSystem>(manager) &&
-            RegisterSlot(manager, ERuntimeSystemSlot::PostAll, target);
+        return RegisterHost(manager, ERuntimeSystemTarget::Client, registerLight);
     }
 
     // Keep the original common manifest distinct from the Editor and Client lists.

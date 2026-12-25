@@ -11,6 +11,7 @@ if(EMSCRIPTEN)
     endif()
 
     add_executable(Client "${CLIENT_SOURCE_DIR}/Web/WebMain.cpp")
+    target_include_directories(Client PRIVATE "${CMAKE_SOURCE_DIR}/Engine/Source/Render/RHI/Platform/WebGPU/Public")
     target_link_libraries(Client PRIVATE BamEngine)
     target_link_options(Client PRIVATE
         -sALLOW_MEMORY_GROWTH=1

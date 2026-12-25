@@ -2,6 +2,7 @@
 
 #include "RHIResource.h"
 #include "Types.h"
+#include <cstdint>
 
 struct RHITextureDesc
 {
@@ -48,6 +49,9 @@ public:
 	vec4 GetClearColor() const { return m_ClearColor; }
 	f32 GetClearDepth() const { return m_ClearDepth; }
 	uint8 GetClearStencil() const { return m_ClearStencil; }
+
+	virtual uint64 GetImGuiTextureHandle() const { return static_cast<uint64>(reinterpret_cast<uintptr_t>(GetNativeHandle())); }
+	virtual uint32 GetNativeResourceState() const { return 0u; }
 
 	DESC GetDesc() const
 	{

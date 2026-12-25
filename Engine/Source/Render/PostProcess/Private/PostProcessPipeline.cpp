@@ -1041,6 +1041,30 @@ bool PostProcessPipeline::RemoveEffect(IPostProcessEffect* effect)
 	return true;
 }
 
+bool PostProcessPipeline::MoveEffect(size_t fromIndex, size_t toIndex)
+{
+	if (fromIndex >= m_Effects.size() || toIndex >= m_Effects.size() || fromIndex == toIndex)
+		return false;
+	if (IsExternalEffect(m_Effects[fromIndex]) || IsExternalEffect(m_Effects[toIndex]))
+		return false;
+	auto* movingEffect = m_Effects[fromIndex];
+	m_Effects.erase(m_Effects.begin() + static_cast<std::ptrdiff_t>(fromIndex));
+	m_Effects.insert(m_Effects.begin() + static_cast<std::ptrdiff_t>(toIndex), movingEffect);
+	NotifySettingsChanged();
+	return true;
+}
+
+bool PostProcessPipeline::SwapEffects(size_t indexA, size_t indexB)
+{
+	if (indexA >= m_Effects.size() || indexB >= m_Effects.size() || indexA == indexB)
+		return false;
+	if (IsExternalEffect(m_Effects[indexA]) || IsExternalEffect(m_Effects[indexB]))
+		return false;
+	std::swap(m_Effects[indexA], m_Effects[indexB]);
+	NotifySettingsChanged();
+	return true;
+}
+
 #pragma region Save & Load
 archive::ArchiveResult PostProcessPipeline::WriteArchive(archive::IArchive& ar) const
 {

@@ -7,7 +7,6 @@ BEGIN(Engine)
 class RHITransientHeap;
 class DirectX12Buffer final : public RHIBuffer
 {
-	friend class SDLGPURHI;
 private:
 	DirectX12Buffer(RHI* rhi, const DESC& desc) :
 		RHIBuffer(rhi, desc)

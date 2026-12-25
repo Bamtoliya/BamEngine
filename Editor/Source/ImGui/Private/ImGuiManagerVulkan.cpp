@@ -2,17 +2,39 @@
 
 #if !defined(__EMSCRIPTEN__)
 
+#include <vulkan/vulkan.h>
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_vulkan.h"
-#include "VulkanRHI.h"
+#include "RHI.h"
 #include "RHITexture.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <type_traits>
+#include <vector>
 
 #pragma region Vulkan Helper
 namespace
 {
 	VkFormat g_ImGuiVkColorFormat = VK_FORMAT_B8G8R8A8_UNORM;
+
+	template<typename T>
+	void* ToOpaqueVkHandle(T handle)
+	{
+		if constexpr (std::is_pointer_v<T>)
+			return reinterpret_cast<void*>(handle);
+		else
+			return reinterpret_cast<void*>(static_cast<uintptr_t>(handle));
+	}
+
+	template<typename T>
+	T FromOpaqueVkHandle(void* handle)
+	{
+		if constexpr (std::is_pointer_v<T>)
+			return reinterpret_cast<T>(handle);
+		else
+			return static_cast<T>(reinterpret_cast<uintptr_t>(handle));
+	}
 
 	void CheckImGuiVkResult(VkResult err)
 	{
@@ -26,8 +48,8 @@ EResult ImGuiManager::InitializeImGuiVulkan()
 	if (!m_RHI || !m_Window)
 		return EResult::Fail;
 
-	auto* vkRHI = static_cast<Engine::VulkanRHI*>(m_RHI);
-	if (!vkRHI->GetInstance() || !vkRHI->GetPhysicalDevice() || !vkRHI->GetDevice() || !vkRHI->GetGraphicsQueue())
+	Engine::RHIVulkanImGuiInteropInfo vkInfo{};
+	if (!m_RHI->GetVulkanImGuiInteropInfo(vkInfo) || !vkInfo.Instance || !vkInfo.PhysicalDevice || !vkInfo.Device || !vkInfo.GraphicsQueue)
 		return EResult::Fail;
 
 	if (!ImGui_ImplSDL3_InitForVulkan(m_Window))
@@ -37,16 +59,16 @@ EResult ImGuiManager::InitializeImGuiVulkan()
 	}
 	m_PlatformBackendInitialized = true;
 
-	g_ImGuiVkColorFormat = vkRHI->GetSwapchainFormat();
-	const uint32 imageCount = (std::max)(2u, vkRHI->GetSwapchainImageCount());
+	g_ImGuiVkColorFormat = static_cast<VkFormat>(vkInfo.SwapchainFormat);
+	const uint32 imageCount = (std::max)(2u, vkInfo.SwapchainImageCount);
 
 	ImGui_ImplVulkan_InitInfo initInfo{};
 	initInfo.ApiVersion = VK_API_VERSION_1_3;
-	initInfo.Instance = vkRHI->GetInstance();
-	initInfo.PhysicalDevice = vkRHI->GetPhysicalDevice();
-	initInfo.Device = vkRHI->GetDevice();
-	initInfo.QueueFamily = vkRHI->GetGraphicsQueueFamilyIndex();
-	initInfo.Queue = vkRHI->GetGraphicsQueue();
+	initInfo.Instance = static_cast<VkInstance>(vkInfo.Instance);
+	initInfo.PhysicalDevice = static_cast<VkPhysicalDevice>(vkInfo.PhysicalDevice);
+	initInfo.Device = static_cast<VkDevice>(vkInfo.Device);
+	initInfo.QueueFamily = vkInfo.GraphicsQueueFamilyIndex;
+	initInfo.Queue = static_cast<VkQueue>(vkInfo.GraphicsQueue);
 	initInfo.DescriptorPoolSize = 2048u;
 	initInfo.MinImageCount = 2u;
 	initInfo.ImageCount = imageCount;
@@ -86,28 +108,22 @@ void ImGuiManager::VulkanEnd()
 	if (!m_RHI)
 		return;
 
-	auto* vkRHI = static_cast<Engine::VulkanRHI*>(m_RHI);
-	VkCommandBuffer cmd = vkRHI->GetActiveCommandBuffer();
+	VkCommandBuffer cmd = static_cast<VkCommandBuffer>(m_RHI->GetCurrentCommandBuffer());
 	if (cmd == VK_NULL_HANDLE)
 		return;
 
-	// ImGui가 이번 프레임에 표시할 모든 뷰포트/썸네일/에셋 텍스처를 SHADER_READ_ONLY_OPTIMAL로 맞춘다.
-	vkRHI->SuspendDynamicRenderingForComputeOrRT();
-	for (Engine::RHITexture* tex : m_FrameTextures)
-		vkRHI->TransitionTextureForShaderRead(tex);
-
-	if (Engine::IsSuccess(vkRHI->BeginImGuiBackbufferPass(vec4(0.11f, 0.11f, 0.12f, 1.0f))))
+	std::vector<Engine::RHITexture*> sampledTextures(m_FrameTextures.begin(), m_FrameTextures.end());
+	if (Engine::IsSuccess(m_RHI->BeginImGuiBackbufferPass(sampledTextures, vec4(0.11f, 0.11f, 0.12f, 1.0f))))
 	{
 		ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cmd);
-		vkRHI->EndImGuiBackbufferPass();
+		m_RHI->EndImGuiBackbufferPass();
 	}
 }
 
 void ImGuiManager::ShutdownImGuiVulkan()
 {
-	auto* vkRHI = static_cast<Engine::VulkanRHI*>(m_RHI);
-	if (vkRHI)
-		(void)vkRHI->WaitForGPU();
+	if (m_RHI)
+		(void)m_RHI->WaitForGPU();
 
 	ClearVulkanImGuiTextures();
 	ImGui_ImplVulkan_Shutdown();
@@ -123,13 +139,13 @@ ImTextureID ImGuiManager::GetVulkanImGuiTextureID(Engine::RHITexture* texture)
 	if (fmt >= Engine::ETextureFormat::R8_UINT && fmt <= Engine::ETextureFormat::R32G32B32A32_INT)
 		return ImTextureID{};
 
-	auto* vkRHI = static_cast<Engine::VulkanRHI*>(m_RHI);
-	VkImageView view = vkRHI->GetTextureVkImageView(texture);
-	VkSampler sampler = vkRHI->GetDefaultImGuiSampler();
+	void* viewHandle = m_RHI->GetImGuiVulkanTextureView(texture);
+	void* samplerHandle = m_RHI->GetImGuiVulkanDefaultSampler();
+	VkImageView view = FromOpaqueVkHandle<VkImageView>(viewHandle);
+	VkSampler sampler = FromOpaqueVkHandle<VkSampler>(samplerHandle);
 	if (view == VK_NULL_HANDLE || sampler == VK_NULL_HANDLE)
 		return ImTextureID{};
 
-	void* viewHandle = Engine::ToNativeVkHandle(view);
 	auto it = m_VulkanTextureCache.find(texture);
 	if (it != m_VulkanTextureCache.end())
 	{
@@ -140,14 +156,14 @@ ImTextureID ImGuiManager::GetVulkanImGuiTextureID(Engine::RHITexture* texture)
 		}
 		if (it->second.DescriptorSetHandle != nullptr)
 		{
-			ImGui_ImplVulkan_RemoveTexture(Engine::FromNativeVkHandle<VkDescriptorSet>(it->second.DescriptorSetHandle));
+			ImGui_ImplVulkan_RemoveTexture(FromOpaqueVkHandle<VkDescriptorSet>(it->second.DescriptorSetHandle));
 			it->second.DescriptorSetHandle = nullptr;
 		}
 		VkDescriptorSet newSet = ImGui_ImplVulkan_AddTexture(sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		if (newSet == VK_NULL_HANDLE)
 			return ImTextureID{};
 		it->second.ImageViewHandle = viewHandle;
-		it->second.DescriptorSetHandle = Engine::ToNativeVkHandle(newSet);
+		it->second.DescriptorSetHandle = ToOpaqueVkHandle(newSet);
 		it->second.LastUsedFrame = m_VulkanFrameCounter;
 		return static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(it->second.DescriptorSetHandle));
 	}
@@ -159,7 +175,7 @@ ImTextureID ImGuiManager::GetVulkanImGuiTextureID(Engine::RHITexture* texture)
 	texture->AddRef();
 	VulkanImGuiTextureEntry entry{};
 	entry.ImageViewHandle = viewHandle;
-	entry.DescriptorSetHandle = Engine::ToNativeVkHandle(descSet);
+	entry.DescriptorSetHandle = ToOpaqueVkHandle(descSet);
 	entry.LastUsedFrame = m_VulkanFrameCounter;
 	m_VulkanTextureCache.emplace(texture, entry);
 	return static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(entry.DescriptorSetHandle));
@@ -173,7 +189,7 @@ void ImGuiManager::PruneVulkanImGuiTextures()
 		if (m_VulkanFrameCounter > it->second.LastUsedFrame + kRetainFrames)
 		{
 			if (it->second.DescriptorSetHandle != nullptr)
-				ImGui_ImplVulkan_RemoveTexture(Engine::FromNativeVkHandle<VkDescriptorSet>(it->second.DescriptorSetHandle));
+				ImGui_ImplVulkan_RemoveTexture(FromOpaqueVkHandle<VkDescriptorSet>(it->second.DescriptorSetHandle));
 			if (it->first)
 				it->first->Release();
 			it = m_VulkanTextureCache.erase(it);
@@ -190,7 +206,7 @@ void ImGuiManager::ClearVulkanImGuiTextures()
 	for (auto& [texture, entry] : m_VulkanTextureCache)
 	{
 		if (entry.DescriptorSetHandle != nullptr)
-			ImGui_ImplVulkan_RemoveTexture(Engine::FromNativeVkHandle<VkDescriptorSet>(entry.DescriptorSetHandle));
+			ImGui_ImplVulkan_RemoveTexture(FromOpaqueVkHandle<VkDescriptorSet>(entry.DescriptorSetHandle));
 		if (texture)
 			texture->Release();
 	}

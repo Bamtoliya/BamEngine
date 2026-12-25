@@ -72,11 +72,7 @@ EResult Runtime::Initialize(void* arg)
 
 	const auto createOwnedService = []<typename T, typename... Args>(T*& target, Args&&... args)
 	{
-		target = T::CreateInstance(std::forward<Args>(args)...);
-		if (!target)
-			return false;
-		T::BindActiveInstance(target);
-		return true;
+		return Runtime::CreateOwnedService(target, std::forward<Args>(args)...);
 	};
 
 	if (!createSingleton(m_ReflectionRegistry)) return fail("ReflectionRegistry");
@@ -184,20 +180,6 @@ void Runtime::ConfigurePaths(const RUNTIMEDESC& desc)
 	PlatformPath::SetProjectAssetRoot(m_AssetRoot.is_absolute() ? m_AssetRoot : m_ProjectRoot / m_AssetRoot);
 	PlatformPath::SetEngineResourceRoot(
 		m_EngineResourceRoot.is_absolute() ? m_EngineResourceRoot : m_ProjectRoot / m_EngineResourceRoot);
-}
-
-namespace
-{
-	template<typename T>
-	void ReleaseOwnedService(T*& ptr)
-	{
-		if (!ptr)
-			return;
-		T* raw = ptr;
-		ptr = nullptr;
-		if (raw->Release() == 0)
-			T::UnbindActiveInstance(raw);
-	}
 }
 
 void Runtime::Free()

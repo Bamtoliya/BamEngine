@@ -2,6 +2,27 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-25] 엔진 | 에디터 | 클라이언트 경계 및 접근자 강화 (1~3단계) (`Engine`, `Editor`, `Client`, `Plugins`, `GameModule`, `CMake`)
+
+- **배경 및 목적**: `Engine` / `Editor` / `Client` / `GameModule` / `Plugins` 간 경계와 접근자 권한 정적 감사 결과 드러난 구체 RHI 플랫폼 헤더 유출, `BAM_EDITOR` vtable ABI 불일치, `EngineServiceSlot` 생명주기 API 과다 노출, `PUBLIC` 그래픽/시스템 SDK 전이 링크를 3단계에 걸쳐 정리했다.
+- **주요 변경 사항**:
+  1. **1단계 — 공통 RHI 대기 인터페이스·`BAM_EDITOR` ABI 정합화**:
+     - `RHI::WaitForGPU()`를 기반 `RHI.h`로 승격하고 `DirectX12RHI`, `VulkanRHI`, `SDLGPURHI`(`SDL_WaitForGPUIdle`)에 `override` 구현해 `Client/Source/Main.cpp`의 무조건 `static_cast<DirectX12RHI*>` UB/크래시 위험과 `ProjectSessionManager.cpp`·`ImGuiManager*`의 백엔드 직접 참조를 제거했다.
+     - `Resource::PrepareFilePathRelocation`의 `#if BAM_EDITOR` 조건부 가상 함수로 인한 vtable ABI 분기(`Resource.h`, `Model.h`, `Shader.h`, `ActionTimelineAsset.{h,cpp}`)를 해소하고 `#else` No-Op 인라인 스텁(`ActionTimelineAsset.h`, `ActionTimelineSystem.h`, `ResourceManager.h`)을 보강했다.
+  2. **2단계 — 접근자·서비스 슬롯 생명주기 캡슐화**:
+     - `RuntimeSystemManifest::RegisterEditor`/`RegisterClient`를 공통 `RegisterHost`로 통합하고 `RuntimeSystemManifestCheck.cpp` 순서를 동기화했다.
+     - `PostProcessPipeline`의 비-const `GetEffects()`를 제거하고 `MoveEffect`/`SwapEffects`(외부 효과 가드 + `NotifySettingsChanged`)를 제공(`PostProcessPanel.cpp`, `PostProcess.cpp` 갱신); `Renderer::GetActiveViewportCameras()`를 `const`화하고 `GetSnapshotBuffers()`를 `private`(`friend class Runtime`)로 축소; `ResourceManager`의 `TryAddRefResource`/`AddRefResource`/`ReleaseResource`를 `private`(`friend`는 `ResourceHandleAccess` 한정)로 제한했다.
+     - 18개 `EngineServiceSlot` 서비스의 `CreateInstance`/`BindActiveInstance`/`UnbindActiveInstance`를 `private`(`friend class Runtime`)로 잠그고 `Runtime::CreateOwnedService`/`ReleaseOwnedService` 헬퍼로 일원화했으며, `DirectX12Buffer.h`의 미사용 `friend class SDLGPURHI;`를 제거했다.
+  3. **3단계 — `RHIDesc` 단일화·불투명 ImGui/Spout2 인터롭·CMake SDK 격리**:
+     - `EGraphicsBackend`를 `RHI.h`로 승격하고 `RHIDesc::graphicsBackend`를 추가해 `SDLGPURHI`/`DirectX12RHI`의 `DESC`를 `RHIDesc`로 통일했다. `Client/Source/Main.cpp`와 `Editor/Source/Application/Private/Application.cpp`에서 구체 RHI include를 제거했다.
+     - `ModuleManager.h`에서 `#include <Windows.h>`를 제거하고 `NativeModuleHandle = void*` 및 `GetSymbolAddress()`를 도입(`GameModule.cpp` 갱신). 이로 인해 드러난 `Client/Source/ClientStartupSplash.h`의 `NOMINMAX`/`WIN32_LEAN_AND_MEAN` 누락 가드를 보강했다.
+     - `RHI`/`RHITexture`에 DX12/Vulkan 헤더 무노출 불투명 인터롭(`GetNativeGraphicsQueue`, `GetDX12ImGuiInteropInfo`, `AllocateImGuiSrvDescriptor`, `FreeImGuiSrvDescriptor`, `GetVulkanImGuiInteropInfo`, `GetImGuiVulkanTextureView`, `GetImGuiVulkanDefaultSampler`, `BeginImGuiBackbufferPass`, `EndImGuiBackbufferPass`, `GetImGuiTextureHandle`, `GetNativeResourceState`)을 추가하고 `DirectX12RHI`/`VulkanRHI` 내부로 배리어 전이·힙 바인딩을 캡슐화해 `Editor` ImGui 3파일과 `Plugins/BamAvatar/Runtime/Private/BroadcastOutput.cpp`의 구체 RHI 헤더 의존을 제거했다.
+     - `EnginePublicIncludes.cmake`에서 `/Render/RHI/Platform/`을 제외(`Engine` `PUBLIC` include **78 → 73**), `RHIs.h`에 외부 include `#error` 가드 추가, `Engine_Includes.h`의 Vulkan/DX12/WRL include를 `#if defined(ENGINE_EXPORTS)`로 제한(`FileDialogs.cpp`에 `<wrl/client.h>` 명시), `Engine/CMakeLists.txt`의 비-Emscripten 그래픽/시스템/FMOD 링크를 `PRIVATE`로 전환했다.
+     - `Editor`에 직접 필요한 `Vulkan::Vulkan`, `d3d12`, `dxgi`, `gdi32`와 `RHIExplicit2Check`·Wasm 타깃(`Client`/`WebGPUCube`)의 플랫폼 경로만 `PRIVATE` 부여하고, `SDKConsumerCheck`에 `Render/RHI/Platform` 노출 차단 가드를 추가했다.
+- **검증 현황**:
+  - **통과 (정적 경계 감사)**: 네이티브 타깃(`Editor/Source`, `Client/Source`, `Projects/GameModule`, `Plugins`) 구체 RHI 플랫폼 헤더 include **0건**(Wasm `WebMain.cpp`/`WebGPUCube/main.cpp` 및 화이트박스 테스트 `RHIExplicit2Check.cpp`만 `PRIVATE` 잔류). `audit_layer_boundaries.py` `LAY-02`/`LAY-05`/`LAY-07` **0건** 유지.
+  - **통과 (사용자 빌드 & CTest 완료)**: 1·2·3단계 및 `ClientStartupSplash.h` 수정분 반영 후 모든 빌드 및 CTest 통과 확인(사용자 보고).
+
 ### [2026-12-25] 통합 수면·액체 파이프라인 Track B (`U3-1` GPU OceanFFT · `U3-3` GPU ShallowWater2D 라이브 배선 및 검수 결함 일괄 수정) (`Engine`, `Shader`, `Docs`)
 
 - **배경 및 목적**: `UnifiedWaterLiquidPipelinePlan` Track B(`U3-1` GPU OceanFFT + `U3-3` GPU ShallowWater2D)를 `DeferredSceneRenderer` 라이브 파이프라인에 Bindless(`space4`) 기반으로 배선하고, 정적 코드·셰이더 검수에서 확인된 결함 7건 및 콘솔 CVar 미등록 이슈를 조치했다.

@@ -10,10 +10,12 @@ BEGIN(Engine)
 class ENGINE_API SystemManager : public Base
 {
 	NO_COPY(SystemManager)
-public:
+private:
+	friend class Runtime;
 	static SystemManager* CreateInstance(void* arg = nullptr);
 	static void BindActiveInstance(SystemManager* instance) noexcept;
 	static void UnbindActiveInstance(SystemManager* instance) noexcept;
+public:
 	static SystemManager* Create(void* arg = nullptr);
 	static SystemManager& Get();
 	static int32_t Destroy();

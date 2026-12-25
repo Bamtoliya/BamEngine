@@ -332,11 +332,15 @@ private:
 public:
 	virtual EResult Initialize(void* arg = nullptr) override;
 	virtual void Free() override;
-#if BAM_EDITOR
 	bool PrepareFilePathRelocation(const std::vector<FilePathChange>& changes, std::vector<Utf8FilePathUpdate>& updates) override;
+#if BAM_EDITOR
 	static void PrepareNotifyPathRelocation(std::vector<TimelineNotifyTrack>& tracks,
 		const std::vector<FilePathChange>& changes, std::vector<Utf8FilePathUpdate>& updates);
 	static bool IsProjectJsonDocument(const std::filesystem::path& pathOrUri);
+#else
+	static inline void PrepareNotifyPathRelocation(std::vector<TimelineNotifyTrack>&,
+		const std::vector<FilePathChange>&, std::vector<Utf8FilePathUpdate>&) {}
+	static inline bool IsProjectJsonDocument(const std::filesystem::path&) { return false; }
 #endif
 
 	// 종류가 정해진 트랙은 그대로 돌려주고, 이전 트랙은 이전 이름 규칙(Audio·Sound → 오디오, Event → 이벤트, 그 외 → 이펙트)으로 판정한다.

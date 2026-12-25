@@ -33,7 +33,7 @@
 #include "ProjectSessionManager.h"
 #include "RecoveryManager.h"
 
-#include "DirectX12Texture.h"
+#include "RHITexture.h"
 #include "PrefabModeManager.h"
 #include "PreviewViewportWidget.h"
 #include "SceneEditHistory.h"
@@ -196,12 +196,6 @@ void ImGuiManager::Free()
 		ImGui_ImplSDL3_Shutdown();
 		m_PlatformBackendInitialized = false;
 	}
-
-	if (m_ImGuiOwnsSrvHeap && m_ImGuiSrvDescHeap)
-		m_ImGuiSrvDescHeap->Release();
-	m_ImGuiSrvDescHeap = nullptr;
-	m_ImGuiOwnsSrvHeap = false;
-	m_ImGuiSrvDescriptorSize = 0;
 
 	if (m_ImGuiContext)
 	{
@@ -687,14 +681,9 @@ ImTextureID ImGuiManager::GetImGuiTextureID(Engine::RHITexture* texture)
 	switch (m_RHIType)
 	{
 	case ERHIType::SDLGPU:
-		textureID = (ImTextureID)texture->GetNativeHandle();
-		break;
 	case ERHIType::DirectX12:
-	{
-		const auto* dxTexture = static_cast<const Engine::DirectX12Texture*>(texture);
-		textureID = dxTexture->GetSRVGPUHandle().ptr;
+		textureID = static_cast<ImTextureID>(texture->GetImGuiTextureHandle());
 		break;
-	}
 	case ERHIType::Vulkan:
 		textureID = GetVulkanImGuiTextureID(texture);
 		break;

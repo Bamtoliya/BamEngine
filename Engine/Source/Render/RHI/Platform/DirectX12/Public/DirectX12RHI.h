@@ -14,10 +14,7 @@
 #include <cstring>
 #include <string_view>
 
-struct DirectX12RHIDesc : public RHIDesc
-{
-	DirectX12RHIDesc() : RHIDesc() {}
-};
+using DirectX12RHIDesc = RHIDesc;
 
 BEGIN(Engine)
 class DX12Device;
@@ -27,7 +24,7 @@ class DX12CommandList;
 class DirectX12RHI : public RHI
 {
 private:
-	using DESC = DirectX12RHIDesc;
+	using DESC = RHIDesc;
 #pragma region Constructor&Destructor
 private:
 	DirectX12RHI() = default;
@@ -114,7 +111,7 @@ public:
 	bool CreatePlacedGeometryBuffer(const D3D12_RESOURCE_DESC& desc, D3D12_RESOURCE_STATES initialState,
 		Microsoft::WRL::ComPtr<ID3D12Resource>& outResource, GpuHeapAllocation& outAllocation);
 	ENGINE_API void DeferDescriptorFree(DirectX12DescriptorAllocator* allocator, uint32 index);
-	ENGINE_API EResult WaitForGPU();
+	ENGINE_API EResult WaitForGPU() override;
 private:
 	EResult SignalFence(uint64& fenceValue);
 	EResult WaitForFence(uint64 fenceValue);
@@ -207,9 +204,14 @@ public:
 #pragma region Getter
 public:
 	virtual void* GetNativeRHI() const override { return m_Device.Get(); }
+	virtual void* GetNativeGraphicsQueue() const override { return m_CommandQueue.Get(); }
 	virtual void* GetNativeCommandList() const override { return m_CommandList.Get(); }
 	void RestoreDescriptorHeaps() override;
 	virtual void* GetWindowHandle() const override { return m_WindowHandle; }
+	bool GetDX12ImGuiInteropInfo(RHIDx12ImGuiInteropInfo& outInfo) const override;
+	bool AllocateImGuiSrvDescriptor(uint64& outCpuHandle, uint64& outGpuHandle) override;
+	void FreeImGuiSrvDescriptor(uint64 cpuHandle) override;
+	EResult BeginImGuiBackbufferPass(std::span<RHITexture* const> sampledTextures, const vec4& clearColor = vec4(0.11f, 0.11f, 0.12f, 1.0f)) override;
 public:
 	ID3D12CommandQueue* GetCommandQueue() const { return m_CommandQueue.Get(); }
 	ID3D12GraphicsCommandList* GetCommandList() const { return m_CommandList.Get(); }

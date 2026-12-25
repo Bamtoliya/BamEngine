@@ -27,10 +27,12 @@ class ENGINE_API SceneManager : public Base
 {
 #pragma region Constructor&Destructor
 	NO_COPY(SceneManager)
-public:
+private:
+	friend class Runtime;
 	static SceneManager* CreateInstance(void* arg = nullptr);
 	static void BindActiveInstance(SceneManager* instance) noexcept;
 	static void UnbindActiveInstance(SceneManager* instance) noexcept;
+public:
 	static SceneManager* Create(void* arg = nullptr);
 	static SceneManager& Get();
 	static int32_t Destroy();

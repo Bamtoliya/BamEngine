@@ -24,10 +24,12 @@ struct PickingSubobject
 class ENGINE_API PickingManager final : public Base
 {
 	NO_COPY(PickingManager)
-public:
+private:
+	friend class Runtime;
 	static PickingManager* CreateInstance(void* arg = nullptr);
 	static void BindActiveInstance(PickingManager* instance) noexcept;
 	static void UnbindActiveInstance(PickingManager* instance) noexcept;
+public:
 	static PickingManager* Create(void* arg = nullptr);
 	static PickingManager& Get();
 	static int32_t Destroy();

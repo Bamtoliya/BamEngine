@@ -22,10 +22,12 @@ struct RenderSceneSnapshot;
 class ENGINE_API LightManager : public Base
 {
 	NO_COPY(LightManager)
-public:
+private:
+	friend class Runtime;
 	static LightManager* CreateInstance(void* arg = nullptr);
 	static void BindActiveInstance(LightManager* instance) noexcept;
 	static void UnbindActiveInstance(LightManager* instance) noexcept;
+public:
 	static LightManager* Create(void* arg = nullptr);
 	static LightManager& Get();
 	static int32_t Destroy();
