@@ -42,6 +42,12 @@
 | **OceanClipmapMesh** | 카메라 추종 동심원 LOD(2:1 팬 스티칭)로 2km 바다를 `< 60k` 삼각형·무균열 렌더링 | CPU 메시 캐시 |
 | **GPU PBF 수면 접촉점 스플랫** | 실제 착수 PBF 입자를 `128×128 R32_UINT` 5×5 원자 스플랫해 거품·옥색 플룸·iWave 파동 동시 구동 | `64 KB` / 경량 CS |
 | **2D 해안선 SDF 반사·우회** | `256×256 RGBA32F` Exact 2D EDT로 절벽/바위 앞 파동 반사, 유동 우회, iWave Neumann 반사 구현 | 정적 `0 ms` (이동 시 갱신) |
+| **호수·착수부 고밀도 클립맵** | `OceanClipmapMesh::MakeLakeConfig` AABB 클리핑 + 폭포 착수부 포커스 LOD(`0.15~0.25m`) + 스커트 아웃라인 | 정적 감사 통과 / 실측 대기 |
+| **통합 GPU 스플래시 & 8×8 Optical Flow** | 폭포·부력·캐릭터·쇄파 4원천 단일 GPU 풀 + 8×8 옵티컬 플로우 플립북(512² 절차적 폴백) + SWE 피드백 | 정적 감사 통과 / 실측 대기 |
+| **해안선·폭포 바위 수막 (`U2-4`)** | 중력 정렬 트라이플래너 애니메이션 물줄기·러프니스 억제·ShoreSDF 연동(`lightingPS`) | 정적 감사 통과 / 실측 대기 |
+| **강 유속장 베이크 (`RiverFlowField`)** | River 스플라인 → `256² RG16F` 유속장 베이크 → 거품(`space4`)·항적(`t20`)·수면 이류 | 정적 감사 통과 / 실측 대기 |
+| **수중 광학 업그레이드** | 스넬의 창(~48.6° 전반사) + 이중 해저 커스틱 + 반해상도 시간 누적 볼류메트릭 빛줄기(`t21`) | 정적 감사 통과 / 실측 대기 |
+| **Opt-In Hero Fluid (`U4-1..3`)** | 이방성 SSFR(3×3 Jacobi) + 로컬 3D MAC APIC/FLIP + `128³ R16F` 충돌 SDF (기본 OFF = 0 VRAM / 0 ms) | 정적 감사 통과 / 실측 대기 |
 
 ### 2.2 왜 바꿨고, 어떻게 처리했는가?
 
@@ -67,6 +73,16 @@
 - **GPU 실제 PBF 착수점 스플랫 (`pbfWaterImpactCS`)**: 기존 CPU 단일 타원 폭포 근사 대신, 수면에 닿는 실제 PBF 입자(`RestDensity == -999`)를 `128×128 R32_UINT` 맵에 5×5 원자 스플랫해 `waterFoamHistoryCS`(표면 거품 + 옥색 Deep Plume)와 `waterWakeCS`(9-tap 평활화 iWave 파동)를 동시에 구동했습니다. 저밀도 호수 메시에서 파동이 뾰족한 삼각 뿔로 솟거나 사각 쿼드 경계가 보이던 현상은 버텍스 변위(`0.35×`)와 픽셀 법선(`1.15×`) 비중 분리, `restBottomDepth` 기준 플룸 감쇠로 정리했습니다.
 - **2D 해안선 SDF 반사·유동 우회·iWave 장애물 경계**: 지형(`SampleTerrainHeightWorld`)과 정적 수변 콜라이더를 Felzenszwalb-Huttenlocher Exact 2D EDT로 `256×256 RGBA32F`(128m, `0.5m/texel`)에 베이킹(카메라 24m 이동 시에만 갱신)해, 절벽/바위 앞에서 단순 플로우맵처럼 벽을 뚫고 흐르던 물결에 **반사파 + 벽면 접선 우회 + 해안 직교 Clapotis 파동**과 `waterWakeCS` 공유 메모리 **Neumann 반사 경계(`0.88`)**를 적용했습니다.
 - **원거리 옥색 플룸 유지 (256m)**: `WaterFoamHistory` 도메인을 `512²(128m)` → `1024²(256m)`로 확장(0.25m/texel 유지)하고, 원거리 스침각 Fresnel이 플룸을 덮는 현상을 `effectiveFresnel = fresnel * lerp(1.0, 0.55, deepPlume)`로 보정했습니다. *(1024² C++ 1줄은 다음 빌드 검증 예정)*
+
+#### ⑤ 수면·유체 품질 6대 기능 확장 — 호수 클립맵, 8×8 Optical Flow 스플래시, 수변 수막, 강 유속장, 수중 광학, Hero Fluid Opt-In (2026-12-26)
+수면·액체·수중 전 구간의 디테일을 완성하기 위해 여섯 가지 기능을 단일 ABI 계약(`WaterLightingData 1184 B`, `LightingPassData 720 B`, `WaterWakeParams 1072 B`, `AtmosphereParams 1232 B`, `SsfrParams 240 B`, `FlipApicParams 128 B`)과 Zero-Cost OFF 원칙으로 통합 구현했습니다.
+- **호수·폭포 착수부 고밀도 클립맵**: `OceanClipmapMesh::MakeLakeConfig`에 AABB 클리핑과 폭포 착수부 포커스 LOD를 추가해 중소형 호수에서도 근경 `0.15~0.25m` 정점 밀도와 0 T-junction 매니폴드·닫힌 볼륨 스커트를 유지합니다(`r.Water.LakeClipmap`, `r.Water.LakeClipmapMinSpacing`).
+- **통합 GPU 스플래시 & 8×8 Optical Flow 플립북 (`U2-1..3`)**: 폭포 착수·부력 입수·캐릭터 충격·해안 쇄파를 단일 GPU 풀(`WaterSplashSystem`, `waterSplash{SimCS,VS,PS}.hlsl`)로 묶고, 외부 아틀라스가 없어도 동작하는 512×512 8×8 Optical Flow 절차적 폴백 생성기를 내장했습니다. `LiquidSurfacePass` 직후 DSV 없는 AlphaBlend 패스(`WaterSplashPass`)로 합성하고, 낙하 충격파는 `ShallowWater2DSolver`에 되먹임됩니다.
+- **해안선·폭포 바위 애니메이션 수막 (`U2-4.4..6`)**: `surfaceWetness.hlsli`에 중력 정렬 트라이플래너 물줄기·러프니스 억제·ShoreSDF 연동 헬퍼(`ApplyWaterFilmWetness`)를 추가해 `lightingPS.hlsl`에서 CBV 충돌 없이 적용합니다(`r.Water.WetnessFilm`).
+- **강 유속장 베이크 (`RiverFlowFieldBaker`)**: 활성 `River` 스플라인에서 `256×256 RG16F` 월드 유속장을 베이크(비강 씬 `0 VRAM / 0 플러시`)해 `waterFoamHistoryCS`(`space4` Bindless), `waterWakeCS`(`t20, space3`, 세미-라그랑지안 이류), `waterSurfacePS` 강 유입부 잔물결에 연결했습니다.
+- **수중 광학 업그레이드**: `AtmosphereEffect`에 스넬의 창(~48.6° 전반사 링), 이중 해저 커스틱 투영, 반해상도 시간 누적 볼류메트릭 빛줄기(`underwaterGodRaysCS.hlsl`, `t21, space3`)를 추가했으며, 수면 위(`UnderwaterImmersion <= 0.001`)에서는 타깃을 즉시 해제하고 `0.00 ms`를 유지합니다.
+- **Opt-In Hero Fluid (`U4-1..3`)**: 이방성 SSFR(`pbfAnisotropyCS` 3×3 대칭 공분산 + 5-sweep Jacobi 고유분해), 로컬 3D MAC APIC/FLIP 하이브리드 솔버(`HeroFluidFlipSolver`, `flipApic{P2G,Pressure,G2P}CS.hlsl`), `128³ R16F` 로컬 충돌 SDF(`heroFluidSdf128CS.hlsl`)를 모두 기본 `OFF`(`0 VRAM / 0 ms`) Opt-In으로 구현했습니다.
+- **검증 현황**: **작성·스웜 2라운드 정적 감사(`verifier`) 통과, `engine-schema.json`/`Engine.csv` 추출 반영 — CTest·MCP 실환경 GPU 검증 대기**.
 
 ---
 

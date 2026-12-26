@@ -45,7 +45,16 @@ struct AtmosphereParams
     uint FluidVolumeCount;
     uint3 _FluidPad;
     FluidVolumeData FluidVolumes[MAX_ACTIVE_FLUID_VOLUMES];
+    uint UnderwaterFeatureFlags;      // 1216: bit0=SnellsWindow, bit1=Caustics, bit2=GodRays, bit3=GodRaysTexReady
+    float UnderwaterGodRaysIntensity; // 1220
+    float UnderwaterGodRaysMaxRange;  // 1224
+    float _UnderwaterPad;             // 1228
 };
+
+static const uint UNDERWATER_FLAG_SNELLS_WINDOW = 1u << 0u;
+static const uint UNDERWATER_FLAG_CAUSTICS = 1u << 1u;
+static const uint UNDERWATER_FLAG_GOD_RAYS = 1u << 2u;
+static const uint UNDERWATER_FLAG_GOD_RAYS_TEX_READY = 1u << 3u;
 
 struct PSInput
 {
@@ -62,6 +71,7 @@ Texture3D<float2> gFluidDensity0 : register(t5, space3);
 Texture3D<float2> gFluidDensity1 : register(t6, space3);
 Texture3D<float2> gFluidDensity2 : register(t7, space3);
 Texture3D<float2> gFluidDensity3 : register(t8, space3);
+Texture2D<float4> gUnderwaterGodRays : register(t21, space3);
 // waterSurface.hlsli의 g_WaterFoamCausticsSampler와 s1(space1) 슬롯을 공유한다(AtmosphereEffect가 슬롯 1에 LinearClamp 바인딩).
 #define gFluidLinearClamp g_WaterFoamCausticsSampler
 ConstantBuffer<AtmosphereParams> gAtmosphere : register(b0, space3);
@@ -599,6 +609,236 @@ float3 WaterSunShafts(float3 origin, float3 ray, float rayLength, float3 extinct
 // 시선 위 산란: ∫₀ᴰ c·e^(−c·s)·L₀·e^(−Kd·(z₀ − s·ray.y)) ds = L₀·c·(e^(−Kd·z₀) − e^(−Kd·z₀ − k·D)) / k, k = c − Kd·ray.y.
 // 수평으로 멀리 보면 L₀·e^(−Kd·z₀)로 수렴해 수면 바로 아래에서는 전반사 천장 색과 이어진다.
 // R4c: 햇빛 단일 산란(WaterSunShafts)을 더하고, 물속 표면(G-Buffer)에는 햇빛이 닿는 곳에 곡률 커스틱을 곱한다.
+// 반해상도 시간 누적 수중 빛줄기 텍스처(t21, space3)를 깊이 인식 2x2 바이래터럴 업샘플링해 실루엣 번짐을 방지한다.
+float3 SampleUnderwaterGodRaysBilateral(float2 uv, float fullRayDist)
+{
+    uint gw = 0u, gh = 0u;
+    gUnderwaterGodRays.GetDimensions(gw, gh);
+    if (gw == 0u || gh == 0u)
+        return float3(0.0f, 0.0f, 0.0f);
+
+    const float2 p = saturate(uv) * float2(gw, gh) - 0.5f;
+    const int2 base = int2(floor(p));
+    const float2 f = frac(p);
+    const int2 hi = int2(int(gw) - 1, int(gh) - 1);
+    const float clampedDist = min(fullRayDist, max(gAtmosphere.UnderwaterGodRaysMaxRange, 1.0f));
+    const float depthSigma = max(clampedDist * 0.16f, 0.65f);
+
+    float3 sum = float3(0.0f, 0.0f, 0.0f);
+    float weightSum = 0.0f;
+    float bestDiff = 1.0e9f;
+    float3 nearestTap = float3(0.0f, 0.0f, 0.0f);
+
+    [unroll]
+    for (int i = 0; i < 4; ++i)
+    {
+        const int2 off = int2(i & 1, i >> 1);
+        const float4 tap = gUnderwaterGodRays.Load(int3(clamp(base + off, int2(0, 0), hi), 0));
+        const float diff = abs(tap.a - clampedDist);
+        if (diff < bestDiff)
+        {
+            bestDiff = diff;
+            nearestTap = tap.rgb;
+        }
+        const float2 bi = lerp(1.0f - f, f, float2(off));
+        const float w = bi.x * bi.y * exp(-diff / depthSigma);
+        sum += tap.rgb * w;
+        weightSum += w;
+    }
+
+    return (weightSum > 1.0e-4f) ? (sum / weightSum) : nearestTap;
+}
+
+float2 UnderwaterCausticHash22(float2 p)
+{
+    float3 p3 = frac(float3(p.xyx) * float3(0.1031f, 0.1030f, 0.0973f));
+    p3 += dot(p3, p3.yzx + 33.33f);
+    return frac((p3.xx + p3.yz) * p3.zy);
+}
+
+float UnderwaterCausticCell(float2 uv, float phase)
+{
+    const float2 cell = floor(uv);
+    const float2 fracUv = frac(uv);
+    float d1 = 8.0f;
+    float d2 = 8.0f;
+    [unroll]
+    for (int y = -1; y <= 1; ++y)
+    {
+        [unroll]
+        for (int x = -1; x <= 1; ++x)
+        {
+            const float2 neighbor = float2(float(x), float(y));
+            const float2 rnd = UnderwaterCausticHash22(cell + neighbor);
+            const float2 pt = neighbor + 0.5f + 0.42f * sin(phase + 6.2831853f * rnd) - fracUv;
+            const float d = dot(pt, pt);
+            if (d < d1)
+            {
+                d2 = d1;
+                d1 = d;
+            }
+            else if (d < d2)
+            {
+                d2 = d;
+            }
+        }
+    }
+    const float edge = sqrt(d2) - sqrt(d1);
+    return pow(saturate(1.0f - edge * 1.65f), 3.0f);
+}
+
+float UnderwaterCausticDualLayer(float2 uv0, float2 uv1, float time)
+{
+    const float c0 = UnderwaterCausticCell(uv0, time * 0.85f);
+    const float c1 = UnderwaterCausticCell(uv1, time * 1.05f + 1.9f);
+    return saturate(0.45f * (c0 + c1) + 1.25f * c0 * c1);
+}
+
+// Feature (5): 이중 파도 굴절 해저 커스틱 (RGB 미세 색분산 + 수심/태양/법선/거리 감쇠).
+float3 EvaluateSeafloorCausticsRGB(float3 surface, float3 surfaceNormal, float surfaceDepth, float surfaceDistance,
+    float time, float3 sunDir, float sunIntensity, float2 windDir, float2 surfaceDx, float2 surfaceDy, bool hasRippleMap)
+{
+    if (sunIntensity <= 0.0f || sunDir.y <= 0.01f || surfaceDepth <= 0.0f)
+        return float3(1.0f, 1.0f, 1.0f);
+
+    const float3 sunTravel = refract(-sunDir, float3(0.0f, 1.0f, 0.0f), 1.0f / 1.333f);
+    const float sunCosine = max(-sunTravel.y, 0.25f);
+    const float sunFacing = saturate(dot(surfaceNormal, -sunTravel) / sunCosine);
+    if (sunFacing <= 0.001f)
+        return float3(1.0f, 1.0f, 1.0f);
+
+    const float sunlit = gAtmosphere.ShadowSplitsAndBias.z > 0.0f ? LightVisibility(surface + sunDir * 0.05f) : 1.0f;
+    if (sunlit <= 0.001f)
+        return float3(1.0f, 1.0f, 1.0f);
+
+    const float depthEnvelope = smoothstep(0.0f, 0.22f, surfaceDepth) * exp(-surfaceDepth * 0.065f);
+    const float distFade = 1.0f - smoothstep(28.0f, 75.0f, surfaceDistance);
+    const float elevFade = smoothstep(0.01f, 0.22f, sunDir.y);
+    const float modulation = sunlit * sunFacing * depthEnvelope * distFade * elevFade;
+    if (modulation <= 0.001f)
+        return float3(1.0f, 1.0f, 1.0f);
+
+    const float2 dispDir = normalize(sunTravel.xz + float2(1.0e-4f, 0.0f));
+    const float dispScale = min(surfaceDepth, 8.0f) * 0.014f;
+
+    if (hasRippleMap && gAtmosphere.WaterCausticParams.x > 0.0f)
+    {
+        const float strength = gAtmosphere.WaterCausticParams.x;
+        const float rippleStr = gAtmosphere.WaterCausticParams.y;
+        const float3 dispOffset = float3(dispDir.x, 0.0f, dispDir.y) * dispScale;
+        const float cR = WaterCaustics(surface + dispOffset, surfaceDepth, time, strength, rippleStr, surfaceDx, surfaceDy);
+        const float cG = WaterCaustics(surface, surfaceDepth, time, strength, rippleStr, surfaceDx, surfaceDy);
+        const float cB = WaterCaustics(surface - dispOffset, surfaceDepth, time, strength, rippleStr, surfaceDx, surfaceDy);
+        return lerp(float3(1.0f, 1.0f, 1.0f), float3(cR, cG, cB), sunlit * sunFacing * distFade);
+    }
+
+    // 절차적 이중 레이어 파도 간섭 커스틱 (잔물결 맵 미바인딩 / UnderwaterVolumeComponent 경로 포함)
+    const float2 surfaceXZ = surface.xz - sunTravel.xz * (min(surfaceDepth, 35.0f) / sunCosine);
+    const float2x2 r0 = WaterLayerRotation(windDir, 0u);
+    const float2x2 r1 = WaterLayerRotation(windDir, 1u);
+    const float2 base0 = mul(r0, surfaceXZ) * 0.42f - float2(time * 0.34f, time * 0.09f);
+    const float2 base1 = mul(r1, surfaceXZ) * 0.61f + float2(time * 0.24f, -time * 0.29f);
+    const float2 uvDisp0 = mul(r0, dispDir) * (dispScale * 0.42f);
+    const float2 uvDisp1 = mul(r1, dispDir) * (dispScale * 0.61f);
+
+    const float fR = UnderwaterCausticDualLayer(base0 + uvDisp0, base1 + uvDisp1, time);
+    const float fG = UnderwaterCausticDualLayer(base0, base1, time);
+    const float fB = UnderwaterCausticDualLayer(base0 - uvDisp0, base1 - uvDisp1, time);
+
+    const float3 causticBoost = float3(fR, fG, fB) * (1.35f * min(sunIntensity, 3.0f) * 0.45f);
+    return float3(1.0f, 1.0f, 1.0f) + causticBoost * modulation;
+}
+
+// Feature (5): 스넬 창(Snell's Window) — 물속에서 올려다볼 때 임계각 ~48.6° 경계의 굴절 하늘·태양 원뿔과
+// 외곽 전반사(Total Internal Reflection) 수중 천장을 파도 기울기·미세 색분산 링과 함께 합성한다.
+float3 ApplySnellsWindow(float3 surfaceColor, float3 origin, float3 ray, float waterSurfaceY, float waveReach,
+    float immersion, float time, float3 sunDir, float3 sunColor, float sunIntensity, float2 windDir,
+    float3 deepWaterColor, bool hasWaterLighting, bool undersideAlreadyDrawn)
+{
+    if ((gAtmosphere.UnderwaterFeatureFlags & UNDERWATER_FLAG_SNELLS_WINDOW) == 0u || ray.y <= 0.01f)
+        return surfaceColor;
+
+    const float windowWeight = saturate(immersion * 1.25f);
+    if (windowWeight <= 0.001f)
+        return surfaceColor;
+
+    const float tSurface = max(waterSurfaceY - origin.y, 0.0f) / max(ray.y, 1.0e-4f);
+    const float2 hitXZ = origin.xz + ray.xz * min(tSurface, 200.0f);
+
+    // 파도 굴곡으로 흔들리는 수면 법선 (스넬 창 가장자리가 살아 움직이도록 변조)
+    const float2x2 r0 = WaterLayerRotation(windDir, 0u);
+    const float2x2 r1 = WaterLayerRotation(windDir, 1u);
+    const float2 w0 = mul(r0, hitXZ) * 0.38f - float2(time * 0.72f, time * 0.19f);
+    const float2 w1 = mul(r1, hitXZ) * 0.71f + float2(time * 0.48f, -time * 0.56f);
+    const float2 waveSlope = float2(
+        cos(w0.x) * 0.042f + cos(w1.x + 1.3f) * 0.026f + (WaterValueNoise2D(hitXZ * 0.45f + windDir * time * 0.4f) - 0.5f) * 0.055f,
+        sin(w0.y) * 0.042f + sin(w1.y + 2.1f) * 0.026f + (WaterValueNoise2D(hitXZ * 0.45f - windDir * time * 0.35f + 7.3f) - 0.5f) * 0.055f);
+    const float slopeScale = lerp(0.65f, 1.35f, saturate(waveReach * 1.5f + 0.35f));
+    const float3 surfNormal = normalize(float3(-waveSlope.x * slopeScale, 1.0f, -waveSlope.y * slopeScale));
+
+    // 물(n=1.333) -> 공기(n=1.0) 임계각 θc = arcsin(1/1.333) ≈ 48.6°, RGB 채널별 굴절률 색분산
+    const float cosI = saturate(dot(ray, surfNormal));
+    const float sinI2 = max(1.0f - cosI * cosI, 0.0f);
+    const float3 eta = float3(1.330f, 1.333f, 1.339f);
+    const float3 sinT2 = eta * eta * sinI2;
+    const float3 cosT = sqrt(max(1.0f - sinT2, 0.0f));
+    // 임계각 바깥(sinT2 >= 1)은 전반사(F = 1), 안쪽은 공기측 각도 기준 프레넬 반사율
+    const float3 fresnelInside = WATER_F0 + (1.0f - WATER_F0) * pow(1.0f - saturate(cosT), 5.0f);
+    const float3 tirMask = smoothstep(0.955f, 1.015f, sinT2);
+    const float3 fresnelRGB = lerp(fresnelInside, float3(1.0f, 1.0f, 1.0f), tirMask);
+    const float3 transmitRGB = max(float3(1.0f, 1.0f, 1.0f) - fresnelRGB, float3(0.0f, 0.0f, 0.0f));
+
+    // 임계각 경계(~48.6°)의 미세 프리즘 링
+    const float3 ringBand = exp(-pow((sinT2 - 0.985f) / 0.055f, 2.0f));
+
+    // 굴절된 하늘 방향 및 태양 광채
+    const float3 refrDir = refract(ray, -surfNormal, 1.333f);
+    const bool insideCone = dot(refrDir, refrDir) > 1.0e-5f;
+    const float3 skyDir = insideCone ? normalize(float3(refrDir.x, max(refrDir.y, 0.02f), refrDir.z)) : float3(0.0f, 1.0f, 0.0f);
+
+    float3 refractedSky = surfaceColor;
+    if (hasWaterLighting)
+    {
+        const float3 legacyZenith = float3(0.68f, 0.80f, 0.94f);
+        refractedSky = SampleWaterSurfaceSky(skyDir, 0.06f, legacyZenith);
+    }
+    else
+    {
+        const float up = saturate(skyDir.y);
+        const float daylight = smoothstep(-0.14f, 0.25f, sunDir.y);
+        const float3 daySky = lerp(float3(0.55f, 0.72f, 0.88f), float3(0.24f, 0.48f, 0.82f), pow(up, 0.65f));
+        const float3 nightSky = lerp(float3(0.015f, 0.025f, 0.045f), float3(0.025f, 0.040f, 0.075f), up);
+        refractedSky = lerp(nightSky, daySky, daylight);
+    }
+
+    float3 sunGlow = float3(0.0f, 0.0f, 0.0f);
+    if (insideCone && sunIntensity > 0.0f && sunDir.y > 0.0f)
+    {
+        const float sunCos = saturate(dot(skyDir, sunDir));
+        const float sunDisc = pow(sunCos, 160.0f) * 2.4f + pow(sunCos, 14.0f) * 0.35f;
+        sunGlow = sunColor * (sunIntensity * sunDisc * 0.65f);
+    }
+
+    // 전반사(TIR) 영역: 깊은 수중 산란색 + 미세한 수면 하부 반사 파문(은청색 거울 천장)
+    const float rippleShimmer = 0.86f + 0.28f * WaterValueNoise2D(hitXZ * 0.65f + windDir * (time * 0.55f));
+    const float3 tirColor = deepWaterColor * rippleShimmer * lerp(0.75f, 1.05f, saturate(1.0f - ray.y));
+    const float3 chromaticRim = ringBand * (refractedSky * 0.35f + sunColor * (sunIntensity * 0.08f)) * float3(1.12f, 1.00f, 0.92f);
+
+    if (undersideAlreadyDrawn)
+    {
+        // waterSurfacePS가 이미 아랫면을 그린 경우: 수면 위 굴절 지오메트리는 보존하면서
+        // 임계각 외곽 TIR 대비와 파도 색분산 스넬 링을 보강한다.
+        const float outerTir = tirMask.g;
+        const float3 enhanced = lerp(surfaceColor + sunGlow * transmitRGB * 0.35f, lerp(surfaceColor, tirColor, 0.42f), outerTir) + chromaticRim * 0.55f;
+        return lerp(surfaceColor, enhanced, windowWeight);
+    }
+
+    // 수면 아랫면 메시가 없는 경로(UnderwaterVolumeComponent / 열린 수면): 완전 물리 스넬 창 합성
+    const float3 windowInside = lerp(refractedSky, surfaceColor, 0.25f) * transmitRGB + sunGlow * transmitRGB;
+    const float3 snellResult = windowInside + tirColor * fresnelRGB + chromaticRim * 0.75f;
+    return lerp(surfaceColor, snellResult, windowWeight);
+}
+
 float3 ResolveWaterOptics(float3 sceneColor, float2 uv, bool hasSurface, float3 surface)
 {
     const float2 ndc = uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f);
@@ -615,10 +855,15 @@ float3 ResolveWaterOptics(float3 sceneColor, float2 uv, bool hasSurface, float3 
     const float3 surfaceDy3 = ddy(surface);
     const float2 surfaceDx = surfaceDx3.xz;
     const float2 surfaceDy = surfaceDy3.xz;
-    // 표면 법선은 위치의 화면 미분으로 근사한다(G-Buffer 법선을 묶지 않음). 카메라 쪽을 향하게 뒤집는다.
+    const float surfaceDistance = max(dot(surface - origin, ray), 0.0f);
+    // 표면 법선은 위치의 화면 미분으로 근사한다. 실루엣 깊이 불연속 스파이크는 위쪽 법선으로 완화한다.
     float3 surfaceNormal = normalize(cross(surfaceDy3, surfaceDx3) + float3(0.0f, 1.0e-6f, 0.0f));
     if (dot(surfaceNormal, -ray) < 0.0f)
         surfaceNormal = -surfaceNormal;
+    const float maxDeriv = max(length(surfaceDx3), length(surfaceDy3));
+    const float silhouetteGuard = smoothstep(max(surfaceDistance * 0.08f, 0.25f), max(surfaceDistance * 0.22f, 0.80f), maxDeriv);
+    surfaceNormal = normalize(lerp(surfaceNormal, float3(0.0f, 1.0f, 0.0f), silhouetteGuard));
+
     uint width, height;
     gScene.GetDimensions(width, height);
     const float2 pixel = uv * float2(width, height);
@@ -639,18 +884,22 @@ float3 ResolveWaterOptics(float3 sceneColor, float2 uv, bool hasSurface, float3 
     // 시선이 물속을 지나는 길이: G-Buffer 표면, 가장 앞 반투명 면(물 표면 아랫면), 파도 마루 높이 중 가장 가까운 곳까지.
     // 아무것도 없으면(아래로 열린 깊은 물) 충분히 먼 물로 본다.
     float distance = 1.0e4f;
-    const float surfaceDistance = max(dot(surface - origin, ray), 0.0f);
     if (hasSurface)
         distance = surfaceDistance;
+    float translucentHitDist = 1.0e9f;
     if (gAtmosphere.LightColor.w > 0.5f)
     {
         const float translucentDepth = gTranslucentDepth.SampleLevel(g_PassSampler, uv, 0);
         const float viewRayZ = mul((float3x3)commonData.View, ray).z;
         if (translucentDepth > 0.0f && viewRayZ > 0.0001f)
-            distance = min(distance, translucentDepth / viewRayZ);
+        {
+            translucentHitDist = translucentDepth / viewRayZ;
+            distance = min(distance, translucentHitDist);
+        }
     }
+    const float tSurfaceExit = (ray.y > 1.0e-4f) ? (max(water.x + water.z - origin.y, 0.0f) / ray.y) : 1.0e9f;
     if (ray.y > 1.0e-4f)
-        distance = min(distance, max(water.x + water.z - origin.y, 0.0f) / ray.y);
+        distance = min(distance, tSurfaceExit);
 
     const float3 absorption = gAtmosphere.WaterAbsorption.rgb;
     const float backscattering = gAtmosphere.WaterAbsorption.w;
@@ -666,21 +915,48 @@ float3 ResolveWaterOptics(float3 sceneColor, float2 uv, bool hasSurface, float3 
     const float3 inscatter = deepWater * extinction *
         (exp(-kd * cameraDepth) - exp(-kd * cameraDepth - safeK * distance)) / safeK;
 
-    // 물속 표면 커스틱: 가장 앞이 G-Buffer 표면(물 표면 아랫면·마루 높이가 앞을 막지 않음)이고 수면 아래일 때만.
+    const float2 windDir = normalize(waterLighting.OceanRipple.xy + float2(1.0e-5f, 0.0f));
+    const float3 sunDir = (waterLighting.HasSceneLighting != 0u) ? waterLighting.SunDirection : normalize(gAtmosphere.LightDirectionAndIntensity.xyz + float3(0.0f, 1.0e-5f, 0.0f));
+    const float3 sunColor = (waterLighting.HasSceneLighting != 0u) ? waterLighting.SunColor : gAtmosphere.LightColor.rgb;
+    const float sunIntensity = (waterLighting.HasSceneLighting != 0u) ? waterLighting.SunIntensity : gAtmosphere.LightDirectionAndIntensity.w;
+
     float3 bottomColor = sceneColor;
-    const float surfaceDepth = water.x - surface.y;
-    [branch] if (hasSurface && distance >= surfaceDistance - 0.05f && surfaceDepth > 0.0f && gAtmosphere.WaterCausticParams.x > 0.0f)
+    // 스넬 창: 시선이 물속 불투명 지오메트리에 가리지 않고 수면(위쪽)에 도달할 때 적용
+    const bool hitsWaterCeiling = (ray.y > 0.01f) && (!hasSurface || (surfaceDistance > tSurfaceExit - water.z - 0.12f && surface.y >= water.x - water.z - 0.15f));
+    [branch] if (hitsWaterCeiling && (gAtmosphere.UnderwaterFeatureFlags & UNDERWATER_FLAG_SNELLS_WINDOW) != 0u)
     {
-        const float sunlit = gAtmosphere.ShadowSplitsAndBias.z > 0.0f ? LightVisibility(surface + waterLighting.SunDirection * 0.05f) : 1.0f;
-        const float caustics = WaterCaustics(surface, surfaceDepth, time, gAtmosphere.WaterCausticParams.x, gAtmosphere.WaterCausticParams.y,
-            surfaceDx, surfaceDy);
-        // 커스틱은 햇빛 몫에만 생기므로 햇빛을 비스듬히 받는 면(벽)일수록 약하게 한다. 바닥(수평면)은 1이라 R5b와 같다.
-        // shortcut: 햇빛 몫을 굴절 햇빛과 법선의 코사인 비로 근사한다(하늘빛 비중 무시), 조명 버퍼를 나눠 받으면 햇빛 몫에만 곱한다.
-        const float3 sunTravel = refract(-waterLighting.SunDirection, float3(0.0f, 1.0f, 0.0f), 1.0f / 1.333f);
-        const float sunFacing = saturate(dot(surfaceNormal, -sunTravel) / max(-sunTravel.y, 0.2f));
-        bottomColor *= lerp(1.0f, caustics, sunlit * sunFacing);
+        const bool undersideDrawn = abs(translucentHitDist - tSurfaceExit) <= (water.z + 1.25f);
+        bottomColor = ApplySnellsWindow(bottomColor, origin, ray, water.x, water.z,
+            gAtmosphere.WaterMinimumAndImmersion.w, time, sunDir, sunColor, sunIntensity, windDir,
+            deepWater * exp(-kd * cameraDepth), true, undersideDrawn);
     }
-    const float3 shafts = WaterSunShafts(origin, ray, distance, extinction, water.x, time, pixelAngle, jitter) * gAtmosphere.WaterScatterTint.rgb;
+
+    // 물속 표면 커스틱: 가장 앞이 G-Buffer 표면(물 표면 아랫면·마루 높이가 앞을 막지 않음)이고 수면 아래일 때만.
+    const float surfaceDepth = water.x - surface.y;
+    [branch] if (hasSurface && distance >= surfaceDistance - 0.05f && surfaceDepth > 0.0f &&
+        (gAtmosphere.UnderwaterFeatureFlags & UNDERWATER_FLAG_CAUSTICS) != 0u)
+    {
+        const float3 causticsRGB = EvaluateSeafloorCausticsRGB(surface, surfaceNormal, surfaceDepth, surfaceDistance,
+            time, sunDir, sunIntensity, windDir, surfaceDx, surfaceDy, gAtmosphere.WaterCausticParams.x > 0.0f);
+        bottomColor *= causticsRGB;
+    }
+
+    // 수중 볼류메트릭 빛줄기: 반해상도 시간 누적 Compute 결과(t21)를 바이래터럴 업샘플링.
+    // immersion <= 0.001f 또는 CVar OFF일 때는 플래그가 0이므로 0.00 ms 비용.
+    float3 shafts = float3(0.0f, 0.0f, 0.0f);
+    [branch] if ((gAtmosphere.UnderwaterFeatureFlags & UNDERWATER_FLAG_GOD_RAYS) != 0u)
+    {
+        if ((gAtmosphere.UnderwaterFeatureFlags & UNDERWATER_FLAG_GOD_RAYS_TEX_READY) != 0u)
+        {
+            shafts = SampleUnderwaterGodRaysBilateral(uv, distance);
+        }
+        else
+        {
+            shafts = WaterSunShafts(origin, ray, distance, extinction, water.x, time, pixelAngle, jitter) *
+                gAtmosphere.WaterScatterTint.rgb * gAtmosphere.UnderwaterGodRaysIntensity;
+        }
+    }
+
     const float3 submergedColor = bottomColor * exp(-extinction * distance) + inscatter + shafts;
     return lerp(sceneColor, submergedColor, submerged);
 }
@@ -694,6 +970,16 @@ float3 ResolveUnderwater(float3 sceneColor, float2 uv, bool hasSurface, float3 s
     const float4 target = mul(commonData.InvViewProjection, float4(ndc, 0.5f, 1.0f));
     const float3 origin = commonData.CameraPos;
     const float3 ray = normalize(target.xyz / target.w - origin);
+    const float3 surfaceDx3 = ddx(surface);
+    const float3 surfaceDy3 = ddy(surface);
+    const float surfaceDistance = max(dot(surface - origin, ray), 0.0f);
+    float3 surfaceNormal = normalize(cross(surfaceDy3, surfaceDx3) + float3(0.0f, 1.0e-6f, 0.0f));
+    if (dot(surfaceNormal, -ray) < 0.0f)
+        surfaceNormal = -surfaceNormal;
+    const float maxDeriv = max(length(surfaceDx3), length(surfaceDy3));
+    const float silhouetteGuard = smoothstep(max(surfaceDistance * 0.08f, 0.25f), max(surfaceDistance * 0.22f, 0.80f), maxDeriv);
+    surfaceNormal = normalize(lerp(surfaceNormal, float3(0.0f, 1.0f, 0.0f), silhouetteGuard));
+
     const float3 lower = gAtmosphere.WaterMinimumAndImmersion.xyz;
     const float3 upper = gAtmosphere.WaterMaximumAndDensity.xyz;
     const float x = WaterExitDistance(origin.x, ray.x, lower.x, upper.x);
@@ -701,7 +987,7 @@ float3 ResolveUnderwater(float3 sceneColor, float2 uv, bool hasSurface, float3 s
     const float z = WaterExitDistance(origin.z, ray.z, lower.z, upper.z);
     float distance = min(min(x, y), z);
     if (hasSurface)
-        distance = min(distance, dot(surface - origin, ray));
+        distance = min(distance, surfaceDistance);
     if (gAtmosphere.LightColor.w > 0.5f)
     {
         const float translucentDepth = gTranslucentDepth.SampleLevel(g_PassSampler, uv, 0);
@@ -710,10 +996,41 @@ float3 ResolveUnderwater(float3 sceneColor, float2 uv, bool hasSurface, float3 s
             distance = min(distance, translucentDepth / viewRayZ);
     }
 
+    const float immersion = gAtmosphere.WaterMinimumAndImmersion.w;
+    const float2 windRaw = commonData.FoliageWind.DirectionSpeedStrength.xy;
+    const float2 windDir = (length(windRaw) > 1.0e-4f) ? normalize(windRaw) : float2(1.0f, 0.0f);
+    const float3 sunDir = normalize(gAtmosphere.LightDirectionAndIntensity.xyz + float3(0.0f, 1.0e-5f, 0.0f));
+    const float sunIntensity = gAtmosphere.LightDirectionAndIntensity.w;
+    const float3 sunColor = gAtmosphere.LightColor.rgb;
+
+    float3 baseColor = sceneColor;
+    const float waterTopY = upper.y;
+    const float tTopExit = (ray.y > 1.0e-4f) ? (max(waterTopY - origin.y, 0.0f) / ray.y) : 1.0e9f;
+    const bool hitsWaterCeiling = (ray.y > 0.01f) && (!hasSurface || (surfaceDistance > tTopExit - 0.10f && surface.y >= waterTopY - 0.15f));
+    [branch] if (hitsWaterCeiling && (gAtmosphere.UnderwaterFeatureFlags & UNDERWATER_FLAG_SNELLS_WINDOW) != 0u)
+    {
+        baseColor = ApplySnellsWindow(baseColor, origin, ray, waterTopY, 0.25f, immersion,
+            commonData.Time, sunDir, sunColor, sunIntensity, windDir,
+            gAtmosphere.WaterScatterColor.rgb, false, false);
+    }
+
+    const float surfaceDepth = waterTopY - surface.y;
+    [branch] if (hasSurface && distance >= surfaceDistance - 0.05f && surfaceDepth > 0.0f &&
+        (gAtmosphere.UnderwaterFeatureFlags & UNDERWATER_FLAG_CAUSTICS) != 0u)
+    {
+        const float3 causticsRGB = EvaluateSeafloorCausticsRGB(surface, surfaceNormal, surfaceDepth, surfaceDistance,
+            commonData.Time, sunDir, sunIntensity, windDir, surfaceDx3.xz, surfaceDy3.xz, false);
+        baseColor *= causticsRGB;
+    }
+
+    float3 shafts = float3(0.0f, 0.0f, 0.0f);
+    [branch] if ((gAtmosphere.UnderwaterFeatureFlags & UNDERWATER_FLAG_GOD_RAYS_TEX_READY) != 0u)
+        shafts = SampleUnderwaterGodRaysBilateral(uv, max(distance, 0.0f));
+
     const float path = max(distance, 0.0f) * gAtmosphere.WaterMaximumAndDensity.w;
     const float3 transmission = exp(-path * float3(1.9f, 0.85f, 0.55f));
-    const float3 submerged = sceneColor * transmission + gAtmosphere.WaterScatterColor.rgb * (1.0f - transmission);
-    return lerp(sceneColor, submerged, gAtmosphere.WaterMinimumAndImmersion.w);
+    const float3 submerged = baseColor * transmission + gAtmosphere.WaterScatterColor.rgb * (1.0f - transmission) + shafts;
+    return lerp(sceneColor, submerged, immersion);
 }
 
 float4 main(PSInput input) : SV_TARGET

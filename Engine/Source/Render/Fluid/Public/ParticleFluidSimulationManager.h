@@ -1,11 +1,14 @@
 #pragma once
 
 #include "Engine_API.h"
+#include "HeroFluidFlipSolver.h"
 #include "ParticleFluidVolumeComponent.h"
 #include "Texture.h"
 
 #include <entt/entity/registry.hpp>
 #include <array>
+#include <atomic>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -159,7 +162,22 @@ namespace Engine
     };
     static_assert(sizeof(GpuWhitewaterParticle) == 48, "GpuWhitewaterParticle must match pbfWhitewater*.hlsl (48 bytes)");
 
-    // Phase L3(3D SDF) / Phase L4(SSFR) / Phase Q3(Whitewater 빌보드) 렌더링 패스 소비용 읽기 전용 뷰
+    // pbfAnisotropyCS.hlsl의 PbfAnisotropyParams (b1, space3, RHI CBV slot 3)와 1:1 일치 (32 bytes)
+    struct PbfAnisotropyParamsGPU
+    {
+        uint32 HashGridBindlessIndex = 0xFFFFFFFFu;
+        f32 SmoothingLambda = 0.55f;
+        f32 MaxStretchRatio = 4.0f;
+        f32 MinScale = 0.35f;
+
+        f32 MaxScale = 2.2f;
+        uint32 MinNeighbors = 6u;
+        uint32 Pad0 = 0u;
+        uint32 Pad1 = 0u;
+    };
+    static_assert(sizeof(PbfAnisotropyParamsGPU) == 32, "PbfAnisotropyParamsGPU must match pbfAnisotropyCS.hlsl (32 bytes)");
+
+    // Phase L3(3D SDF) / Phase L4(SSFR) / Phase Q3(Whitewater 빌보드) / U4 Hero 렌더링 패스 소비용 읽기 전용 뷰
     struct ActiveParticleFluidView
     {
         entt::entity Entity = entt::null;
@@ -169,6 +187,12 @@ namespace Engine
         uint32 ContactOffsetBytes = 0u;
         RHIBuffer* WhitewaterBuffer = nullptr;
         RHITexture* SdfVolumeSRV = nullptr;
+        // U4 Opt-In Hero Fluid 리소스 (비활성 시 항상 nullptr)
+        RHIBuffer* AnisotropyBuffer = nullptr;
+        RHITexture* HighResCollisionSdfSRV = nullptr;
+        bool AnisotropicSsfrActive = false;
+        bool LocalFlipApicActive = false;
+        bool HighResSdf128Active = false;
         uint32 MaxParticles = 0u;
         uint32 WhitewaterCount = 0u;
         mat4 LocalToWorld{ 1.0f };
@@ -263,6 +287,20 @@ namespace Engine
         void SetSolverIterations(uint32 iterations) noexcept;
         uint32 GetSolverIterations() const noexcept { return m_SolverIterations; }
 
+        // U4 Opt-In Hero Fluid 전역 게이트 및 진단 (기본 OFF = 0 VRAM / 0 ms GPU)
+        void SetHeroAnisotropicSsfrEnabled(bool enabled);
+        [[nodiscard]] bool IsHeroAnisotropicSsfrEnabled() const noexcept { return m_HeroAnisotropicSsfrEnabled.load(std::memory_order_relaxed); }
+        void SetHeroLocalFlipApicEnabled(bool enabled);
+        [[nodiscard]] bool IsHeroLocalFlipApicEnabled() const noexcept { return m_HeroLocalFlipApicEnabled.load(std::memory_order_relaxed); }
+        void SetHeroHighResSdf128Enabled(bool enabled);
+        [[nodiscard]] bool IsHeroHighResSdf128Enabled() const noexcept { return m_HeroHighResSdf128Enabled.load(std::memory_order_relaxed); }
+        void SetHeroFlipRatio(f32 ratio) noexcept;
+        [[nodiscard]] f32 GetHeroFlipRatio() const noexcept { return m_HeroFlipRatio.load(std::memory_order_relaxed); }
+        [[nodiscard]] uint32 GetAllocatedHeroAnisotropyCount() const noexcept;
+        [[nodiscard]] uint32 GetAllocatedHeroFlipSolverCount() const noexcept;
+        [[nodiscard]] uint32 GetAllocatedHeroSdf128Count() const noexcept;
+        [[nodiscard]] uint64 GetAllocatedHeroVramBytes() const noexcept;
+
         // U4: Couples active waterfall/particle plunge contacts directly into U3 ShallowWater2DSolver and U1 WaterFoamHistoryState
         // using the unified water surface query without duplicating simulation states.
         uint32 CouplePlungeSplashes(
@@ -283,6 +321,15 @@ namespace Engine
             RHIBuffer* WhitewaterBuffer = nullptr;
             RHITexture* SdfVolume = nullptr;
             RHITexture* TerrainHeightTex = nullptr;
+            // U4 Opt-In Hero Fluid 리소스 (모두 기본 nullptr, 비활성 시 0 바이트)
+            RHIBuffer* AnisotropyBuffer = nullptr;
+            RHITexture* HighResCollisionSdf128 = nullptr;
+            std::unique_ptr<HeroFluidFlipSolver> FlipSolver{};
+            uint64 HighResSdf128Hash = 0ull;
+            bool HighResSdf128Dirty = true;
+            bool ComponentWantsAniso = false;
+            bool ComponentWantsFlip = false;
+            bool ComponentWantsSdf128 = false;
             vec3 BakedTerrainOrigin{ 0.0f };
             vec3 BakedTerrainExtents{ 0.0f };
             vec3 BakedTerrainAxisX{ 1.0f, 0.0f, 0.0f };
@@ -313,8 +360,15 @@ namespace Engine
         };
 
         bool EnsurePipelines();
+        bool EnsureAnisotropyPipeline();
+        bool EnsureHeroSdf128Pipeline();
         void EnsureWhitewaterFlipbooks();
         bool EnsureSlotBuffers(RHI* rhi, VolumeSlot& slot, EParticleFluidBudget budget);
+        bool EnsureSlotAnisotropyBuffer(RHI* rhi, VolumeSlot& slot);
+        void ReleaseSlotAnisotropyBuffer(VolumeSlot& slot);
+        bool EnsureSlotHighResSdf128(RHI* rhi, VolumeSlot& slot);
+        void ReleaseSlotHighResSdf128(VolumeSlot& slot);
+        void ReleaseSlotFlipSolver(VolumeSlot& slot);
         void EnsureSlotTerrainHeightmap(RHI* rhi, const entt::registry& registry, VolumeSlot& slot,
             const mat4& worldMatrix, const mat4& worldToLocal, const vec3& halfExtents, const vec3& emitWorld);
         bool EnsureSsfrTextures(RHI* rhi, uint32 width, uint32 height);
@@ -324,6 +378,12 @@ namespace Engine
         void ReleaseSlotBuffers(VolumeSlot& slot);
         VolumeSlot* AcquireSlot(RHI* rhi, entt::entity entity, EParticleFluidBudget budget);
         bool DispatchPbfSimulation(RHI* rhi, VolumeSlot& slot, const PbfSimParams& params, bool splat3DSdf);
+        bool DispatchHighResCollisionSdf128(RHI* rhi, VolumeSlot& slot, const PbfSimParams& params);
+        bool DispatchAnisotropyPass(RHI* rhi, VolumeSlot& slot, const PbfSimParams& params);
+        [[nodiscard]] bool ResolveGlobalAnisotropicSsfr() const noexcept;
+        [[nodiscard]] bool ResolveGlobalLocalFlipApic() const noexcept;
+        [[nodiscard]] bool ResolveGlobalHighResSdf128() const noexcept;
+        [[nodiscard]] f32 ResolveHeroFlipRatio(f32 componentRatio) const noexcept;
 
     private:
         std::array<VolumeSlot, PBF_MAX_ACTIVE_VOLUMES> m_Slots{};
@@ -345,6 +405,8 @@ namespace Engine
         RHIPipeline* m_WhitewaterSimPipeline = nullptr;
         RHIPipeline* m_WhitewaterDrawPipeline = nullptr;
         RHIPipeline* m_CoreSheetDrawPipeline = nullptr;
+        RHIPipeline* m_AnisotropyPipeline = nullptr;
+        RHIPipeline* m_HeroSdf128Pipeline = nullptr;
         RHISampler* m_LinearClampSampler = nullptr;
 
         ResourceHandle<Texture> m_SplashFlipbook{};
@@ -368,6 +430,15 @@ namespace Engine
         bool m_HasActiveSsfrVolumes = false;
 
         bool m_PipelinesUnavailable = false;
+        bool m_AnisotropyPipelineUnavailable = false;
+        bool m_HeroSdf128PipelineUnavailable = false;
+        std::atomic<bool> m_HeroAnisotropicSsfrEnabled{ false };
+        std::atomic<bool> m_HeroLocalFlipApicEnabled{ false };
+        std::atomic<bool> m_HeroHighResSdf128Enabled{ false };
+        std::atomic<bool> m_HasGlobalOnlyHeroAniso{ false };
+        std::atomic<bool> m_HasGlobalOnlyHeroFlip{ false };
+        std::atomic<bool> m_HasGlobalOnlyHeroSdf128{ false };
+        std::atomic<f32> m_HeroFlipRatio{ 0.95f };
         uint32 m_SolverIterations = PBF_DEFAULT_SOLVER_ITERATIONS;
         uint64 m_FrameCounter = 0u;
     };

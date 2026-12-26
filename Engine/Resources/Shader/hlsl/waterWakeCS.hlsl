@@ -28,11 +28,13 @@ struct WaterWakeParams
     float4 Hulls[16];       // 선체 발자국 타원: xy 첫 축 XZ 방향(단위), z 첫 축 반길이 m, w 직교 축 반길이 m
     float4 ImpactBounds;    // GPU PBF 실제 수면 접촉 맵(t12): xy 최소 월드 XZ(m), z 1/한변길이(m⁻¹, <=0이면 비활성), w 다음 단계 맥동 배율
     float4 ShoreSdfBounds;  // 2D 해안선 SDF(t17): xy 최소 월드 XZ(m), z 1/한변길이(m⁻¹, <=0이면 비활성), w 장애물 반사율(0..1)
+    float4 RiverFlowBounds; // Feature (4) 베이크 2D RG16F 강 유속장(t20): xy 최소 월드 XZ(m), z 1/한변길이(m⁻¹, <=0이면 비활성), w RiverFlowStrength * dt
 };
 ConstantBuffer<WaterWakeParams> gWake : register(b0, space3);
 Texture2D<uint> gWaterImpact : register(t12, space3);
 Texture2D<float4> gShoreSdf : register(t17, space3);
 Texture2D<float4> gPreviousWake : register(t18, space3);
+Texture2D<float2> gRiverFlow : register(t20, space3);
 [[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gWakeOutput : register(u2, space3);
 
@@ -83,6 +85,45 @@ float2 LoadWakeState(int2 texel, int2 size)
     if (gWake.HistoryValid == 0u || any(texel < 0) || any(texel >= size))
         return 0.0f.xx;
     return gPreviousWake.Load(int3(texel, 0)).rg;
+}
+
+float2 SampleWakeStateBilinear(float2 texelCoord, int2 size)
+{
+    if (gWake.HistoryValid == 0u)
+        return 0.0f.xx;
+    const int2 base = int2(floor(texelCoord));
+    const float2 f = frac(texelCoord);
+    const int2 last = size - 1;
+    if (any(base < 0) || base.x >= last.x || base.y >= last.y)
+        return LoadWakeState(int2(round(texelCoord)), size);
+    const float2 a = gPreviousWake.Load(int3(base, 0)).rg;
+    const float2 b = gPreviousWake.Load(int3(base + int2(1, 0), 0)).rg;
+    const float2 c = gPreviousWake.Load(int3(base + int2(0, 1), 0)).rg;
+    const float2 d = gPreviousWake.Load(int3(base + int2(1, 1), 0)).rg;
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+float2 SampleRiverFlowVel(float2 worldXZ)
+{
+    if (gWake.RiverFlowBounds.z <= 0.0f || gWake.RiverFlowBounds.w <= 0.0f)
+        return 0.0f.xx;
+    const float2 uv = (worldXZ - gWake.RiverFlowBounds.xy) * gWake.RiverFlowBounds.z;
+    if (any(uv <= 0.0f) || any(uv >= 1.0f))
+        return 0.0f.xx;
+    uint w = 0u, h = 0u;
+    gRiverFlow.GetDimensions(w, h);
+    if (w < 2u || h < 2u)
+        return 0.0f.xx;
+    const float2 p = uv * float2(w, h) - 0.5f;
+    const int2 base = int2(floor(p));
+    const float2 f = frac(p);
+    const int2 last = int2(int(w) - 1, int(h) - 1);
+    const float2 v00 = gRiverFlow.Load(int3(clamp(base, 0, last), 0)).rg;
+    const float2 v10 = gRiverFlow.Load(int3(clamp(base + int2(1, 0), 0, last), 0)).rg;
+    const float2 v01 = gRiverFlow.Load(int3(clamp(base + int2(0, 1), 0, last), 0)).rg;
+    const float2 v11 = gRiverFlow.Load(int3(clamp(base + int2(1, 1), 0, last), 0)).rg;
+    const float edge = min(min(uv.x, 1.0f - uv.x), min(uv.y, 1.0f - uv.y));
+    return lerp(lerp(v00, v10, f.x), lerp(v01, v11, f.x), f.y) * smoothstep(0.0f, 0.04f, edge);
 }
 
 // 물체가 누르는 수두(x, m)와 그 XZ 기울기(yz). 원천마다 선체 타원 안에서 (1 − q)², q = (첫 축 거리 / a)² + (직교 축 거리 / b)².
@@ -187,9 +228,24 @@ void main(uint3 dispatchId : SV_DispatchThreadID, uint3 groupId : SV_GroupID, ui
 
     const float2 position = gWake.Origin + (float2(dispatchId.xy) + 0.5f) * gWake.TexelSize;
     const float3 hull = WakeHullDisplacement(position, false);
-    const float h = centerTileVal - hull.x;
+    float h = centerTileVal - hull.x;
     // 이력이 없으면 정지 상태(이전 높이 = 지금 높이)로 시작한다. 이전 높이를 0으로 두면 첫 단계에 물체 아래가 튀어 오른다.
-    const float previous = gWake.HistoryValid != 0u ? LoadWakeState(int2(dispatchId.xy) + gWake.Shift, size).y : h;
+    float previous = gWake.HistoryValid != 0u ? LoadWakeState(int2(dispatchId.xy) + gWake.Shift, size).y : h;
+    // Feature (4): 강 유속장이 활성이면 세미-라그랑지안 역추적으로 항적 파동을 강 하류로 이류한다(CFL 1.5텍셀 클램프).
+    if (gWake.HistoryValid != 0u && gWake.RiverFlowBounds.z > 0.0f && gWake.RiverFlowBounds.w > 0.0f)
+    {
+        const float2 riverVel = SampleRiverFlowVel(position);
+        float2 advectTexels = (riverVel * gWake.RiverFlowBounds.w) / max(gWake.TexelSize, 0.05f);
+        const float advLen = length(advectTexels);
+        if (advLen > 1.0e-4f)
+        {
+            if (advLen > 1.5f)
+                advectTexels *= (1.5f / advLen);
+            const float2 advState = SampleWakeStateBilinear(float2(int2(dispatchId.xy) + gWake.Shift) - advectTexels, size);
+            h = advState.x - hull.x;
+            previous = advState.y;
+        }
+    }
     float next = gWake.CurrentWeight * h - gWake.PreviousWeight * previous - gWake.GravityWeight * convolved;
 
     // 버퍼 가장자리 띠에서 매 단계 조금씩 줄여 파를 흡수한다(반사 방지). 밖에서 들어오는 텍셀은 0이다.

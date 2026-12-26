@@ -2,6 +2,32 @@
 
 This document tracks implementation details, architectural decisions, and technical debt.
 
+### [2026-12-26] 수면·유체 품질 6대 기능 확장 — 호수 고밀도 클립맵·통합 스플래시(8×8 Optical Flow)·수변 수막·강 유속장·수중 광학·Hero Fluid Opt-In (`Engine`, `Shader`, `Config`, `Docs`)
+
+- **배경 및 목적**: 기존 수면·유체 파이프라인의 6가지 품질 공백(① 중소형 호수·폭포 착수부 저밀도 메시, ② 4원천 통합 GPU 스플래시·8×8 Optical Flow 플립북 부재, ③ 해안선·폭포 암벽 동적 수막 흐름 미연동, ④ 곡선 강 스플라인 유속장 부재로 인한 거품·항적 정체, ⑤ 수중 스넬의 창·해저 커스틱·반해상도 볼류메트릭 빛줄기 고도화, ⑥ 히어로 유체용 Opt-In 이방성 SSFR·로컬 3D APIC/FLIP·128³ 충돌 SDF)을 단일 ABI 계약과 Zero-Cost OFF 원칙 아래 통합 구현했다.
+- **주요 변경 사항** (코드·셰이더·ABI 42개 파일[신규 15: C++ 6 · HLSL 9 / 수정 27: C++ 16 · HLSL 10 · Doc 1] + `Config/engine-schema.json` + `Engine/Resources/Data/Localization/Engine.csv`):
+  1. **Feature (1) 호수·폭포 착수부 고밀도 클립맵 (`OceanClipmapMesh.{h,cpp}`, `TerrainSystem.cpp`, `UnifiedWaterCheck.cpp`)**:
+     - `OceanClipmapMesh::MakeLakeConfig` 및 AABB 클리핑·폭포 착수부 포커스 LOD 오버라이드·닫힌 볼륨 스커트(`OuterOutline`)를 확장해 중소형 호수에서도 근경 `~0.15~0.25 m` 정점 간격과 0 T-junction 매니폴드를 유지하도록 구현했다(`r.Water.LakeClipmap`, `r.Water.LakeClipmapMinSpacing`). `UnifiedWaterCheck.cpp`에 `TestLakeClipmapAABBManifold` 단위 테스트를 추가했다.
+  2. **Feature (2) 통합 GPU 스플래시 & 8×8 Optical Flow 플립북 (`WaterSplashSystem.{h,cpp}`, `waterSplashSimCS/VS/PS.hlsl`, `pbfWhitewaterPS.hlsl`, `DeferredSceneRenderer.{h,cpp}`, `DeferredSceneLighting.cpp`)**:
+     - 폭포 착수·부력 입수·캐릭터/동적 충격·해안 쇄파 4원천을 단일 GPU 입자 풀(`GpuSplashParticle` 64 B, `WaterSplashSimParams` 1,600 B, `WaterSplashRenderParams` 96 B)로 통합하고, 디스크 에셋 부재 시 512×512 8×8 컬러/옵티컬 플로우 아틀라스를 결정론적으로 생성하는 `GenerateProceduralFlipbook8x8`를 내장했다.
+     - `WaterSplashPass`를 `LiquidSurfacePass` 직후·`Distortion`/`TAA` 이전에 DSV 없는 순수 AlphaBlend 패스로 등록하고, `CollectReturnImpulses`로 낙하 충격파를 `ShallowWater2DSolver`에 되먹임했다. `pbfWhitewaterPS.hlsl`도 `WaterLightingData.SplashAtlasTex`/`SplashFlowMapTex`(`space4` Bindless) 8×8 플립북 샘플링을 우선 사용하며 비활성·유휴 시 0 VRAM / 0 디스패치를 유지한다.
+  3. **Feature (3) 해안선·폭포 바위 애니메이션 수막 (`surfaceWetness.hlsli`, `lightingPS.hlsl`, `DeferredSceneLighting.cpp`)**:
+     - `surfaceWetness.hlsli`에 명시 인자 기반 U2-4.4..U2-4.6 헬퍼(`SampleSurfaceShoreSdf`, `EvaluateShoreAndWaterfallWetness`, `EvaluateGravityWaterFilmStreaks`, `ApplyWaterFilmWetness`)를 추가하고 `lightingPS.hlsl`에 `LightingPassData`(`688 → 720 B`: `ShoreSdfDomain` @ 688, `ShoreSdfTex` @ 704, `WetnessFilmStrength` @ 708, `WetnessStreakSpeed` @ 712)로 연결했다(Toon/Subsurface/Cloth 제외, `WetnessFilmStrength <= 0.001` 조기 탈출).
+  4. **Feature (4) 강 유속장 베이크 및 거품·항적·수면 이류 연동 (`RiverFlowFieldBaker.{h,cpp}`, `waterFoamHistoryCS.hlsl`, `waterWakeCS.hlsl`, `waterSurfacePS.hlsl`, `UnifiedWaterCheck.cpp`)**:
+     - 활성 `River` 수체 스플라인에서 `256×256 R16G16_FLOAT` 월드 유속장 `(vx, vz)`를 베이크(FNV-1a 변경 감지, 활성 강 0개 시 0 VRAM)해 `WaterLightingData`(`space4` Bindless `RiverFlowTex`)와 `WaterRiverFlowSlot`(`t20, space3`)으로 전달했다.
+     - `waterFoamHistoryCS.hlsl` 거품 이류, `waterWakeCS.hlsl`(`WaterWakeParams` `1,056 → 1,072 B`, CFL 1.5 텍셀 클램프 세미-라그랑지안 이류), `waterSurfacePS.hlsl` 강 유입부 잔물결 이류에 연동하고 `UnifiedWaterCheck.cpp`에 `TestRiverFlowFieldBaker`를 추가했다.
+  5. **Feature (5) 수중 시각 업그레이드 (`AtmosphereEffect.{h,cpp}`, `underwaterGodRaysCS.hlsl`, `postProcessAtmospherePS.hlsl`)**:
+     - 스넬의 창(임계각 ~48.6° 전반사 링), 이중 레이어 해저 커스틱 투영, 반해상도 시간 누적 볼류메트릭 수중 빛줄기(`underwaterGodRaysCS.hlsl`, `UnderwaterGodRaysParams` 416 B, 3×3 그룹 공유 메모리 분산 클램프, `t21, space3` 양방향 2×2 업샘플)를 구현했다. `AtmosphereParams`를 `1,216 → 1,232 B`(`UnderwaterFeatureFlags` @ 1216)로 확장했으며 수면 위(`UnderwaterImmersion <= 0.001`)에서 0 타깃·0 디스패치·0.00 ms를 보장한다.
+  6. **Feature (6) Opt-In Hero Fluid 확장 U4-1/U4-2/U4-3 (`ParticleFluidVolumeComponent.h`, `ParticleFluidSimulationManager.{h,cpp}`, `HeroFluidFlipSolver.{h,cpp}`, `pbfAnisotropyCS.hlsl`, `flipApic{P2G,Pressure,G2P}CS.hlsl`, `heroFluidSdf128CS.hlsl`, `pbfSsfr.hlsli`, `pbfSsfrSplatCS.hlsl`)**:
+     - U4-1 이방성 SSFR(`pbfAnisotropyCS` 3×3 대칭 공분산 + 5-sweep Jacobi 고유분해, `PbfAnisotropyParams` 32 B, `SsfrParams`/`SsfrSplatParams` `224 → 240 B` + `space5` Bindless), U4-2 로컬 3D MAC APIC/FLIP 하이브리드 솔버(`HeroFluidFlipSolver`, `FlipApicParams` 128 B, P2G → Red-Black SOR → G2P), U4-3 `128³ R16F` 로컬 충돌 SDF(`heroFluidSdf128CS`, `PbfSimParams` 1,920 B 공유)를 모두 기본 `false`(0 VRAM / 0 ms) Opt-In으로 구현했다.
+     - 리플렉션 스키마(`Config/engine-schema.json`) 및 로캘 원본 CSV(`Engine/Resources/Data/Localization/Engine.csv`: `PROP_PBF_ENABLE_ANISOTROPIC_SSFR`, `PROP_PBF_ENABLE_HIGH_RES_SDF128`, `PROP_PBF_ENABLE_LOCAL_FLIP_APIC`, `PROP_PBF_HERO_FLIP_RATIO`)에 4종 속성 한/영 번역을 반영했다.
+  7. **통합 ABI · 셰이더 등록 · CVar 16종 · 정적 감사 2라운드 조치 (`DeferredSceneInputs.h`, `DeferredProfileShaders.cpp`, `ConsoleBindings.cpp`, `waterLighting.hlsli`, `ShaderLayoutCheck.cpp`, `BINDING_LAYOUT.md`)**:
+     - `WaterLightingData` `1,136 → 1,184 B`, `LightingPassData` `688 → 720 B`, `WaterWakeParams` `1,056 → 1,072 B`, `AtmosphereParams` `1,216 → 1,232 B`, `SsfrParams`/`SsfrSplatParams` `224 → 240 B`로 정렬하고 `DeferredProfileShaders.cpp`에 신규 셰이더 9종, `ConsoleBindings.cpp`에 16종 CVar(`r.Water.LakeClipmap*`, `r.Water.RiverFlow*`, `r.Water.Splash*`, `r.Water.WetnessFilm*`, `r.Underwater.*`, `r.Fluid.Hero*`)를 등록하며 `ShaderLayoutCheck.cpp`와 `BINDING_LAYOUT.md`를 동기화했다.
+     - 스웜 1차 정적 감사(`verifier`)에서 검출된 스레딩·수명 결함 4건 — ① `RiverFlowFieldBaker`에 `beforeGpuMutate` 플러시 훅 도입(비강/미변경 프레임 0 플러시), ② `ParticleFluidSimulationManager` Hero 전역 게이트 `std::atomic`화 및 런타임 OFF 해제 전 단일 `FlushRenderThread()`, ③ `AtmosphereEffect` 조기 반환 시 `FlushRenderThread()` + God Rays 타깃 해제 및 `BindPipeline(m_GodRaysPipeline)` 선행 호출, ④ `DeferredSceneRenderer::m_WaterSplashLastHadWork` `std::atomic<bool>` 전환 — 을 모두 수정 후 2차 정적 감사에서 0결함 통과했다.
+- **검증 현황**:
+  - **완료 (정적 검증)**: 작성·스웜 2라운드 정적 감사(`verifier`) 통과(0 critical/high/medium 결함, C++20/HLSL ABI·슬롯·Zero-Cost OFF·스레드 안전성 확인, 기존 미스테이징 `RF-01A/B` 변경 무훼손), `engine-schema.json`/`Engine.csv` 추출 반영.
+  - **미검증 항목 (사용자 실행 대기)**: CMake 빌드(`CompileShaders`, `BamEngine`, `ShaderLayoutCheck`, `UnifiedWaterCheck`, `ParticleFluidCheck`) · CTest 실행 및 에디터 MCP 실환경 GPU 프로파일링·캡처 검증 대기.
+
 ### [2026-12-26] 폭포 PBF 초기 속도·GPU 실제 수면 접촉점 스플랫·2D 해안선 SDF 반사/유동 우회·원거리 플룸 확장 (`Engine`, `Shader`, `Docs`)
 
 - **배경 및 목적**: 폭포(`ParticleFluidVolumeComponent`) 근접·원경 시각 품질과 호수 수면 결합 정합성을 높이기 위해 (1) PBF 스폰 첫 프레임 `InitialVelocity` 소거 및 상류 강 수면 오인 버그를 수정하고, (2) CPU 단일 타원 착수 예측 대신 GPU 실제 PBF 수면 접촉점 스플랫(`pbfWaterImpactCS`)으로 호수 거품·옥색 플룸·iWave 파동을 1:1 정합화했으며, (3) 2D 해안선 SDF 기반 잔물결 반사·벽 접선 유동 우회·거품 경계 반사·iWave 노이만 반사 경계와 256 m 원거리 플룸 유지를 구현했다.

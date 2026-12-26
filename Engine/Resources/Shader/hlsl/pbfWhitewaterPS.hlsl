@@ -52,6 +52,65 @@ float4 SampleFlipbook4x4Blended(Texture2D<float4> atlas, float2 quadUV, float li
     return lerp(s0, s1, blend);
 }
 
+// U2-2: Optional 8x8 Optical Flow dual-frame blended flipbook via space4 Bindless (SplashAtlasTex / SplashFlowMapTex)
+float4 SampleFlipbook8x8OpticalFlowBindless(uint atlasTexIdx, uint flowTexIdx, float2 quadUV, float life, float seed, out bool valid)
+{
+    valid = false;
+#if !defined(_WEBGPU_) && (defined(_DX12_) || defined(__spirv__))
+    if (atlasTexIdx == 0xFFFFFFFFu)
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    uint atlasW = 0u, atlasH = 0u;
+    g_BindlessTextures2D[NonUniformResourceIndex(atlasTexIdx)].GetDimensions(atlasW, atlasH);
+    if (atlasW < 128u || atlasH < 128u)
+        return float4(0.0f, 0.0f, 0.0f, 0.0f);
+
+    valid = true;
+    float2 cellUV = clamp(quadUV * 0.5f + 0.5f, float2(0.02f, 0.02f), float2(0.98f, 0.98f));
+    const float flipSignX = (seed > 0.5f) ? -1.0f : 1.0f;
+    if (flipSignX < 0.0f)
+        cellUV.x = 1.0f - cellUV.x;
+
+    const float frameOffset = frac(seed * 7.13f) * 3.0f;
+    const float framePos = clamp(life * 63.0f + frameOffset, 0.0f, 63.0f);
+    const uint f0 = min(uint(floor(framePos)), 63u);
+    const uint f1 = min(f0 + 1u, 63u);
+    const float blend = frac(framePos);
+
+    const float2 cell0 = float2(float(f0 % 8u), float(f0 / 8u));
+    const float2 cell1 = float2(float(f1 % 8u), float(f1 / 8u));
+    float2 advUV0 = (cell0 + cellUV) * 0.125f;
+    float2 advUV1 = (cell1 + cellUV) * 0.125f;
+
+    if (flowTexIdx != 0xFFFFFFFFu)
+    {
+        uint flowW = 0u, flowH = 0u;
+        g_BindlessTextures2D[NonUniformResourceIndex(flowTexIdx)].GetDimensions(flowW, flowH);
+        if (flowW >= 64u && flowH >= 64u)
+        {
+            const float4 flow0 = g_BindlessTextures2D[NonUniformResourceIndex(flowTexIdx)].SampleLevel(g_BindlessLinearSampler, advUV0, 0.0f);
+            const float4 flow1 = g_BindlessTextures2D[NonUniformResourceIndex(flowTexIdx)].SampleLevel(g_BindlessLinearSampler, advUV1, 0.0f);
+            if (flow0.a >= 0.5f && flow1.a >= 0.5f)
+            {
+                const float flowStrength = 0.085f;
+                float2 v0 = (flow0.rg * 2.0f - 1.0f) * flowStrength * flow0.b;
+                float2 v1 = (flow1.rg * 2.0f - 1.0f) * flowStrength * flow1.b;
+                v0.x *= flipSignX;
+                v1.x *= flipSignX;
+                advUV0 = (cell0 + clamp(cellUV - v0 * blend, float2(0.02f, 0.02f), float2(0.98f, 0.98f))) * 0.125f;
+                advUV1 = (cell1 + clamp(cellUV + v1 * (1.0f - blend), float2(0.02f, 0.02f), float2(0.98f, 0.98f))) * 0.125f;
+            }
+        }
+    }
+
+    const float4 s0 = g_BindlessTextures2D[NonUniformResourceIndex(atlasTexIdx)].SampleLevel(g_BindlessLinearSampler, advUV0, 0.25f);
+    const float4 s1 = g_BindlessTextures2D[NonUniformResourceIndex(atlasTexIdx)].SampleLevel(g_BindlessLinearSampler, advUV1, 0.25f);
+    return lerp(s0, s1, blend);
+#else
+    return float4(0.0f, 0.0f, 0.0f, 0.0f);
+#endif
+}
+
 struct PSInput
 {
     float4 Position : SV_POSITION;
@@ -103,11 +162,21 @@ float4 main(PSInput input) : SV_TARGET
     float lifeFadeOut = 1.0f - smoothstep(isMist ? 0.35f : 0.45f, 1.0f, input.Life);
     float lifeAlpha = lifeFadeIn * lifeFadeOut;
 
-    // 3. Sub-UV 4x4 애니메이션 플립북 + 다채널 기포 텍스처(g_WaterFoamCaustics R/G/B) 결합
+    // 3. Sub-UV 8x8 Optical Flow 플립북(우선) -> 4x4 플립북 -> 다채널 절차적 폴백
     bool hasFlipbook = false;
-    float4 fbSample = isMist
-        ? SampleFlipbook4x4Blended(g_WhitewaterMistFlipbook, input.QuadUV, input.Life, input.Seed, hasFlipbook)
-        : SampleFlipbook4x4Blended(g_WhitewaterSplashFlipbook, input.QuadUV, input.Life, input.Seed, hasFlipbook);
+    float4 fbSample = float4(0.0f, 0.0f, 0.0f, 0.0f);
+    if (!isMist && FogColorAndWaterFlag.w > 0.5f)
+    {
+        fbSample = SampleFlipbook8x8OpticalFlowBindless(
+            waterLighting.SplashAtlasTex, waterLighting.SplashFlowMapTex,
+            input.QuadUV, input.Life, input.Seed, hasFlipbook);
+    }
+    if (!hasFlipbook)
+    {
+        fbSample = isMist
+            ? SampleFlipbook4x4Blended(g_WhitewaterMistFlipbook, input.QuadUV, input.Life, input.Seed, hasFlipbook)
+            : SampleFlipbook4x4Blended(g_WhitewaterSplashFlipbook, input.QuadUV, input.Life, input.Seed, hasFlipbook);
+    }
 
     float shapeAlpha = 0.0f;
     float detailHighlight = 0.0f;

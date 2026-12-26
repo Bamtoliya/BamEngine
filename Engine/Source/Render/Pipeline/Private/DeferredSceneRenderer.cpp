@@ -540,6 +540,11 @@ void Engine::DeferredSceneRenderer::Free()
 		Engine::Renderer::Get().ClearFoliageOcclusionHiZ(m_FoliageHiZ.ViewID);
 	Safe_Release(m_WaterShoreSdf.Texture);
 	m_WaterShoreSdf = {};
+	m_RiverFlowField.Shutdown();
+	m_WaterSplashSystem.Shutdown();
+	m_WaterSplashLastTime = 0.0;
+	m_WaterSplashActive = false;
+	m_WaterSplashLastHadWork.store(false, std::memory_order_release);
 	Safe_Release(m_FoliageHiZ.Texture);
 	m_FoliageHiZ = {};
 	if (m_FoliageTrail.ViewID != INVALID_PASS_ID && Engine::Renderer::IsCreated())
@@ -573,7 +578,7 @@ void Engine::DeferredSceneRenderer::Free()
 	m_VisBufFrameActive = false;
 	m_VisBufRasterProduced = false;
 	m_VisBufPrevValid = false;
-	for (RenderPassID* pass : { &m_WeatherOcclusionPassID, &m_SssBlurPassID, &m_SssCompositePassID, &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_TranslucentDepthPassID, &m_LiquidSurfacePassID, &m_OitAccumPassID, &m_OitCompositePassID, &m_ShadowTransmittancePassID, &m_VsmShadowPassID, &m_VisBufPassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
+	for (RenderPassID* pass : { &m_WeatherOcclusionPassID, &m_SssBlurPassID, &m_SssCompositePassID, &m_TemporalPassID, &m_TranslucentMotionPassID, &m_MotionPassID, &m_DecalPassID, &m_ForwardDecalPassID, &m_TranslucentDepthPassID, &m_LiquidSurfacePassID, &m_WaterSplashPassID, &m_OitAccumPassID, &m_OitCompositePassID, &m_ShadowTransmittancePassID, &m_VsmShadowPassID, &m_VisBufPassID, &m_DistortionWritePassID, &m_DistortionCompositePassID })
 	{
 		if (*pass != INVALID_PASS_ID && Engine::RenderPassManager::IsCreated())
 			Engine::RenderPassManager::Get().RemoveRenderPass(*pass);
@@ -668,7 +673,9 @@ void Engine::DeferredSceneRenderer::ResetSceneTemporalState()
 	m_WaterWake.Valid = false;
 	m_WaterWake.DraftCount = 0;
 	const bool needsWaterSolverFlush = (m_OceanFftSolver.GetDisplacementTexture() != nullptr) ||
-		(m_ShallowWaterSolver.GetSurfaceTexture() != nullptr);
+		(m_ShallowWaterSolver.GetSurfaceTexture() != nullptr) ||
+		m_RiverFlowField.IsActive() ||
+		m_WaterSplashSystem.HasGpuResources();
 	if (needsWaterSolverFlush && Engine::Renderer::IsCreated())
 		Engine::Renderer::Get().FlushRenderThread();
 	m_OceanFftSolver.Shutdown();
@@ -681,6 +688,11 @@ void Engine::DeferredSceneRenderer::ResetSceneTemporalState()
 	m_SweCachedExtent = vec2(0.0f);
 	m_SweCachedGridSize = 0u;
 	m_SweLastTime = 0.0;
+	m_RiverFlowField.Shutdown();
+	m_WaterSplashSystem.Shutdown();
+	m_WaterSplashLastTime = 0.0;
+	m_WaterSplashActive = false;
+	m_WaterSplashLastHadWork.store(false, std::memory_order_release);
 	m_FoliageTrail.Valid = false;
 	m_WorldStamp.Valid = false;
 	if (m_ParticleFluidManager.GetAllocatedSlotCount() > 0u)
@@ -1024,6 +1036,7 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 		(void)EnsureForwardDecalPass(passes.ForwardTransparent, colorName);
 		(void)EnsureTranslucentDepthPass(passes.ForwardTransparent, colorName);
 		(void)EnsureLiquidSurfacePass(passes.ForwardTransparent, colorName);
+		(void)EnsureWaterSplashPass(passes.ForwardTransparent, colorName);
 		(void)EnsureDistortionPasses(passes.ForwardTransparent, colorName, colorName, copyName);
 	}
 
@@ -1101,6 +1114,14 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 	SubmitTranslucentDepthPass(sceneCamera, passes);
 
 	// 3-0-4. Pre-TAA 3D 입자 액체(SDF/SSFR + CoreSheet + Whitewater). TranslucentDepth 뒤, Distortion·TAA 앞에 실행한다.
+	// Feature (6): Opt-In Hero Fluid CVar 전파 (기본 모두 OFF = 0 VRAM / 0 ms)
+	{
+		auto& console = ConsoleRegistry::Get();
+		m_ParticleFluidManager.SetHeroAnisotropicSsfrEnabled(console.GetBool("r.Fluid.HeroAnisotropicSsfr", false));
+		m_ParticleFluidManager.SetHeroLocalFlipApicEnabled(console.GetBool("r.Fluid.HeroLocalFlipApic", false));
+		m_ParticleFluidManager.SetHeroHighResSdf128Enabled(console.GetBool("r.Fluid.HeroHighResSdf128", false));
+		m_ParticleFluidManager.SetHeroFlipRatio(console.GetFloat("r.Fluid.HeroFlipRatio", 0.95f));
+	}
 	SubmitLiquidSurfacePass(sceneCamera, sceneToQuery, passes);
 
 	// 3-1. 앰비언트 오클루전 방식. 쓰기 텍스처가 필요한 Compute라 DirectX12만 지원하고, 독립 프리뷰와 직교 카메라는 제외한다.
@@ -1140,12 +1161,19 @@ void Engine::DeferredSceneRenderer::Submit(const CameraBuffer& cameraBuffer, Sce
 		SubmitLightingPass(cameraBuffer, sceneCamera, sceneToQuery, skyData, environment, passes, useRaytracedShadow,
 			useRaytracedReflection, ambientOcclusion,
 			previousJitterNDC, useProbeGI, transmittanceLut, multipleScatteringLut);
+		SubmitWaterSplashPass(sceneCamera, environment, skyData, passes);
 	}
 	else
 	{
 		m_CloudTemporal.History.Reset();
 		m_SsrPrevViewProjValid = false;
 		m_WaterView = {}; // 조명 패스가 없으면 대기 패스는 고정 계수 수중 경로로 돌아간다.
+		m_WaterSplashActive = false;
+		if (m_WaterSplashPassID != INVALID_PASS_ID)
+		{
+			if (auto* splashPass = rpm.GetRenderPassByID(m_WaterSplashPassID))
+				splashPass->SetEnabled(false);
+		}
 	}
 }
 
@@ -2111,9 +2139,98 @@ void Engine::DeferredSceneRenderer::SubmitWeatherOcclusionPass(const CameraBuffe
 	}
 }
 
+bool Engine::DeferredSceneRenderer::EnsureWaterSplashPass(RenderPassID transparentPass, const std::wstring& prefix)
+{
+	if (m_WaterSplashPassID != INVALID_PASS_ID)
+		return true;
+
+	auto& rpm = Engine::RenderPassManager::Get();
+	const auto* transparent = rpm.GetRenderPassByID(transparentPass);
+	if (!transparent)
+		return false;
+
+	// LiquidSurfacePass 바로 뒤, Distortion·TAA 앞에 실행되도록 꺼진 상태로 미리 등록한다.
+	// 순수 AlphaBlend + 수동 SceneDepth 소프트 파티클이므로 DSV와 PrePassCopy가 불필요하다.
+	RenderPassDesc desc{};
+	desc.name = prefix + L"_WaterSplashPass";
+	desc.priority = transparent->GetPriority();
+	desc.loadOperation = ERenderPassLoadOperation::RPLO_Load;
+	desc.stencilLoadOperation = ERenderPassLoadOperation::RPLO_Load;
+	desc.passType = ERenderPassType::PostProcess;
+	desc.acceptedBlendModes = EBlendMode::None;
+	desc.isEnabled = false;
+	m_WaterSplashPassID = rpm.RegisterRenderPass(std::move(desc));
+	return m_WaterSplashPassID != INVALID_PASS_ID;
+}
+
+void Engine::DeferredSceneRenderer::SubmitWaterSplashPass(const CameraBuffer& sceneCamera, const SceneEnvironment& environment,
+	const SkyAtmosphereData& skyData, const DeferredScenePassBindings& passes)
+{
+	auto& rpm = Engine::RenderPassManager::Get();
+	auto& targets = Engine::RenderTargetManager::Get();
+	auto* splashPass = m_WaterSplashPassID != INVALID_PASS_ID ? rpm.GetRenderPassByID(m_WaterSplashPassID) : nullptr;
+	if (!splashPass)
+		return;
+
+	const auto* transparent = rpm.GetRenderPassByID(passes.ForwardTransparent);
+	if (!m_WaterSplashActive || !passes.AcceptSceneMeshes || !transparent || !transparent->IsEnabled() ||
+		transparent->GetRenderTargetCount() == 0u)
+	{
+		splashPass->SetEnabled(false);
+		return;
+	}
+
+	const std::wstring colorName = transparent->GetRenderTargetName(0);
+	const auto* colorTarget = targets.GetRenderTarget(colorName);
+	if (!colorTarget || !colorTarget->GetTexture() || colorTarget->GetWidth() == 0u || colorTarget->GetHeight() == 0u)
+	{
+		splashPass->SetEnabled(false);
+		return;
+	}
+
+	splashPass->SetColorAttachments({ colorName });
+	splashPass->SetEnabled(true);
+
+	CameraBuffer splashCamera = sceneCamera;
+	splashCamera.time = static_cast<f32>(TimeManager::Get().GetTotalTime());
+	const std::wstring depthName = passes.LightingInputs[4];
+	const ETextureFormat colorFormat = colorTarget->GetFormat();
+	const vec3 sunDir = glm::length(skyData.SunDirection) > 0.001f ? glm::normalize(skyData.SunDirection) : glm::normalize(vec3(0.4f, 0.85f, 0.35f));
+	const f32 sunIntensity = skyData.SunIntensity * environment.Celestial.SunVisibility;
+	const vec3 sunColor = glm::length(skyData.SunColor) > 0.001f ? skyData.SunColor : vec3(1.0f, 0.96f, 0.90f);
+
+	Renderer::Get().SubmitCustomCommand(
+		[this, splashCamera, depthName, colorFormat, sunDir, sunIntensity, sunColor](f32, RenderPass*) -> EResult
+		{
+			auto* rhiLocal = Renderer::Get().GetRHI();
+			if (!rhiLocal || !m_WaterSplashSystem.HasActiveWork())
+			{
+				m_WaterSplashLastHadWork.store(false, std::memory_order_release);
+				return EResult::Success;
+			}
+			const auto* depthTarget = RenderTargetManager::Get().GetRenderTarget(depthName);
+			WaterSplashDrawContext ctx{};
+			ctx.Camera = &splashCamera;
+			ctx.WaterLightingData = m_WaterView.Constants.empty() ? nullptr : m_WaterView.Constants.data();
+			ctx.WaterLightingSize = static_cast<uint32>(m_WaterView.Constants.size());
+			ctx.SceneDepth = depthTarget ? depthTarget->GetTexture() : nullptr;
+			ctx.PrefilteredEnvMap = m_WaterView.Prefiltered;
+			ctx.SkyViewLut = m_WaterView.SkyViewLut;
+			ctx.ColorFormat = colorFormat;
+			ctx.SunDirection = sunDir;
+			ctx.SunIntensity = sunIntensity;
+			ctx.SunColor = sunColor;
+			(void)m_WaterSplashSystem.Render(rhiLocal, ctx);
+			m_WaterSplashLastHadWork.store(m_WaterSplashSystem.HasActiveWork(), std::memory_order_release);
+			return EResult::Success;
+		},
+		m_WaterSplashPassID);
+}
+
 Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHIPipeline& pipeline, const vec3& cameraPosition,
 	double frameTime, const vec4* wakeSources, uint32 wakeSourceCount, vec4& outParams, const uint64* wakeSourceIds,
-	RHITexture* waterImpactMap, const vec4& waterImpactBounds, RHITexture* shoreSdfTex, const vec4& shoreSdfDomain)
+	RHITexture* waterImpactMap, const vec4& waterImpactBounds, RHITexture* shoreSdfTex, const vec4& shoreSdfDomain,
+	RHITexture* riverFlowTex, const vec4& riverFlowDomain, f32 riverFlowStrength)
 {
 	// 512 텍셀 × 0.25 m = 카메라 주변 128 m. 0.25 m 격자는 파장 약 1 m(속력 약 1.3 m/s 물체의 켈빈 파장)까지 표현한다.
 	// shortcut: 범위·해상도·감쇠·흡수 띠가 상수다, 큰 배나 먼 항적이 잘리면 범위를 넓히거나 두 단계 격자로 바꾼다.
@@ -2211,8 +2328,9 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHI
 		vec4 Hulls[DeferredSceneInputs::MaxWaterWakeSources];
 		vec4 ImpactBounds;
 		vec4 ShoreSdfBounds;
+		vec4 RiverFlowBounds;
 	} params{};
-	static_assert(sizeof(Params) == 48 + 208 + 48 * DeferredSceneInputs::MaxWaterWakeSources + 32);
+	static_assert(sizeof(Params) == 48 + 208 + 48 * DeferredSceneInputs::MaxWaterWakeSources + 48);
 	const f32 dt = static_cast<f32>(stepTime);
 	const f32 denominator = 1.0f + damping * dt;
 	params.TexelSize = texelSize;
@@ -2257,12 +2375,16 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHI
 			return 0.68f + 0.22f * std::sin(tf * 3.4f) + 0.12f * std::cos(tf * 5.7f);
 		};
 		const bool hasShoreSdf = shoreSdfTex != nullptr && shoreSdfDomain.z > 0.0f;
+		const bool hasRiverFlow = riverFlowTex != nullptr && riverFlowDomain.z > 0.0f && riverFlowStrength > 0.001f;
 		params.ImpactPulseNow = hasImpact ? impactPulseAt(time) : 0.0f;
 		params.ImpactBounds = hasImpact
 			? vec4(waterImpactBounds.x, waterImpactBounds.y, waterImpactBounds.z, impactPulseAt(time + stepTime))
 			: vec4(0.0f);
 		params.ShoreSdfBounds = hasShoreSdf
 			? vec4(shoreSdfDomain.x, shoreSdfDomain.y, 1.0f / shoreSdfDomain.z, 0.88f)
+			: vec4(0.0f);
+		params.RiverFlowBounds = hasRiverFlow
+			? vec4(riverFlowDomain.x, riverFlowDomain.y, 1.0f / riverFlowDomain.z, riverFlowStrength * dt)
 			: vec4(0.0f);
 
 		RHITexture* previous = state.Textures[state.WriteIndex ^ 1u];
@@ -2272,6 +2394,7 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHI
 			IsSuccess(rhi.BindTexture(previous, DeferredSceneInputs::WaterWakeSlot)) &&
 			(!hasImpact || IsSuccess(rhi.BindTexture(waterImpactMap, DeferredSceneInputs::WaterImpactMapSlot))) &&
 			(!hasShoreSdf || IsSuccess(rhi.BindTexture(shoreSdfTex, DeferredSceneInputs::WaterShoreSdfSlot))) &&
+			(!hasRiverFlow || IsSuccess(rhi.BindTexture(riverFlowTex, DeferredSceneInputs::WaterRiverFlowSlot))) &&
 			IsSuccess(rhi.BindComputeStorageTexture(output, 0)) &&
 			IsSuccess(rhi.Dispatch((resolution + 15) / 16, (resolution + 15) / 16, 1));
 		(void)rhi.BindTexture(nullptr, DeferredSceneInputs::WaterWakeSlot);
@@ -2279,6 +2402,8 @@ Engine::RHITexture* Engine::DeferredSceneRenderer::UpdateWaterWake(RHI& rhi, RHI
 			(void)rhi.BindTexture(nullptr, DeferredSceneInputs::WaterImpactMapSlot);
 		if (hasShoreSdf)
 			(void)rhi.BindTexture(nullptr, DeferredSceneInputs::WaterShoreSdfSlot);
+		if (hasRiverFlow)
+			(void)rhi.BindTexture(nullptr, DeferredSceneInputs::WaterRiverFlowSlot);
 		(void)rhi.BindComputeStorageTexture(nullptr, 0);
 		if (updated)
 		{

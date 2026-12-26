@@ -54,6 +54,8 @@ namespace Engine
         return (PBF_HASH_TABLE_SIZE + particleCount) * 4u;
     }
     inline constexpr uint32 PBF_SDF_GRID_DIMENSION = 64u;
+    inline constexpr uint32 PBF_HERO_SDF_GRID_DIMENSION = 128u;
+    inline constexpr uint32 PBF_HERO_FLIP_DEFAULT_GRID_DIM = 32u;
     inline constexpr uint32 PBF_DEFAULT_SOLVER_ITERATIONS = 4u;
 
     // GPU PBF 입자 상태 구조체 (StructuredBuffer, 64 bytes)
@@ -65,6 +67,25 @@ namespace Engine
         vec4 ColorAndRadius{ 0.12f, 0.42f, 0.52f, 0.08f };    // rgb: 액체 틴트, w: 입자 반경
     };
     static_assert(sizeof(GpuFluidParticleState) == 64, "GpuFluidParticleState must be 64 bytes");
+
+    // U4-1 Anisotropic SSFR 입자별 주축 공분산 출력 구조체 (StructuredBuffer, 64 bytes)
+    struct GpuParticleAnisotropy
+    {
+        vec4 SmoothedPosAndWeight{ 0.0f, 0.0f, 0.0f, 0.0f }; // xyz: 이웃 가중 평균 보정 위치(로컬), w: 비등방 가중치(0..1)
+        vec4 Axis0AndScale{ 1.0f, 0.0f, 0.0f, 1.0f };        // xyz: 주축 0 (최대 고유값, 로컬 단위벡터), w: 주축 0 반경 배율
+        vec4 Axis1AndScale{ 0.0f, 1.0f, 0.0f, 1.0f };        // xyz: 주축 1 (중간 고유값, 로컬 단위벡터), w: 주축 1 반경 배율
+        vec4 Axis2AndScale{ 0.0f, 0.0f, 1.0f, 1.0f };        // xyz: 주축 2 (최소 고유값, 로컬 단위벡터), w: 주축 2 반경 배율
+    };
+    static_assert(sizeof(GpuParticleAnisotropy) == 64, "GpuParticleAnisotropy must be 64 bytes");
+
+    // U4-2 Local 3D APIC/FLIP 입자별 3x3 아핀 속도 행렬 C_p (StructuredBuffer, 48 bytes)
+    struct GpuFlipParticleAffine
+    {
+        vec4 Row0{ 0.0f }; // C_p row 0 (xyz), w reserved
+        vec4 Row1{ 0.0f }; // C_p row 1 (xyz), w reserved
+        vec4 Row2{ 0.0f }; // C_p row 2 (xyz), w reserved
+    };
+    static_assert(sizeof(GpuFlipParticleAffine) == 48, "GpuFlipParticleAffine must be 48 bytes");
 
     constexpr uint32 GetParticleFluidMaxCount(EParticleFluidBudget budget) noexcept
     {
@@ -121,6 +142,32 @@ namespace Engine
             ? (static_cast<uint64>(PBF_SDF_GRID_DIMENSION) * PBF_SDF_GRID_DIMENSION * PBF_SDF_GRID_DIMENSION * 2ull * 2ull)
             : 0ull;
         return particleBytes + hashBytes + sdfBytes + PBF_CONTACT_BYTES;
+    }
+
+    constexpr uint64 EstimateHeroFluidExtensionVramBytes(
+        EParticleFluidBudget budget,
+        bool enableAnisotropicSsfr,
+        bool enableLocalFlipApic,
+        bool enableHighResSdf128,
+        uint32 flipGridDim = PBF_HERO_FLIP_DEFAULT_GRID_DIM) noexcept
+    {
+        const uint64 count = static_cast<uint64>(GetParticleFluidMaxCount(budget));
+        uint64 total = 0ull;
+        if (enableAnisotropicSsfr)
+            total += count * sizeof(GpuParticleAnisotropy);
+        if (enableLocalFlipApic)
+        {
+            const uint64 dim = static_cast<uint64>(flipGridDim < 16u ? 16u : (flipGridDim > 64u ? 64u : flipGridDim));
+            const uint64 cells = dim * dim * dim;
+            // GridAccum(16B/cell) + 2x RGBA16F Vel(16B/cell) + 2x RG16F PressureDiv(8B/cell) + 2x APIC Affine C(48B/particle)
+            total += cells * (16ull + 16ull + 8ull) + count * sizeof(GpuFlipParticleAffine) * 2ull;
+        }
+        if (enableHighResSdf128)
+        {
+            const uint64 d = static_cast<uint64>(PBF_HERO_SDF_GRID_DIMENSION);
+            total += d * d * d * 2ull; // 128^3 R16F = 4 MiB
+        }
+        return total;
     }
 
     STRUCT(COMPONENT, DISPLAY_NAME("STRUCT_PARTICLE_FLUID_VOLUME"), CATEGORY("CATEGORY_RENDER"))
@@ -209,6 +256,22 @@ namespace Engine
 
         PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_FLUID_USE_SCENE_WIND"), CATEGORY("CATEGORY_FLUID_INTERACTION"))
         bool UseSceneWind = true;
+
+        // U4-1 Opt-In Hero Fluid: 이웃 공분산 3x3 야코비 고유분해 기반 비등방 SSFR 타원체 스플래팅 (기본 OFF = 0 VRAM / 0 ms)
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_PBF_ENABLE_ANISOTROPIC_SSFR"), CATEGORY("CATEGORY_PBF_RENDERING"))
+        bool bEnableAnisotropicSsfr = false;
+
+        // U4-2 Opt-In Hero Fluid: 볼륨 로컬 3D MAC APIC/FLIP 하이브리드 압력 투영 솔버 (기본 OFF = 0 VRAM / 0 ms)
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_PBF_ENABLE_LOCAL_FLIP_APIC"), CATEGORY("CATEGORY_PBF_SIMULATION"))
+        bool bEnableLocalFlipApic = false;
+
+        // U4-2 FLIP/PIC 속도 블렌딩 비율 (1.0 = 순수 FLIP, 0.0 = 순수 PIC, 기본 0.95)
+        PROPERTY(EDITABLE, ALLOW_MISSING, RANGE(0.0f, 1.0f, 0.01f), DISPLAY_NAME("PROP_PBF_HERO_FLIP_RATIO"), CATEGORY("CATEGORY_PBF_SIMULATION"))
+        f32 HeroFlipRatio = 0.95f;
+
+        // U4-3 Opt-In Hero Fluid: 128^3 R16F 고정밀 로컬 충돌 SDF 생성 (지형 + Box/Sphere/Capsule 장애물, 기본 OFF = 0 VRAM / 0 ms)
+        PROPERTY(EDITABLE, ALLOW_MISSING, DISPLAY_NAME("PROP_PBF_ENABLE_HIGH_RES_SDF128"), CATEGORY("CATEGORY_FLUID_INTERACTION"))
+        bool bEnableHighResSdf128 = false;
 
         // 런타임 전용 응집 슬라임 블롭 모드(연속 분사 대신 1회 구형 스폰 + 입자 간 응집 + 비산 억제)
         bool CohesiveBlobMode = false;

@@ -1,6 +1,8 @@
 #include "pbfFluid.hlsli"
+#define PBF_SSFR_SKIP_B0_CBUFFER
+#include "pbfSsfr.hlsli"
 
-// SSFR 스플래팅 상수는 b1, space3 (RHI CBV slot 3)로 전달해 b0, space3 충돌 방지
+// SSFR 스플래팅 상수는 b1, space3 (RHI CBV slot 3)로 전달해 b0, space3 충돌 방지 (240 bytes, SsfrParams와 1:1 일치)
 cbuffer SsfrSplatParams : register(b1, space3)
 {
     float4x4 SsfrLocalToWorld;
@@ -15,13 +17,20 @@ cbuffer SsfrSplatParams : register(b1, space3)
     float SsfrProjY;
     float SsfrPixelScale;
     float SsfrSourceFadeDistance; // splat-only alias of BlurDirY; zero disables
-    uint SsfrSourceHeightBits;   // splat-only alias of PassIndex
+    uint SsfrSourceHeightBits;    // splat-only alias of PassIndex
+
+    // U4-1 Opt-In Anisotropic SSFR (offset 224, total 240 bytes)
+    uint SsfrAnisotropyBufferIndex; // space5 Bindless index (0xFFFFFFFFu = default spherical path)
+    float SsfrAnisotropyStrength;   // 0..1 blend strength
+    float SsfrAnisotropyMinScale;   // lower scale clamp
+    float SsfrAnisotropyMaxScale;   // upper scale clamp
 };
 
 RWStructuredBuffer<GpuFluidParticleState> gParticles : register(u0, space3);
 RWTexture2D<uint> gDepthU32 : register(u2, space3);
 RWTexture2D<uint> gThicknessU32 : register(u3, space3);
 RWTexture2D<uint> gFoamU32 : register(u4, space3);
+ByteAddressBuffer gBindlessBuffers[] : register(t0, space5);
 
 [numthreads(256, 1, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID)
@@ -34,7 +43,26 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     if (p.PositionAndAge.w < 0.0f)
         return;
 
-    float3 worldPos = mul(SsfrLocalToWorld, float4(p.PositionAndAge.xyz, 1.0f)).xyz;
+    float3 localPos = p.PositionAndAge.xyz;
+
+    // U4-1 Opt-In Anisotropic SSFR: read precomputed principal axes only when explicitly enabled
+    bool useAnisotropy = (SsfrAnisotropyBufferIndex != SSFR_INVALID_BINDLESS_INDEX) && (SsfrAnisotropyStrength > 0.001f);
+    GpuParticleAnisotropy aniso;
+    aniso.SmoothedPosAndWeight = float4(localPos, 0.0f);
+    aniso.Axis0AndScale = float4(1.0f, 0.0f, 0.0f, 1.0f);
+    aniso.Axis1AndScale = float4(0.0f, 1.0f, 0.0f, 1.0f);
+    aniso.Axis2AndScale = float4(0.0f, 0.0f, 1.0f, 1.0f);
+    if (useAnisotropy)
+    {
+        aniso = LoadParticleAnisotropy(gBindlessBuffers[NonUniformResourceIndex(SsfrAnisotropyBufferIndex)], idx);
+        float wSmooth = saturate(aniso.SmoothedPosAndWeight.w * SsfrAnisotropyStrength);
+        if (wSmooth > 0.01f)
+            localPos = lerp(localPos, aniso.SmoothedPosAndWeight.xyz, wSmooth);
+        else
+            useAnisotropy = false;
+    }
+
+    float3 worldPos = mul(SsfrLocalToWorld, float4(localPos, 1.0f)).xyz;
     // Do not render a solid copy of the box emitter. Preserve the physical simulation.
     float sourceFade = 1.0f;
     if (SsfrSourceFadeDistance > 0.0f)
@@ -67,20 +95,86 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     float renderRadius = max(SsfrParticleRadius * volumeScale * ageScale * sqrt(sourceFade), 0.032f);
     // The old limits were calibrated for half-res. Keep the world-space footprint when resolution changes.
     const float pixelScale = clamp(SsfrPixelScale, 0.5f, 2.0f);
-    float baseRadiusPx = clamp(renderRadius * abs(SsfrProjY) * (0.5f * float(SsfrScreenHeight)) / viewPos.z, 1.5f * pixelScale, 16.0f * pixelScale);
+    float pxPerMeter = abs(SsfrProjY) * (0.5f * float(SsfrScreenHeight)) / viewPos.z;
+    float baseRadiusPx = clamp(renderRadius * pxPerMeter, 1.5f * pixelScale, 16.0f * pixelScale);
 
-    // 속도 방향 스트릭은 적당히 절제해 근접 시 개별 소시지 타원 실루엣이 드러나지 않도록 유지
-    float3 worldVel = mul((float3x3)SsfrLocalToWorld, p.VelocityAndFoam.xyz);
-    float3 viewVel = mul((float3x3)SsfrView, worldVel);
-    float2 screenVel = float2(viewVel.x, -viewVel.y);
-    float screenSpeed = length(screenVel);
-    float2 velDir = (screenSpeed > 0.25f) ? (screenVel / screenSpeed) : float2(0.0f, 1.0f);
-    float2 perpDir = float2(-velDir.y, velDir.x);
+    float2 majorDir = float2(0.0f, 1.0f);
+    float2 minorDir = float2(-1.0f, 0.0f);
+    float majorRadPx = baseRadiusPx;
+    float minorRadPx = baseRadiusPx;
+    float depthRadiusView = renderRadius;
+    float2 depthSlopePx = float2(0.0f, 0.0f);
 
-    float stretch = clamp(1.0f + screenSpeed * 0.09f, 1.0f, 1.68f);
-    float squash = 1.0f / sqrt(stretch);
-    float majorRadPx = clamp(baseRadiusPx * stretch, 1.5f * pixelScale, 19.0f * pixelScale);
-    float minorRadPx = clamp(baseRadiusPx * squash, 1.25f * pixelScale, 13.0f * pixelScale);
+    if (useAnisotropy)
+    {
+        // Project 3D covariance ellipsoid (semi-axes a0, a1, a2) into view space and 2D screen plane
+        float3x3 localToView = mul((float3x3)SsfrView, (float3x3)SsfrLocalToWorld);
+        float minS = clamp(SsfrAnisotropyMinScale, 0.25f, 0.95f);
+        float maxS = clamp(SsfrAnisotropyMaxScale, 1.05f, 3.0f);
+        float blend = saturate(aniso.SmoothedPosAndWeight.w * SsfrAnisotropyStrength);
+
+        float s0 = lerp(1.0f, clamp(aniso.Axis0AndScale.w, minS, maxS), blend);
+        float s1 = lerp(1.0f, clamp(aniso.Axis1AndScale.w, minS, maxS), blend);
+        float s2 = lerp(1.0f, clamp(aniso.Axis2AndScale.w, minS, maxS), blend);
+
+        float3 v0 = mul(localToView, aniso.Axis0AndScale.xyz) * (renderRadius * s0);
+        float3 v1 = mul(localToView, aniso.Axis1AndScale.xyz) * (renderRadius * s1);
+        float3 v2 = mul(localToView, aniso.Axis2AndScale.xyz) * (renderRadius * s2);
+
+        // Screen-space pixel footprint tangents (note screen Y is inverted relative to view Y)
+        float2 p0 = float2(v0.x, -v0.y) * pxPerMeter;
+        float2 p1 = float2(v1.x, -v1.y) * pxPerMeter;
+        float2 p2 = float2(v2.x, -v2.y) * pxPerMeter;
+
+        // 2x2 symmetric projected ellipse covariance M = p0*p0^T + p1*p1^T + p2*p2^T
+        float m00 = p0.x * p0.x + p1.x * p1.x + p2.x * p2.x;
+        float m01 = p0.x * p0.y + p1.x * p1.y + p2.x * p2.y;
+        float m11 = p0.y * p0.y + p1.y * p1.y + p2.y * p2.y;
+
+        // Analytic 2x2 symmetric eigendecomposition
+        float traceHalf = 0.5f * (m00 + m11);
+        float diffHalf = 0.5f * (m00 - m11);
+        float disc = sqrt(max(diffHalf * diffHalf + m01 * m01, 0.0f));
+        float lamMax = max(traceHalf + disc, 1e-4f);
+        float lamMin = max(traceHalf - disc, 1e-4f);
+
+        if (abs(m01) > 1e-5f)
+            majorDir = normalize(float2(lamMax - m11, m01));
+        else
+            majorDir = (m00 >= m11) ? float2(1.0f, 0.0f) : float2(0.0f, 1.0f);
+        minorDir = float2(-majorDir.y, majorDir.x);
+
+        majorRadPx = clamp(sqrt(lamMax), 1.5f * pixelScale, 21.0f * pixelScale);
+        minorRadPx = clamp(sqrt(lamMin), 1.25f * pixelScale, 16.0f * pixelScale);
+
+        // View-space Z extent and linear depth tilt across the projected ellipsoid
+        float zVar = v0.z * v0.z + v1.z * v1.z + v2.z * v2.z;
+        depthRadiusView = clamp(sqrt(max(zVar, 1e-6f)), renderRadius * minS, renderRadius * maxS);
+
+        // Cross-covariance between screen XY and view Z for tilted fluid sheets
+        float2 covXZ = p0 * v0.z + p1 * v1.z + p2 * v2.z;
+        float detM = max(m00 * m11 - m01 * m01, 1e-3f);
+        float2 rawSlope = float2(m11 * covXZ.x - m01 * covXZ.y, -m01 * covXZ.x + m00 * covXZ.y) / detM;
+        float maxSlope = depthRadiusView / max(minorRadPx, 1.0f);
+        float slopeLen = length(rawSlope);
+        depthSlopePx = (slopeLen > maxSlope) ? (rawSlope * (maxSlope / slopeLen)) : rawSlope;
+    }
+    else
+    {
+        // Default spherical + velocity-streak path (100% preserved when Anisotropic SSFR is OFF)
+        float3 worldVel = mul((float3x3)SsfrLocalToWorld, p.VelocityAndFoam.xyz);
+        float3 viewVel = mul((float3x3)SsfrView, worldVel);
+        float2 screenVel = float2(viewVel.x, -viewVel.y);
+        float screenSpeed = length(screenVel);
+        majorDir = (screenSpeed > 0.25f) ? (screenVel / screenSpeed) : float2(0.0f, 1.0f);
+        minorDir = float2(-majorDir.y, majorDir.x);
+
+        float stretch = clamp(1.0f + screenSpeed * 0.09f, 1.0f, 1.68f);
+        float squash = 1.0f / sqrt(stretch);
+        majorRadPx = clamp(baseRadiusPx * stretch, 1.5f * pixelScale, 19.0f * pixelScale);
+        minorRadPx = clamp(baseRadiusPx * squash, 1.25f * pixelScale, 13.0f * pixelScale);
+    }
+
     int rInt = int(ceil(majorRadPx));
 
     int minX = max(int(floor(centerPx.x)) - rInt, 0);
@@ -101,30 +195,35 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
         for (int px = minX; px <= maxX; ++px)
         {
             float2 d = (float2(px, py) + 0.5f) - centerPx;
-            float along = dot(d, velDir) * invMajor;
-            float across = dot(d, perpDir) * invMinor;
+            float along = dot(d, majorDir) * invMajor;
+            float across = dot(d, minorDir) * invMinor;
             float rawD2 = along * along + across * across;
             if (rawD2 >= 1.28f)
                 continue;
 
-            // 다중 고조파 각도 섭동으로 매끈한 타원 경계를 불규칙한 물줄기/물방울 윤곽으로 깨뜨림
-            float ang = atan2(across, along);
-            float wobble = 1.0f + 0.16f * sin(ang * 3.0f + pPhase0)
-                + 0.11f * cos(ang * 5.0f - pPhase1)
-                + 0.06f * sin(ang * 7.0f + pPhase0 * 1.6f);
-            float d2 = rawD2 * wobble;
+            float d2 = rawD2;
+            if (!useAnisotropy)
+            {
+                // 다중 고조파 각도 섭동으로 매끈한 타원 경계를 불규칙한 물줄기/물방울 윤곽으로 깨뜨림
+                float ang = atan2(across, along);
+                float wobble = 1.0f + 0.16f * sin(ang * 3.0f + pPhase0)
+                    + 0.11f * cos(ang * 5.0f - pPhase1)
+                    + 0.06f * sin(ang * 7.0f + pPhase0 * 1.6f);
+                d2 = rawD2 * wobble;
+            }
             if (d2 >= 1.0f)
                 continue;
 
             float dome = sqrt(1.0f - d2);
             float softEdge = pow(dome, 1.35f);
-            float zSphere = max(viewPos.z - dome * renderRadius, 0.05f);
+            float zSurface = viewPos.z + dot(depthSlopePx, d) - dome * depthRadiusView;
+            float zSphere = max(zSurface, 0.05f);
             uint zBits = asuint(zSphere);
 
             InterlockedMin(gDepthU32[uint2(px, py)], zBits);
 
             // 고정소수점 두께 누적 (가장자리 softEdge 감쇠로 개별 타원 테두리 단차 제거)
-            uint thickFixed = uint(max(softEdge * renderRadius * 2.0f * 116.0f * sourceFade * lerp(0.20f, 1.0f, ageFade), 1.0f));
+            uint thickFixed = uint(max(softEdge * depthRadiusView * 2.0f * 116.0f * sourceFade * lerp(0.20f, 1.0f, ageFade), 1.0f));
             InterlockedAdd(gThicknessU32[uint2(px, py)], thickFixed);
 
             // Foam contributes continuously across the particle instead of a flat disk.

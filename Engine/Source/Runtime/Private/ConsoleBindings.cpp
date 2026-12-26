@@ -413,6 +413,130 @@ namespace Engine
         });
 
         console.RegisterVariable({
+            .Name = "r.Water.LakeClipmap",
+            .Description = "Enable AABB-clipped high-density clipmap LOD for small/medium lakes and waterfall plunge zones.",
+            .DefaultValue = true,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Water.LakeClipmapMinSpacing",
+            .Description = "Target near-camera vertex spacing (m) for lake high-density clipmap LOD.",
+            .DefaultValue = 0.20f,
+            .MinValue = 0.05,
+            .MaxValue = 2.0,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Water.RiverFlowField",
+            .Description = "Enable baked 2D RG16F river flow velocity field for foam and wake advection.",
+            .DefaultValue = true,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Water.RiverFlowStrength",
+            .Description = "Advection strength multiplier for the baked river flow velocity field.",
+            .DefaultValue = 1.0f,
+            .MinValue = 0.0,
+            .MaxValue = 4.0,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Water.Splash",
+            .Description = "Enable unified GPU splash and 8x8 optical-flow flipbook particle system.",
+            .DefaultValue = true,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Water.SplashMaxParticles",
+            .Description = "Maximum GPU particle capacity for the unified water splash pool.",
+            .DefaultValue = std::int32_t{ 4096 },
+            .MinValue = 256.0,
+            .MaxValue = 16384.0,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Water.WetnessFilm",
+            .Description = "Enable U2-4 animated shoreline and waterfall rock water film in deferred lighting.",
+            .DefaultValue = true,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Water.WetnessFilmStrength",
+            .Description = "Intensity multiplier for shoreline and waterfall rock animated water film.",
+            .DefaultValue = 1.0f,
+            .MinValue = 0.0,
+            .MaxValue = 2.0,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Underwater.SnellsWindow",
+            .Description = "Enable Snell's Window total internal reflection cone when looking up from underwater.",
+            .DefaultValue = true,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Underwater.Caustics",
+            .Description = "Enable animated dual-layer seafloor caustics projection underwater.",
+            .DefaultValue = true,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Underwater.GodRays",
+            .Description = "Enable half-resolution temporal volumetric underwater god rays (zero-cost above water).",
+            .DefaultValue = true,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Underwater.GodRaysIntensity",
+            .Description = "Intensity multiplier for volumetric underwater god rays.",
+            .DefaultValue = 1.0f,
+            .MinValue = 0.0,
+            .MaxValue = 4.0,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Fluid.HeroAnisotropicSsfr",
+            .Description = "Opt-in U4-1 anisotropic ellipsoid SSFR splatting for hero particle fluid volumes (default OFF).",
+            .DefaultValue = false,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Fluid.HeroLocalFlipApic",
+            .Description = "Opt-in U4-2 local 3D APIC/FLIP hybrid solver for hero particle fluid volumes (default OFF).",
+            .DefaultValue = false,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Fluid.HeroHighResSdf128",
+            .Description = "Opt-in U4-3 128^3 local collision SDF for hero particle fluid volumes (default OFF).",
+            .DefaultValue = false,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
+            .Name = "r.Fluid.HeroFlipRatio",
+            .Description = "FLIP vs PIC velocity blend ratio when U4-2 local APIC/FLIP solver is active (0..1).",
+            .DefaultValue = 0.95f,
+            .MinValue = 0.0,
+            .MaxValue = 1.0,
+            .Owner = owner
+        });
+
+        console.RegisterVariable({
             .Name = "r.Raytracing.TerrainReflections",
             .Description = "Include baked-height TerrainComponent meshes in the DXR reflection/ProbeGI TLAS.",
             .DefaultValue = true,

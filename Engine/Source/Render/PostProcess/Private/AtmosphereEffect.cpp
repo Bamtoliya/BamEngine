@@ -1,5 +1,6 @@
 #include "AtmosphereEffect.h"
 #include "ComponentEnable.h"
+#include "ConsoleRegistry.h"
 #include "FlagComponent.h"
 #include "LightComponent.h"
 #include "LightManager.h"
@@ -8,6 +9,8 @@
 #include "PipelineManager.h"
 #include "PlatformPath.h"
 #include "PostProcessPipeline.h"
+#include "RHI.h"
+#include "RHITexture.h"
 #include "Renderer.h"
 #include "RenderTargetManager.h"
 #include "ResourceManager.h"
@@ -25,6 +28,14 @@
 namespace
 {
 	constexpr uint32 MaxLocalFogVolumes = 8;
+	constexpr uint32 UnderwaterGodRaysGroupSize = 8u;
+	constexpr uint32 UnderwaterGodRaysPassSlot = 21u; // t21, space3 (reserved in BINDING_LAYOUT)
+	constexpr f32 UnderwaterGodRaysMaxRangeMeters = 60.0f;
+
+	constexpr uint32 UnderwaterFlagSnellsWindow = 1u << 0u;
+	constexpr uint32 UnderwaterFlagCaustics = 1u << 1u;
+	constexpr uint32 UnderwaterFlagGodRays = 1u << 2u;
+	constexpr uint32 UnderwaterFlagGodRaysTexReady = 1u << 3u;
 
 	struct LocalFogData
 	{
@@ -62,6 +73,11 @@ namespace
 		uint32 FluidVolumeCount = 0;
 		uint32 _FluidPad[3]{};
 		FluidVolumeData FluidVolumes[Engine::MAX_ACTIVE_FLUID_VOLUMES]{};
+		// 오프셋 1216: Feature (5) 수중 비주얼 업그레이드 (Snell's Window / Caustics / Half-Res Temporal God Rays)
+		uint32 UnderwaterFeatureFlags = 0u;
+		f32 UnderwaterGodRaysIntensity = 1.0f;
+		f32 UnderwaterGodRaysMaxRange = UnderwaterGodRaysMaxRangeMeters;
+		f32 _UnderwaterPad = 0.0f;
 	};
 	static_assert(MAX_SHADOW_CASCADES == 3);
 	static_assert(offsetof(AtmosphereParams, ShadowMatrices) == 96);
@@ -70,7 +86,47 @@ namespace
 	static_assert(offsetof(AtmosphereParams, GlobalFogNoiseStrength) == 312);
 	static_assert(offsetof(AtmosphereParams, LocalFogVolumes) == 320);
 	static_assert(offsetof(AtmosphereParams, Underwater) == 704);
-	static_assert(offsetof(AtmosphereParams, FluidVolumeCount) == 816 && sizeof(AtmosphereParams) == 1216);
+	static_assert(offsetof(AtmosphereParams, FluidVolumeCount) == 816);
+	static_assert(offsetof(AtmosphereParams, UnderwaterFeatureFlags) == 1216);
+	static_assert(offsetof(AtmosphereParams, UnderwaterGodRaysIntensity) == 1220);
+	static_assert(offsetof(AtmosphereParams, UnderwaterGodRaysMaxRange) == 1224);
+	static_assert(sizeof(AtmosphereParams) == 1232);
+
+	// underwaterGodRaysCS.hlsl의 UnderwaterGodRaysParams (b0, space3, RHI CBV slot 2)
+	struct UnderwaterGodRaysParams
+	{
+		mat4 PrevViewProjection{ 1.0f };
+		mat4 ShadowMatrices[MAX_SHADOW_CASCADES]{};
+		vec4 ShadowSplitsAndBias{ 0.0f };
+		vec4 SunDirectionAndIntensity{ 0.0f };
+		vec4 SunColorAndScatter{ 0.0f };
+		vec4 WaterAbsorptionAndRestY{ 0.0f };
+		vec4 WaterSurfaceAndCaustics{ 0.0f };
+		vec4 RippleWindAndTile{ 1.0f, 0.0f, 0.04f, 8.0f };
+		vec4 PrevCameraPosAndMaxRange{ 0.0f, 0.0f, 0.0f, UnderwaterGodRaysMaxRangeMeters };
+		vec4 IntensityAndFlags{ 0.0f };
+		uint32 FullWidth = 0u;
+		uint32 FullHeight = 0u;
+		uint32 HalfWidth = 0u;
+		uint32 HalfHeight = 0u;
+		uint32 HistoryValid = 0u;
+		uint32 FrameIndex = 0u;
+		uint32 HasShadowMap = 0u;
+		uint32 CausticsEnabled = 0u;
+	};
+	static_assert(offsetof(UnderwaterGodRaysParams, PrevViewProjection) == 0);
+	static_assert(offsetof(UnderwaterGodRaysParams, ShadowMatrices) == 64);
+	static_assert(offsetof(UnderwaterGodRaysParams, ShadowSplitsAndBias) == 256);
+	static_assert(offsetof(UnderwaterGodRaysParams, SunDirectionAndIntensity) == 272);
+	static_assert(offsetof(UnderwaterGodRaysParams, SunColorAndScatter) == 288);
+	static_assert(offsetof(UnderwaterGodRaysParams, WaterAbsorptionAndRestY) == 304);
+	static_assert(offsetof(UnderwaterGodRaysParams, WaterSurfaceAndCaustics) == 320);
+	static_assert(offsetof(UnderwaterGodRaysParams, RippleWindAndTile) == 336);
+	static_assert(offsetof(UnderwaterGodRaysParams, PrevCameraPosAndMaxRange) == 352);
+	static_assert(offsetof(UnderwaterGodRaysParams, IntensityAndFlags) == 368);
+	static_assert(offsetof(UnderwaterGodRaysParams, FullWidth) == 384);
+	static_assert(offsetof(UnderwaterGodRaysParams, HistoryValid) == 400);
+	static_assert(sizeof(UnderwaterGodRaysParams) == 416);
 }
 
 Engine::AtmosphereEffect::AtmosphereEffect()
@@ -131,6 +187,114 @@ void Engine::AtmosphereEffect::Initialize(const wstring&)
 	desc.cullMode = ECullMode::None;
 	desc.blendState = BlendState(EBlendMode::None);
 	m_Pipeline = PipelineManager::Get().GetOrCreatePipeline(desc);
+}
+
+Engine::AtmosphereEffect::~AtmosphereEffect()
+{
+	Free();
+}
+
+void Engine::AtmosphereEffect::Free()
+{
+	ReleaseGodRaysTargets();
+	m_FluidManager.Shutdown();
+	m_Pipeline = nullptr;
+	m_GodRaysPipeline = nullptr;
+	m_GodRaysPipelineUnavailable = false;
+}
+
+void Engine::AtmosphereEffect::ResetHistory()
+{
+	m_GodRaysHistoryValid = false;
+	m_GodRaysFrameIndex = 0u;
+}
+
+bool Engine::AtmosphereEffect::EnsureGodRaysPipeline(const RHI* rhi)
+{
+	if (m_GodRaysPipelineUnavailable)
+		return false;
+	if (m_GodRaysPipeline && m_GodRaysPipeline->GetNativeHandle())
+		return true;
+	if (!rhi || !rhi->GetCapabilities().SupportsCompute || !rhi->GetCapabilities().SupportsStorageTextures)
+	{
+		m_GodRaysPipelineUnavailable = true;
+		return false;
+	}
+
+	auto& resources = ResourceManager::Get();
+	auto cs = resources.GetResourceHandle<Shader>(L"PostProcess_UnderwaterGodRaysCS");
+	if (!cs.Get())
+	{
+		const ERHIType rhiType = Renderer::IsCreated() ? Renderer::Get().GetRHIType() : DefaultHostRHIType();
+		ShaderDesc desc{};
+		desc.Key = L"PostProcess_UnderwaterGodRaysCS";
+		PopulateShaderDescBinaryPaths(desc, PlatformPath::GetEngineResourceRoot() / "Shader" / "bin", L"underwaterGodRaysCS.cso", rhiType);
+		desc.shaderType = EShaderType::Compute;
+		cs = resources.LoadResource<Shader>(&desc);
+	}
+	if (!cs.Get() || !cs->GetRHIShader())
+	{
+		m_GodRaysPipelineUnavailable = true;
+		return false;
+	}
+
+	RHIPipelineDesc desc{};
+	desc.pipelineType = EPipelineType::Compute;
+	desc.computeShader = cs->GetRHIShader();
+	m_GodRaysPipeline = PipelineManager::Get().GetOrCreatePipeline(desc);
+	if (!m_GodRaysPipeline || !m_GodRaysPipeline->GetNativeHandle())
+	{
+		m_GodRaysPipelineUnavailable = true;
+		return false;
+	}
+	return true;
+}
+
+bool Engine::AtmosphereEffect::EnsureGodRaysTargets(RHI* rhi, uint32 halfWidth, uint32 halfHeight)
+{
+	if (!rhi || halfWidth == 0u || halfHeight == 0u)
+		return false;
+	if (m_GodRaysHistory[0] && m_GodRaysHistory[1] && m_GodRaysWidth == halfWidth && m_GodRaysHeight == halfHeight)
+		return true;
+
+	ReleaseGodRaysTargets();
+
+	RHITextureDesc desc{};
+	desc.width = halfWidth;
+	desc.height = halfHeight;
+	desc.depth = 1u;
+	desc.mipLevels = 1u;
+	desc.arraySize = 1u;
+	desc.sampleCount = ETextureSampleCount::TextureSampleCount1;
+	desc.dimension = ETextureDimension::Texture2D;
+	desc.format = ETextureFormat::R16G16B16A16_FLOAT;
+	desc.usage = ETextureUsage::Sampler | ETextureUsage::ComputeReadWrite;
+
+	m_GodRaysHistory[0] = rhi->CreateTexture(desc);
+	m_GodRaysHistory[1] = rhi->CreateTexture(desc);
+	if (!m_GodRaysHistory[0] || !m_GodRaysHistory[1])
+	{
+		ReleaseGodRaysTargets();
+		return false;
+	}
+
+	m_GodRaysWidth = halfWidth;
+	m_GodRaysHeight = halfHeight;
+	m_GodRaysWriteIndex = 0u;
+	m_GodRaysFrameIndex = 0u;
+	m_GodRaysHistoryValid = false;
+	return true;
+}
+
+void Engine::AtmosphereEffect::ReleaseGodRaysTargets()
+{
+	Safe_Release(m_GodRaysHistory[0]);
+	Safe_Release(m_GodRaysHistory[1]);
+	m_GodRaysWidth = 0u;
+	m_GodRaysHeight = 0u;
+	m_GodRaysWriteIndex = 0u;
+	m_GodRaysFrameIndex = 0u;
+	m_GodRaysHistoryValid = false;
 }
 
 void Engine::AtmosphereEffect::SetFloat(const string& name, f32 value)
@@ -203,13 +367,32 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 		params.Underwater = ResolveUnderwaterView(world, camera.cameraPosition, &waterMaterial);
 	const float immersion = params.Underwater.MinimumAndImmersion.w;
 	const bool waterOptics = params.Underwater.ScatterTint.w > 0.5f;
+	const bool underwaterImmersed = immersion > 0.001f;
+	const auto& console = ConsoleRegistry::Get();
+	const bool snellsWindowEnabled = console.GetBool("r.Underwater.SnellsWindow", true);
+	const bool causticsEnabled = console.GetBool("r.Underwater.Caustics", true);
+	const bool godRaysCvarEnabled = console.GetBool("r.Underwater.GodRays", true);
+	const f32 godRaysIntensity = std::clamp(console.GetFloat("r.Underwater.GodRaysIntensity", 1.0f), 0.0f, 4.0f);
+	// ZERO-COST ABOVE WATER: immersion <= 0.001f이면 God Rays 타깃 할당 0, 디스패치 0, PS 비용 0.
+	const bool wantsGodRays = underwaterImmersed && godRaysCvarEnabled && (godRaysIntensity > 0.001f);
+
 	// 물 표면 광학이면 카메라 점이 물 밖이어도 화면 아래쪽이 잠길 수 있어 켠다. 픽셀별 수면선은 셰이더가 정한다.
 	params.UnderwaterEnabled = immersion > 0.0f || waterOptics ? 1u : 0u;
 	m_UnderwaterLastFrame = params.UnderwaterEnabled != 0u;
-	// R4c 빛줄기·물속 커스틱이 읽는 잔물결 기울기 맵(물 머티리얼 슬롯 0). 없으면 커스틱을 끈다(빈 슬롯에 다른 머티리얼 텍스처가 남아 있을 수 있다).
+	params.UnderwaterFeatureFlags = 0u;
+	if (underwaterImmersed && snellsWindowEnabled)
+		params.UnderwaterFeatureFlags |= UnderwaterFlagSnellsWindow;
+	if (params.UnderwaterEnabled != 0u && causticsEnabled)
+		params.UnderwaterFeatureFlags |= UnderwaterFlagCaustics;
+	if (wantsGodRays)
+		params.UnderwaterFeatureFlags |= UnderwaterFlagGodRays;
+	params.UnderwaterGodRaysIntensity = wantsGodRays ? godRaysIntensity : 0.0f;
+	params.UnderwaterGodRaysMaxRange = UnderwaterGodRaysMaxRangeMeters;
+
+	// R4c 빛줄기·물속 커스틱이 읽는 잔물결 기울기 맵(물 머티리얼 슬롯 0). 없으면 절차적 커스틱 폴백이 동작하도록 세기를 0으로 표시한다.
 	const Texture* rippleTexture = waterMaterial ? waterMaterial->GetTextureBySlot(0) : nullptr;
 	RHITexture* rippleMap = rippleTexture ? rippleTexture->GetRHITexture() : nullptr;
-	if (!rippleMap)
+	if (!rippleMap || !causticsEnabled)
 		params.Underwater.Caustics.x = 0.0f;
 	if (immersion > 0.0f && FindSceneSky(world) != entt::null)
 	{
@@ -249,8 +432,8 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 	const bool hasFog = params.FogSettings.x > 0.0f || params.LocalFogCount != 0u;
 	const LightComponent* primaryLight = nullptr;
 	bool wantsDirectionalShadow = false;
-	// 물속 빛줄기(R4c), 3D 유체 연기 자가 그림자도 태양 방향광·그림자 맵을 쓴다.
-	if ((hasFog && params.FogColorAndScattering.w > 0.0f) || hasFluid || waterOptics)
+	// 물속 빛줄기·커스틱·스넬 창, 3D 유체 연기 자가 그림자도 태양 방향광·그림자 맵을 쓴다.
+	if ((hasFog && params.FogColorAndScattering.w > 0.0f) || hasFluid || params.UnderwaterEnabled != 0u)
 	{
 		const uint32 shadowFlags = static_cast<uint32>(ELightFlags::CastShadows | ELightFlags::UseInDeferredRendering);
 		for (auto [entity, light] : world.view<LightComponent>().each())
@@ -266,6 +449,12 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 			wantsDirectionalShadow = (gpu->PackedFlags & shadowFlags) == shadowFlags;
 			if (wantsDirectionalShadow)
 				break;
+		}
+		if (!primaryLight && params.UnderwaterEnabled != 0u && FindSceneSky(world) != entt::null)
+		{
+			const auto celestial = ReadSceneCelestialLighting(world);
+			params.LightDirectionAndIntensity = vec4(celestial.SunDirection, glm::max(celestial.SunIntensity, 0.0f));
+			params.LightColor = vec4(celestial.SunColor, 0.0f);
 		}
 	}
 
@@ -288,14 +477,23 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 	}
 	params.Flare.z *= 1.0f - immersion;
 	if (!hasFog && !hasFluid && params.Flare.z <= 0.0f && params.UnderwaterEnabled == 0u)
+	{
+		if (!wantsGodRays && (m_GodRaysHistory[0] || m_GodRaysHistory[1]))
+		{
+			if (Renderer::Get().IsRenderThreadEnabled())
+				Renderer::Get().FlushRenderThread();
+			ReleaseGodRaysTargets();
+		}
 		return EResult::Fail;
+	}
 
 	Scene* sourceScene = m_Inputs->SourceScene;
 	const wstring shadowName = wantsDirectionalShadow ? m_Inputs->DirectionalShadowRT : wstring{};
 	Renderer::Get().SubmitCustomCommand(
 		[this, pipeline = m_Pipeline, sourceRT, posName = m_Inputs->PositionRT,
 			diffuseName = m_Inputs->DiffuseRT, translucentName = m_Inputs->TranslucentDepthRT, shadowName,
-			camera, params, water = m_Inputs->Water, rippleMap, sourceScene, dt, hasFluid]
+			camera, params, water = m_Inputs->Water, rippleMap, sourceScene, dt, hasFluid, wantsGodRays,
+			causticsEnabled, waterOptics]
 		(f32, RenderPass*) mutable -> EResult
 		{
 			auto& targets = RenderTargetManager::Get();
@@ -335,6 +533,7 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 
 			auto* shadow = !shadowName.empty() ? targets.GetRenderTarget(shadowName) : nullptr;
 			auto* shadowTexture = src->GetTexture();
+			bool hasShadowMap = false;
 			const auto* shadowOutput = Renderer::Get().GetProducedDirectionalShadowDepth(shadowName);
 			if (shadow && shadow->GetTexture() && shadowOutput)
 			{
@@ -343,6 +542,141 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 					params.ShadowMatrices[i] = shadowData.LightViewProjMatrices[i];
 				params.ShadowSplitsAndBias = vec4(vec3(shadowData.CascadeSplits), shadowData.ShadowParams.x);
 				shadowTexture = shadow->GetTexture();
+				hasShadowMap = true;
+			}
+
+			SamplerDesc rippleDesc{};
+			rippleDesc.MinFilter = rippleDesc.MagFilter = rippleDesc.MipFilter = ESamplerFilter::Linear;
+			rippleDesc.AddressU = rippleDesc.AddressV = rippleDesc.AddressW = ESamplerAddressMode::Wrap;
+			auto* rippleSampler = SamplerManager::Get().GetOrCreateSampler(rippleDesc);
+
+			// Feature (5): 반해상도 수중 볼류메트릭 빛줄기 Compute 패스 (UnderwaterImmersion > 0.001 && r.Underwater.GodRays == true 전용)
+			RHITexture* godRaysOutput = nullptr;
+			if (!wantsGodRays)
+			{
+				if (m_GodRaysHistory[0] || m_GodRaysHistory[1])
+					ReleaseGodRaysTargets();
+			}
+			else if (EnsureGodRaysPipeline(rhi))
+			{
+				const uint32 fullW = src->GetWidth();
+				const uint32 fullH = src->GetHeight();
+				const uint32 halfW = std::max<uint32>(1u, (fullW + 1u) / 2u);
+				const uint32 halfH = std::max<uint32>(1u, (fullH + 1u) / 2u);
+				if (EnsureGodRaysTargets(rhi, halfW, halfH))
+				{
+					const uint32 writeIdx = m_GodRaysWriteIndex & 1u;
+					const uint32 readIdx = 1u - writeIdx;
+					RHITexture* writeTex = m_GodRaysHistory[writeIdx];
+					RHITexture* readTex = m_GodRaysHistory[readIdx];
+
+					UnderwaterGodRaysParams grParams{};
+					grParams.PrevViewProjection = m_GodRaysHistoryValid ? m_PrevGodRaysViewProj : camera.viewProjMatrix;
+					for (uint32 i = 0; i < MAX_SHADOW_CASCADES; ++i)
+						grParams.ShadowMatrices[i] = params.ShadowMatrices[i];
+					grParams.ShadowSplitsAndBias = params.ShadowSplitsAndBias;
+					grParams.SunDirectionAndIntensity = params.LightDirectionAndIntensity;
+
+					const vec3 sunColor = vec3(params.LightColor);
+					if (waterOptics)
+					{
+						const vec3 absorption = glm::max(vec3(params.Underwater.Absorption), vec3(0.0f));
+						const f32 backscattering = std::max(params.Underwater.Absorption.w, 0.0f);
+						const vec3 extinction = glm::max(absorption + vec3(backscattering), vec3(1.0e-3f));
+						const vec3 tint = glm::max(vec3(params.Underwater.ScatterTint), vec3(0.0f));
+						const f32 scatterCoeff = std::max(backscattering * 50.0f, 0.025f);
+						grParams.SunColorAndScatter = vec4(sunColor * tint, scatterCoeff);
+						grParams.WaterAbsorptionAndRestY = vec4(extinction, params.Underwater.Surface.x);
+						const f32 waveTime = params.Underwater.Surface.w < 0.0f ? -params.Underwater.Surface.w : camera.time;
+						grParams.WaterSurfaceAndCaustics = vec4(
+							params.Underwater.Surface.z,
+							params.Underwater.Caustics.x,
+							params.Underwater.Caustics.y,
+							waveTime);
+					}
+					else
+					{
+						const f32 density = std::max(params.Underwater.MaximumAndDensity.w, 0.12f);
+						const vec3 extinction = vec3(1.9f, 0.85f, 0.55f) * density;
+						const vec3 tint = glm::max(vec3(params.Underwater.ScatterColor) * 3.5f, vec3(0.28f, 0.68f, 0.82f));
+						grParams.SunColorAndScatter = vec4(sunColor * tint, 0.045f * std::max(density, 0.25f));
+						grParams.WaterAbsorptionAndRestY = vec4(extinction, params.Underwater.MaximumAndDensity.y);
+						grParams.WaterSurfaceAndCaustics = vec4(0.0f, 1.0f, 1.0f, camera.time);
+					}
+
+					vec2 windDir(camera.foliageWind.directionSpeedStrength.x, camera.foliageWind.directionSpeedStrength.y);
+					const f32 windLen = glm::length(windDir);
+					windDir = (std::isfinite(windLen) && windLen > 1.0e-4f) ? (windDir / windLen) : vec2(1.0f, 0.0f);
+					grParams.RippleWindAndTile = vec4(windDir.x, windDir.y, 0.04f, 8.0f);
+					grParams.PrevCameraPosAndMaxRange = vec4(
+						m_GodRaysHistoryValid ? m_PrevGodRaysCameraPos : camera.cameraPosition,
+						UnderwaterGodRaysMaxRangeMeters);
+					const bool hasRipple = rippleMap != nullptr && rippleSampler != nullptr && params.Underwater.Caustics.x > 0.0f;
+					grParams.IntensityAndFlags = vec4(
+						params.UnderwaterGodRaysIntensity,
+						params.Underwater.MinimumAndImmersion.w,
+						translucentDepth ? 1.0f : 0.0f,
+						hasRipple ? 1.0f : 0.0f);
+					grParams.FullWidth = fullW;
+					grParams.FullHeight = fullH;
+					grParams.HalfWidth = halfW;
+					grParams.HalfHeight = halfH;
+					grParams.HistoryValid = m_GodRaysHistoryValid ? 1u : 0u;
+					grParams.FrameIndex = m_GodRaysFrameIndex;
+					grParams.HasShadowMap = hasShadowMap ? 1u : 0u;
+					grParams.CausticsEnabled = causticsEnabled ? 1u : 0u;
+
+					const uint32 groupsX = (halfW + UnderwaterGodRaysGroupSize - 1u) / UnderwaterGodRaysGroupSize;
+					const uint32 groupsY = (halfH + UnderwaterGodRaysGroupSize - 1u) / UnderwaterGodRaysGroupSize;
+
+					// Compute 파이프라인을 먼저 바인딩해야 BindSampler가 Graphics space3가 아닌 Compute space1(s0)로 라우팅된다.
+					bool boundRipple = IsSuccess(rhi->BindPipeline(m_GodRaysPipeline));
+					if (boundRipple)
+					{
+						if (hasRipple)
+							boundRipple = IsSuccess(rhi->BindTextureSampler(rippleMap, rippleSampler, 0u));
+						else
+						{
+							(void)rhi->BindTexture(nullptr, 0u);
+							if (rippleSampler)
+								(void)rhi->BindSampler(rippleSampler);
+						}
+					}
+
+					// DX12 RHI는 매 Dispatch() 직후 BindComputeStorageTexture를 비우므로 디스패치 직전에 UAV를 명시적으로 바인딩한다.
+					const bool dispatched = boundRipple &&
+						IsSuccess(rhi->BindConstantBuffer(&camera, sizeof(camera), 0)) &&
+						IsSuccess(rhi->BindConstantBuffer(&grParams, sizeof(grParams), 2)) &&
+						IsSuccess(rhi->BindTexture(pos->GetTexture(), slot + 0u)) &&
+						IsSuccess(rhi->BindTexture(translucentDepth ? translucentDepth : pos->GetTexture(), slot + 1u)) &&
+						IsSuccess(rhi->BindTexture(shadowTexture, slot + 2u)) &&
+						IsSuccess(rhi->BindTexture(readTex, slot + 3u)) &&
+						IsSuccess(rhi->BindComputeStorageTexture(writeTex, 0u)) &&
+						IsSuccess(rhi->Dispatch(groupsX, groupsY, 1u));
+
+					// UAV 쓰기 완료 + 명시적 UnorderedAccess -> ShaderResource 전이 배리어 (PS t21 샘플링 안전 보장)
+					if (dispatched)
+					{
+						RHI::RHIResourceBarrier barriers[2]{};
+						barriers[0].texture = writeTex;
+						barriers[0].isUAV = true;
+						barriers[1].texture = writeTex;
+						barriers[1].targetState = ERHIResourceState::ShaderResource;
+						barriers[1].isUAV = false;
+						(void)rhi->ResourceBarriers(barriers, 2u);
+						godRaysOutput = writeTex;
+						params.UnderwaterFeatureFlags |= UnderwaterFlagGodRaysTexReady;
+						m_GodRaysWriteIndex = readIdx;
+						m_PrevGodRaysViewProj = camera.viewProjMatrix;
+						m_PrevGodRaysCameraPos = camera.cameraPosition;
+						m_GodRaysHistoryValid = true;
+						++m_GodRaysFrameIndex;
+					}
+
+					(void)rhi->BindComputeStorageTexture(nullptr, 0u);
+					for (uint32 i = 0u; i < 4u; ++i)
+						(void)rhi->BindTexture(nullptr, slot + i);
+				}
 			}
 
 			SamplerDesc desc{};
@@ -364,10 +698,6 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 			if (params.Underwater.ScatterTint.w > 0.5f && params.Underwater.Caustics.x > 0.0f)
 			{
 				// 잔물결 맵은 머티리얼 슬롯 0(t0·s0, space1)에 물 패스와 같은 반복·삼선형 샘플러로 묶는다. 패스 샘플러(s0, space3)와 따로다.
-				SamplerDesc rippleDesc{};
-				rippleDesc.MinFilter = rippleDesc.MagFilter = rippleDesc.MipFilter = ESamplerFilter::Linear;
-				rippleDesc.AddressU = rippleDesc.AddressV = rippleDesc.AddressW = ESamplerAddressMode::Wrap;
-				auto* rippleSampler = SamplerManager::Get().GetOrCreateSampler(rippleDesc);
 				if (!rippleSampler || IsFailure(rhi->BindTextureSampler(rippleMap, rippleSampler, 0)))
 					params.Underwater.Caustics.x = 0.0f;
 			}
@@ -397,6 +727,15 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 				}
 			}
 
+			if (godRaysOutput)
+			{
+				if (IsFailure(rhi->BindTexture(godRaysOutput, slot + UnderwaterGodRaysPassSlot)))
+				{
+					params.UnderwaterFeatureFlags &= ~UnderwaterFlagGodRaysTexReady;
+					godRaysOutput = nullptr;
+				}
+			}
+
 			if (!sampler || IsFailure(rhi->BindTextureSampler(src->GetTexture(), sampler, slot)) ||
 				IsFailure(rhi->BindTextureSampler(pos->GetTexture(), sampler, slot + 1)) ||
 				IsFailure(rhi->BindTextureSampler(diffuse->GetTexture(), sampler, slot + 2)) ||
@@ -407,6 +746,8 @@ Engine::EResult Engine::AtmosphereEffect::SubmitPass(f32 dt, RenderPassID passID
 				return EResult::Fail;
 			EResult drawResult = rhi->Draw(3);
 
+			if (godRaysOutput)
+				(void)rhi->BindTexture(nullptr, slot + UnderwaterGodRaysPassSlot);
 			if (params.FluidVolumeCount > 0u)
 			{
 				for (uint32 i = 0; i < MAX_ACTIVE_FLUID_VOLUMES; ++i)

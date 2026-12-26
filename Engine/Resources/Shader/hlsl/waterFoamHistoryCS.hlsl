@@ -31,6 +31,38 @@ Texture2D<uint> gWaterImpact : register(t12, space3);
 [[vk::image_format("rgba16f")]]
 RWTexture2D<float4> gFoamOutput : register(u2, space3);
 
+// Feature (4): 베이크된 2D RG16F 강 유속장(space4 Bindless) 샘플링 → 곡선 강을 따라 거품·항적 이류.
+float2 SampleWaterRiverFlow(float2 worldXZ)
+{
+#if !defined(_WEBGPU_) && (defined(_DX12_) || defined(__spirv__))
+    const float4 domain = waterLighting.RiverFlowDomain;
+    const uint texIdx = waterLighting.RiverFlowTex;
+    const float strength = waterLighting.RiverFlowStrength;
+    if (domain.z <= 0.0f || texIdx == 0xFFFFFFFFu || strength <= 0.001f)
+        return 0.0f.xx;
+    const float2 local = (worldXZ - domain.xy) / domain.z;
+    if (any(local <= 0.0f) || any(local >= 1.0f))
+        return 0.0f.xx;
+    uint w = 0u, h = 0u;
+    g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].GetDimensions(w, h);
+    if (w < 2u || h < 2u)
+        return 0.0f.xx;
+    const float2 p = local * float2(w, h) - 0.5f;
+    const float2 f = frac(p);
+    const int2 base = int2(floor(p));
+    const int2 last = int2(int(w) - 1, int(h) - 1);
+    const float2 v00 = g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].Load(int3(clamp(base, 0, last), 0)).rg;
+    const float2 v10 = g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].Load(int3(clamp(base + int2(1, 0), 0, last), 0)).rg;
+    const float2 v01 = g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].Load(int3(clamp(base + int2(0, 1), 0, last), 0)).rg;
+    const float2 v11 = g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].Load(int3(clamp(base + int2(1, 1), 0, last), 0)).rg;
+    const float edgeDist = min(min(local.x, 1.0f - local.x), min(local.y, 1.0f - local.y)) * domain.z;
+    const float edgeFade = smoothstep(0.0f, 4.0f, edgeDist);
+    return lerp(lerp(v00, v10, f.x), lerp(v01, v11, f.x), f.y) * (strength * edgeFade);
+#else
+    return 0.0f.xx;
+#endif
+}
+
 float SampleGpuWaterImpact(float2 worldXZ)
 {
     if (gFoamParams.ImpactBounds.z <= 0.0f)
@@ -156,9 +188,10 @@ void main(uint3 dispatchId : SV_DispatchThreadID)
     const int2 source = int2(dispatchId.xy) + gFoamParams.Shift;
     if (gFoamParams.HistoryValid != 0u)
     {
-        // U1 + Phase Q4: Combine plunge radial outflow with gentle divergence-free curl-noise swirl for organic foam advection.
+        // U1 + Phase Q4 + Feature (4): Combine plunge radial outflow, curl-noise swirl, and baked river flow velocity.
         const float2 curlVel = EvaluateUnifiedCurlNoise(restXZ, gFoamParams.Time) * 0.35f;
-        float2 advectVel = radialOutflow + curlVel;
+        const float2 riverVel = SampleWaterRiverFlow(restXZ);
+        float2 advectVel = radialOutflow + curlVel + riverVel;
         // 2D 해안선 SDF: 거품 흐름이 절벽·바위를 뚫지 않고 벽면에서 반사 및 접선 방향으로 우회하도록 보정
         const float4 shore = SampleWaterShoreSdf(restXZ);
         if (shore.w > 0.01f && shore.x < 3.5f)

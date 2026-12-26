@@ -1762,10 +1762,14 @@
 ,PROP_PBF_EMITTER_HALF_EXTENTS,Emitter Half Extents (m),분출원 반크기 (m)
 ,PROP_PBF_EMITTER_OFFSET,Emitter Offset (m),분출원 오프셋 (m)
 ,PROP_PBF_EMITTER_SHAPE,Emitter Shape,분출원 형태
+,PROP_PBF_ENABLE_ANISOTROPIC_SSFR,Anisotropic SSFR (U4-1),이방성 SSFR (U4-1)
 ,PROP_PBF_ENABLE_COLLIDER_COLLISION,Collider Obstacle Collision,콜라이더 장애물 충돌 사용
 ,PROP_PBF_ENABLE_CORE_SHEET,Enable Core Sheet,하이브리드 코어 수막 사용
+,PROP_PBF_ENABLE_HIGH_RES_SDF128,High-Res 128^3 Collision SDF (U4-3),고해상도 128^3 충돌 SDF (U4-3)
+,PROP_PBF_ENABLE_LOCAL_FLIP_APIC,Local 3D FLIP/APIC Solver (U4-2),로컬 3D FLIP/APIC 솔버 (U4-2)
 ,PROP_PBF_ENABLE_TERRAIN_COLLISION,Terrain Collision,지형 충돌 사용
 ,PROP_PBF_ENABLE_WHITEWATER,Enable Whitewater,물보라·거품 사용
+,PROP_PBF_HERO_FLIP_RATIO,Hero FLIP/PIC Blend Ratio,히어로 FLIP/PIC 혼합 비율
 ,PROP_PBF_INITIAL_VELOCITY,Initial Velocity (m/s),초기 속도 (m/s)
 ,PROP_PBF_LIQUID_COLOR,Liquid Color,액체 색상
 ,PROP_PBF_PARTICLE_BUDGET,Particle Budget,입자 예산

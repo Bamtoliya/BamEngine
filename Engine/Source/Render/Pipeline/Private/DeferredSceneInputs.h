@@ -30,6 +30,10 @@ namespace Engine::DeferredSceneInputs
 	inline constexpr uint32 WaterWakeSlot = MAX_MATERIAL_TEXTURE_SLOTS + 18;
 	// 수면·3D 액체 전용 반해상도 DXR 레이트레이싱 반사(U1-2, t19, space3).
 	inline constexpr uint32 WaterRaytracedReflectionSlot = MAX_MATERIAL_TEXTURE_SLOTS + 19;
+	// 베이크된 2D RG16F 강 유속장(Feature 4, t20, space3). waterWakeCS가 항적 하류 이류에 읽는다(거품·수면은 space4 Bindless 공유).
+	inline constexpr uint32 WaterRiverFlowSlot = MAX_MATERIAL_TEXTURE_SLOTS + 20;
+	// 수중 반해상도 시간 누적 볼류메트릭 빛줄기(Feature 5, t21, space3). postProcessAtmospherePS가 샘플링한다.
+	inline constexpr uint32 UnderwaterGodRaysSlot = MAX_MATERIAL_TEXTURE_SLOTS + 21;
 	inline constexpr const wchar_t* ScreenSpaceAOShaderKey = L"Resources/Shader/ScreenSpaceAmbientOcclusionCS";
 	inline constexpr const wchar_t* ScreenSpaceAOShaderFile = L"screenSpaceAmbientOcclusionCS.cso";
 	inline constexpr const wchar_t* RaytracedAOShaderKey = L"Resources/Shader/RaytracedAmbientOcclusionRTCS";
@@ -105,10 +109,25 @@ namespace Engine::DeferredSceneInputs
 		f32 ShoreSdfCellSize = 0.5f;
 		f32 ShoreReflectStrength = 1.0f;
 		f32 ShoreSdfPad = 0.0f;
+		// Feature (4): 베이크된 2D RG16F 강 유속장(xy = OriginXZ m, z = Span m <=0 비활성, w = MaxSpeed m/s, space4 Bindless).
+		vec4 RiverFlowDomain{ 0.0f };
+		uint32 RiverFlowTex = 0xFFFFFFFFu;
+		f32 RiverFlowStrength = 1.0f;
+		// Feature (2): 통합 GPU 스플래시 8x8 플립북 컬러/옵티컬 플로우 아틀라스(space4 Bindless, 0xFFFFFFFFu 비활성/프로시저럴).
+		uint32 SplashAtlasTex = 0xFFFFFFFFu;
+		uint32 SplashFlowMapTex = 0xFFFFFFFFu;
+		// Feature (3): 해안선·폭포 바위 수막 파라미터(U2-4.4..U2-4.6).
+		f32 WetnessFilmStrength = 1.0f;
+		f32 WetnessStreakSpeed = 1.0f;
+		f32 WetnessPorosityDarken = 0.56f;
+		f32 WetnessPad = 0.0f;
 	};
-	static_assert(sizeof(WaterLightingData) == 1136 && offsetof(WaterLightingData, SunDirection) == 48);
+	static_assert(sizeof(WaterLightingData) == 1184 && offsetof(WaterLightingData, SunDirection) == 48);
 	static_assert(offsetof(WaterLightingData, OceanFftDispTex) == 1056 && offsetof(WaterLightingData, ShallowWaterDomain) == 1072 && offsetof(WaterLightingData, ShallowWaterSurfaceTex) == 1088);
 	static_assert(offsetof(WaterLightingData, ShoreSdfDomain) == 1104 && offsetof(WaterLightingData, ShoreSdfTex) == 1120);
+	static_assert(offsetof(WaterLightingData, RiverFlowDomain) == 1136 && offsetof(WaterLightingData, RiverFlowTex) == 1152 && offsetof(WaterLightingData, RiverFlowStrength) == 1156);
+	static_assert(offsetof(WaterLightingData, SplashAtlasTex) == 1160 && offsetof(WaterLightingData, SplashFlowMapTex) == 1164);
+	static_assert(offsetof(WaterLightingData, WetnessFilmStrength) == 1168 && offsetof(WaterLightingData, WetnessStreakSpeed) == 1172 && offsetof(WaterLightingData, WetnessPorosityDarken) == 1176);
 	static_assert(offsetof(WaterLightingData, PointLightCount) == 784 && offsetof(WaterLightingData, PointLightPosRange) == 800 && offsetof(WaterLightingData, PointLightColorIntensity) == 928);
 	static_assert(offsetof(WaterLightingData, FoamHistory) == 752 && offsetof(WaterLightingData, WakeHeight) == 768);
 	static_assert(offsetof(WaterLightingData, SkyViewSun) == 720 && offsetof(WaterLightingData, SkyViewRadiance) == 736);

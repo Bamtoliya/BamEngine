@@ -8,6 +8,7 @@
 #include "anisotropy.hlsli"
 #include "bindlessSpace4.hlsli"
 #include "worldPosition.hlsli"
+#include "surfaceWetness.hlsli"
 
 struct PS_INPUT
 {
@@ -77,6 +78,12 @@ struct LightingPassData
     // Q6-A Meshlet / VisibilityBuffer 디버그·리졸브 출력(space4 Bindless, 0xFFFFFFFF이면 비활성)
     uint VisBufOverlayTex;
     uint VisBufFlagsAndDebug; // bit 0=Active, [19:16]=DebugView(0=Off,1=MeshletID,2=TriangleID,3=InstanceID,4=ResolvedLit)
+    // Feature (3): 해안선·폭포 바위 수막(U2-4.4..U2-4.6, space4 Bindless ShoreSDF 공유)
+    float4 ShoreSdfDomain;
+    uint ShoreSdfTex;
+    float WetnessFilmStrength;
+    float WetnessStreakSpeed;
+    float WetnessPad;
 };
 
 Texture2D gDiffuse : register(t0, space3);
@@ -1174,6 +1181,16 @@ PS_OUTPUT main(PS_INPUT input)
     float roughness = max(pbr.r, 0.04f);
     float metallic = pbr.g;
     float ambientOcclusion = pbr.a;
+    // Feature (3) U2-4.4..U2-4.6: Shoreline & waterfall rock animated water film (zero-cost early-out when disabled)
+    if (gLightingData.WetnessFilmStrength > 0.001f &&
+        shadingModel != SHADING_MODEL_TOON &&
+        shadingModel != SHADING_MODEL_SUBSURFACE &&
+        shadingModel != SHADING_MODEL_CLOTH)
+    {
+        ApplyWaterFilmWetness(albedo, roughness, normal, metallic, worldPosition, commonData.Time,
+            gLightingData.ShoreSdfDomain, gLightingData.ShoreSdfTex,
+            gLightingData.WetnessFilmStrength, gLightingData.WetnessStreakSpeed);
+    }
     const bool isOrthographic = abs(commonData.Projection[3][3]) > 0.5f;
     float3 viewDirection = isOrthographic
         ? -normalize(float3(commonData.InvView[0][2], commonData.InvView[1][2], commonData.InvView[2][2]))

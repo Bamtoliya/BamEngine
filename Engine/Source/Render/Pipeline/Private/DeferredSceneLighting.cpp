@@ -421,11 +421,18 @@ namespace
 		// Q6-A Visibility Buffer 디버그/리졸브 출력(space4 Bindless, 0xFFFFFFFF이면 비활성)
 		uint32 VisBufOverlayTex = 0xFFFFFFFFu;
 		uint32 VisBufFlagsAndDebug = 0u;
+		// Feature (3): 해안선·폭포 바위 수막(U2-4.4..U2-4.6, space4 Bindless ShoreSDF 공유)
+		vec4 ShoreSdfDomain{ 0.0f };
+		uint32 ShoreSdfTex = 0xFFFFFFFFu;
+		f32 WetnessFilmStrength = 0.0f;
+		f32 WetnessStreakSpeed = 1.0f;
+		f32 WetnessPad = 0.0f;
 	};
-	static_assert(sizeof(DeferredLightingPassData) == 688 && offsetof(DeferredLightingPassData, Aerial) == 624);
+	static_assert(sizeof(DeferredLightingPassData) == 720 && offsetof(DeferredLightingPassData, Aerial) == 624);
 	static_assert(offsetof(DeferredLightingPassData, ReSTIRIndirectTex) == 656 && offsetof(DeferredLightingPassData, ReSTIRDIBlendAndDebug) == 668);
 	static_assert(offsetof(DeferredLightingPassData, VSMShadowMaskTex) == 672 && offsetof(DeferredLightingPassData, VSMFlagsAndDebug) == 676);
 	static_assert(offsetof(DeferredLightingPassData, VisBufOverlayTex) == 680 && offsetof(DeferredLightingPassData, VisBufFlagsAndDebug) == 684);
+	static_assert(offsetof(DeferredLightingPassData, ShoreSdfDomain) == 688 && offsetof(DeferredLightingPassData, ShoreSdfTex) == 704 && offsetof(DeferredLightingPassData, WetnessFilmStrength) == 708);
 	static_assert(offsetof(DeferredLightingPassData, ProbeGI) == 560);
 	static_assert(offsetof(DeferredLightingPassData, UseAmbientOcclusion) == 544);
 	static_assert(offsetof(DeferredLightingPassData, CloudShadowStrength) == 552);
@@ -857,6 +864,53 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			Renderer::Get().FlushRenderThread();
 		shoreSdfReady = EnsureWaterShoreSdf(*submitRhi, targetScene, sceneCamera.cameraPosition, sceneCamera.environmentPadding[0]);
 	}
+	// Feature (4): 베이크 2D RG16F 강 유속장 (Submit 단계에서 활성 강이 있을 때만 베이크·업로드, 강이 없으면 0 VRAM / 0 플러시)
+	const bool riverFlowEnabled = passes.AcceptSceneMeshes && waterPassEnabled && submitRhi && targetScene &&
+		ConsoleRegistry::Get().GetBool("r.Water.RiverFlowField", true);
+	const f32 riverFlowStrength = riverFlowEnabled
+		? std::clamp(ConsoleRegistry::Get().GetFloat("r.Water.RiverFlowStrength", 1.0f), 0.0f, 4.0f)
+		: 0.0f;
+	(void)m_RiverFlowField.Update(submitRhi, targetScene, sceneCamera.cameraPosition, riverFlowEnabled,
+		[]() { Renderer::Get().FlushRenderThread(); });
+	const bool riverFlowReady = riverFlowEnabled && m_RiverFlowField.IsActive() && m_RiverFlowField.GetTexture() != nullptr;
+	const vec4 riverFlowDomain = riverFlowReady ? m_RiverFlowField.GetDomain() : vec4(0.0f);
+	RHITexture* riverFlowTex = riverFlowReady ? m_RiverFlowField.GetTexture() : nullptr;
+
+	// Feature (3): 해안선·폭포 바위 수막(U2-4.4..U2-4.6) CVar 평가
+	const bool wetnessFilmEnabled = passes.AcceptSceneMeshes &&
+		ConsoleRegistry::Get().GetBool("r.Water.WetnessFilm", true);
+	const f32 wetnessFilmStrength = wetnessFilmEnabled
+		? std::clamp(ConsoleRegistry::Get().GetFloat("r.Water.WetnessFilmStrength", 1.0f), 0.0f, 2.0f)
+		: 0.0f;
+
+	// Feature (2): 통합 GPU 스플래시 & 8x8 옵티컬 플로우 플립북 준비 (비활성·유휴 시 0 VRAM / 0 디스패치)
+	const bool splashEnabled = passes.AcceptSceneMeshes && waterPassEnabled && submitRhi &&
+		submitRhi->GetCapabilities().SupportsCompute &&
+		ConsoleRegistry::Get().GetBool("r.Water.Splash", true);
+	const uint32 splashMaxParticles = static_cast<uint32>(std::clamp(
+		ConsoleRegistry::Get().GetInt("r.Water.SplashMaxParticles", static_cast<int32>(WATER_SPLASH_DEFAULT_MAX_PARTICLES)),
+		static_cast<int32>(WATER_SPLASH_MIN_PARTICLES), 16384));
+	const bool splashConfigChanged = (m_WaterSplashSystem.IsEnabled() != splashEnabled) ||
+		(splashEnabled && m_WaterSplashSystem.GetMaxParticles() != splashMaxParticles);
+	if (splashConfigChanged)
+	{
+		if (m_WaterSplashSystem.HasGpuResources())
+			Renderer::Get().FlushRenderThread();
+		WaterSplashConfig splashCfg{};
+		splashCfg.Enabled = splashEnabled;
+		splashCfg.MaxParticles = splashMaxParticles;
+		m_WaterSplashSystem.Configure(splashCfg);
+	}
+	const f32 splashWaterY = (sceneCamera.environmentPadding[1] > 0.001f) ? sceneCamera.environmentPadding[0] : 0.0f;
+	const bool lastSplashHadWork = m_WaterSplashLastHadWork.load(std::memory_order_acquire);
+	const bool hasFrameSplashInput = splashEnabled && (wakeSourceCount > 0u || hasGpuWaterImpact);
+	const bool needsSplashFlipbook = splashEnabled && (hasFrameSplashInput || lastSplashHadWork || m_ParticleFluidActive);
+	if (needsSplashFlipbook && (!m_WaterSplashSystem.GetSplashAtlasTexture() || !m_WaterSplashSystem.GetSplashFlowMapTexture()))
+	{
+		Renderer::Get().FlushRenderThread();
+		(void)m_WaterSplashSystem.EnsureFlipbookTextures(submitRhi);
+	}
+	m_WaterSplashActive = splashEnabled && (hasFrameSplashInput || lastSplashHadWork);
 	if (!ReSTIRManager::IsGlobalEnabled() && m_ReSTIRManager.HasGpuResources())
 	{
 		Renderer::Get().FlushRenderThread();
@@ -899,7 +953,10 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 		[this, cameraBuffer, sceneCamera, targetScene, skyData, fogData, irradiance, prefiltered, brdfLut, defaultLut, getCube,
 			cloudShape, cloudWeather, transmittanceLut, multipleScatteringLut, waterData, waterPassID = passes.ForwardTransparent, waterOitPassID = m_OitAccumPassID,
 			iblIntensity, shadowAmbientFloor, skyIblThreshold, skyCapture, skyFilter, skyView, aerialPipeline, waterFoamPipeline, waterWakePipeline,
-			oceanFftReady, oceanFftPatchSize, oceanFftRequestedBlend, activeSweDomain, sweReady, shoreSdfReady, hizPipeline, foliageTrailPipeline, worldStampPipeline, wakeSources, wakeSourceIds, wakeSourceCount, cloudShadow, atmosphereSun,
+			oceanFftReady, oceanFftPatchSize, oceanFftRequestedBlend, activeSweDomain, sweReady, shoreSdfReady,
+			riverFlowReady, riverFlowDomain, riverFlowTex, riverFlowStrength, wetnessFilmStrength,
+			splashEnabled, splashWaterY, hasGpuWaterImpact,
+			hizPipeline, foliageTrailPipeline, worldStampPipeline, wakeSources, wakeSourceIds, wakeSourceCount, cloudShadow, atmosphereSun,
 			forwardOpaque = passes.ForwardOpaque, cloudTrace, cloudTraceDivisor, cloudTemporal, cloudSunCache, inputs = passes.LightingInputs,
 			pointDepth = passes.PointShadowInput, directionalShadowPassID = passes.DirectionalShadow, pointShadowPassID = passes.PointShadow,
 			acceptSceneMeshes = passes.AcceptSceneMeshes, viewID = passes.Geometry, useRaytracedShadow, useRaytracedReflection,
@@ -1010,6 +1067,9 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 				if (idx != Engine::RHI::INVALID_BINDLESS_INDEX)
 					shoreSdfTexIdx = idx;
 			}
+			const uint32 riverFlowTexIdx = (riverFlowReady && riverFlowTex)
+				? m_RiverFlowField.GetBindlessIndex(rhi)
+				: Engine::RHI::INVALID_BINDLESS_INDEX;
 			WaterLightingData foamWaterData = waterData;
 			foamWaterData.OceanFftDispTex = oceanFftDispIdx;
 			foamWaterData.OceanFftNormJacTex = oceanFftNormJacIdx;
@@ -1019,6 +1079,12 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			foamWaterData.ShoreSdfTex = shoreSdfTexIdx;
 			foamWaterData.ShoreSdfCellSize = WaterShoreSdf::CellSize;
 			foamWaterData.ShoreReflectStrength = 1.0f;
+			foamWaterData.RiverFlowDomain = riverFlowDomain;
+			foamWaterData.RiverFlowTex = riverFlowTexIdx;
+			foamWaterData.RiverFlowStrength = riverFlowStrength;
+			foamWaterData.WetnessFilmStrength = wetnessFilmStrength;
+			foamWaterData.WetnessStreakSpeed = 1.0f;
+			foamWaterData.WetnessPorosityDarken = 0.56f;
 			RHITexture* gpuWaterImpact = m_ParticleFluidManager.GetWaterImpactTexture();
 			const vec4 gpuWaterImpactBounds = m_ParticleFluidManager.GetWaterImpactBounds();
 			vec4 foamHistoryParams{ 0.0f };
@@ -1031,10 +1097,42 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			vec4 wakeHeightParams{ 0.0f };
 			RHITexture* wakeHeight = waterWakePipeline
 				? UpdateWaterWake(*rhi, *waterWakePipeline, sceneCamera.cameraPosition, frameTime, wakeSources.data(), wakeSourceCount, wakeHeightParams, wakeSourceIds.data(),
-					gpuWaterImpact, gpuWaterImpactBounds, shoreSdfTex, shoreSdfDomainParams)
+					gpuWaterImpact, gpuWaterImpactBounds, shoreSdfTex, shoreSdfDomainParams, riverFlowTex, riverFlowDomain, riverFlowStrength)
 				: nullptr;
 			if (!wakeHeight)
 				m_WaterWake.Valid = false;
+			// Feature (2): 통합 GPU 스플래시 Compute 시뮬레이션 및 U2-3 낙하 충격파(SWE) 피드백
+			std::vector<WaterSplashEvent> splashReturnImpulses;
+			if (splashEnabled && (wakeSourceCount > 0u || hasGpuWaterImpact || m_WaterSplashSystem.HasActiveWork()))
+			{
+				const f32 splashDt = (m_WaterSplashLastTime > 0.0 && frameTime > m_WaterSplashLastTime)
+					? static_cast<f32>(std::clamp(frameTime - m_WaterSplashLastTime, 1.0 / 240.0, 1.0 / 20.0))
+					: (1.0f / 60.0f);
+				m_WaterSplashLastTime = frameTime;
+				m_WaterSplashSystem.ClearFrameEmitters();
+				if (wakeSourceCount > 0u)
+					(void)m_WaterSplashSystem.CollectFromWakeSources(wakeSources, wakeSourceCount, splashWaterY);
+				if (hasGpuWaterImpact && gpuWaterImpactBounds.z > 0.0f)
+				{
+					const f32 impactSpan = 1.0f / gpuWaterImpactBounds.z;
+					const vec3 impactCenter(
+						gpuWaterImpactBounds.x + 0.5f * impactSpan,
+						splashWaterY,
+						gpuWaterImpactBounds.y + 0.5f * impactSpan);
+					m_WaterSplashSystem.PushWaterfallImpact(impactCenter, std::clamp(impactSpan * 0.12f, 0.8f, 3.0f), 6.0f, splashWaterY, 0.85f);
+				}
+				const vec4 windMot = sceneCamBuf.foliageWind.directionSpeedStrength;
+				const vec3 worldWind(windMot.x * windMot.z * windMot.w, 0.0f, windMot.y * windMot.z * windMot.w);
+				rhi->BeginPassMetrics(sourceNames[4] + L"_WaterSplashSim");
+				(void)m_WaterSplashSystem.Simulate(rhi, splashDt, static_cast<f32>(frameTime), worldWind);
+				rhi->EndPassMetrics();
+				(void)m_WaterSplashSystem.CollectReturnImpulses(splashDt, splashReturnImpulses);
+				m_WaterSplashLastHadWork.store(m_WaterSplashSystem.HasActiveWork(), std::memory_order_release);
+			}
+			else
+			{
+				m_WaterSplashLastHadWork.store(false, std::memory_order_release);
+			}
 			// U3-3: 로컬 2D 천수 방정식(SWE) Compute 디스패치 (활성 ShallowWater 수체가 있을 때만 실행)
 			uint32 sweSurfaceIdx = Engine::RHI::INVALID_BINDLESS_INDEX;
 			vec4 sweDomainParams{ 0.0f };
@@ -1061,6 +1159,15 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 						m_ShallowWaterSolver.InjectWake(srcXZ, shape.z, velXZ, std::clamp(motion.z * 0.45f, 0.05f, 0.35f));
 					else
 						m_ShallowWaterSolver.InjectSplashImpulse(srcXZ, shape.z, (std::max)(motion.w * 2.5f, 1.0f), std::clamp(motion.z * 0.55f, 0.05f, 0.30f));
+				}
+				for (const auto& ev : splashReturnImpulses)
+				{
+					const vec2 evXZ(ev.WorldPosition.x, ev.WorldPosition.z);
+					if (evXZ.x >= activeSweDomain.OriginXZ.x && evXZ.x <= sweMaxXZ.x &&
+						evXZ.y >= activeSweDomain.OriginXZ.y && evXZ.y <= sweMaxXZ.y)
+					{
+						m_ShallowWaterSolver.InjectSplashImpulse(evXZ, ev.Radius, ev.ImpactSpeed, ev.RippleAmplitude);
+					}
 				}
 
 				rhi->BeginPassMetrics(sourceNames[4] + L"_ShallowWater2D");
@@ -1616,6 +1723,18 @@ void Engine::DeferredSceneRenderer::SubmitLightingPass(const CameraBuffer& camer
 			surfaceLighting.ShoreSdfTex = shoreSdfTexIdx;
 			surfaceLighting.ShoreSdfCellSize = WaterShoreSdf::CellSize;
 			surfaceLighting.ShoreReflectStrength = 1.0f;
+			surfaceLighting.RiverFlowDomain = riverFlowDomain;
+			surfaceLighting.RiverFlowTex = riverFlowTexIdx;
+			surfaceLighting.RiverFlowStrength = riverFlowStrength;
+			surfaceLighting.SplashAtlasTex = splashEnabled ? m_WaterSplashSystem.GetSplashAtlasBindlessIndex(rhi) : Engine::RHI::INVALID_BINDLESS_INDEX;
+			surfaceLighting.SplashFlowMapTex = splashEnabled ? m_WaterSplashSystem.GetSplashFlowMapBindlessIndex(rhi) : Engine::RHI::INVALID_BINDLESS_INDEX;
+			surfaceLighting.WetnessFilmStrength = wetnessFilmStrength;
+			surfaceLighting.WetnessStreakSpeed = 1.0f;
+			surfaceLighting.WetnessPorosityDarken = 0.56f;
+			lightingData.ShoreSdfDomain = shoreSdfDomainParams;
+			lightingData.ShoreSdfTex = shoreSdfTexIdx;
+			lightingData.WetnessFilmStrength = wetnessFilmStrength;
+			lightingData.WetnessStreakSpeed = 1.0f;
 			// 수중 시점 대기 패스(R4b)와 Pre-TAA 액체 패스(U1-1/U1-2)가 물 패스와 같은 하늘·파도·RT 반사 값을 공유한다.
 			const auto* waterBytes = reinterpret_cast<const uint8*>(&surfaceLighting);
 			m_WaterView = { std::vector<uint8>(waterBytes, waterBytes + sizeof(surfaceLighting)), waterIbl ? prefilteredCube : nullptr, skyViewLut, waterRaytracedReflection };

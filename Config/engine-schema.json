@@ -19552,6 +19552,74 @@
             "Editable": true,
             "Optional": true
           }
+        },
+        {
+          "name": "bEnableAnisotropicSsfr",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::bEnableAnisotropicSsfr",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_RENDERING",
+            "DisplayName": "PROP_PBF_ENABLE_ANISOTROPIC_SSFR",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "bEnableLocalFlipApic",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::bEnableLocalFlipApic",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_SIMULATION",
+            "DisplayName": "PROP_PBF_ENABLE_LOCAL_FLIP_APIC",
+            "Editable": true,
+            "Optional": true
+          }
+        },
+        {
+          "name": "HeroFlipRatio",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::HeroFlipRatio",
+          "access": "public",
+          "type": "f32",
+          "canonicalType": "float",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_PBF_SIMULATION",
+            "DisplayName": "PROP_PBF_HERO_FLIP_RATIO",
+            "Editable": true,
+            "Optional": true,
+            "Range": "0.0f, 1.0f, 0.01f",
+            "RangeMax": 1,
+            "RangeMin": 0,
+            "Step": 0.01
+          }
+        },
+        {
+          "name": "bEnableHighResSdf128",
+          "qualifiedName": "Engine::ParticleFluidVolumeComponent::bEnableHighResSdf128",
+          "access": "public",
+          "type": "bool",
+          "canonicalType": "bool",
+          "isBitField": false,
+          "isReference": false,
+          "isVolatile": false,
+          "metadata": {
+            "Category": "CATEGORY_FLUID_INTERACTION",
+            "DisplayName": "PROP_PBF_ENABLE_HIGH_RES_SDF128",
+            "Editable": true,
+            "Optional": true
+          }
         }
       ],
       "functions": []

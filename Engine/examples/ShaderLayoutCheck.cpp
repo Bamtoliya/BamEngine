@@ -346,7 +346,7 @@ int main()
         { "Bones", static_cast<std::uint32_t>(sizeof(GpuParticleSpawnConstants)) },
     });
 
-    CheckUboContract(spirvDir, "lightingPS", 3u, 1u, 688u, true, {
+    CheckUboContract(spirvDir, "lightingPS", 3u, 1u, 720u, true, {
         { "Shadow", 0u },
         { "Cloud", 336u },
         { "CloudShadowLight", 464u },
@@ -363,6 +363,10 @@ int main()
         { "VSMFlagsAndDebug", 676u },
         { "VisBufOverlayTex", 680u },
         { "VisBufFlagsAndDebug", 684u },
+        { "ShoreSdfDomain", 688u },
+        { "ShoreSdfTex", 704u },
+        { "WetnessFilmStrength", 708u },
+        { "WetnessStreakSpeed", 712u },
     });
 
     CheckUboContract(spirvDir, "meshletCullCS", 3u, 0u, 272u, true, {
@@ -448,7 +452,7 @@ int main()
         { "ProbeDataTexture", 128u },
     });
 
-    CheckUboContract(spirvDir, "waterSurfacePS", 3u, 1u, 1136u, true, {
+    CheckUboContract(spirvDir, "waterSurfacePS", 3u, 1u, 1184u, true, {
         { "OceanWaveCount", 176u },
         { "HasWaterRaytracedReflection", 184u },
         { "FoamHistory", 752u },
@@ -459,6 +463,97 @@ int main()
         { "ShallowWaterSurfaceTex", 1088u },
         { "ShoreSdfDomain", 1104u },
         { "ShoreSdfTex", 1120u },
+        { "RiverFlowDomain", 1136u },
+        { "RiverFlowTex", 1152u },
+        { "RiverFlowStrength", 1156u },
+        { "SplashAtlasTex", 1160u },
+        { "SplashFlowMapTex", 1164u },
+        { "WetnessFilmStrength", 1168u },
+        { "WetnessStreakSpeed", 1172u },
+        { "WetnessPorosityDarken", 1176u },
+    });
+
+    CheckUboContract(spirvDir, "waterWakeCS", 3u, 0u, 1072u, true, {
+        { "Origin", 0u },
+        { "Kernel", 48u },
+        { "ImpactBounds", 1024u },
+        { "ShoreSdfBounds", 1040u },
+        { "RiverFlowBounds", 1056u },
+    });
+
+    CheckUboContract(spirvDir, "waterSplashSimCS", 3u, 0u, 1600u, true, {
+        { "WindAndDeltaTime", 0u },
+        { "TimeGravityDragReset", 16u },
+        { "MaxParticles", 32u },
+        { "EmitterCount", 44u },
+        { "Emitters", 64u },
+    });
+
+    CheckUboContract(spirvDir, "waterSplashPS", 3u, 0u, 96u, true, {
+        { "AbsorptionAndBackscatter", 0u },
+        { "FogColorAndWaterFlag", 32u },
+        { "SunDirAndIntensity", 48u },
+        { "FlipbookParams", 80u },
+    });
+
+    CheckUboContract(spirvDir, "waterSplashPS", 3u, 1u, 1184u, true, {
+        { "ShoreSdfTex", 1120u },
+        { "RiverFlowTex", 1152u },
+        { "SplashAtlasTex", 1160u },
+        { "WetnessFilmStrength", 1168u },
+    });
+
+    CheckUboContract(spirvDir, "postProcessAtmospherePS", 3u, 0u, 1232u, true, {
+        { "LocalFogCount", 304u },
+        { "UnderwaterEnabled", 308u },
+        { "WaterMinimumAndImmersion", 704u },
+        { "FluidVolumeCount", 816u },
+        { "FluidVolumes", 832u },
+        { "UnderwaterFeatureFlags", 1216u },
+        { "UnderwaterGodRaysIntensity", 1220u },
+        { "UnderwaterGodRaysMaxRange", 1224u },
+    });
+
+    CheckUboContract(spirvDir, "underwaterGodRaysCS", 3u, 0u, 416u, true, {
+        { "PrevViewProjection", 0u },
+        { "ShadowMatrices", 64u },
+        { "ShadowSplitsAndBias", 256u },
+        { "SunDirectionAndIntensity", 272u },
+        { "WaterAbsorptionAndRestY", 304u },
+        { "IntensityAndFlags", 368u },
+        { "FullWidth", 384u },
+        { "HistoryValid", 400u },
+    });
+
+    CheckUboContract(spirvDir, "pbfSsfrSplatCS", 3u, 1u, 240u, true, {
+        { "SsfrLocalToWorld", 0u },
+        { "SsfrScreenWidth", 192u },
+        { "SsfrAnisotropyBufferIndex", 224u },
+        { "SsfrAnisotropyStrength", 228u },
+    });
+
+    CheckUboContract(spirvDir, "pbfAnisotropyCS", 3u, 1u, 32u, true, {
+        { "AnisoHashGridBindlessIndex", 0u },
+        { "AnisoSmoothingLambda", 4u },
+        { "AnisoMaxScale", 16u },
+        { "AnisoMinNeighbors", 20u },
+    });
+
+    for (const char* flipShader : { "flipApicP2GCS", "flipApicPressureCS", "flipApicG2PCS" })
+    {
+        CheckUboContract(spirvDir, flipShader, 3u, 0u, 128u, true, {
+            { "BoundsHalfExtents", 0u },
+            { "GridDimX", 32u },
+            { "PassMode", 64u },
+            { "CellSize", 96u },
+            { "TerrainFloorPlane", 112u },
+        });
+    }
+
+    CheckUboContract(spirvDir, "heroFluidSdf128CS", 3u, 0u, static_cast<std::uint32_t>(sizeof(PbfSimParams)), true, {
+        { "MaxParticles", static_cast<std::uint32_t>(offsetof(PbfSimParams, MaxParticles)) },
+        { "ObstacleCount", static_cast<std::uint32_t>(offsetof(PbfSimParams, ObstacleCount)) },
+        { "Obstacles", static_cast<std::uint32_t>(offsetof(PbfSimParams, Obstacles)) },
     });
 
     CheckUboContract(spirvDir, "oceanSpectrumCS", 3u, 0u, 32u, true, {

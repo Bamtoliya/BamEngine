@@ -17,10 +17,13 @@
 #include "OceanFFTSolver.h"
 #include "ParticleFluidSimulationManager.h"
 #include "ReSTIRManager.h"
+#include "RiverFlowFieldBaker.h"
 #include "ShallowWater2DSolver.h"
 #include "VirtualShadowMapManager.h"
 #include "VisibilityBufferRenderer.h"
 #include "VolumetricCloudComponent.h"
+#include "WaterSplashSystem.h"
+#include <atomic>
 #include <memory>
 #include <array>
 
@@ -217,6 +220,10 @@ private:
 	// Pre-TAA 3D 입자 액체(SDF/SSFR/CoreSheet/Whitewater) 패스. TranslucentDepth 뒤, Distortion·TAA 앞에 실행된다.
 	bool EnsureLiquidSurfacePass(RenderPassID transparentPass, const std::wstring& prefix);
 	void SubmitLiquidSurfacePass(const CameraBuffer& sceneCamera, Scene* scene, const DeferredScenePassBindings& passes);
+	// Feature (2): 통합 GPU 스플래시(8x8 Optical Flow 플립북) 패스. LiquidSurface 뒤, Distortion·TAA 앞에 실행된다(활성 워크 없으면 꺼짐).
+	bool EnsureWaterSplashPass(RenderPassID transparentPass, const std::wstring& prefix);
+	void SubmitWaterSplashPass(const CameraBuffer& sceneCamera, const SceneEnvironment& environment, const SkyAtmosphereData& skyData,
+		const DeferredScenePassBindings& passes);
 	bool EnsureDistortionPasses(RenderPassID transparentPass, const std::wstring& prefix, const std::wstring& colorName, const std::wstring& copyName);
 	void SubmitDistortionPasses(const CameraBuffer& sceneCamera, const DeferredScenePassBindings& passes);
 	class Shader* GetOwnedShader(const wchar_t* shaderKey, const wchar_t* shaderFile, EShaderType type, bool& shaderMissing);
@@ -279,7 +286,8 @@ private:
 	RHITexture* UpdateWaterWake(RHI& rhi, RHIPipeline& pipeline, const vec3& cameraPosition, double frameTime, const vec4* wakeSources,
 		uint32 wakeSourceCount, vec4& outParams, const uint64* wakeSourceIds = nullptr,
 		RHITexture* waterImpactMap = nullptr, const vec4& waterImpactBounds = vec4(0.0f),
-		RHITexture* shoreSdfTex = nullptr, const vec4& shoreSdfDomain = vec4(0.0f));
+		RHITexture* shoreSdfTex = nullptr, const vec4& shoreSdfDomain = vec4(0.0f),
+		RHITexture* riverFlowTex = nullptr, const vec4& riverFlowDomain = vec4(0.0f), f32 riverFlowStrength = 1.0f);
 
 	// 2D 해안선 SDF(R=signedDist m, GB=벽→물 법선 XZ, A=수심 m). 지형·수변 바위 경계에서 잔물결 반사·유동 우회·iWave 반사를 공유한다.
 	struct WaterShoreSdf
@@ -380,6 +388,14 @@ private:
 	WaterWake m_WaterWake;
 	bool m_WaterWakeShaderMissing = false;
 	WaterShoreSdf m_WaterShoreSdf;
+	// Feature (4): 베이크된 2D RG16F 강 유속장 (활성 강이 없으면 0 VRAM / 0 작업)
+	RiverFlowFieldBaker m_RiverFlowField;
+	// Feature (2): 통합 GPU 스플래시 & 8x8 옵티컬 플로우 플립북 시스템 (비활성·유휴 시 0 VRAM / 0 디스패치)
+	WaterSplashSystem m_WaterSplashSystem;
+	RenderPassID m_WaterSplashPassID = INVALID_PASS_ID;
+	double m_WaterSplashLastTime = 0.0;
+	bool m_WaterSplashActive = false;
+	std::atomic<bool> m_WaterSplashLastHadWork{ false };
 	// U3-1: GPU FFT 오션 스펙트럼·변위/법선 솔버 (Bindless space4로 수면 VS/PS에 전달)
 	OceanFFTSolver m_OceanFftSolver;
 	vec2 m_OceanFftWindDir{ 0.8f, 0.6f };

@@ -556,6 +556,38 @@ WaterFoamZoneResult EvaluateWaterFoamZonesAt(
     return res;
 }
 
+// Feature (4): 베이크된 2D RG16F 강 유속장(space4 Bindless) 샘플링(강 하구·호수 유입부 잔물결 흐름 연동).
+float2 SampleWaterRiverFlowSurface(float2 worldXZ)
+{
+#if !defined(_WEBGPU_) && (defined(_DX12_) || defined(__spirv__))
+    const float4 domain = waterLighting.RiverFlowDomain;
+    const uint texIdx = waterLighting.RiverFlowTex;
+    const float strength = waterLighting.RiverFlowStrength;
+    if (domain.z <= 0.0f || texIdx == 0xFFFFFFFFu || strength <= 0.001f)
+        return 0.0f.xx;
+    const float2 local = (worldXZ - domain.xy) / domain.z;
+    if (any(local <= 0.0f) || any(local >= 1.0f))
+        return 0.0f.xx;
+    uint w = 0u, h = 0u;
+    g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].GetDimensions(w, h);
+    if (w < 2u || h < 2u)
+        return 0.0f.xx;
+    const float2 p = local * float2(w, h) - 0.5f;
+    const float2 f = frac(p);
+    const int2 base = int2(floor(p));
+    const int2 last = int2(int(w) - 1, int(h) - 1);
+    const float2 v00 = g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].Load(int3(clamp(base, 0, last), 0)).rg;
+    const float2 v10 = g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].Load(int3(clamp(base + int2(1, 0), 0, last), 0)).rg;
+    const float2 v01 = g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].Load(int3(clamp(base + int2(0, 1), 0, last), 0)).rg;
+    const float2 v11 = g_BindlessTextures2D[NonUniformResourceIndex(texIdx)].Load(int3(clamp(base + int2(1, 1), 0, last), 0)).rg;
+    const float edgeDist = min(min(local.x, 1.0f - local.x), min(local.y, 1.0f - local.y)) * domain.z;
+    const float edgeFade = smoothstep(0.0f, 4.0f, edgeDist);
+    return lerp(lerp(v00, v10, f.x), lerp(v01, v11, f.x), f.y) * (strength * edgeFade);
+#else
+    return 0.0f.xx;
+#endif
+}
+
 float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
 {
     if (WATER_SURFACE_DEBUG == 4u)
@@ -623,6 +655,27 @@ float4 main(PS_INPUT input, bool frontFace : SV_IsFrontFace) : SV_TARGET
             gMaterial.rippleStrength, input.WaveScale, patternDx, patternDy);
         surface.Normal = normalize(lerp(other.Normal, surface.Normal, flowWeight));
         surface.SlopeVariance = lerp(other.SlopeVariance, surface.SlopeVariance, flowWeight);
+    }
+    else if (!waves && waterLighting.RiverFlowDomain.z > 0.0f && waterLighting.RiverFlowTex != 0xFFFFFFFFu)
+    {
+        // Feature (4): 강 유속장 영역에 걸쳐 있는 호수·유입부 잔물결을 베이크 유속으로 부드럽게 이류한다.
+        const float2 bakedFlow = SampleWaterRiverFlowSurface(input.RestXZ);
+        const float bakedSpeed = length(bakedFlow);
+        if (bakedSpeed > 0.05f)
+        {
+            const float bakedPhase = frac(input.WaveShading.x / flowPeriod);
+            const float bakedPhaseOther = frac(bakedPhase + 0.5f);
+            const float bakedWeight = 0.5f - 0.5f * cos(6.2831853f * bakedPhase);
+            const float2 bakedXZ = input.RestXZ - bakedFlow * (bakedPhase * flowPeriod);
+            const float2 bakedXZOther = input.RestXZ - bakedFlow * (bakedPhaseOther * flowPeriod);
+            const WaterSurfaceSample sA = EvaluateWaterSurfaceGrad(input.Normal, bakedXZ, 0.0f, false,
+                gMaterial.rippleStrength, input.WaveScale, baseFootprintDx, baseFootprintDy);
+            const WaterSurfaceSample sB = EvaluateWaterSurfaceGrad(input.Normal, bakedXZOther, 0.0f, false,
+                gMaterial.rippleStrength, input.WaveScale, baseFootprintDx, baseFootprintDy);
+            const float blend = smoothstep(0.05f, 0.45f, bakedSpeed);
+            surface.Normal = normalize(lerp(surface.Normal, normalize(lerp(sB.Normal, sA.Normal, bakedWeight)), blend));
+            surface.SlopeVariance = lerp(surface.SlopeVariance, lerp(sB.SlopeVariance, sA.SlopeVariance, bakedWeight), blend);
+        }
     }
 
     const float3 wake = WaterWakeSample(input.RestXZ);

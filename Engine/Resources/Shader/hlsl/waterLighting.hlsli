@@ -39,6 +39,9 @@ struct WaterLightingData
     uint ShallowWaterSurfaceTex; float ShallowWaterCellSize; float ShallowWaterRestY; float ShallowWaterPad;
     float4 ShoreSdfDomain; // xy = OriginXZ, z = Span(m, <=0이면 비활성), w = WaterY(m)
     uint ShoreSdfTex; float ShoreSdfCellSize; float ShoreReflectStrength; float ShoreSdfPad;
+    float4 RiverFlowDomain; // xy = OriginXZ(m), z = Span(m, <=0이면 비활성), w = MaxSpeed(m/s)
+    uint RiverFlowTex; float RiverFlowStrength; uint SplashAtlasTex; uint SplashFlowMapTex;
+    float WetnessFilmStrength; float WetnessStreakSpeed; float WetnessPorosityDarken; float WetnessPad;
 };
 ConstantBuffer<WaterLightingData> waterLighting : register(b1, space3);
 #if defined(_DX12_) || defined(__spirv__)

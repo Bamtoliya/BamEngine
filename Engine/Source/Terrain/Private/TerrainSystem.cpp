@@ -2304,10 +2304,18 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 				const f32 width = (std::max)(1.0f, body.Extent.x);
 				const f32 length = (std::max)(1.0f, body.Extent.y);
 				const f32 minClipmapExtent = std::clamp(ConsoleRegistry::Get().GetFloat("r.Water.OceanClipmapMinExtent", 160.0f), 16.0f, 4096.0f);
-				const bool useClipmap = surfaceWaves && body.VolumeDepth <= 0.0f &&
+				const bool useOceanClipmap = surfaceWaves && body.VolumeDepth <= 0.0f &&
 					(std::max)(width, length) >= minClipmapExtent &&
 					ConsoleRegistry::Get().GetBool("r.Water.OceanClipmap", true);
-				hashCombine(useClipmap ? 1u : 0u);
+				const bool lakeClipmapEnabled = ConsoleRegistry::Get().GetBool("r.Water.LakeClipmap", true);
+				const f32 lakeMinSpacing = std::clamp(ConsoleRegistry::Get().GetFloat("r.Water.LakeClipmapMinSpacing", 0.20f), 0.05f, 1.0f);
+				// Feature (1): 소·중형 호수 및 근거리 수면(160m 미만 Ocean 포함)에도 AABB 클리핑 로컬 고밀도 클립맵을 적용한다.
+				const bool useLakeClipmap = !useOceanClipmap && lakeClipmapEnabled &&
+					(body.BodyType == EWaterBodyType::Lake || body.BodyType == EWaterBodyType::Ocean) &&
+					(std::max)(width, length) > lakeMinSpacing * 16.0f;
+				const bool useClipmap = useOceanClipmap || useLakeClipmap;
+				hashCombine(useOceanClipmap ? 1u : 0u);
+				hashCombine(useLakeClipmap ? 1u : 0u);
 				if (bakeDepth)
 				{
 					for (int col = 0; col < 4; ++col)
@@ -2317,36 +2325,90 @@ void TerrainSystem::OnSubmit(entt::registry& registry, const vector<Scene*>& act
 				if (useClipmap)
 				{
 					OceanClipmapConfig clipCfg{};
-					clipCfg.Extent = vec2(width, length);
-					clipCfg.RingResolution = std::clamp((body.Subdivisions / 4u) * 4u, 32u, 64u);
-					clipCfg.BaseCellSize = 0.40f;
-					clipCfg.RingCount = 0u;
-					clipCfg.BakeDepth = bakeDepth;
-					clipCfg = OceanClipmapMesh::SanitizeConfig(clipCfg);
-
-					vec2 camLocalXZ(0.0f);
-					if (!foliageEyes.empty())
+					if (useOceanClipmap)
 					{
-						const vec3 camLocal = vec3(glm::inverse(worldTransform.worldMatrix) * vec4(foliageEyes.front(), 1.0f));
+						clipCfg.Extent = vec2(width, length);
+						clipCfg.RingResolution = std::clamp((body.Subdivisions / 4u) * 4u, 32u, 64u);
+						clipCfg.BaseCellSize = 0.40f;
+						clipCfg.RingCount = 0u;
+						clipCfg.BakeDepth = bakeDepth;
+						clipCfg = OceanClipmapMesh::SanitizeConfig(clipCfg);
+					}
+					else
+					{
+						const uint32 lakeRingRes = std::clamp((body.Subdivisions / 4u) * 4u, 24u, 48u);
+						clipCfg = OceanClipmapMesh::MakeLakeConfig(vec2(width, length), lakeMinSpacing, lakeRingRes, bakeDepth);
+					}
+
+					const f32 detWorld = glm::determinant(worldTransform.worldMatrix);
+					const bool hasValidInv = std::isfinite(detWorld) && std::abs(detWorld) > 1.0e-6f;
+					const mat4 invWorld = hasValidInv ? glm::inverse(worldTransform.worldMatrix) : mat4(1.0f);
+					vec2 camLocalXZ(0.0f);
+					if (!foliageEyes.empty() && hasValidInv)
+					{
+						const vec3 camLocal = vec3(invWorld * vec4(foliageEyes.front(), 1.0f));
 						camLocalXZ = vec2(camLocal.x, camLocal.z);
 					}
+
+					// 카메라가 호수 밖 원거리에서 바라볼 때 활성 폭포 낙수점이 호수 위에 떨어지면 Ring 0을 낙수 지점에 집중한다.
+					const bool camOutsideLake = foliageEyes.empty() ||
+						std::abs(camLocalXZ.x) > width * 0.5f + 8.0f ||
+						std::abs(camLocalXZ.y) > length * 0.5f + 8.0f;
+					if (useLakeClipmap && hasValidInv && camOutsideLake)
+					{
+						const f32 waterWorldY = worldTransform.worldMatrix[3].y;
+						auto fluidVolView = scene->GetRegistry().view<const ParticleFluidVolumeComponent, const WorldTransformComponent>();
+						for (auto [fluidEntity, fluidVol, fluidXf] : fluidVolView.each())
+						{
+							if (!IsComponentEnabled(scene->GetRegistry(), fluidEntity, fluidVol))
+								continue;
+							if (fluidVol.CohesiveBlobMode || fluidVol.EmissionRate <= 0.0f)
+								continue;
+							if (const auto* fluidFlag = scene->GetRegistry().try_get<const FlagComponent>(fluidEntity);
+								fluidFlag && (!fluidFlag->IsActiveInHierarchy() || !fluidFlag->IsVisibleInHierarchy() || HasFlag(fluidFlag->effectiveFlags, EEntityFlag::Dead)))
+								continue;
+
+							const vec3 srcWorld = vec3(fluidXf.worldMatrix * vec4(fluidVol.EmitterOffset, 1.0f));
+							if (srcWorld.y <= waterWorldY + 0.1f)
+								continue;
+							const vec3 velWorld = mat3(fluidXf.worldMatrix) * fluidVol.InitialVelocity;
+							const f32 dropH = srcWorld.y - waterWorldY;
+							const f32 disc = (std::max)(0.0f, velWorld.y * velWorld.y + 2.0f * 9.81f * dropH);
+							const f32 tFall = std::clamp((velWorld.y + std::sqrt(disc)) / 9.81f, 0.0f, 5.0f);
+							const vec3 impactWorld = srcWorld + velWorld * tFall + vec3(0.0f, -0.5f * 9.81f * tFall * tFall, 0.0f);
+							const vec3 impactLocal = vec3(invWorld * vec4(impactWorld, 1.0f));
+							if (std::abs(impactLocal.x) <= width * 0.5f && std::abs(impactLocal.z) <= length * 0.5f)
+							{
+								clipCfg.HasFocusOverride = true;
+								clipCfg.FocusLocalXZ = vec2(impactLocal.x, impactLocal.z);
+								break;
+							}
+						}
+					}
+
 					const vec2 snappedCenter = OceanClipmapMesh::SnapCenterXZ(camLocalXZ, clipCfg);
 					hashCombine(clipCfg.RingResolution);
 					hashCombine(clipCfg.RingCount);
+					hashCombine(clipCfg.HasFocusOverride ? 1u : 0u);
 					hashFloat(clipCfg.BaseCellSize);
 					hashFloat(snappedCenter.x);
 					hashFloat(snappedCenter.y);
 
 					if (!body.CachedMesh || body.CachedSignature != sig)
 					{
+						std::vector<vec3> clipOutline;
 						body.CachedMesh = WrapOwnedMesh(OceanClipmapMesh::BuildRenderMesh(
 							clipCfg, camLocalXZ,
 							[&](f32 localX, f32 localZ) -> f32
 							{
 								return restDepthAt(vec3(worldTransform.worldMatrix * vec4(localX, 0.0f, localZ, 1.0f)));
-							}));
+							},
+							body.VolumeDepth > 0.0f ? &clipOutline : nullptr));
 						body.CachedSignature = sig;
-						body.CachedSkirtOutlines.clear();
+						if (body.VolumeDepth > 0.0f && !clipOutline.empty())
+							body.CachedSkirtOutlines.assign(1u, std::move(clipOutline));
+						else
+							body.CachedSkirtOutlines.clear();
 					}
 				}
 				else if (!body.CachedMesh || body.CachedSignature != sig)

@@ -4,7 +4,9 @@
 #include "RenderGraph.h"
 #include "RenderPipelineGraphAdapter.h"
 #include "RenderPipelineProfile.h"
+#include "RiverFlowFieldBaker.h"
 #include "ShallowWater2DSolver.h"
+#include "SplineComponent.h"
 #include "UnifiedWaterPipeline.h"
 #include "WaterBodyComponent.h"
 #include "WaterQuery.h"
@@ -670,6 +672,223 @@ namespace
 
         return ok;
     }
+
+    // 6) Feature (1): Local High-Density Lake / Plunge-Zone Clipmap with AABB clipping,
+    //    watertight manifold seams (0 T-junctions), zero orphaned vertices, and focus override.
+    bool TestLakeClipmapAABBManifold()
+    {
+        bool ok = true;
+
+        auto verifyClippedManifold = [&](const OceanClipmapConfig& cfg, const vec2& camXZ, std::string_view label) -> bool
+        {
+            const OceanClipmapMeshData mesh = OceanClipmapMesh::BuildGeometry(cfg, camXZ);
+            vec2 clipMin{};
+            vec2 clipMax{};
+            OceanClipmapMesh::ResolveClipBounds(cfg, clipMin, clipMax);
+
+            bool caseOk = Expect(!mesh.Positions.empty() && mesh.Stats.TriangleCount > 0u && (mesh.Indices.size() % 3u) == 0u,
+                std::string(label) + ": generates non-empty AABB-clipped clipmap");
+
+            std::vector<uint32> vertexRefCount(mesh.Positions.size(), 0u);
+            std::unordered_map<uint64, uint32> edgeCounts;
+            edgeCounts.reserve(mesh.Indices.size());
+
+            bool allIndicesValid = true;
+            bool allWindingUp = true;
+            bool allWithinClip = true;
+            for (const auto& vp : mesh.Positions)
+            {
+                if (vp.position.x < clipMin.x - 1.0e-3f || vp.position.x > clipMax.x + 1.0e-3f ||
+                    vp.position.z < clipMin.y - 1.0e-3f || vp.position.z > clipMax.y + 1.0e-3f)
+                {
+                    allWithinClip = false;
+                    break;
+                }
+            }
+
+            for (std::size_t t = 0; t + 2u < mesh.Indices.size(); t += 3u)
+            {
+                const uint32 i0 = mesh.Indices[t];
+                const uint32 i1 = mesh.Indices[t + 1u];
+                const uint32 i2 = mesh.Indices[t + 2u];
+                if (i0 >= mesh.Positions.size() || i1 >= mesh.Positions.size() || i2 >= mesh.Positions.size())
+                {
+                    allIndicesValid = false;
+                    continue;
+                }
+                ++vertexRefCount[i0];
+                ++vertexRefCount[i1];
+                ++vertexRefCount[i2];
+
+                const vec3& p0 = mesh.Positions[i0].position;
+                const vec3& p1 = mesh.Positions[i1].position;
+                const vec3& p2 = mesh.Positions[i2].position;
+                const f32 crossY = (p1.z - p0.z) * (p2.x - p0.x) - (p1.x - p0.x) * (p2.z - p0.z);
+                if (!(crossY > 1.0e-6f))
+                    allWindingUp = false;
+
+                const std::array<std::pair<uint32, uint32>, 3> triEdges{ { { i0, i1 }, { i1, i2 }, { i2, i0 } } };
+                for (const auto& [a, b] : triEdges)
+                {
+                    const uint32 lo = (std::min)(a, b);
+                    const uint32 hi = (std::max)(a, b);
+                    const uint64 key = (static_cast<uint64>(lo) << 32u) | static_cast<uint64>(hi);
+                    ++edgeCounts[key];
+                }
+            }
+
+            uint32 orphanedVerts = 0u;
+            for (uint32 refs : vertexRefCount)
+                if (refs == 0u) ++orphanedVerts;
+
+            uint32 badInteriorEdges = 0u;
+            uint32 badBoundaryEdges = 0u;
+            for (const auto& [key, count] : edgeCounts)
+            {
+                const uint32 a = static_cast<uint32>(key >> 32u);
+                const uint32 b = static_cast<uint32>(key & 0xFFFFFFFFu);
+                const vec3& pa = mesh.Positions[a].position;
+                const vec3& pb = mesh.Positions[b].position;
+                const bool onClipBorder =
+                    (std::abs(pa.x - mesh.Stats.BoundsMin.x) < 1.0e-3f && std::abs(pb.x - mesh.Stats.BoundsMin.x) < 1.0e-3f) ||
+                    (std::abs(pa.x - mesh.Stats.BoundsMax.x) < 1.0e-3f && std::abs(pb.x - mesh.Stats.BoundsMax.x) < 1.0e-3f) ||
+                    (std::abs(pa.z - mesh.Stats.BoundsMin.z) < 1.0e-3f && std::abs(pb.z - mesh.Stats.BoundsMin.z) < 1.0e-3f) ||
+                    (std::abs(pa.z - mesh.Stats.BoundsMax.z) < 1.0e-3f && std::abs(pb.z - mesh.Stats.BoundsMax.z) < 1.0e-3f);
+                if (onClipBorder)
+                {
+                    if (count != 1u) ++badBoundaryEdges;
+                }
+                else
+                {
+                    if (count != 2u) ++badInteriorEdges;
+                }
+            }
+
+            caseOk &= Expect(allWithinClip && allIndicesValid && allWindingUp,
+                std::string(label) + ": strictly inside clip AABB with valid indices and +Y winding");
+            caseOk &= Expect(orphanedVerts == 0u,
+                std::string(label) + ": zero orphaned vertices outside clip AABB");
+            caseOk &= Expect(badInteriorEdges == 0u && badBoundaryEdges == 0u,
+                std::string(label) + ": 100% watertight AABB-clipped manifold (0 T-junctions)");
+            caseOk &= Expect(mesh.OuterOutline.size() >= 4u,
+                std::string(label) + ": extracts non-empty outer perimeter outline for closed-volume skirts");
+            return caseOk;
+        };
+
+        // 6A. 40m x 40m lake with 0.20m near spacing and off-center camera near corner
+        {
+            const OceanClipmapConfig lakeCfg = OceanClipmapMesh::MakeLakeConfig(vec2(40.0f, 40.0f), 0.20f, 32u, false);
+            ok &= Expect(Near(lakeCfg.BaseCellSize, 0.20f) && lakeCfg.RingCount >= 4u,
+                "LakeClipmap 40m: MakeLakeConfig selects 0.20m near spacing and full-extent ring coverage");
+            ok &= verifyClippedManifold(lakeCfg, vec2(14.7f, -13.3f), "LakeClipmap 40m corner");
+        }
+
+        // 6B. Narrow 60m x 12m canal/pond where inner rings get clipped along Z while outer rings extend along X
+        {
+            const OceanClipmapConfig narrowCfg = OceanClipmapMesh::MakeLakeConfig(vec2(60.0f, 12.0f), 0.20f, 32u, false);
+            ok &= verifyClippedManifold(narrowCfg, vec2(-18.5f, 4.9f), "LakeClipmap 60x12 narrow");
+        }
+
+        // 6C. Waterfall plunge-zone focus override + custom clip bounds
+        {
+            OceanClipmapConfig plungeCfg = OceanClipmapMesh::MakeLakeConfig(vec2(80.0f, 80.0f), 0.15f, 32u, false);
+            plungeCfg.UseCustomClipBounds = true;
+            plungeCfg.ClipBoundsMinXZ = vec2(-24.0f, -18.0f);
+            plungeCfg.ClipBoundsMaxXZ = vec2(24.0f, 18.0f);
+            plungeCfg.HasFocusOverride = true;
+            plungeCfg.FocusLocalXZ = vec2(-6.0f, 4.5f);
+
+            const OceanClipmapMeshData plungeMesh = OceanClipmapMesh::BuildGeometry(plungeCfg, vec2(38.0f, -38.0f));
+            ok &= Expect(glm::length(plungeMesh.Stats.SnappedCenterXZ - plungeCfg.FocusLocalXZ) <= 0.20f,
+                "LakeClipmap plunge override: focuses Ring 0 directly on waterfall plunge point despite distant camera");
+            ok &= verifyClippedManifold(plungeCfg, vec2(38.0f, -38.0f), "LakeClipmap plunge custom AABB");
+        }
+
+        return ok;
+    }
+
+    // 7) Feature (4): RiverFlowFieldBaker zero-cost OFF, curved spline velocity alignment,
+    //    downhill slope boost, bank profile falloff, and runtime disable cleanup.
+    bool TestRiverFlowFieldBaker()
+    {
+        bool ok = true;
+
+        RiverFlowFieldBaker baker;
+        RiverFlowFieldConfig cfg{};
+        cfg.Resolution = 128u;
+        cfg.MaxDomainSpan = 128.0f;
+        cfg.PaddingMeters = 6.0f;
+        baker.SetConfig(cfg);
+
+        // 7A. Zero-Cost OFF when no river entities exist
+        entt::registry registry;
+        const bool emptyRes = baker.UpdateFromRegistry(nullptr, registry, vec3(0.0f), true);
+        ok &= Expect(!emptyRes && !baker.IsActive() && baker.GetTexture() == nullptr &&
+            baker.GetBindlessIndex(nullptr) == 0xFFFFFFFFu && baker.GetDomain().z == 0.0f &&
+            baker.GetStats().ActiveCellCount == 0u,
+            "RiverFlowFieldBaker: empty scene stays Zero-Cost OFF (no domain, no texture, 0 active cells)");
+
+        // 7B. Curved L-shaped river (+X upstream flat -> +Z downstream downhill)
+        const entt::entity riverEntity = registry.create();
+        auto& body = registry.emplace<WaterBodyComponent>(riverEntity);
+        body.IsEnabled = true;
+        body.BodyType = EWaterBodyType::River;
+        body.RiverWidth = 8.0f;
+        body.FlowSpeed = 2.0f;
+        body.SlopeFlowBoost = 1.5f;
+        body.Subdivisions = 48u;
+        body.ConformToTerrain = false;
+
+        auto& spline = registry.emplace<SplineComponent>(riverEntity);
+        spline.Closed = false;
+        spline.Points = {
+            SplinePoint{ vec3(-20.0f, 6.0f, 0.0f) },
+            SplinePoint{ vec3(-6.0f, 6.0f, 0.0f) },
+            SplinePoint{ vec3(8.0f, 5.5f, 2.0f) },
+            SplinePoint{ vec3(12.0f, 2.0f, 14.0f) },
+            SplinePoint{ vec3(12.0f, -4.0f, 28.0f) }
+        };
+
+        auto& xf = registry.emplace<WorldTransformComponent>(riverEntity);
+        xf.worldMatrix = mat4(1.0f);
+        auto& flag = registry.emplace<FlagComponent>(riverEntity);
+        flag.flags = EEntityFlag::Default;
+        flag.effectiveFlags = EEntityFlag::Default;
+
+        const bool baked = baker.UpdateFromRegistry(nullptr, registry, vec3(0.0f), true);
+        const RiverFlowFieldStats& stats = baker.GetStats();
+        ok &= Expect(baked && baker.IsActive() && baker.GetDomain().z > 0.0f && baker.GetDomain().w >= 2.0f &&
+            stats.RiverCount == 1u && stats.ActiveCellCount > 50u && stats.HasFiniteValues,
+            "RiverFlowFieldBaker: bakes curved ECS River spline into finite 2D flow velocity field");
+
+        // Upstream flat section near (-12, 0) should flow along +X at ~2.0 m/s
+        const vec2 vUpCenter = baker.SampleVelocityAt(-12.0f, 0.0f);
+        const f32 spdUpCenter = glm::length(vUpCenter);
+        const vec2 dirUp = (spdUpCenter > 1.0e-4f) ? (vUpCenter / spdUpCenter) : vec2(0.0f);
+        ok &= Expect(spdUpCenter > 1.6f && spdUpCenter < 2.6f && glm::dot(dirUp, vec2(1.0f, 0.0f)) > 0.90f,
+            "RiverFlowFieldBaker: upstream straight channel aligns with +X spline tangent");
+
+        // Bank friction profile: bank edge (-12, 3.6) slower than centerline (-12, 0), and far outside (-12, 30) is zero
+        const f32 spdBank = glm::length(baker.SampleVelocityAt(-12.0f, 3.6f));
+        const vec2 vFar = baker.SampleVelocityAt(-12.0f, 30.0f);
+        ok &= Expect(spdBank > 0.3f && spdBank < spdUpCenter && glm::length(vFar) < 1.0e-5f,
+            "RiverFlowFieldBaker: cross-channel velocity decays toward banks and is zero outside river");
+
+        // Downstream steep section near (12, 22) should turn toward +Z and accelerate via SlopeFlowBoost
+        const vec2 vDown = baker.SampleVelocityAt(12.0f, 22.0f);
+        const f32 spdDown = glm::length(vDown);
+        const vec2 dirDown = (spdDown > 1.0e-4f) ? (vDown / spdDown) : vec2(0.0f);
+        ok &= Expect(glm::dot(dirDown, vec2(0.0f, 1.0f)) > 0.85f && spdDown > spdUpCenter * 1.15f,
+            "RiverFlowFieldBaker: curved downhill channel rotates velocity to +Z and boosts speed on steep slopes");
+
+        // 7C. Runtime OFF toggle releases buffers and returns to Zero-Cost OFF
+        const bool disabledRes = baker.UpdateFromRegistry(nullptr, registry, vec3(0.0f), false);
+        ok &= Expect(!disabledRes && !baker.IsActive() && baker.GetDomain().z == 0.0f &&
+            baker.GetStats().ActiveCellCount == 0u && glm::length(baker.SampleVelocityAt(-12.0f, 0.0f)) == 0.0f,
+            "RiverFlowFieldBaker: disabling at runtime cleans up state and restores Zero-Cost OFF");
+
+        return ok;
+    }
 }
 
 int main()
@@ -681,6 +900,8 @@ int main()
     ok &= TestU2FftAndU3SweStability();
     ok &= TestU4UnifiedWaterQueryAndSplashCoupling();
     ok &= TestU3OceanClipmapMesh();
+    ok &= TestLakeClipmapAABBManifold();
+    ok &= TestRiverFlowFieldBaker();
 
     if (!ok)
     {

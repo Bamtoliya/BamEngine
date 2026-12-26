@@ -46,7 +46,7 @@ namespace Engine
             return sample;
         }
 
-        // pbfSsfr.hlsli의 SsfrParams (224 bytes)
+        // pbfSsfr.hlsli의 SsfrParams (240 bytes)
         struct SsfrParams
         {
             mat4 LocalToWorld{ 1.0f };
@@ -62,8 +62,64 @@ namespace Engine
             f32 BlurDirX = 1.0f;
             f32 BlurDirY = 0.0f;
             uint32 PassIndex = 0u;
+
+            uint32 AnisotropyBufferIndex = RHI::INVALID_BINDLESS_INDEX;
+            f32 AnisotropyStrength = 0.0f;
+            f32 AnisotropyMinScale = 0.35f;
+            f32 AnisotropyMaxScale = 2.2f;
         };
-        static_assert(sizeof(SsfrParams) == 224, "SsfrParams must match pbfSsfr.hlsli (224 bytes)");
+        static_assert(sizeof(SsfrParams) == 240, "SsfrParams must match pbfSsfr.hlsli (240 bytes)");
+        static_assert(offsetof(SsfrParams, AnisotropyBufferIndex) == 224);
+
+        uint64 HashCombine64(uint64 seed, uint64 value) noexcept
+        {
+            return seed ^ (value + 0x9E3779B97F4A7C15ull + (seed << 6u) + (seed >> 2u));
+        }
+
+        uint64 HashFloatBits(uint64 seed, f32 v) noexcept
+        {
+            return HashCombine64(seed, static_cast<uint64>(std::bit_cast<uint32>(v)));
+        }
+
+        uint64 ComputeHeroSdf128StateHash(const PbfSimParams& params, const vec3& terrainOrigin, bool hasBakedTerrain) noexcept
+        {
+            uint64 h = 0xCBF29CE484222325ull;
+            h = HashFloatBits(h, params.BoundsHalfExtents.x);
+            h = HashFloatBits(h, params.BoundsHalfExtents.y);
+            h = HashFloatBits(h, params.BoundsHalfExtents.z);
+            h = HashFloatBits(h, params.TerrainFloorPlane.w);
+            h = HashFloatBits(h, params.EmitterOffset.y);
+            const uint32 relevantFlags = params.Flags &
+                (PBF_FLAG_TERRAIN_COLLISION | PBF_FLAG_HAS_TERRAIN_HEIGHTMAP | PBF_FLAG_COLLIDER_COLLISION | PBF_FLAG_CONTAIN_IN_BOX);
+            h = HashCombine64(h, static_cast<uint64>(relevantFlags));
+            h = HashCombine64(h, hasBakedTerrain ? 1ull : 0ull);
+            h = HashFloatBits(h, terrainOrigin.x);
+            h = HashFloatBits(h, terrainOrigin.y);
+            h = HashFloatBits(h, terrainOrigin.z);
+            const uint32 obsCount = (std::min)(params.ObstacleCount, PBF_MAX_OBSTACLES);
+            h = HashCombine64(h, static_cast<uint64>(obsCount));
+            for (uint32 i = 0u; i < obsCount; ++i)
+            {
+                const auto& o = params.Obstacles[i];
+                h = HashFloatBits(h, o.LocalToObsRow0.x);
+                h = HashFloatBits(h, o.LocalToObsRow0.y);
+                h = HashFloatBits(h, o.LocalToObsRow0.z);
+                h = HashFloatBits(h, o.LocalToObsRow0.w);
+                h = HashFloatBits(h, o.LocalToObsRow1.x);
+                h = HashFloatBits(h, o.LocalToObsRow1.y);
+                h = HashFloatBits(h, o.LocalToObsRow1.z);
+                h = HashFloatBits(h, o.LocalToObsRow1.w);
+                h = HashFloatBits(h, o.LocalToObsRow2.x);
+                h = HashFloatBits(h, o.LocalToObsRow2.y);
+                h = HashFloatBits(h, o.LocalToObsRow2.z);
+                h = HashFloatBits(h, o.LocalToObsRow2.w);
+                h = HashFloatBits(h, o.ExtentsAndType.x);
+                h = HashFloatBits(h, o.ExtentsAndType.y);
+                h = HashFloatBits(h, o.ExtentsAndType.z);
+                h = HashFloatBits(h, o.ExtentsAndType.w);
+            }
+            return h;
+        }
 
         struct WhitewaterSimParams
         {
@@ -603,12 +659,19 @@ namespace Engine
         m_WhitewaterSimPipeline = nullptr;
         m_WhitewaterDrawPipeline = nullptr;
         m_CoreSheetDrawPipeline = nullptr;
+        m_AnisotropyPipeline = nullptr;
+        m_HeroSdf128Pipeline = nullptr;
         m_LinearClampSampler = nullptr;
         m_SplashFlipbook = {};
         m_MistFlipbook = {};
         m_FlipbooksChecked = false;
         m_HasActiveSsfrVolumes = false;
         m_PipelinesUnavailable = false;
+        m_AnisotropyPipelineUnavailable = false;
+        m_HeroSdf128PipelineUnavailable = false;
+        m_HasGlobalOnlyHeroAniso.store(false, std::memory_order_release);
+        m_HasGlobalOnlyHeroFlip.store(false, std::memory_order_release);
+        m_HasGlobalOnlyHeroSdf128.store(false, std::memory_order_release);
     }
 
     RHITexture* ParticleFluidSimulationManager::GetWhitewaterSplashFlipbookSRV() const noexcept
@@ -668,6 +731,237 @@ namespace Engine
     void ParticleFluidSimulationManager::SetSolverIterations(uint32 iterations) noexcept
     {
         m_SolverIterations = std::clamp(iterations, 1u, MaxSolverIterations);
+    }
+
+    bool ParticleFluidSimulationManager::ResolveGlobalAnisotropicSsfr() const noexcept
+    {
+        return m_HeroAnisotropicSsfrEnabled.load(std::memory_order_relaxed) ||
+            ConsoleRegistry::Get().GetBool("r.Fluid.HeroAnisotropicSsfr", false);
+    }
+
+    bool ParticleFluidSimulationManager::ResolveGlobalLocalFlipApic() const noexcept
+    {
+        return m_HeroLocalFlipApicEnabled.load(std::memory_order_relaxed) ||
+            ConsoleRegistry::Get().GetBool("r.Fluid.HeroLocalFlipApic", false);
+    }
+
+    bool ParticleFluidSimulationManager::ResolveGlobalHighResSdf128() const noexcept
+    {
+        return m_HeroHighResSdf128Enabled.load(std::memory_order_relaxed) ||
+            ConsoleRegistry::Get().GetBool("r.Fluid.HeroHighResSdf128", false);
+    }
+
+    f32 ParticleFluidSimulationManager::ResolveHeroFlipRatio(f32 componentRatio) const noexcept
+    {
+        const f32 fallback = std::isfinite(componentRatio)
+            ? std::clamp(componentRatio, 0.0f, 1.0f)
+            : m_HeroFlipRatio.load(std::memory_order_relaxed);
+        const auto& console = ConsoleRegistry::Get();
+        if (console.HasVariable("r.Fluid.HeroFlipRatio"))
+        {
+            const f32 cvarVal = console.GetFloat("r.Fluid.HeroFlipRatio", fallback);
+            if (std::isfinite(cvarVal))
+                return std::clamp(cvarVal, 0.0f, 1.0f);
+        }
+        return std::clamp(fallback, 0.0f, 1.0f);
+    }
+
+    void ParticleFluidSimulationManager::SetHeroAnisotropicSsfrEnabled(bool enabled)
+    {
+        const bool prev = m_HeroAnisotropicSsfrEnabled.exchange(enabled, std::memory_order_relaxed);
+        if (!enabled && !ConsoleRegistry::Get().GetBool("r.Fluid.HeroAnisotropicSsfr", false))
+        {
+            if (prev || m_HasGlobalOnlyHeroAniso.load(std::memory_order_acquire))
+            {
+                if (Renderer::IsCreated() && Renderer::Get().IsRenderThreadEnabled())
+                    Renderer::Get().FlushRenderThread();
+                for (auto& slot : m_Slots)
+                {
+                    if (!slot.ComponentWantsAniso && slot.AnisotropyBuffer != nullptr)
+                        ReleaseSlotAnisotropyBuffer(slot);
+                }
+                m_HasGlobalOnlyHeroAniso.store(false, std::memory_order_release);
+            }
+        }
+    }
+
+    void ParticleFluidSimulationManager::SetHeroLocalFlipApicEnabled(bool enabled)
+    {
+        const bool prev = m_HeroLocalFlipApicEnabled.exchange(enabled, std::memory_order_relaxed);
+        if (!enabled && !ConsoleRegistry::Get().GetBool("r.Fluid.HeroLocalFlipApic", false))
+        {
+            if (prev || m_HasGlobalOnlyHeroFlip.load(std::memory_order_acquire))
+            {
+                if (Renderer::IsCreated() && Renderer::Get().IsRenderThreadEnabled())
+                    Renderer::Get().FlushRenderThread();
+                for (auto& slot : m_Slots)
+                {
+                    if (!slot.ComponentWantsFlip && slot.FlipSolver != nullptr)
+                        ReleaseSlotFlipSolver(slot);
+                }
+                m_HasGlobalOnlyHeroFlip.store(false, std::memory_order_release);
+            }
+        }
+    }
+
+    void ParticleFluidSimulationManager::SetHeroHighResSdf128Enabled(bool enabled)
+    {
+        const bool prev = m_HeroHighResSdf128Enabled.exchange(enabled, std::memory_order_relaxed);
+        if (!enabled && !ConsoleRegistry::Get().GetBool("r.Fluid.HeroHighResSdf128", false))
+        {
+            if (prev || m_HasGlobalOnlyHeroSdf128.load(std::memory_order_acquire))
+            {
+                if (Renderer::IsCreated() && Renderer::Get().IsRenderThreadEnabled())
+                    Renderer::Get().FlushRenderThread();
+                for (auto& slot : m_Slots)
+                {
+                    if (!slot.ComponentWantsSdf128 && slot.HighResCollisionSdf128 != nullptr)
+                        ReleaseSlotHighResSdf128(slot);
+                }
+                m_HasGlobalOnlyHeroSdf128.store(false, std::memory_order_release);
+            }
+        }
+    }
+
+    void ParticleFluidSimulationManager::SetHeroFlipRatio(f32 ratio) noexcept
+    {
+        const f32 clamped = std::isfinite(ratio) ? std::clamp(ratio, 0.0f, 1.0f) : 0.95f;
+        m_HeroFlipRatio.store(clamped, std::memory_order_relaxed);
+    }
+
+    uint32 ParticleFluidSimulationManager::GetAllocatedHeroAnisotropyCount() const noexcept
+    {
+        uint32 count = 0u;
+        for (const auto& slot : m_Slots)
+        {
+            if (slot.AnisotropyBuffer != nullptr)
+                ++count;
+        }
+        return count;
+    }
+
+    uint32 ParticleFluidSimulationManager::GetAllocatedHeroFlipSolverCount() const noexcept
+    {
+        uint32 count = 0u;
+        for (const auto& slot : m_Slots)
+        {
+            if (slot.FlipSolver && slot.FlipSolver->IsAllocated())
+                ++count;
+        }
+        return count;
+    }
+
+    uint32 ParticleFluidSimulationManager::GetAllocatedHeroSdf128Count() const noexcept
+    {
+        uint32 count = 0u;
+        for (const auto& slot : m_Slots)
+        {
+            if (slot.HighResCollisionSdf128 != nullptr)
+                ++count;
+        }
+        return count;
+    }
+
+    uint64 ParticleFluidSimulationManager::GetAllocatedHeroVramBytes() const noexcept
+    {
+        uint64 bytes = 0ull;
+        for (const auto& slot : m_Slots)
+        {
+            if (slot.AnisotropyBuffer != nullptr)
+                bytes += static_cast<uint64>(slot.MaxParticles) * sizeof(GpuParticleAnisotropy);
+            if (slot.FlipSolver)
+                bytes += slot.FlipSolver->GetAllocatedVramBytes();
+            if (slot.HighResCollisionSdf128 != nullptr)
+            {
+                const uint64 d = static_cast<uint64>(PBF_HERO_SDF_GRID_DIMENSION);
+                bytes += d * d * d * 2ull;
+            }
+        }
+        return bytes;
+    }
+
+    bool ParticleFluidSimulationManager::EnsureAnisotropyPipeline()
+    {
+        if (m_AnisotropyPipeline)
+            return true;
+        if (m_AnisotropyPipelineUnavailable)
+            return false;
+        m_AnisotropyPipeline = CreatePbfComputePipeline(L"Resources/Shader/pbfAnisotropyCS", L"pbfAnisotropyCS.cso");
+        if (!m_AnisotropyPipeline)
+        {
+            m_AnisotropyPipelineUnavailable = true;
+            return false;
+        }
+        return true;
+    }
+
+    bool ParticleFluidSimulationManager::EnsureHeroSdf128Pipeline()
+    {
+        if (m_HeroSdf128Pipeline)
+            return true;
+        if (m_HeroSdf128PipelineUnavailable)
+            return false;
+        m_HeroSdf128Pipeline = CreatePbfComputePipeline(L"Resources/Shader/heroFluidSdf128CS", L"heroFluidSdf128CS.cso");
+        if (!m_HeroSdf128Pipeline)
+        {
+            m_HeroSdf128PipelineUnavailable = true;
+            return false;
+        }
+        return true;
+    }
+
+    bool ParticleFluidSimulationManager::EnsureSlotAnisotropyBuffer(RHI* rhi, VolumeSlot& slot)
+    {
+        if (!rhi || slot.MaxParticles == 0u)
+            return false;
+        if (slot.AnisotropyBuffer)
+            return true;
+        const uint32 bytes = slot.MaxParticles * static_cast<uint32>(sizeof(GpuParticleAnisotropy));
+        slot.AnisotropyBuffer = rhi->CreateBuffer(nullptr, bytes, sizeof(GpuParticleAnisotropy), ERHIBufferType::Storage);
+        return slot.AnisotropyBuffer != nullptr;
+    }
+
+    void ParticleFluidSimulationManager::ReleaseSlotAnisotropyBuffer(VolumeSlot& slot)
+    {
+        Safe_Release(slot.AnisotropyBuffer);
+    }
+
+    bool ParticleFluidSimulationManager::EnsureSlotHighResSdf128(RHI* rhi, VolumeSlot& slot)
+    {
+        if (!rhi)
+            return false;
+        if (slot.HighResCollisionSdf128)
+            return true;
+        RHITextureDesc desc{};
+        desc.width = PBF_HERO_SDF_GRID_DIMENSION;
+        desc.height = PBF_HERO_SDF_GRID_DIMENSION;
+        desc.depth = PBF_HERO_SDF_GRID_DIMENSION;
+        desc.mipLevels = 1u;
+        desc.arraySize = 1u;
+        desc.sampleCount = ETextureSampleCount::TextureSampleCount1;
+        desc.dimension = ETextureDimension::Texture3D;
+        desc.format = ETextureFormat::R16_FLOAT;
+        desc.usage = ETextureUsage::Sampler | ETextureUsage::ComputeReadWrite;
+        slot.HighResCollisionSdf128 = rhi->CreateTexture(desc);
+        slot.HighResSdf128Dirty = true;
+        slot.HighResSdf128Hash = 0ull;
+        return slot.HighResCollisionSdf128 != nullptr;
+    }
+
+    void ParticleFluidSimulationManager::ReleaseSlotHighResSdf128(VolumeSlot& slot)
+    {
+        Safe_Release(slot.HighResCollisionSdf128);
+        slot.HighResSdf128Dirty = true;
+        slot.HighResSdf128Hash = 0ull;
+    }
+
+    void ParticleFluidSimulationManager::ReleaseSlotFlipSolver(VolumeSlot& slot)
+    {
+        if (slot.FlipSolver)
+        {
+            slot.FlipSolver->Shutdown();
+            slot.FlipSolver.reset();
+        }
     }
 
     bool ParticleFluidSimulationManager::EnsurePipelines()
@@ -889,6 +1183,7 @@ namespace Engine
         if (IsSuccess(rhi->UploadTextureData(slot.TerrainHeightTex, uploadDesc)))
         {
             slot.HasBakedTerrain = anyTerrain;
+            slot.HighResSdf128Dirty = true;
         }
         else
         {
@@ -1070,6 +1365,12 @@ namespace Engine
         Safe_Release(slot.WhitewaterBuffer);
         Safe_Release(slot.SdfVolume);
         Safe_Release(slot.TerrainHeightTex);
+        ReleaseSlotAnisotropyBuffer(slot);
+        ReleaseSlotHighResSdf128(slot);
+        ReleaseSlotFlipSolver(slot);
+        slot.ComponentWantsAniso = false;
+        slot.ComponentWantsFlip = false;
+        slot.ComponentWantsSdf128 = false;
         slot.HasBakedTerrain = false;
         slot.NextBoundaryCheck = 0u;
         slot.HasPlungeWater = false;
@@ -1232,6 +1533,79 @@ namespace Engine
         return ok;
     }
 
+    bool ParticleFluidSimulationManager::DispatchHighResCollisionSdf128(
+        RHI* rhi, VolumeSlot& slot, const PbfSimParams& params)
+    {
+        if (!rhi || !EnsureHeroSdf128Pipeline() || !EnsureSlotHighResSdf128(rhi, slot))
+            return false;
+
+        const uint64 stateHash = ComputeHeroSdf128StateHash(params, slot.BakedTerrainOrigin, slot.HasBakedTerrain);
+        if (!slot.HighResSdf128Dirty && slot.HighResSdf128Hash == stateHash)
+            return true;
+
+        const bool bindTerrain = (params.Flags & PBF_FLAG_HAS_TERRAIN_HEIGHTMAP) != 0u && slot.TerrainHeightTex != nullptr;
+        if (bindTerrain)
+        {
+            rhi->BindSampler(m_LinearClampSampler);
+            rhi->BindTexture(slot.TerrainHeightTex, MAX_MATERIAL_TEXTURE_SLOTS);
+        }
+
+        constexpr uint32 groups = (PBF_HERO_SDF_GRID_DIMENSION + 7u) / 8u;
+        const bool ok =
+            IsSuccess(rhi->BindPipeline(m_HeroSdf128Pipeline)) &&
+            IsSuccess(rhi->BindConstantBuffer(&params, sizeof(params), 2)) &&
+            IsSuccess(rhi->BindComputeStorageTexture(slot.HighResCollisionSdf128, 0u)) &&
+            IsSuccess(rhi->Dispatch(groups, groups, groups)) &&
+            IsSuccess(rhi->ResourceBarrierUAV(slot.HighResCollisionSdf128));
+
+        rhi->BindComputeStorageTexture(nullptr, 0u);
+        if (bindTerrain)
+            rhi->BindTexture(nullptr, MAX_MATERIAL_TEXTURE_SLOTS);
+
+        if (ok)
+        {
+            slot.HighResSdf128Hash = stateHash;
+            slot.HighResSdf128Dirty = false;
+        }
+        return ok;
+    }
+
+    bool ParticleFluidSimulationManager::DispatchAnisotropyPass(
+        RHI* rhi, VolumeSlot& slot, const PbfSimParams& params)
+    {
+        if (!rhi || !slot.ParticleBuffer || !slot.HashGridBuffer || slot.MaxParticles == 0u)
+            return false;
+        if (!EnsureAnisotropyPipeline() || !EnsureSlotAnisotropyBuffer(rhi, slot))
+            return false;
+
+        // HashGridBuffer는 DispatchPbfSimulation 이후 이번 프레임에 더 이상 UAV로 쓰이지 않으므로
+        // space5 Bindless SRV로 전환해 읽기 전용 조회한다. ParticleBuffer는 UAV(u0) 상태를 유지한다.
+        if (IsFailure(rhi->TransitionStorageBufferToShaderRead(slot.HashGridBuffer)))
+            return false;
+        const uint32 hashBindlessIdx = rhi->GetBindlessIndex(slot.HashGridBuffer);
+        if (hashBindlessIdx == RHI::INVALID_BINDLESS_INDEX)
+            return false;
+
+        PbfAnisotropyParamsGPU anisoParams{};
+        anisoParams.HashGridBindlessIndex = hashBindlessIdx;
+        anisoParams.SmoothingLambda = 0.55f;
+        anisoParams.MaxStretchRatio = 4.0f;
+        anisoParams.MinScale = 0.35f;
+        anisoParams.MaxScale = 2.2f;
+        anisoParams.MinNeighbors = 6u;
+
+        const uint32 particleGroups = GetParticleFluidDispatchGroups(slot.MaxParticles);
+        const bool ok =
+            IsSuccess(rhi->BindPipeline(m_AnisotropyPipeline)) &&
+            IsSuccess(rhi->BindConstantBuffer(&params, sizeof(params), 2)) &&
+            IsSuccess(rhi->BindConstantBuffer(&anisoParams, sizeof(anisoParams), 3)) &&
+            IsSuccess(rhi->BindComputeStorageBuffer(slot.ParticleBuffer, 0u)) &&
+            IsSuccess(rhi->BindComputeStorageBuffer(slot.AnisotropyBuffer, 1u)) &&
+            IsSuccess(rhi->Dispatch(particleGroups, 1u, 1u)) &&
+            IsSuccess(rhi->TransitionStorageBufferToShaderRead(slot.AnisotropyBuffer));
+        return ok;
+    }
+
     bool ParticleFluidSimulationManager::RenderScreenSpaceFluid(
         RHI* rhi, const mat4& view, const mat4& viewProj, f32 projY, uint32 screenWidth, uint32 screenHeight)
     {
@@ -1315,6 +1689,20 @@ namespace Engine
             {
                 splatParams.BlurDirY = std::clamp(v.CoreHalfWidth * 0.8f, 0.5f, 2.0f);
                 splatParams.PassIndex = std::bit_cast<uint32>(v.CoreEmitWorld.y);
+            }
+            // U4-1 Opt-In Anisotropic SSFR: 0xFFFFFFFFu keeps the default spherical splat path untouched
+            if (v.AnisotropicSsfrActive && v.AnisotropyBuffer != nullptr)
+            {
+                const uint32 anisoIdx = rhi->GetBindlessIndex(v.AnisotropyBuffer);
+                splatParams.AnisotropyBufferIndex = anisoIdx;
+                splatParams.AnisotropyStrength = (anisoIdx != RHI::INVALID_BINDLESS_INDEX) ? 1.0f : 0.0f;
+                splatParams.AnisotropyMinScale = 0.35f;
+                splatParams.AnisotropyMaxScale = 2.2f;
+            }
+            else
+            {
+                splatParams.AnisotropyBufferIndex = RHI::INVALID_BINDLESS_INDEX;
+                splatParams.AnisotropyStrength = 0.0f;
             }
             const uint32 pGroups = GetParticleFluidDispatchGroups(v.MaxParticles);
 
@@ -1486,6 +1874,9 @@ namespace Engine
                     ReleaseSlotBuffers(slot);
             }
             m_HasWaterImpact = false;
+            m_HasGlobalOnlyHeroAniso.store(false, std::memory_order_release);
+            m_HasGlobalOnlyHeroFlip.store(false, std::memory_order_release);
+            m_HasGlobalOnlyHeroSdf128.store(false, std::memory_order_release);
             m_PrevInteractorPositions.clear();
             m_PrevObstaclePositions.clear();
             return;
@@ -1537,6 +1928,13 @@ namespace Engine
             CollectPbfWorldObstacles(registry, m_PrevObstaclePositions, nextObstaclePositions, safeDt);
         m_PrevObstaclePositions = std::move(nextObstaclePositions);
 
+        const bool globalAniso = ResolveGlobalAnisotropicSsfr();
+        const bool globalFlip = ResolveGlobalLocalFlipApic();
+        const bool globalSdf128 = ResolveGlobalHighResSdf128();
+        bool anyGlobalOnlyAniso = false;
+        bool anyGlobalOnlyFlip = false;
+        bool anyGlobalOnlySdf128 = false;
+
         rhi->BeginPassMetrics(L"ParticleFluidPBF");
         for (entt::entity entity : selectedEntities)
         {
@@ -1549,7 +1947,25 @@ namespace Engine
             if (!slot)
                 continue;
 
+            slot->ComponentWantsAniso = volume->bEnableAnisotropicSsfr;
+            slot->ComponentWantsFlip = volume->bEnableLocalFlipApic;
+            slot->ComponentWantsSdf128 = volume->bEnableHighResSdf128;
+
+            const bool wantSdf128 = volume->bEnableHighResSdf128 || globalSdf128;
+            const bool wantFlip = volume->bEnableLocalFlipApic || globalFlip;
+            const bool wantAniso = (volume->SurfaceMode == EParticleFluidSurfaceMode::ScreenSpaceFluid)
+                && (volume->bEnableAnisotropicSsfr || globalAniso);
+
+            // Zero-Cost OFF Contract: runtime OFF toggle immediately releases optional Hero GPU resources
+            if (!wantSdf128 && slot->HighResCollisionSdf128 != nullptr)
+                ReleaseSlotHighResSdf128(*slot);
+            if (!wantFlip && slot->FlipSolver != nullptr)
+                ReleaseSlotFlipSolver(*slot);
+            if (!wantAniso && slot->AnisotropyBuffer != nullptr)
+                ReleaseSlotAnisotropyBuffer(*slot);
+
             uint32 spawnCount = 0u;
+            const bool wasReset = slot->NeedsReset;
             if (!slot->NeedsReset && safeDt > 0.0f)
             {
                 if (volume->CohesiveBlobMode)
@@ -1579,8 +1995,14 @@ namespace Engine
             if (volume->EnableColliderCollision && !worldObstacles.empty())
                 PopulatePbfLocalObstacles(params, entity, worldToLocal, worldObstacles, volume->IgnoreObstacleEntity);
 
+            // U4-3 Opt-In High-Res 128^3 Local Collision SDF (0 VRAM / 0 dispatches when OFF)
+            bool sdf128Ready = false;
+            if (wantSdf128)
+                sdf128Ready = DispatchHighResCollisionSdf128(rhi, *slot, params);
+
             const bool needs3DSdf = (volume->SurfaceMode != EParticleFluidSurfaceMode::ScreenSpaceFluid);
             bool contactsReady = false;
+            bool pbfDispatched = false;
             if (params.DeltaTime > 0.0f || slot->NeedsReset)
             {
                 if (!slot->NeedsReset && (params.ObstacleCount > 0u || (params.Flags & PBF_FLAG_HAS_TERRAIN_HEIGHTMAP)))
@@ -1589,11 +2011,55 @@ namespace Engine
                     params.ContactLocalToWorld = transform->worldMatrix;
                     params.ContactNormalToWorld = glm::transpose(worldToLocal);
                 }
-                const bool dispatched = DispatchPbfSimulation(rhi, *slot, params, needs3DSdf);
-                contactsReady = dispatched && params.ContactCapacity > 0u;
-                if (dispatched && spawnCount > 0u)
+                pbfDispatched = DispatchPbfSimulation(rhi, *slot, params, needs3DSdf);
+                contactsReady = pbfDispatched && params.ContactCapacity > 0u;
+                if (pbfDispatched && spawnCount > 0u)
                     slot->SpawnCursor = (slot->SpawnCursor + spawnCount) % slot->MaxParticles;
             }
+
+            // U4-2 Opt-In Local 3D MAC APIC/FLIP Hybrid Solver (0 VRAM / 0 dispatches when OFF)
+            bool flipActive = false;
+            if (wantFlip && pbfDispatched && !wasReset && params.DeltaTime > 0.0f)
+            {
+                if (!slot->FlipSolver)
+                    slot->FlipSolver = std::make_unique<HeroFluidFlipSolver>();
+
+                HeroFluidFlipConfig flipCfg{};
+                flipCfg.GridDim = PBF_HERO_FLIP_DEFAULT_GRID_DIM;
+                flipCfg.PressureIterations = 16u;
+                flipCfg.FlipRatio = ResolveHeroFlipRatio(volume->HeroFlipRatio);
+                flipCfg.SorOmega = 1.55f;
+
+                HeroFluidFlipStepInput flipInput{};
+                flipInput.BoundsHalfExtents = params.BoundsHalfExtents;
+                flipInput.GravityLocal = params.GravityLocal;
+                flipInput.LocalWindAccel = params.LocalWindAccel;
+                flipInput.TerrainFloorPlane = params.TerrainFloorPlane;
+                flipInput.DeltaTime = params.DeltaTime;
+                flipInput.ParticleRadius = params.ParticleRadius;
+                flipInput.MaxParticles = slot->MaxParticles;
+                flipInput.ContainInBox = volume->ContainInBox;
+                flipInput.ResetHistory = wasReset;
+                flipInput.CollisionSdf128SRV = sdf128Ready ? slot->HighResCollisionSdf128 : nullptr;
+                flipInput.TerrainHeightSRV = ((params.Flags & PBF_FLAG_HAS_TERRAIN_HEIGHTMAP) != 0u) ? slot->TerrainHeightTex : nullptr;
+                flipInput.LinearClampSampler = m_LinearClampSampler;
+
+                flipActive = slot->FlipSolver->DispatchStep(rhi, slot->ParticleBuffer, flipCfg, flipInput);
+            }
+
+            // U4-1 Opt-In Anisotropic SSFR Covariance & 3x3 Jacobi Eigendecomposition (0 VRAM / 0 dispatches when OFF)
+            bool anisotropyReady = false;
+            if (wantAniso && pbfDispatched && !wasReset)
+            {
+                anisotropyReady = DispatchAnisotropyPass(rhi, *slot, params);
+            }
+
+            if (!slot->ComponentWantsAniso && slot->AnisotropyBuffer != nullptr)
+                anyGlobalOnlyAniso = true;
+            if (!slot->ComponentWantsFlip && slot->FlipSolver != nullptr)
+                anyGlobalOnlyFlip = true;
+            if (!slot->ComponentWantsSdf128 && slot->HighResCollisionSdf128 != nullptr)
+                anyGlobalOnlySdf128 = true;
 
             // Phase Q3: 착수부 GPU Whitewater(Splash + Mist) 2차 입자 시뮬레이션
             // 실제 PBF 입자(slot->ParticleBuffer, u1) 중 수면 접촉 마커가 찍힌 실시간 좌표에서 직접 스폰
@@ -1648,6 +2114,11 @@ namespace Engine
             view.ContactOffsetBytes = contactsReady ? PbfContactOffset(slot->MaxParticles) : 0u;
             view.WhitewaterBuffer = whitewaterReady ? slot->WhitewaterBuffer : nullptr;
             view.SdfVolumeSRV = slot->SdfVolume;
+            view.AnisotropyBuffer = anisotropyReady ? slot->AnisotropyBuffer : nullptr;
+            view.HighResCollisionSdfSRV = sdf128Ready ? slot->HighResCollisionSdf128 : nullptr;
+            view.AnisotropicSsfrActive = anisotropyReady;
+            view.LocalFlipApicActive = flipActive;
+            view.HighResSdf128Active = sdf128Ready;
             view.MaxParticles = slot->MaxParticles;
             view.WhitewaterCount = whitewaterReady ? PBF_WHITEWATER_MAX_PARTICLES : 0u;
             view.LocalToWorld = transform->worldMatrix;
@@ -1680,6 +2151,9 @@ namespace Engine
             m_ActiveViews.push_back(view);
         }
         DispatchWaterImpactMap(rhi);
+        m_HasGlobalOnlyHeroAniso.store(anyGlobalOnlyAniso, std::memory_order_release);
+        m_HasGlobalOnlyHeroFlip.store(anyGlobalOnlyFlip, std::memory_order_release);
+        m_HasGlobalOnlyHeroSdf128.store(anyGlobalOnlySdf128, std::memory_order_release);
         rhi->EndPassMetrics();
     }
 
